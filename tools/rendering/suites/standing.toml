@@ -48,6 +48,12 @@ config = "coverage_tunnel_midday.toml"
 name = "meadow"
 config = "coverage_forest_midday.toml"
 
+# The capital's old town at midday: the scene with the most screen-space decals and the
+# tessellated particles in view, which the per-eye families' checks need.
+[[scene]]
+name = "capital"
+config = "coverage_capital_midday.toml"
+
 [[scene]]
 name = "capital-night"
 config = "coverage_capital_night.toml"
