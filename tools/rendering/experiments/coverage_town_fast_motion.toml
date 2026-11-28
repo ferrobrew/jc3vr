@@ -1,0 +1,44 @@
+# Coverage: the coastal town at 13 h with the camera turning and travelling fast (about three
+# degrees and half a metre a frame at the capture's phase), for what depends on the previous
+# frame's matrices under a large frame-to-frame change.
+name = "coverage-town-fast-motion"
+warmup_frames = 30
+samples = 3
+interval_seconds = 2.0
+
+[diagnostics]
+shader_identity = true
+
+[scene.environment]
+hour = 13.0
+weather = "sunny"
+
+[scene.stage]
+settle_seconds = 20.0
+
+[scene.stage.location]
+position = [2091.2, 1040.1, 5005.0]
+yaw_deg = 270.0
+
+[motion]
+period_frames = 60
+yaw_deg = 30.0
+pitch_deg = 8.0
+forward_m = 6.0
+right_m = 2.0
+phase = 5
+
+[[configurations]]
+mode = "left_only"
+
+[[configurations]]
+mode = "right_only"
+
+[[configurations]]
+mode = "multipass"
+
+[[configurations]]
+mode = "single_pass"
+
+[[single_pass_variants]]
+name = "repeat"

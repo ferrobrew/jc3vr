@@ -15,6 +15,11 @@ config = "coverage_town_rotation.toml"
 name = "town-translation"
 config = "coverage_town_translation.toml"
 
+# The camera turning and travelling several times faster than the two above.
+[[scene]]
+name = "town-fast-motion"
+config = "coverage_town_fast_motion.toml"
+
 [[scene]]
 name = "shipped-static"
 config = "shipped_town_static.toml"

@@ -17,6 +17,12 @@ name = "town-moving"
 config = "coverage_town_midday.toml"
 camera = { yaw_deg = 30.0, forward_m = 8.0, period_seconds = 10.0 }
 
+# The same swing five times as fast, a quick look around while travelling.
+[[scene]]
+name = "town-fast"
+config = "coverage_town_midday.toml"
+camera = { yaw_deg = 30.0, forward_m = 8.0, period_seconds = 2.0 }
+
 [[scene]]
 name = "tunnel"
 config = "coverage_tunnel_midday.toml"
