@@ -8,7 +8,7 @@ The mod's frame is measured with three tools, each answering a different questio
 
 ## What limits the frame
 
-The benchmark's reference machine is a Ryzen 9 9950X3D (two dies with different L3 sizes) with an RTX 5090, under Proton, DXVK, and Monado's simulated headset at the Bigscreen Beyond 2e's 3584x3561 per eye. There, with the shipped settings, single-pass holds 72 Hz (13.9 ms) in every benchmark scene, and its median frame is 7.0 ms at the town (7.4 with the camera moving), 7.9 ms at the shore and in the meadow, 8.2 ms at the capital, and 8.4 ms in the tunnel, against the 8.33 ms of 120 Hz; multipass takes 8.0 to 9.9 ms in the same scenes. Every scene is GPU-bound, with under 0.4 ms of GPU idle a frame. A weaker GPU moves the render size at which the GPU takes over down, and a real headset adds its compositor's work.
+The benchmark's reference machine is a Ryzen 9 9950X3D (two dies with different L3 sizes) with an RTX 5090, under Proton, DXVK, and Monado's simulated headset at the Bigscreen Beyond 2e's 3584x3561 per eye. There, with the shipped settings, single-pass holds 72 Hz (13.9 ms) in every benchmark scene, and its median frame is 6.9 ms at the town (7.0 to 7.1 with the camera moving), 7.9 ms at the shore and in the meadow, 8.0 ms in the tunnel, and 8.25 ms at the capital, against the 8.33 ms of 120 Hz; multipass takes 8.0 to 11.4 ms in the same scenes. Every scene is GPU-bound, with under 0.4 ms of GPU idle a frame. A weaker GPU moves the render size at which the GPU takes over down, and a real headset adds its compositor's work.
 
 No thread saturates. Two limits account for every measurement:
 
@@ -39,7 +39,7 @@ Each lead from the per-pass GPU timings was tried under the harness and kept onl
 
 ### Left for a headset
 
-The harness runs under Monado's null compositor, so three things are not measured: the frame-time tail under a real compositor, the foveation's net value at the capital on a headset, and what the two waits (`xrWaitFrame`, and the game thread's wait for the previous frame's tail at `xrBeginFrame`, the `vr_lock` slot) are made of there. A headset session's log now answers the last: the health line's period counts and wait times ([above](#where-to-read-it)) beside the breakdown's `vr_wait_frame`, `vr_lock`, and drain slots say whether the compositor withholds refreshes or the draw task holds the tail. The SSAO at half its scale also wants a look through the lenses.
+The harness runs under Monado's null compositor, so three things are not measured: the frame-time tail under a real compositor, the foveation's net value at the capital on a headset, and what the two waits (`xrWaitFrame`, and the game thread's wait for the previous frame's tail at `xrBeginFrame`, the `vr_lock` slot) are made of there. A headset session's log now answers the last: the health line's period counts and wait times ([above](#where-to-read-it)) beside the breakdown's `vr_wait_frame`, `vr_lock`, and drain slots say whether the compositor withholds refreshes or the draw task holds the tail. The SSAO at half its scale also wants a look through the lenses, as does the foveation's far periphery, where the mask now keeps a regular grid of cells for the SSAO's normals ([foveation.md](../stereo/foveation.md#the-ambient-occlusions-normals)).
 
 ## Measuring
 
