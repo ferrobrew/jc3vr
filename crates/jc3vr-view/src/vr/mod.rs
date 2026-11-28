@@ -63,6 +63,7 @@ pub mod input;
 pub(crate) mod live_tracking;
 mod loader;
 mod mirror;
+mod pacing;
 mod participants;
 mod persist;
 pub mod pose_control;

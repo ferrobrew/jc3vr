@@ -37,7 +37,7 @@ use crate::{
         },
         live_tracking,
         live_tracking::LocatedTracking,
-        pose_control,
+        pacing, pose_control,
         recenter::mid_pose,
         stage,
         state::{VrState, lock_state},
@@ -402,7 +402,14 @@ impl VrState {
             #[cfg(feature = "profiler")]
             puffin::profile_scope!("xrWaitFrame");
             let _timing = frame_timing::scope(Slot::VrWaitFrame);
-            session.frame_wait.wait().context("vr: wait_frame failed")?
+            let started = Instant::now();
+            let frame_state = session.frame_wait.wait().context("vr: wait_frame failed")?;
+            pacing::note_wait(
+                started.elapsed(),
+                frame_state.predicted_display_time.as_nanos(),
+                frame_state.predicted_display_period.as_nanos(),
+            );
+            frame_state
         };
 
         let (near_clip, far_clip) =

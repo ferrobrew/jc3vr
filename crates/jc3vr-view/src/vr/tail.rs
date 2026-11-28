@@ -39,7 +39,7 @@ use windows::Win32::{Foundation::HANDLE, System::Threading::WaitForSingleObject}
 
 use crate::{
     stereo::dispatch,
-    vr::{FrameContext, config::VrConfig},
+    vr::{FrameContext, config::VrConfig, pacing, pacing::PacingWindow},
 };
 
 /// One deferred frame tail.
@@ -60,7 +60,9 @@ enum Message {
 static SENDER: OnceLock<mpsc::Sender<Message>> = OnceLock::new();
 
 /// Emit a VR frame-loop health line about once every [`VR_HEALTH_INTERVAL`]: the mean submitted
-/// frame time over the window and the fraction of frames the runtime asked to render. Logs are the
+/// frame time over the window, the fraction of frames the runtime asked to render, and how the
+/// runtime paced them (the display period, how many frames' predicted display time advanced by
+/// one, two, or more periods, and how long `xrWaitFrame` blocked; see [`pacing`]). Logs are the
 /// only diagnostics a headset playtest has, so this stays cheap and steady rather than per-frame.
 pub fn log_vr_frame_health(should_render: bool) {
     let mut health = VR_FRAME_HEALTH.lock();
@@ -76,11 +78,23 @@ pub fn log_vr_frame_health(should_render: bool) {
     }
     let frames = health.frames.max(1);
     let mean_frame_ms = elapsed.as_secs_f32() * 1000.0 / frames as f32;
+    let PacingWindow {
+        display_period_ms,
+        periods_advanced: [one_period, two_periods, more_periods],
+        wait_mean_ms,
+        wait_max_ms,
+    } = pacing::take();
     tracing::info!(
         target: "vr",
         frames,
         rendered = health.rendered,
         mean_frame_ms,
+        display_period_ms,
+        one_period,
+        two_periods,
+        more_periods,
+        wait_mean_ms,
+        wait_max_ms,
         "VR frame-loop health",
     );
     *health = VrFrameHealth {
