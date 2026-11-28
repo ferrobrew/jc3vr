@@ -213,6 +213,26 @@ impl ShadowManager {
             f(self as *mut Self as _, count)
         }
     }
+    pub const GetSpotlightTextureIndex_ADDRESS: usize = 0x1401773B0;
+    /// The atlas slice of the `index`-th shadow-casting spot light, for the current frame parity:
+    /// one entry of a table of [`SPOT_SHADOW_SLOTS`](crate::graphics_engine::shadow_manager::ShadowManager::SPOT_SHADOW_SLOTS) per parity. `index`
+    /// is not checked; `CLightManager::SetupLightingData` passes a running count of the spot lights
+    /// flagged as shadow casters and uses the result to index the lighting constants' per-slice
+    /// rows.
+    pub unsafe fn GetSpotlightTextureIndex(
+        &self,
+        ctx: *const crate::graphics_engine::graphics_engine::RenderContext,
+        index: i32,
+    ) -> u32 {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                ctx: *const crate::graphics_engine::graphics_engine::RenderContext,
+                index: i32,
+            ) -> u32 = ::std::mem::transmute(Self::GetSpotlightTextureIndex_ADDRESS);
+            f(self as *const Self as _, ctx, index)
+        }
+    }
     pub const PickUpdatePattern_ADDRESS: usize = 0x14018A3E0;
     /// Settles the update pattern for `cascade_count` cascades and `spot_count` spot shadows.
     /// `levels` arrives holding each cascade's default update level (`{0, 1, 2, 3, 3, 3}`, baked
@@ -240,6 +260,11 @@ impl ShadowManager {
             f(self as *const Self as _, cascade_count, spot_count, levels, delays)
         }
     }
+}
+impl ShadowManager {
+    /// How many spot-light shadow slices each frame parity's table holds; see
+    /// [`GetSpotlightTextureIndex`](crate::graphics_engine::shadow_manager::ShadowManager::GetSpotlightTextureIndex).
+    pub const SPOT_SHADOW_SLOTS: i32 = 8;
 }
 impl std::convert::AsRef<ShadowManager> for ShadowManager {
     fn as_ref(&self) -> &ShadowManager {

@@ -50,6 +50,7 @@ pub(super) fn hook_library() -> HookLibrary {
         .with_static_binder(&SETUP_RENDER_STATES_BINDER)
         .with_static_binder(&SET_GLOBAL_SHADER_CONSTANTS_BINDER)
         .with_static_binder(&SHADOW_MANAGER_UPDATE_RENDER_BINDER)
+        .with_static_binder(&SHADOW_MANAGER_GET_SPOTLIGHT_TEXTURE_INDEX_BINDER)
 }
 
 // RenderPass::Draw -- the per-pass draw entry.
@@ -431,6 +432,38 @@ fn shadow_manager_update_render(this: *mut c_void, dt: f32, dtf: f32) -> u64 {
         camera.m_TransformT1.data[10] = saved_row2[2];
         result
     }
+}
+
+// ShadowManager::GetSpotlightTextureIndex -- the atlas slice of the n-th shadow-casting spot light,
+// read unchecked from a table of `SPOT_SHADOW_SLOTS` per frame parity. The lighting setup counts
+// the flagged spot lights it is handed, and on arriving somewhere with many of them (the capital at
+// night) that count can pass the table's length for a frame: the read then returns whatever lies
+// past the table and the caller writes a lighting row through it, far outside its buffer. Answer
+// an index past the table with the last slot's slice, so such a frame shares one shadow parameter
+// between the surplus lights where it otherwise takes the process down.
+#[detour(
+    address = jc3gi::graphics_engine::shadow_manager::ShadowManager::GetSpotlightTextureIndex_ADDRESS
+)]
+fn shadow_manager_get_spotlight_texture_index(
+    this: *const ShadowManager,
+    ctx: *const RenderContext,
+    index: i32,
+) -> u32 {
+    let last = ShadowManager::SPOT_SHADOW_SLOTS - 1;
+    if index > last {
+        static REPORTED: std::sync::Once = std::sync::Once::new();
+        REPORTED.call_once(|| {
+            tracing::warn!(
+                index,
+                "shadows: more shadow-casting spot lights than the engine's table holds; sharing \
+                 the last slot (reported once)"
+            );
+        });
+    }
+    SHADOW_MANAGER_GET_SPOTLIGHT_TEXTURE_INDEX
+        .get()
+        .unwrap()
+        .call(this, ctx, index.min(last))
 }
 
 // RenderEngine::PreDraw -- the pre-pass dispatch (sky-lighting LUT, planar/env reflections, cloud
