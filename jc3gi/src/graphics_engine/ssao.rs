@@ -31,7 +31,12 @@ pub struct SSAOPass {
     /// The "no valid history" lever. When set, it skips the history resolve and weights the temporal
     /// shader fully toward the current AO; the render block clears it after the first apply.
     pub m_FirstPass: bool,
-    _field_9b4: [u8; 236],
+    _field_9b4: [u8; 224],
+    /// The scale of the pass's working size against the display size, 1 by default.
+    /// [`ResizeTextures`](crate::graphics_engine::ssao::SSAOPass::ResizeTextures) reads it, and nothing else does, so a change takes
+    /// effect at the next resize.
+    pub m_Resolution: f32,
+    _field_a98: [u8; 8],
 }
 fn _SSAOPass_size_check() {
     unsafe {
@@ -48,6 +53,28 @@ impl SSAOPass {
                 Self::Draw_ADDRESS,
             );
             f(self as *mut Self as _)
+        }
+    }
+    pub const ResizeTextures_ADDRESS: usize = 0x140175570;
+    /// Resizes the pass's targets for a display of `width` by `height` and re-creates their render
+    /// setups: the linearised depth and its mip chain at the display size times
+    /// [`m_Resolution`](crate::graphics_engine::ssao::SSAOPass::m_Resolution), and the occlusion, its blur, and the temporal history at
+    /// half of that on each axis. Called from `CRenderEngine::ResizeTextures`. Returns whether every
+    /// resize succeeded.
+    pub unsafe fn ResizeTextures(
+        &mut self,
+        device: *mut crate::graphics_engine::device::Device,
+        width: i32,
+        height: i32,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                device: *mut crate::graphics_engine::device::Device,
+                width: i32,
+                height: i32,
+            ) -> bool = ::std::mem::transmute(Self::ResizeTextures_ADDRESS);
+            f(self as *mut Self as _, device, width, height)
         }
     }
 }

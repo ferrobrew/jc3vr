@@ -1,7 +1,7 @@
 //! The render layer's tuning, read from the shipped `tuning/render.toml` ([`RENDER`]): the scope
 //! lens's source staleness, the temporal resolve's clipping and rejection, the camera-cut test FSR
-//! and the temporal resolve reset on, the cull camera's size-cull field of view, and the spawn and
-//! terrain detail budgets' scales.
+//! and the temporal resolve reset on, the cull camera's size-cull field of view, the spawn and
+//! terrain detail budgets' scales, and the ambient occlusion's working scale.
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
@@ -23,6 +23,7 @@ pub struct RenderTuning {
     pub(crate) camera_cut: CameraCutTuning,
     pub culling: CullingTuning,
     pub terrain: TerrainTuning,
+    pub(crate) ssao: SsaoTuning,
 }
 
 impl Tuning for RenderTuning {
@@ -58,7 +59,8 @@ impl Tuning for RenderTuning {
             self.terrain.detail_budget_scale as f32,
             1.0,
             16.0,
-        )
+        )?;
+        range("ssao.resolution", self.ssao.resolution, 0.25, 1.0)
     }
 }
 
@@ -118,6 +120,15 @@ pub struct TerrainTuning {
     /// The multiplier on the shipped detail-budget buffer sizes, enough for the headset's field of
     /// view.
     pub(crate) detail_budget_scale: u32,
+}
+
+/// The screen-space ambient occlusion in stereo (see the screen hooks' `ssao` module).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SsaoTuning {
+    /// The pass's working size as a fraction of the render size on each axis. The pass packs the
+    /// depth at that size and computes, blurs, and composites the occlusion from half of it.
+    pub(crate) resolution: f32,
 }
 
 #[cfg(test)]

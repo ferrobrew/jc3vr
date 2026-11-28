@@ -74,7 +74,15 @@ pub struct ShadowManager {
     /// gated against a rolling counter, to decide which cascades refresh. This is the mechanism that
     /// amortises cascade re-renders across frames.
     pub m_CascadeUpdateLevels: [i32; 6],
-    _field_2480: [u8; 3548],
+    _field_2480: [u8; 380],
+    /// A hash of the cascade count, the spot count, and the cascades' default update levels that the
+    /// current update pattern was computed for. `EnsureUpdatePatternUpToDate`, called from
+    /// [`SetActiveShadowPassCount`](crate::graphics_engine::shadow_manager::ShadowManager::SetActiveShadowPassCount), recomputes the hash each frame
+    /// and, when it differs, stores it, rebuilds the pattern through
+    /// [`PickUpdatePattern`](crate::graphics_engine::shadow_manager::ShadowManager::PickUpdatePattern), and marks every cascade and spot for a full
+    /// refresh. A computed hash is always odd.
+    pub m_CascadeUpdatePatternHash: i32,
+    _field_2600: [u8; 3164],
     /// The global sun-shadow transparency (0 = opaque shadows, 1 = no shadows), registered as the
     /// console variable `"Dev|Graphics|Shadows|Transparency"` and defaulting to 0.
     /// [`GetShadowFade`](crate::graphics_engine::shadow_manager::ShadowManager::GetShadowFade) returns it while the shadow system is enabled.
@@ -203,6 +211,33 @@ impl ShadowManager {
                 Self::SetActiveShadowPassCount_ADDRESS,
             );
             f(self as *mut Self as _, count)
+        }
+    }
+    pub const PickUpdatePattern_ADDRESS: usize = 0x14018A3E0;
+    /// Settles the update pattern for `cascade_count` cascades and `spot_count` spot shadows.
+    /// `levels` arrives holding each cascade's default update level (`{0, 1, 2, 3, 3, 3}`, baked
+    /// into the caller) and leaves clamped so that no cascade refreshes more often than the one
+    /// before it and none exceeds level 5. `delays` receives each cascade's phase within its
+    /// interval, chosen so the refreshes of the outer cascades do not land on one frame; the
+    /// function tries two staggerings and falls back to no delays. The caller copies both arrays
+    /// into the slice allocator ([`m_CascadeUpdateLevels`](crate::graphics_engine::shadow_manager::ShadowManager::m_CascadeUpdateLevels) and the
+    /// delays after it). Returns whether a staggering fit the atlas's slices.
+    pub unsafe fn PickUpdatePattern(
+        &self,
+        cascade_count: i32,
+        spot_count: i32,
+        levels: *mut i32,
+        delays: *mut i32,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                cascade_count: i32,
+                spot_count: i32,
+                levels: *mut i32,
+                delays: *mut i32,
+            ) -> bool = ::std::mem::transmute(Self::PickUpdatePattern_ADDRESS);
+            f(self as *const Self as _, cascade_count, spot_count, levels, delays)
         }
     }
 }

@@ -19,3 +19,6 @@ spawn_budget_scale = 2.0
 
 [terrain]
 detail_budget_scale = 4
+
+[ssao]
+resolution = 0.5
