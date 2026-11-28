@@ -32,6 +32,8 @@ The render size is always the display size. FSR's anti-aliasing and upscaling mo
 
 `fsr.antialiasing` picks the resolve at the engine's anti-aliasing stage: `Fsr` (the default), `Taa` ([taa.md](taa.md)), or `Engine` (the game's SMAA 1x in stereo, with no jitter). The debug UI's stereo section has the three as a row of choices, with the switches for the stereo correction, the hybrid decode, and the jitter beside them. A settings file that still holds the older `fsr.enabled` switch is migrated on load by the payload's `config::format`.
 
+Whether FSR is the right default at all, against a larger render size with a cheaper resolve or none, is measured in [anti-aliasing against resolution](#anti-aliasing-against-resolution): on this machine TAA at about 1.14 times the size on each side costs what FSR does at the headset's size and scores better in every scene.
+
 ## Motion vectors
 
 FSR reprojects the last frame's history through the current frame's motion vectors, so a wrong motion-vector path is the dominant source of ghosting and smearing, and head motion leans on it hardest.
@@ -95,8 +97,74 @@ The capture harness checks the integration offline ([fast-comparison.md](../test
 The standing results, at the headset's size:
 
 - With the jitter, FSR is the closest to that reference in nearly every scene, sharper at the edges than SMAA, and the only method that draws a power line as a continuous line and a dithered tree crown as foliage. The jitter is the whole difference at rest and costs nothing measurable.
-- FSR costs 1.9 to 2.1 ms of GPU time a frame. SMAA with 15% more pixels each side, or no anti-aliasing at 18% more, costs the same; those are steadier on a slow pan and keep stair-steps on held edges. Which reads worse at the panel's pixel size needs the headset.
+- FSR costs 1.9 to 2.1 ms of GPU time a frame at the headset's size, and more as the render size grows. What the same time buys spent on pixels instead is in [anti-aliasing against resolution](#anti-aliasing-against-resolution).
 - Its price is temporal: at a still camera, 2 to 5% of an eye's pixels change by a fraction of a code from frame to frame, against almost none with SMAA.
 - FSR's history takes about 64 frames to settle after a reset, so a still-camera comparison with FSR on needs about 120 warm-up frames.
 - A single motion snapshot lands on one of the eight jitter offsets, and FSR's score in motion swings by 1.5 dB with the offset's vertical sign, for reasons not established. Motion scores are averaged over all eight phases (`fast --motion-phase` with `--next-frame-repeat`).
 - Under multipass and the isolated eyes, the pixels the velocity pass draws (the grass above all) reach FSR with 3 to 13 pixels of false motion, a per-eye parallax the encoded previous view-projection does not account for, and the jitter turns it into flicker on that geometry. Single-pass decodes them exactly. The harness's held camera may be the cause; it needs the headset, or the multipass encoding understood.
+
+## Anti-aliasing against resolution
+
+A larger render size is anti-aliasing of its own: the compositor's resample onto the panel averages the extra pixels. If rendering more pixels with a cheaper resolve, or none, costs no more GPU time than FSR at the headset's size and looks better, it is strictly the better choice. `tools/rendering/suites/aa_resolution.toml` measures the trade: each scene renders FSR, TAA, SMAA, and no anti-aliasing at render scales of 1.0, 1.1, 1.2, 1.3, and 1.5 on each side (the widths rounded up to 64 pixels, as every render size is), in single-pass, in one schedule with a reference of the left eye alone at twice the size on each side with no anti-aliasing. The benchmark measured each method's cost at the same scales in the same scenes, with the no-aa variant for none ([performance.md](../performance/performance.md#anti-aliasing-and-render-size)).
+
+`fsr-quality` resamples every candidate to the eye's size as a compositor samples it, bilinearly with no mipmaps, and the reference by area. A lens warp never lands the eye's pixel centres on the panel's, so the scores here are taken with the panel's grid a quarter of a pixel off the eye's (`--display-offset 0.25`), which resamples a candidate at the eye's size too and blurs it by the average of a bilinear tap at a random offset; with the grids aligned, the candidate at 1.0 escapes the resample every larger one gets and outscores 1.1 for edge sharpness. The five still scenes are the capital, the town, the meadow (grass and tree crowns), the shore, and the dim airbase hangar, whose low contrast puts every score near 45 dB; the town and the meadow also pan slowly (a degree of yaw each way) and the town swings fast (30 degrees of yaw, 8 of pitch, and 6 metres along its heading every 64 frames), each with the repeat on the next frame and averaged over four of the jitter's offsets, so the flicker is the frame-to-frame instability in motion. The metrics are those of [what the harness measures](#what-the-harness-measures): PSNR against the reference, and the flicker, the mean change of the image's error from one frame to the next.
+
+At FSR's own GPU time at the headset's size, each method's scale and its scores, PSNR in decibels and the flicker in brackets:
+
+| Scene | FSR at 1.0 | TAA | SMAA | None |
+|---|---|---|---|---|
+| capital | 8.18 ms: 34.95 (0.41) | 1.13: 35.96 (0.19) | 1.13: 35.14 (0.06) | 1.19: 35.53 (0.06) |
+| town | 6.93 ms: 34.74 (0.29) | 1.15: 35.94 (0.12) | 1.17: 35.52 (0.01) | 1.23: 36.00 (0.01) |
+| meadow | 7.59 ms: 34.05 (0.47) | 1.14: 35.32 (0.23) | 1.16: 33.04 (0.01) | 1.22: 32.86 (0.01) |
+| shore | 7.72 ms: 35.47 (0.44) | 1.14: 36.32 (0.20) | 1.17: 35.11 (0.04) | 1.21: 35.17 (0.04) |
+| airbase | 7.91 ms: 45.54 (0.13) | 1.13: 46.27 (0.05) | 1.17: 46.37 (0.00) | 1.19: 46.34 (0.00) |
+| town, slow pan | 6.93 ms: 33.96 (2.23) | 1.15: 35.14 (1.93) | 1.17: 35.46 (1.63) | 1.23: 35.93 (1.49) |
+| meadow, slow pan | 7.59 ms: 32.91 (3.84) | 1.14: 34.21 (3.38) | 1.16: 33.08 (3.45) | 1.22: 32.89 (3.47) |
+| town, fast swing | 7.30 ms: 32.91 (3.84) | 1.19: 33.79 (3.52) | 1.23: 35.40 (2.70) | 1.28: 35.89 (2.48) |
+
+The scores at every scale:
+
+| Scene | Method | 1.0 | 1.1 | 1.2 | 1.3 | 1.5 |
+|---|---|---|---|---|---|---|
+| capital | FSR | 34.95 | 35.89 | 36.79 | 37.53 | 38.48 |
+| capital | TAA | 34.43 | 35.60 | 36.71 | 37.72 | 39.60 |
+| capital | SMAA | 33.99 | 34.88 | 35.69 | 36.38 | 37.35 |
+| capital | none | 34.09 | 34.86 | 35.57 | 36.15 | 36.95 |
+| town | FSR | 34.74 | 35.40 | 36.45 | 37.52 | 38.43 |
+| town | TAA | 34.54 | 35.39 | 36.56 | 37.81 | 39.51 |
+| town | SMAA | 34.09 | 34.79 | 35.77 | 36.72 | 37.73 |
+| town | none | 34.16 | 34.77 | 35.71 | 36.60 | 37.32 |
+| meadow | FSR | 34.05 | 34.76 | 35.37 | 35.83 | 36.13 |
+| meadow | TAA | 33.91 | 34.93 | 35.81 | 36.56 | 37.53 |
+| meadow | SMAA | 32.22 | 32.76 | 33.27 | 33.64 | 34.10 |
+| meadow | none | 32.20 | 32.44 | 32.82 | 33.04 | 33.26 |
+| shore | FSR | 35.47 | 36.29 | 37.06 | 37.61 | 38.31 |
+| shore | TAA | 34.71 | 35.94 | 36.92 | 37.96 | 39.34 |
+| shore | SMAA | 33.80 | 34.60 | 35.33 | 35.90 | 36.85 |
+| shore | none | 34.09 | 34.60 | 35.15 | 35.51 | 36.16 |
+| airbase | FSR | 45.54 | 46.28 | 46.96 | 47.47 | 47.96 |
+| airbase | TAA | 45.10 | 46.05 | 46.91 | 47.66 | 48.84 |
+| airbase | SMAA | 45.21 | 45.96 | 46.57 | 47.06 | 47.56 |
+| airbase | none | 45.09 | 45.78 | 46.42 | 46.87 | 47.40 |
+| town, slow pan | FSR | 33.96 (2.23) | 34.78 (2.07) | 35.84 (1.92) | 36.94 (1.79) | 38.49 (1.60) |
+| town, slow pan | TAA | 33.75 (2.17) | 34.62 (2.00) | 35.73 (1.85) | 36.89 (1.71) | 38.75 (1.48) |
+| town, slow pan | SMAA | 34.06 (1.84) | 34.75 (1.72) | 35.69 (1.60) | 36.63 (1.50) | 37.66 (1.38) |
+| town, slow pan | none | 34.13 (1.73) | 34.74 (1.63) | 35.64 (1.52) | 36.52 (1.43) | 37.26 (1.35) |
+| meadow, slow pan | FSR | 32.91 (3.84) | 33.87 (3.48) | 34.73 (3.15) | 35.42 (2.93) | 36.59 (2.53) |
+| meadow, slow pan | TAA | 32.77 (3.92) | 33.81 (3.53) | 34.71 (3.19) | 35.48 (2.95) | 36.84 (2.52) |
+| meadow, slow pan | SMAA | 32.27 (3.77) | 32.80 (3.56) | 33.30 (3.36) | 33.65 (3.23) | 34.09 (3.10) |
+| meadow, slow pan | none | 32.23 (3.73) | 32.48 (3.63) | 32.85 (3.48) | 33.05 (3.41) | 33.26 (3.35) |
+| town, fast swing | FSR | 32.91 (3.84) | 33.66 (3.46) | 34.71 (3.08) | 35.78 (2.74) | 36.96 (2.34) |
+| town, fast swing | TAA | 32.10 (4.33) | 32.88 (3.90) | 33.85 (3.49) | 34.85 (3.13) | 36.28 (2.60) |
+| town, fast swing | SMAA | 33.25 (3.52) | 34.03 (3.14) | 35.08 (2.79) | 36.14 (2.49) | 36.96 (2.20) |
+| town, fast swing | none | 33.38 (3.37) | 34.09 (3.04) | 35.08 (2.71) | 36.04 (2.44) | 36.56 (2.23) |
+
+What the numbers say:
+
+- FSR at the headset's size is never the best use of its own cost. TAA at 1.13 to 1.19 on each side scores 0.7 to 1.3 dB above it in every scene, still and moving, with half its frame-to-frame change at rest and less flicker in motion. At equal size TAA is level with FSR or below it (0.8 dB below on the fast swing, as [taa.md](taa.md#against-fsr) found), so the gain is the pixels FSR's passes cost: FSR takes 1.3 to 1.8 ms more than TAA at 1.0 (less at the capital, where the draw task limits the smaller sizes), and the gap grows with the size.
+- More pixels with no anti-aliasing beat FSR where the edges are hard: in the town and at the capital, still and in motion, none at 1.19 to 1.28 scores 0.6 to 3 dB above FSR at 1.0 with a third less flicker on the pans and the swing. On the town's motions it also beats TAA at equal cost. SMAA, at its slightly smaller equal-cost scale, scores 0.4 to 0.5 dB below none.
+- They do not beat it in foliage. In the meadow none at 1.22 is 1.2 dB below FSR at rest and level with it on the pan; from 1.0 to 1.5 none gains 1.1 dB and SMAA 1.9, where FSR gains 2.1 and TAA 3.6, because a grass blade thinner than a pixel stays one at 1.5 and only accumulating jittered frames resolves it. The shore sits between, none 0.3 dB below FSR at rest.
+- Against TAA's own cost at 1.0, which SMAA reaches at about 1.02 and none at about 1.06, none matches TAA at rest in the town and beats it on every town motion (0.8 dB on the pan, 1.8 on the swing), and loses to it in the meadow (1.6 dB at rest, 0.4 on the pan).
+- The still edges and the motion agree within each scene, and the scene's content decides: hard edges favour the pixels, sub-pixel foliage the temporal resolve. Where the still edges tie none and TAA (the town at rest), the motion separates them, for none. At rest every method without a temporal resolve has almost no frame-to-frame change, and the temporal ones change by a fraction of a code where their jitter lands; on the pans and the swing every method flickers by one to two orders of magnitude more, the temporal resolves most, and there the pixels lower every method's flicker: by a quarter to two fifths from 1.0 to 1.5 in the town, and in the meadow by a third for the temporal resolves but only a tenth to a fifth for SMAA and none. Block-averaging the change over 4 and 8 pixels, which removes what a soft image loses by being soft, ranks the methods the same way on the town's pan, so the temporal resolves' higher flicker there is instability, not blur.
+
+So the shipped default is dominated on this machine: TAA at about 1.14 on each side costs FSR's time and beats it in every scene measured, and none at about 1.2 beats both in hard-edged scenes in motion while losing in foliage. No setting changes here: the render scale is the player's (`vr.resolution_scale`), a weaker GPU moves every crossover, and the comparison that decides between TAA with more pixels and none with more still is a headset's. What the harness cannot show: the compositor's own filter and lens warp (SteamVR or Monado may filter differently from a bilinear tap, and the warp maps the render onto fewer panel pixels away from the lens centre, which favours every larger size there); whether the stair-steps and crawl that none keeps on held edges read worse through the lenses than TAA's softness; and the real head's motion, which never holds still the way the harness's camera does.

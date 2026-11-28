@@ -38,4 +38,4 @@ The summary (`benchmark/stats.py`) takes each metric's median, 99th percentile, 
 
 Every run writes `runs/<scene>/<label>.json` and the aggregate `summary.json` and `summary.md`, versioned formats whose fields keep their meaning within a version (`benchmark/run.py`, `report.py`); `benchmark charts` draws them as SVGs.
 
-The harness runs under Proton and DXVK with Monado's simulated headset and null compositor: no real compositor, reprojection, or lens pass, and pacing that is not a headset's. The benchmark is for comparing modes on one machine, scene, and camera; the absolute numbers are that machine's, and the resolution sweep resizes the scene's targets but not the swapchain.
+The harness runs under Proton and DXVK with Monado's simulated headset and null compositor: no real compositor, reprojection, or lens pass, and pacing that is not a headset's. The benchmark is for comparing modes on one machine, scene, and camera; the absolute numbers are that machine's, and the resolution sweep resizes the scene's targets but not the swapchain, which changes only the blit's cost ([performance.md](../performance/performance.md#anti-aliasing-and-render-size)).

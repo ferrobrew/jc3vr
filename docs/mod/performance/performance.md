@@ -42,6 +42,41 @@ Each lead from the per-pass GPU timings was tried under the harness and kept onl
 - The terrain's detail pass under the foveation: kept, 0.45 ms in the tunnel. `RP_TERRAINPATCH_DETAIL_MID` is the largest G-buffer pass where rock surrounds the camera (1.1 ms in the tunnel), and it writes depth no prepass has, so the foveation could not skip its dropped pixels. It is now drawn twice, the kept pixels shaded and the dropped ones given their depth by a draw with no pixel shader ([foveation.md](../stereo/foveation.md#the-terrains-detail-passes)), which took the pass from 1.10 to 0.65 ms in the tunnel and the frame's GPU time there from 8.37 to 7.86 ms. The depth is identical, and the image is too once the foveation's mask keeps the pixels the SSAO reads its normals from ([foveation.md](../stereo/foveation.md#the-ambient-occlusions-normals)); that grid keeps a quarter of the far periphery where the dither alone kept a fifth. The cheaper form of a prepass, drawing the model passes before the terrain passes so their depth rejects hidden terrain, was rejected: it took the pass to 0.65 ms in the tunnel too, but the static models rose from 0.07 to 0.20 ms at the town, where the terrain had been hiding them, and the G-buffer does not survive the reorder, 5 million pixels per eye changing at the town as the ground lost its road layer's material.
 - A slower update cadence for shadow cascade 2: rejected. The cascades' update levels amortise only the static shadow passes; the dynamic pass of each cascade (`RP_SHADOW_2`, 0.14 to 0.24 ms at the capital) draws every frame whatever the level. Raising cascade 2's level by one, through [`ShadowManager::PickUpdatePattern`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::shadow_manager::ShadowManager##func-PickUpdatePattern), halved `RP_STATIC_SHADOW_2` from 0.09 to 0.04 ms, and raising every level by one took the static passes from 0.18 to 0.09 ms: too little to carry a second update pattern in the engine's slice allocator.
 
+### Anti-aliasing and render size
+
+The benchmark's resolution sweep (`--scales 1 1.1 1.2 1.3 1.5`) with FSR, TAA, SMAA (`fsr-off`), and no anti-aliasing (`no-aa`) puts a cost on every pairing of resolve and render size; what each buys in image quality, and the comparisons at equal cost, are in [fsr.md](../rendering/fsr.md#anti-aliasing-against-resolution). Single-pass, median GPU time a frame in milliseconds, two repeats of six seconds each (session 443 to 445):
+
+| Scene | Resolve | 1.0 | 1.1 | 1.2 | 1.3 | 1.5 |
+|---|---|---|---|---|---|---|
+| capital | FSR | 8.18 | 9.67 | 11.18 | 12.70 | 15.94 |
+| capital | TAA | 7.61 | 7.75 | 9.06 | 10.20 | 12.92 |
+| capital | SMAA | 8.00 | 7.70 | 8.55 | 9.73 | 12.18 |
+| capital | none | 7.82 | 7.48 | 8.20 | 9.31 | 11.68 |
+| town | FSR | 6.93 | 8.26 | 9.21 | 10.48 | 13.43 |
+| town | TAA | 5.61 | 6.43 | 7.49 | 8.36 | 10.45 |
+| town | SMAA | 5.44 | 6.25 | 7.15 | 8.05 | 9.85 |
+| town | none | 5.13 | 5.89 | 6.65 | 7.49 | 9.34 |
+| town-fast | FSR | 7.30 | 8.50 | 9.48 | 10.86 | 13.78 |
+| town-fast | TAA | 5.50 | 6.40 | 7.36 | 8.33 | 10.35 |
+| town-fast | SMAA | 5.33 | 6.21 | 6.99 | 8.03 | 9.83 |
+| town-fast | none | 5.02 | 5.73 | 6.58 | 7.44 | 9.25 |
+| meadow | FSR | 7.59 | 8.86 | 10.26 | 11.73 | 15.05 |
+| meadow | TAA | 6.15 | 7.14 | 8.18 | 9.26 | 11.76 |
+| meadow | SMAA | 6.11 | 7.04 | 8.04 | 9.02 | 11.61 |
+| meadow | none | 5.65 | 6.49 | 7.42 | 8.34 | 10.64 |
+| shore | FSR | 7.72 | 9.07 | 10.53 | 12.11 | 15.61 |
+| shore | TAA | 6.26 | 7.26 | 8.41 | 9.57 | 12.24 |
+| shore | SMAA | 6.04 | 6.98 | 8.05 | 9.14 | 11.67 |
+| shore | none | 5.75 | 6.66 | 7.66 | 8.67 | 11.05 |
+| airbase | FSR | 7.91 | 9.32 | 10.75 | 12.24 | 15.67 |
+| airbase | TAA | 6.49 | 7.62 | 8.75 | 9.92 | 12.51 |
+| airbase | SMAA | 6.14 | 7.18 | 8.27 | 9.36 | 11.68 |
+| airbase | none | 6.02 | 6.94 | 8.05 | 9.06 | 11.32 |
+
+Every scene is GPU-bound at every size but the capital's smallest: there the draw task (5.8 ms) feeds the GPU too slowly for the sizes up to 1.1 without FSR, the GPU span includes the wait, and the extra pixels cost nothing measurable. Elsewhere each resolve's time grows linearly with the pixels, about 0.26 to 0.34 ms per megapixel per eye with none, 0.27 to 0.36 with SMAA, 0.29 to 0.38 with TAA, and 0.42 to 0.50 with FSR, whose own passes go from 1.9 ms at 1.0 to 4.3 at 1.5 in the town. The largest scale that stays within 120 Hz's 8.33 ms of GPU time is 1.01 to 1.11 with FSR, 1.14 to 1.30 with TAA, 1.16 to 1.33 with SMAA, and 1.21 to 1.40 with none, the town at the top of each range and the capital at the bottom. The frame interval's median sits 0.2 ms above the GPU time (0.9 at most), and its 99th percentile rises from 9 to 16 ms at 1.0 to 14 to 23 ms at 1.5.
+
+The sweep resizes the engine's targets but not the OpenXR swapchain, which keeps the size the session created it at, so the mod's blit into the swapchain downsamples, bilinearly, where a session started at that scale blits one to one into a larger swapchain and leaves the resample to the compositor. The image quality is unaffected, since the harness scores the eye before the blit with one compositor-like resample, and the cost differs only by the blit's writes. A session started at 1.3 measured the town's blit at 0.14 to 0.18 ms against the sweep's 0.11 to 0.13, and every resolve's GPU time within 0.06 ms of the sweep's at 1.3, so the sweep's numbers stand for a session started at that size, a few hundredths of a millisecond low.
+
 ### Left for a headset
 
 The harness runs under Monado's null compositor, so three things are not measured: the frame-time tail under a real compositor, the foveation's net value at the capital on a headset, and what the two waits (`xrWaitFrame`, and the game thread's wait for the previous frame's tail at `xrBeginFrame`, the `vr_lock` slot) are made of there. A headset session's log now answers the last: the health line's period counts and wait times ([above](#where-to-read-it)) beside the breakdown's `vr_wait_frame`, `vr_lock`, and drain slots say whether the compositor withholds refreshes or the draw task holds the tail. The SSAO at half its scale also wants a look through the lenses, as does the foveation's far periphery, where the mask now keeps a regular grid of cells for the SSAO's normals ([foveation.md](../stereo/foveation.md#the-ambient-occlusions-normals)).
