@@ -15,6 +15,7 @@ The engine uses stencil itself on the main surface, staged per pass by [`RenderP
 - `crates/jc3vr-view/shaders/foveation_mask_ps.hlsl` writes the mask with interleaved-gradient noise decided per drop cell, and `foveation_fill_ps.hlsl` reconstructs. They share a constant buffer and must keep their noise and drop decision identical, so the fill reproduces the mask's choice.
 - `crates/jc3vr-view/src/vr/foveation.rs` holds the two passes (on the immediate context under `Context::m_Mutex`), the index rewrite (`apply_force_test`, `packed_stencil_test`), and the pass set (`FoveatedPasses`). The foveal centre is each eye's projection's principal point (`foveal_center_uv`), so off-axis eyes fovea about their optical centre.
 - `crates/jc3vr-render/src/hooks/graphics_engine/render_pass.rs` holds the `SetupRenderStates` detour and the bracketing in `run_scene_range`: the mask before the first foveated pass (once, even when the scene range is split across calls), the forced test through each run of foveated passes, and the fill-in before `FoveatedPasses::fill_before` or at the start of the post effects.
+- `crates/jc3vr-render/src/hooks/graphics_engine/depth_fill.rs` holds the second, depth-only draw of the passes that write depth ([below](#the-terrains-detail-passes)).
 - The fill-in binds every pipeline stage it depends on, including an explicit opaque blend, since a stage left unbound inherits the last scene block's (an inherited additive blend doubles the frame's brightness); the state backup restores the engine's afterwards.
 
 ## Which passes skip the dropped pixels
@@ -25,9 +26,25 @@ A pass belongs in `FoveatedPasses` only if dropping its pixels leaves every kept
 - `single_pass.foveation_gbuffer`: the terrain's apply passes, the road junctions and layers, and the decals.
 - `single_pass.foveation_lighting`: the deferred lights, the light billboards, the sky passes, and the fog gradient, each of which writes the lit colour from its own pixel's inputs. The fill-in then runs right after the fog gradient, under a stencil test passing only dropped pixels, so every later pass (the scene-colour copy, water, clouds, fog volumes, particles, and transparents) sees a reconstructed neighbourhood and shades dropped pixels normally. The occlusion queries between them stay out, since a dropped pixel would stop counting.
 
-Left out: the depth prepasses; the terrain's detail and base-mesh passes, which write depth the prepasses do not (masked, they changed hundreds of thousands of kept pixels); draws that write stencil without testing it; and the passes that read neighbours (SSAO, reflections, global illumination, subsurface skin, and depth downsample).
+- `single_pass.foveation_terrain_detail`: the terrain's detail passes, with a second draw for their depth ([below](#the-terrains-detail-passes)).
 
-All three switches are on and sit in the single-pass switch table so the harness can compare them within one schedule, though they gate multipass too.
+Left out: the depth prepasses; the terrain's base-mesh passes, which write depth the prepasses do not; draws that write stencil without testing it; and the passes that read neighbours (SSAO, reflections, global illumination, subsurface skin, and depth downsample).
+
+All four switches are on and sit in the single-pass switch table so the harness can compare them within one schedule, though they gate multipass too.
+
+### The terrain's detail passes
+
+`RP_TERRAINPATCH_DETAIL_MID` and `RP_TERRAINPATCH_DETAIL_LOW` write depth no prepass has written, and they are the most expensive G-buffer passes where rock fills the view (1.1 ms of GPU time in the tunnel at the headset's size). Their pixel shaders neither discard nor write depth, so each pass is drawn twice (`run_scene_range`): once under the forced test, shading the kept pixels, and once under the opposite test (`FORCE_STENCIL_COMPLEMENT`, passing only the tagged pixels) with no pixel shader bound, which writes depth and nothing else and runs no pixel work. Every pixel is covered by exactly one of the two draws, so the depth test runs as the engine staged it and the depth buffer comes out the same to the bit. The mask is written before the first of these passes, which is the first foveated pass.
+
+The engine binds a block's pixel shader before the state flush, so the `SetupRenderStates` detour unbinds it after the flush while the second draw runs, and the shader the engine believes bound is put back when the run ends (`depth_fill.rs`).
+
+### The ambient occlusion's normals
+
+A dropped pixel keeps whatever the normal target held, and the SSAO reads normals. It computes the occlusion at a fraction of the render size ([performance.md](../performance/performance.md#the-measured-leads)), reading one normal per occlusion texel with the nearest sampler, and its blur carries each texel's result to the pixels around it. A texel whose normal was a dropped pixel's stale one therefore changed the kept pixels near it: with the detail passes foveated and nothing else done, the tunnel's rock came out visibly darker in the periphery, 760,000 kept pixels per eye moving by more than three codes.
+
+So the mask never drops the cell holding a pixel the occlusion reads (`holds_occlusion_normal` in both shaders, from the occlusion target's size in `FoveationParams::occlusion_size`). At the shipped SSAO scale an occlusion texel is four pixels on a side and reads the pixel three quarters of the way across it and half way down, so one 2 by 2 cell in every four is always kept, and the others are dropped more often to keep the ramp's fraction; at the full drop the kept set is exactly that grid, a quarter of the cells where the tuning's `max_drop` alone would keep a fifth. Every normal the occlusion reads is then one a pass shaded, the occlusion buffer is the same at every kept pixel whatever the foveated passes skip, and this holds for the models and the other foveated passes as much as for the terrain. The grid applies only while an occlusion texel is larger than a drop cell: at `ssao.resolution = 1.0` a texel is one cell, and the occlusion of a dropped cell reaches its kept neighbours through the blur, as it did before the scale was lowered. It also assumes the SSAO's shipped sampling (`single_pass.ssao_per_eye` and `ssao_exact_sampling`), which fixes where in a texel the normal is read.
+
+With the grid, switching the detail passes' foveation within one held schedule in the tunnel (`tools/rendering/experiments/foveation_tunnel.toml`) leaves the depth identical and the occlusion identical outside the dropped pixels, and moves about 6,500 final pixels per eye by more than three codes, 2,500 of them kept ones, in patches on the tunnel's ceiling. Those follow the screen-space reflections, which read the G-buffer at more than their own pixel; the same leak exists for every foveated G-buffer pass.
 
 ### Dropping whole quads
 
@@ -41,4 +58,6 @@ The collapse renders both eyes into one double-wide target, so the mask and fill
 
 - The forced test relies on `SetupRenderStates` rebinding because the rewritten index differs from the last one flushed; whether the mask-write's own state can leak into the first foveated draw, and whether the first draw after the range restores the normal state, is not confirmed.
 - `packed_stencil_test` sets one set of stencil operations; if the back face stays at `ALWAYS`, back-facing peripheral geometry still shades.
+- The occlusion target's size is computed from the SSAO's scale as the engine's resize is understood to compute it (the display size times the scale, truncated, then halved); the occlusion target's own size is not read back. A different rounding moves the kept grid by a pixel on a target whose height is not a multiple of the texel.
+- The regular kept grid in the far periphery, in place of the dither alone, has not been judged through the lenses.
 - The ring radii, the drop, the fill neighbourhood, and the sharper periphery the late fill-in gives the water, clouds, and transparents have not been judged through the lenses.

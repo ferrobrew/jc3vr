@@ -49,6 +49,11 @@ headset = "beyond"
 name = "tunnel"
 config = "coverage_tunnel_midday.toml"
 
+# The tunnel with the foveation on, for the passes it skips dropped pixels in.
+[[scene]]
+name = "tunnel-foveation"
+config = "foveation_tunnel.toml"
+
 [[scene]]
 name = "meadow"
 config = "coverage_forest_midday.toml"

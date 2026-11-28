@@ -9,7 +9,7 @@ use std::{
 
 use detours_macro::detour;
 use jc3gi::graphics_engine::{
-    graphics_engine::{HContext_t, RenderContext},
+    graphics_engine::{GraphicsEngine, HContext_t, RenderContext},
     render_engine::{RenderEngine, RenderPassId},
     render_pass::{RenderPass, RenderPassState},
     shadow_manager::ShadowManager,
@@ -23,8 +23,8 @@ use jc3vr_view::{
     vr::{
         FOVEATION_CONFIG,
         foveation::{
-            EyeLayout, FORCE_STENCIL_TEST, FoveatedPasses, FoveationParams, MASK_BIT,
-            packed_stencil_test,
+            EyeLayout, FORCE_STENCIL_COMPLEMENT, FORCE_STENCIL_TEST, FoveatedPasses,
+            FoveationParams, MASK_BIT, packed_stencil_test,
         },
     },
 };
@@ -34,7 +34,10 @@ use re_utilities::hook_library::HookLibrary;
 use crate::profiler::gpu::seam;
 use crate::{
     debug::trace::{TraceEvent, TraceState, tracing_active},
-    hooks::graphics_engine::screen::reconstruction,
+    hooks::graphics_engine::{
+        depth_fill,
+        screen::{reconstruction, ssao},
+    },
     probes,
     probes::{PassScope, PipelinePoint},
     stereo::single_pass::{ao_volumes, config_flags, is_sun_pass, reissue_sun_pass},
@@ -193,8 +196,13 @@ fn run_scene_range(first: i32, last: i32, draw: &dyn Fn(i32, i32)) {
             );
         }
         let foveated = plan.passes.contains(start);
+        let fills_depth = plan.passes.fills_depth(start);
         let end = (start + 1..last)
-            .find(|&pass| plan.passes.contains(pass) != foveated || fill_before == Some(pass))
+            .find(|&pass| {
+                plan.passes.contains(pass) != foveated
+                    || plan.passes.fills_depth(pass) != fills_depth
+                    || fill_before == Some(pass)
+            })
             .unwrap_or(last);
         if foveated {
             if start == plan.passes.first() {
@@ -206,6 +214,15 @@ fn run_scene_range(first: i32, last: i32, draw: &dyn Fn(i32, i32)) {
             }
             FORCE_STENCIL_TEST.store(true, Ordering::Relaxed);
             draw(start, end);
+            if fills_depth {
+                // The dropped pixels still take the passes' depth: the same draws again under the
+                // opposite test, with no pixel shader.
+                FORCE_STENCIL_COMPLEMENT.store(true, Ordering::Relaxed);
+                let scope = depth_fill::enter();
+                draw(start, end);
+                drop(scope);
+                FORCE_STENCIL_COMPLEMENT.store(false, Ordering::Relaxed);
+            }
             FORCE_STENCIL_TEST.store(false, Ordering::Relaxed);
         } else {
             draw(start, end);
@@ -229,6 +246,7 @@ fn foveation_plan(first: i32, last: i32) -> Option<FoveationPlan> {
     let cfg = FOVEATION_CONFIG.lock().clone();
     let flags = config_flags();
     let passes = FoveatedPasses {
+        terrain_detail: flags.has(SinglePassSwitch::FoveationTerrainDetail),
         gbuffer: flags.has(SinglePassSwitch::FoveationGbuffer),
         lighting: flags.has(SinglePassSwitch::FoveationLighting),
     };
@@ -280,7 +298,24 @@ fn foveation_params(
         mask_bit: MASK_BIT,
         debug_show_mask: cfg.debug_show_mask,
         cell_px: if quads { 2 } else { 1 },
+        occlusion_size: occlusion_size(layout),
     }
+}
+
+/// The size of the SSAO's occlusion target over one eye of the main buffer, or `None` before the
+/// pass has sized its targets in stereo.
+fn occlusion_size(layout: EyeLayout) -> Option<[u32; 2]> {
+    // SAFETY: the graphics engine and its depth buffer are live on the draw thread inside a
+    // dispatch.
+    let (width, height) = unsafe {
+        let depth = GraphicsEngine::get()?.m_MainDepthTexture.as_ref()?;
+        (u32::from(depth.m_Width), u32::from(depth.m_Height))
+    };
+    let [width, height] = ssao::occlusion_size(width, height)?;
+    Some(match layout {
+        EyeLayout::Single { .. } => [width, height],
+        EyeLayout::SideBySide { .. } => [width / 2, height],
+    })
 }
 
 /// The per-eye foveal centre as a UV, from the eye's projection principal point (`m02`/`m12` shear terms
@@ -348,6 +383,7 @@ fn setup_render_states(context: *mut HContext_t, a2: *mut c_void) {
     unsafe { jc3vr_view::vr::foveation::apply_force_test(context) };
     reconstruction::before_render_states();
     SETUP_RENDER_STATES.get().unwrap().call(context, a2);
+    depth_fill::before_draw();
     reconstruction::after_render_states();
 }
 

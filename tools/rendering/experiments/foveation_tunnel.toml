@@ -1,0 +1,48 @@
+# Standing regression: the road tunnel at midday with the foveation on (and the capture profile's
+# other pins left alone), where the terrain's detail passes cover most of the view. The repeat
+# variant is the same-schedule noise floor; the -off variant is the detail passes shading every
+# pixel, which must leave the same image.
+name = "foveation-tunnel"
+warmup_frames = 30
+samples = 3
+interval_seconds = 2.0
+
+[visual_overrides]
+foveation = "enabled"
+
+[diagnostics]
+shader_identity = true
+
+[scene.environment]
+hour = 13.0
+weather = "sunny"
+
+[scene.stage]
+settle_seconds = 20.0
+
+[scene.stage.location]
+position = [10620.9, 1204.4, 5412.4]
+yaw_deg = 148.0
+
+[motion]
+period_frames = 120
+phase = 15
+
+[[configurations]]
+mode = "left_only"
+
+[[configurations]]
+mode = "right_only"
+
+[[configurations]]
+mode = "multipass"
+
+[[configurations]]
+mode = "single_pass"
+
+[[single_pass_variants]]
+name = "repeat"
+
+[[single_pass_variants]]
+name = "detail-off"
+switches = { foveation_terrain_detail = false }

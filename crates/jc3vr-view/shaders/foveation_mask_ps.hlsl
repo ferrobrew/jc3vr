@@ -19,17 +19,39 @@ cbuffer FoveationParams : register(b0)
     float4 g_CenterPx;   // foveal centre per eye, in eye-local pixels: xy eye 0 (or the only eye), zw eye 1
     float  g_InnerPx;    // radius (px): inside = full resolution, no mask bit
     float  g_OuterPx;    // radius (px): the drop ramp reaches its maximum here
-    float  g_MaxDrop;    // maximum fraction of peripheral pixels dropped (0..1)
+    float  g_MaxDrop;    // the chance a droppable cell is dropped at the full drop; above 1 with a kept grid
     float  g_DebugMode;  // unused here; shared layout with the fill-in pass
     float  g_SplitPx;    // first column of eye 1's half; beyond the target when it holds one eye
     float  g_CellPx;     // the side of a drop cell in pixels: 1 or 2
     float2 _pad;
+    float2 g_OcclusionPx;    // the side of an ambient-occlusion texel in pixels; negative: no kept grid
+    float2 g_OcclusionPerPx; // its reciprocal; zero with no kept grid
 };
 
 // Interleaved gradient noise (Jimenez 2014): a stable, screen-space dither in [0, 1).
 float ign(float2 p)
 {
     return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));
+}
+
+// Whether `cell` holds the pixel the ambient occlusion reads a texel's normal at. The occlusion is
+// computed at a fraction of the target's size and reads one normal per texel, with the nearest
+// sampler, three quarters of the way across the texel and half way down it; its blur then carries
+// each texel's result to the pixels around it. Such a cell is never dropped, so the normal the
+// occlusion reads is always one a pass shaded. With no kept grid the texel's side is negative and no
+// cell matches.
+bool holds_occlusion_normal(float2 cell)
+{
+    float2 texel = floor((cell + 0.5) * g_CellPx * g_OcclusionPerPx);
+    float2 read = floor((texel + float2(0.75, 0.5)) * g_OcclusionPx);
+    return all(floor(read / g_CellPx) == cell);
+}
+
+// Whether a cell at `ramp` of the way to the full drop is dropped. g_MaxDrop is scaled up for the
+// cells a kept grid takes out, so the dropped fraction stays the ramp's as far as the grid allows.
+bool drops(float2 cell, float ramp)
+{
+    return !holds_occlusion_normal(cell) && ign(cell + 0.5) < saturate(ramp * g_MaxDrop);
 }
 
 // Whether the cell holding the eye-local pixel centre `px` is dropped. Must match foveation_fill_ps.hlsl
@@ -41,7 +63,7 @@ bool is_dropped(float2 px, float2 centre)
     if (d <= g_InnerPx)
         return false;
     float ramp = saturate((d - g_InnerPx) / max(g_OuterPx - g_InnerPx, 1.0));
-    return ign(cell + 0.5) < ramp * g_MaxDrop;
+    return drops(cell, ramp);
 }
 
 void main(float4 pos : SV_Position)

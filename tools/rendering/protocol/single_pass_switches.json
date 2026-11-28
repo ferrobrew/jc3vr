@@ -22,6 +22,7 @@
     {"name": "foveation_per_eye", "default": true, "rebuilds_shaders": false},
     {"name": "foveation_gbuffer", "default": true, "rebuilds_shaders": false},
     {"name": "foveation_lighting", "default": true, "rebuilds_shaders": false},
+    {"name": "foveation_terrain_detail", "default": true, "rebuilds_shaders": false},
     {"name": "foveation_quads", "default": true, "rebuilds_shaders": false},
     {"name": "fsr_per_eye", "default": true, "rebuilds_shaders": false},
     {"name": "ssao_per_eye", "default": true, "rebuilds_shaders": true},

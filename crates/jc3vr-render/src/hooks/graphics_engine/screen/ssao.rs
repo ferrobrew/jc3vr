@@ -47,6 +47,19 @@ pub fn ssao_pass() -> *mut SSAOPass {
     SSAO_PASS.load(Ordering::Relaxed)
 }
 
+/// The size of the occlusion target for a display of `width` by `height`, at the scale the pass's
+/// targets were last sized for: the display size times the scale, truncated, and halved on each
+/// axis. `None` before the pass has drawn.
+pub(crate) fn occlusion_size(width: u32, height: u32) -> Option<[u32; 2]> {
+    let sized_for = SIZED_FOR.load(Ordering::Relaxed);
+    if sized_for == NO_RESOLUTION {
+        return None;
+    }
+    let scale = f32::from_bits(sized_for);
+    let side = |full: u32| ((full as f32 * scale) as u32) / 2;
+    Some([side(width), side(height)])
+}
+
 /// Clear the pass's temporal filter while `skip` holds, keeping the game's value to put back once it
 /// no longer does. The flag is read by the render block when it runs later in the dispatch, so it
 /// stays cleared between the calls rather than only around this one.

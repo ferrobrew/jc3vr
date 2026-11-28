@@ -97,8 +97,8 @@ taa = true
 name = "foveation-off"
 foveation = false
 
-# The foveation's switches (docs/mod/stereo/foveation.md): as it was before them, with each left
-# out in turn.
+# The foveation's switches (docs/mod/stereo/foveation.md): as it was before the first three, with
+# each left out in turn.
 [[variant]]
 name = "foveation-before"
 switches = { foveation_gbuffer = false, foveation_lighting = false, foveation_quads = false }
@@ -114,6 +114,10 @@ switches = { foveation_lighting = false }
 [[variant]]
 name = "foveation-quads-off"
 switches = { foveation_quads = false }
+
+[[variant]]
+name = "foveation-detail-off"
+switches = { foveation_terrain_detail = false }
 
 [[variant]]
 name = "fsr-jitter-off"

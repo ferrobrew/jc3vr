@@ -12,6 +12,8 @@ use re_utilities::hook_library::HookLibrary;
 pub mod config;
 // The replay of `GeneralMkIII`'s declaration creation that builds the hardware-instanced layout twins.
 mod declaration_replay;
+// The depth-fill draw of a foveated pass that writes depth the prepasses do not.
+mod depth_fill;
 // The `CGraphicsEngine` detours, mirroring `jc3gi::graphics_engine::graphics_engine`; public for the
 // payload's flip block and hook-thread log.
 pub mod engine;

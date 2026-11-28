@@ -20,7 +20,10 @@
 //!    ([`FoveatedPasses::fill_before`]).
 //!
 //! [`FoveatedPasses`] names the passes the test is forced through: always the models, the vegetation,
-//! and the creatures, and by default the G-buffer and lighting passes that write only their own pixels.
+//! and the creatures, and by default the G-buffer and lighting passes that write only their own pixels
+//! and the terrain's detail passes, whose depth a second draw gives the dropped pixels
+//! ([`FoveatedPasses::fills_depth`]). The mask never drops a cell the ambient occlusion reads a
+//! normal from ([`FoveationParams::occlusion_size`]).
 //!
 //! The packed-index bit layout is documented on `jc3gi`'s `HContext_t::m_DepthStencilStateIndex`. The two
 //! D3D passes borrow the engine's immediate context under `Context::m_Mutex`, the same discipline as
@@ -65,6 +68,10 @@ use windows::{
 /// the peripheral stencil test only into those draws.
 pub static FORCE_STENCIL_TEST: AtomicBool = AtomicBool::new(false);
 
+/// Raised with [`FORCE_STENCIL_TEST`] to force the opposite test: only the pixels the mask tagged
+/// pass. For the depth-only draw of a pass whose depth the dropped pixels must still take.
+pub static FORCE_STENCIL_COMPLEMENT: AtomicBool = AtomicBool::new(false);
+
 /// The precomputed stencil-test bits to OR into a draw's packed depth-stencil index while
 /// [`FORCE_STENCIL_TEST`] is set, or `0` when foveation is inactive. Published once per frame by the hook
 /// so the hot per-draw path is two atomic loads, not a config-mutex acquire.
@@ -101,6 +108,11 @@ pub struct FoveationParams {
     pub debug_show_mask: bool,
     /// The side of a drop cell in pixels: 1 drops single pixels, 2 drops whole 2 by 2 pixel quads.
     pub cell_px: u32,
+    /// The size of the ambient occlusion's target over one eye, or `None` when it is not known. The
+    /// occlusion reads one normal per texel, so when a texel spans more than one drop cell the
+    /// cell holding that normal is never dropped, and the occlusion is computed from shaded normals
+    /// alone.
+    pub occlusion_size: Option<[u32; 2]>,
 }
 
 /// Where the eyes lie on the target a foveation pass runs over, each with its foveal centre as a UV in
@@ -117,14 +129,30 @@ pub enum EyeLayout {
 /// The pass constants for `params` on a `width` x `height` target, matching the shaders'
 /// `FoveationParams`: both eyes' centres in eye-local pixels, the inner and outer radii in pixels
 /// (fractions of an eye's half-diagonal), the maximum drop, the debug flag, the first column of eye 1's
-/// half (past the target when it holds one eye), and the drop cell's side, padded to a whole number of
-/// registers.
-pub(crate) fn pass_constants(params: &FoveationParams, width: u32, height: u32) -> [f32; 12] {
+/// half (past the target when it holds one eye), the drop cell's side, padding, and the side of an
+/// ambient-occlusion texel in pixels with its reciprocal. With a kept grid
+/// ([`FoveationParams::occlusion_size`]) the maximum drop is scaled up by the cells the grid takes
+/// out; without one the texel's side is negative and its reciprocal zero.
+pub(crate) fn pass_constants(params: &FoveationParams, width: u32, height: u32) -> [f32; 16] {
     let (eye_width, centers, split) = match params.layout {
         EyeLayout::Single { center_uv } => (width, [center_uv; 2], width as f32 + 1.0),
         EyeLayout::SideBySide { center_uv } => (width / 2, center_uv, (width / 2) as f32),
     };
     let (eye_width, height) = (eye_width as f32, height as f32);
+    // An occlusion texel larger than a drop cell holds cells the mask must keep, one in `kept`.
+    let cell_px = params.cell_px as f32;
+    let grid = params
+        .occlusion_size
+        .filter(|size| size.iter().all(|&side| side > 0))
+        .map(|[w, h]| [eye_width / w as f32, height / h as f32])
+        .filter(|texel_px| texel_px.iter().all(|&side| side > cell_px));
+    let (occlusion_px, occlusion_per_px, drop_scale) = match grid {
+        Some([w, h]) => {
+            let kept = cell_px * cell_px / (w * h);
+            ([w, h], [1.0 / w, 1.0 / h], 1.0 / (1.0 - kept))
+        }
+        None => ([-1.0; 2], [0.0; 2], 1.0),
+    };
     let half_diag = 0.5 * (eye_width.powi(2) + height.powi(2)).sqrt();
     [
         centers[0].x * eye_width,
@@ -133,18 +161,26 @@ pub(crate) fn pass_constants(params: &FoveationParams, width: u32, height: u32) 
         centers[1].y * height,
         params.inner_fraction * half_diag,
         params.outer_fraction * half_diag,
-        params.max_drop,
+        params.max_drop * drop_scale,
         if params.debug_show_mask { 1.0 } else { 0.0 },
         split,
-        params.cell_px as f32,
+        cell_px,
         0.0,
         0.0,
+        occlusion_px[0],
+        occlusion_px[1],
+        occlusion_per_px[0],
+        occlusion_per_px[1],
     ]
 }
 
 /// Which render passes the peripheral stencil test is forced through.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FoveatedPasses {
+    /// Add the terrain's detail passes, each drawn a second time without a pixel shader over the
+    /// dropped pixels so they keep the depth the passes write
+    /// (`single_pass.foveation_terrain_detail`).
+    pub terrain_detail: bool,
     /// Add the G-buffer passes that write only their own pixels and leave depth to the prepasses:
     /// the terrain's apply passes, the road junctions, and the decals
     /// (`single_pass.foveation_gbuffer`).
@@ -161,8 +197,17 @@ impl FoveatedPasses {
         let within =
             |&(lo, hi): &(RenderPassId, RenderPassId)| (lo as i32..=hi as i32).contains(&pass);
         within(&BASE_FOVEATED_PASSES)
+            || (self.terrain_detail && within(&DEPTH_FILLED_FOVEATED_PASSES))
             || (self.gbuffer && GBUFFER_FOVEATED_PASSES.iter().any(within))
             || (self.lighting && LIGHTING_FOVEATED_PASSES.iter().any(within))
+    }
+
+    /// Whether `pass` writes depth the prepasses do not, so that after its foveated draw it is
+    /// drawn again without a pixel shader under the opposite test.
+    #[inline]
+    pub fn fills_depth(self, pass: i32) -> bool {
+        let (lo, hi) = DEPTH_FILLED_FOVEATED_PASSES;
+        self.terrain_detail && (lo as i32..=hi as i32).contains(&pass)
     }
 
     /// The first pass the test is forced through: the mask-write runs just before it.
@@ -185,6 +230,13 @@ impl FoveatedPasses {
 /// creatures.
 const BASE_FOVEATED_PASSES: (RenderPassId, RenderPassId) =
     (RenderPassId::RP_MODELS_DYNAMIC, RenderPassId::RP_CREATURES);
+
+/// The passes [`FoveatedPasses::terrain_detail`] adds (inclusive): the terrain's detail passes,
+/// which write depth the prepasses do not.
+const DEPTH_FILLED_FOVEATED_PASSES: (RenderPassId, RenderPassId) = (
+    RenderPassId::RP_TERRAINPATCH_DETAIL_MID,
+    RenderPassId::RP_TERRAINPATCH_DETAIL_LOW,
+);
 
 /// The G-buffer passes [`FoveatedPasses::gbuffer`] adds (inclusive ranges). Each writes the G-buffer
 /// at its own pixels and no depth the prepasses have not already written, so a dropped pixel keeps
@@ -226,10 +278,21 @@ const LIGHTING_FOVEATED_PASSES: [(RenderPassId, RenderPassId); 4] = [
 /// peripheral pixels -- whose masked bits are non-zero -- fail the `0 == masked` test and are skipped.
 pub fn packed_stencil_test(mask_bit: u32) -> u64 {
     const COMPARISON_EQUAL: u64 = 3; // D3D11_COMPARISON_EQUAL
+    packed_stencil_comparison(mask_bit, COMPARISON_EQUAL)
+}
+
+/// The packed stencil-test bits of the opposite test to [`packed_stencil_test`]'s: `NOT_EQUAL`
+/// against the same zero reference, so only the tagged peripheral pixels pass.
+pub fn packed_stencil_complement(mask_bit: u32) -> u64 {
+    const COMPARISON_NOT_EQUAL: u64 = 6; // D3D11_COMPARISON_NOT_EQUAL
+    packed_stencil_comparison(mask_bit, COMPARISON_NOT_EQUAL)
+}
+
+fn packed_stencil_comparison(mask_bit: u32, comparison: u64) -> u64 {
     const STENCIL_OP_KEEP: u64 = 1; // D3D11_STENCIL_OP_KEEP
     let read_mask = u64::from(mask_bit) & 0xFF;
     STENCIL_ENABLE_BIT
-        | (COMPARISON_EQUAL << 7)        // StencilFunc.
+        | (comparison << 7)              // StencilFunc.
         | (read_mask << 11)              // StencilReadMask.
         // StencilWriteMask left 0: the test must not write.
         | (STENCIL_OP_KEEP << 27)        // StencilFailOp.
@@ -253,6 +316,11 @@ pub unsafe fn apply_force_test(ctx: *mut HContext_t) {
     if bits == 0 {
         return;
     }
+    let bits = if FORCE_STENCIL_COMPLEMENT.load(Ordering::Relaxed) {
+        packed_stencil_complement(MASK_BIT)
+    } else {
+        bits
+    };
     let Some(ctx) = (unsafe { ctx.as_mut() }) else {
         return;
     };
@@ -314,6 +382,7 @@ fn fill_in_with(params: FoveationParams, stenciled: bool) -> anyhow::Result<()> 
 pub fn teardown() {
     *FOVEATION.lock() = None;
     FORCE_STENCIL_TEST.store(false, Ordering::Relaxed);
+    FORCE_STENCIL_COMPLEMENT.store(false, Ordering::Relaxed);
     STENCIL_TEST_BITS.store(0, Ordering::Relaxed);
 }
 
@@ -730,7 +799,7 @@ unsafe fn create_params_cb(d3d: &ID3D11Device) -> anyhow::Result<ID3D11Buffer> {
     unsafe {
         d3d.CreateBuffer(
             &D3D11_BUFFER_DESC {
-                ByteWidth: std::mem::size_of::<[f32; 12]>() as u32,
+                ByteWidth: std::mem::size_of::<[f32; 16]>() as u32,
                 Usage: D3D11_USAGE_DEFAULT,
                 BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
                 CPUAccessFlags: 0,
@@ -863,16 +932,19 @@ mod tests {
             mask_bit: 0x80,
             debug_show_mask: false,
             cell_px: 2,
+            occlusion_size: None,
         }
     }
 
     #[test]
     fn the_gbuffer_switch_extends_the_foveated_passes() {
         let base = FoveatedPasses {
+            terrain_detail: false,
             gbuffer: false,
             lighting: false,
         };
         let gbuffer = FoveatedPasses {
+            terrain_detail: false,
             gbuffer: true,
             lighting: false,
         };
@@ -902,8 +974,66 @@ mod tests {
     }
 
     #[test]
+    fn the_terrain_detail_switch_foveates_the_detail_passes_and_fills_their_depth() {
+        let base = FoveatedPasses {
+            terrain_detail: false,
+            gbuffer: false,
+            lighting: false,
+        };
+        let detail = FoveatedPasses {
+            terrain_detail: true,
+            ..base
+        };
+        for pass in [
+            RenderPassId::RP_TERRAINPATCH_DETAIL_MID,
+            RenderPassId::RP_TERRAINPATCH_DETAIL_LOW,
+        ] {
+            assert!(!base.contains(pass as i32));
+            assert!(!base.fills_depth(pass as i32));
+            assert!(detail.contains(pass as i32));
+            assert!(detail.fills_depth(pass as i32));
+        }
+        for pass in [
+            RenderPassId::RP_Z_AND_VELOCITY_PASS,
+            RenderPassId::RP_TERRAINPATCH_BASEMESH_NEAR,
+            RenderPassId::RP_MODELS_DYNAMIC,
+        ] {
+            assert!(!detail.fills_depth(pass as i32));
+        }
+        assert!(!detail.contains(RenderPassId::RP_TERRAINPATCH_BASEMESH_NEAR as i32));
+        assert_eq!(
+            detail.first(),
+            RenderPassId::RP_TERRAINPATCH_DETAIL_MID as i32
+        );
+    }
+
+    #[test]
+    fn the_occlusion_size_becomes_a_texel_side_in_eye_pixels() {
+        let mut side_by_side = params(EyeLayout::SideBySide {
+            center_uv: [glam::Vec2::splat(0.5); 2],
+        });
+        side_by_side.occlusion_size = Some([896, 890]);
+        let constants = pass_constants(&side_by_side, 7168, 3561);
+        let texel = [4.0, 3561.0 / 890.0];
+        assert_eq!(
+            constants[12..],
+            [texel[0], texel[1], 1.0 / texel[0], 1.0 / texel[1]]
+        );
+        // One 2 by 2 cell of each texel is kept, so the rest drop more often.
+        let kept = 4.0 / (texel[0] * texel[1]);
+        assert_eq!(constants[6], 0.8 / (1.0 - kept));
+
+        let mut unsized_target = side_by_side;
+        unsized_target.occlusion_size = Some([0, 890]);
+        let constants = pass_constants(&unsized_target, 7168, 3561);
+        assert_eq!(constants[12..], [-1.0, -1.0, 0.0, 0.0]);
+        assert_eq!(constants[6], 0.8);
+    }
+
+    #[test]
     fn the_lighting_switch_foveates_the_lighting_and_fills_after_it() {
         let lighting = FoveatedPasses {
+            terrain_detail: false,
             gbuffer: false,
             lighting: true,
         };
@@ -942,7 +1072,8 @@ mod tests {
         assert_eq!(
             constants,
             [
-                75.0, 200.0, 75.0, 200.0, 125.0, 250.0, 0.8, 0.0, 301.0, 2.0, 0.0, 0.0
+                75.0, 200.0, 75.0, 200.0, 125.0, 250.0, 0.8, 0.0, 301.0, 2.0, 0.0, 0.0, -1.0, -1.0,
+                0.0, 0.0
             ]
         );
     }
@@ -960,7 +1091,8 @@ mod tests {
         assert_eq!(
             constants,
             [
-                180.0, 200.0, 120.0, 100.0, 125.0, 250.0, 0.8, 0.0, 300.0, 2.0, 0.0, 0.0
+                180.0, 200.0, 120.0, 100.0, 125.0, 250.0, 0.8, 0.0, 300.0, 2.0, 0.0, 0.0, -1.0,
+                -1.0, 0.0, 0.0
             ]
         );
     }

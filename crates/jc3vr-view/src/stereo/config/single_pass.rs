@@ -535,6 +535,23 @@ single_pass_switches! {
                 gradient, and fills them in right after, before the water and the transparents, \
                 in multipass too. Off, the fill-in runs at the start of the post effects.",
     }
+    /// Force the **foveation**'s peripheral stencil test through the terrain's detail passes, and
+    /// draw each of them a second time without a pixel shader under the opposite test, so the
+    /// dropped pixels still take the depth the passes write.
+    ///
+    /// The detail passes write depth the prepasses do not, which the passes that read a pixel's
+    /// neighbourhood (the SSAO, the depth downsample, the fog, and FSR) need at dropped pixels too;
+    /// the second, depth-only draw supplies it. Each pixel is covered by exactly one of the two
+    /// draws, so the depth test runs as the engine staged it. Gates both modes, as
+    /// [`foveation_gbuffer`](Self::foveation_gbuffer) does. Applies at once. On by default.
+    FoveationTerrainDetail => foveation_terrain_detail {
+        default: true,
+        rebuilds: false,
+        label: "Foveation over the terrain detail",
+        hover: "Skips the foveation's dropped pixels in the terrain's detail passes and writes \
+                their depth with a second draw that runs no pixel shader, in multipass too. Off, \
+                the detail passes shade every pixel.",
+    }
     /// Drop the **foveation**'s peripheral pixels in whole 2 by 2 quads rather than one by one.
     ///
     /// The rasterizer shades pixels in 2 by 2 quads, and a quad with one live pixel runs the pixel
