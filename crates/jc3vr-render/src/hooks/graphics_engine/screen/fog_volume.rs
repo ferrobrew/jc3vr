@@ -31,8 +31,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use detours_macro::detour;
 use jc3gi::{
     graphics_engine::{
-        graphics_engine::RenderContext,
-        render_block::{RBIInfo, RenderBlockFogVolume},
+        graphics_engine::{GraphicsEngine, RenderContext},
+        render_block::{RBIInfo, RenderBlockFogVolume, RenderBlockTypeFogVolume},
         render_engine::RenderPassId,
     },
     types::math::{Matrix4, Vector3},
@@ -46,7 +46,54 @@ use crate::{
         reconstruction::{DispatchPhase, SplitOutcome, SplitPolicy, half_target_view_projection},
     },
     stereo::single_pass::full_eye_view_projection,
+    tuning::RENDER,
 };
+
+/// Size the fog volume's targets for the scale in force: the render tuning's
+/// `fog_volume.resolution` in stereo and the engine's full size otherwise. The block type latches
+/// the size it last built its targets for, so this resizes only when that differs from the size
+/// wanted, which also undoes the engine's own resize to the full size. Called on the game thread
+/// as a dispatch begins, when no draw task is recording.
+pub(crate) fn reconcile_resolution() {
+    let scale = if jc3vr_view::stereo::active() {
+        RENDER.get().fog_volume.resolution
+    } else {
+        1.0
+    };
+    // SAFETY: the graphics engine, its depth buffer, and the block type are live on the game
+    // thread while it dispatches a draw.
+    unsafe {
+        let Some(depth) = GraphicsEngine::get().and_then(|ge| ge.m_MainDepthTexture.as_ref())
+        else {
+            return;
+        };
+        let Some(block_type) = RenderBlockTypeFogVolume::get() else {
+            return;
+        };
+        let width = scaled(depth.m_Width, scale);
+        let height = scaled(depth.m_Height, scale);
+        if (
+            block_type.m_HiResTextureWidth,
+            block_type.m_HiResTextureHeight,
+        ) == (width, height)
+        {
+            return;
+        }
+        if !block_type.ResizeTextures(width, height) {
+            tracing::error!(
+                width,
+                height,
+                "fog volume: the engine could not resize the block type's targets"
+            );
+        }
+    }
+}
+
+/// A target side scaled and kept even, so the generation target at half of it has whole pixels
+/// and the eye seam stays on a pixel boundary.
+fn scaled(side: u16, scale: f32) -> u32 {
+    ((f32::from(side) * scale) as u32) & !1
+}
 
 pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new().with_static_binder(&FOG_VOLUME_DRAW_BINDER)

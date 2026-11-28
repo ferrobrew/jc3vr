@@ -190,6 +190,7 @@ fn graphics_engine_draw(graphics_engine: *mut GraphicsEngine, dt: f32) {
         // The prologue hands the draw task this dispatch; its per-frame values are the ones the
         // game thread prepared for this frame.
         jc3vr_core::render_frame::note_dispatch();
+        crate::hooks::graphics_engine::screen::fog_volume::reconcile_resolution();
         GRAPHICS_ENGINE_DRAW
             .get()
             .unwrap()

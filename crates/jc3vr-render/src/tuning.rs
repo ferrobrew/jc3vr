@@ -24,6 +24,7 @@ pub struct RenderTuning {
     pub culling: CullingTuning,
     pub terrain: TerrainTuning,
     pub(crate) ssao: SsaoTuning,
+    pub(crate) fog_volume: FogVolumeTuning,
 }
 
 impl Tuning for RenderTuning {
@@ -60,7 +61,13 @@ impl Tuning for RenderTuning {
             1.0,
             16.0,
         )?;
-        range("ssao.resolution", self.ssao.resolution, 0.25, 1.0)
+        range("ssao.resolution", self.ssao.resolution, 0.25, 1.0)?;
+        range(
+            "fog_volume.resolution",
+            self.fog_volume.resolution,
+            0.25,
+            1.0,
+        )
     }
 }
 
@@ -128,6 +135,16 @@ pub struct TerrainTuning {
 pub(crate) struct SsaoTuning {
     /// The pass's working size as a fraction of the render size on each axis. The pass packs the
     /// depth at that size and computes, blurs, and composites the occlusion from half of it.
+    pub(crate) resolution: f32,
+}
+
+/// The volumetric fog in stereo (see the screen hooks' `fog_volume` module).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FogVolumeTuning {
+    /// The fog's target size as a fraction of the render size on each axis. The fog is marched at
+    /// half of that size and upsampled to it against the depth, and the apply pass stretches the
+    /// result over the scene.
     pub(crate) resolution: f32,
 }
 

@@ -11,7 +11,7 @@ pub(crate) mod atmospheric_scattering;
 // split.
 pub mod clustered_lighting;
 // The volumetric fog generation pass's per-eye re-issue under the collapse.
-mod fog_volume;
+pub(crate) mod fog_volume;
 // The remaining fullscreen depth-reconstruction passes under the collapse: SSAO's per-eye rows, and
 // the per-eye re-issue of SSR, subsurface skin, and the depth-of-field basis.
 pub(crate) mod fullscreen_reconstruction;

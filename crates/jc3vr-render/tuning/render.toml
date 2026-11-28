@@ -22,3 +22,6 @@ detail_budget_scale = 4
 
 [ssao]
 resolution = 0.5
+
+[fog_volume]
+resolution = 0.5
