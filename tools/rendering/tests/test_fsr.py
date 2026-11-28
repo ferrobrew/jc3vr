@@ -93,7 +93,7 @@ class VariantTests(unittest.TestCase):
 
     def test_invalid_variants_are_refused(self):
         for value in ([{"name": "no spaces"}], [{"name": "a", "fsr": False, "hybrid_velocity": False}],
-                      [{"name": "a", "resolution_scale": 2.0}], [{"name": "a", "modes": ["sky"]}],
+                      [{"name": "a", "resolution_scale": 2.5}], [{"name": "a", "modes": ["sky"]}],
                       [{"name": "a", "fsr": False, "jitter": False}],
                       [{"name": "a", "antialiasing": False}], [{"name": "a", "jitter": 1}],
                       [{"name": "a", "sharpness": 1.5}], [{"name": "a", "fsr": False, "sharpness": 0.5}],
@@ -179,8 +179,9 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(overrides.resolution_scale, 1.414)
         self.assertEqual(VisualOverrides.from_wire(overrides.to_wire()), overrides)
         self.assertIn("resolution_scale = 1.414", overrides.to_toml())
+        self.assertEqual(VisualOverrides(resolution_scale=2.0).resolution_scale, 2.0)
         with self.assertRaises(ProtocolError):
-            VisualOverrides(resolution_scale=2.0)
+            VisualOverrides(resolution_scale=2.01)
 
     def test_a_benchmark_request_carries_fsr_settings(self):
         request = BenchmarkRequest("b1", "run", "single_pass", 5.0, fsr=False,
@@ -314,6 +315,31 @@ class QualityTests(unittest.TestCase):
         self.assertLess(fsr_quality.against_reference(blurred, reference, gradient, edges,
                                                       flat)["sharpness"], 1.0)
         self.assertEqual(fsr_quality.difference(reference, reference + 4)["differing"], 32 * 32)
+
+    def test_the_compositor_resample_blends_the_four_texels_around_each_centre(self):
+        rng = np.random.default_rng(2)
+        image = rng.uniform(0, 255, (8, 12, 3)).astype(np.float32)
+        halved = fsr_quality.compositor_resample(image, (6, 4))
+        quads = image.reshape(4, 2, 6, 2, 3).mean(axis=(1, 3))
+        np.testing.assert_allclose(halved, quads, rtol=1e-5)
+        np.testing.assert_allclose(fsr_quality.compositor_resample(image, (12, 8)), image)
+        flat = np.full((10, 15, 3), 7.0, dtype=np.float32)
+        np.testing.assert_allclose(fsr_quality.compositor_resample(flat, (11, 7)), 7.0)
+        shifted = fsr_quality.compositor_resample(image, (12, 8), 0.25)
+        np.testing.assert_allclose(shifted[2, 3], 0.5625 * image[2, 3] + 0.1875 * image[2, 4]
+                                   + 0.1875 * image[3, 3] + 0.0625 * image[3, 4], rtol=1e-5)
+
+    def test_the_area_resample_averages_each_shifted_footprint(self):
+        rng = np.random.default_rng(3)
+        image = rng.uniform(0, 255, (8, 12, 3)).astype(np.float32)
+        quads = image.reshape(4, 2, 6, 2, 3).mean(axis=(1, 3))
+        np.testing.assert_allclose(fsr_quality.area_resample(image, (6, 4)), quads, rtol=1e-5)
+        flat = np.full((10, 15, 3), 7.0, dtype=np.float32)
+        np.testing.assert_allclose(fsr_quality.area_resample(flat, (11, 7), 0.25), 7.0, rtol=1e-5)
+        # A quarter of an output pixel at twice the size is half an input pixel: weights 1/2, 1, 1/2.
+        row = np.arange(8, dtype=np.float32).reshape(1, 8, 1).repeat(2, axis=0)
+        shifted = fsr_quality.area_resample(row, (4, 1), 0.25)
+        self.assertAlmostEqual(float(shifted[0, 1, 0]), (0.5 * 2 + 3 + 0.5 * 4) / 2, places=4)
 
 
 if __name__ == "__main__":

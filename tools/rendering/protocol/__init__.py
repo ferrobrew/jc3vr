@@ -262,8 +262,8 @@ SHIPPED_OVERRIDES = ("fsr", "taa", "foveation", "auto_exposure", "screen_fade", 
 TAA_TUNING_OVERRIDES = ("taa_history_weight", "taa_clip_gamma_rest", "taa_current_sharpness",
                         "taa_motion_history_weight")
 # The range of the resolution-scale override (each side). Mirrors `ResolutionScaleOverride` in
-# `crates/jc3vr-capture/src/testing/visual/overrides.rs`: the top is twice the session's pixels.
-RESOLUTION_SCALE_RANGE = (0.5, 1.415)
+# `crates/jc3vr-capture/src/testing/visual/overrides.rs`: the top is four times the session's pixels.
+RESOLUTION_SCALE_RANGE = (0.5, 2.0)
 
 
 @dataclass(frozen=True)

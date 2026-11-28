@@ -40,13 +40,14 @@ pub enum CorrectionOverride {
 
 /// A render resolution scale (each side), kept in thousandths so that the overrides compare
 /// exactly. Within [`ResolutionScaleOverride::MIN`] and [`ResolutionScaleOverride::MAX`]: the top
-/// is twice the session's pixels, past which the card's video memory runs out at the headset's size.
+/// is four times the session's pixels, a supersampled reference rendered for one eye alone, which at
+/// the headset's size fits the card's video memory only early in a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolutionScaleOverride(u16);
 
 impl ResolutionScaleOverride {
     pub(crate) const MIN: f64 = 0.5;
-    pub(crate) const MAX: f64 = 1.415;
+    pub(crate) const MAX: f64 = 2.0;
 
     pub(crate) fn scale(self) -> f32 {
         f32::from(self.0) / 1000.0
@@ -529,7 +530,7 @@ mod tests {
             serde_json::to_value(overrides).unwrap(),
             serde_json::json!({"resolution_scale": 1.414})
         );
-        assert!(toml::from_str::<VisualOverridesTable>("resolution_scale = 2.0\n").is_err());
+        assert!(toml::from_str::<VisualOverridesTable>("resolution_scale = 2.01\n").is_err());
         assert!(toml::from_str::<VisualOverridesTable>("resolution_scale = 0.2\n").is_err());
     }
 
