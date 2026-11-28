@@ -39,6 +39,20 @@ pub enum GpuPassLabel {
     Gap(&'static str),
 }
 
+impl GpuPassLabel {
+    /// The label as a recording reports it: its kind (`render_pass`, `detail`, or `gap`) and its
+    /// name.
+    pub fn wire(self) -> [&'static str; 2] {
+        match self {
+            #[cfg(feature = "profiler")]
+            GpuPassLabel::RenderPass(name) => ["render_pass", name],
+            GpuPassLabel::Detail(name) => ["detail", name],
+            #[cfg(feature = "profiler")]
+            GpuPassLabel::Gap(name) => ["gap", name],
+        }
+    }
+}
+
 /// Whether the GPU layer should time every pass for the recording run.
 #[inline]
 pub fn armed() -> bool {
@@ -78,13 +92,7 @@ pub fn take() -> Vec<GpuPassTotal> {
     let mut totals: Vec<GpuPassTotal> = totals
         .into_iter()
         .map(|((lane, label), total)| {
-            let (kind, name) = match label {
-                #[cfg(feature = "profiler")]
-                GpuPassLabel::RenderPass(name) => ("render_pass", name),
-                GpuPassLabel::Detail(name) => ("detail", name),
-                #[cfg(feature = "profiler")]
-                GpuPassLabel::Gap(name) => ("gap", name),
-            };
+            let [kind, name] = label.wire();
             GpuPassTotal {
                 lane,
                 kind,

@@ -12,6 +12,9 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use jc3vr_core::published::Stamp;
+use jc3vr_view::gpu_passes::GpuPassLabel;
+
 /// The GPU seams each dispatch record carries a time for, in the order of
 /// `crate::profiler::gpu::GpuSeam::ALL`.
 pub const GPU_SEAM_NAMES: [&str; 7] = [
@@ -25,7 +28,7 @@ pub const GPU_SEAM_NAMES: [&str; 7] = [
 ];
 
 /// One resolved GPU dispatch, from the profiler's timestamp read-back.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct GpuDispatchSample {
     /// The dispatch's eye, 0 or 1.
     pub lane: u8,
@@ -37,6 +40,16 @@ pub struct GpuDispatchSample {
     pub submit_ns: i64,
     /// Each seam's GPU time, by [`GPU_SEAM_NAMES`], when it ran.
     pub seams_ns: [Option<i64>; GPU_SEAM_NAMES.len()],
+    /// When the draw thread began and finished recording the dispatch, on the wall clock.
+    pub cpu_begin: Stamp,
+    pub cpu_end: Stamp,
+    /// The dispatch's first and last GPU timestamps, in nanoseconds on the GPU's own clock, which
+    /// has an unknown offset from the wall clock but is one monotonic clock across dispatches.
+    pub gpu_begin_ns: i64,
+    pub gpu_end_ns: i64,
+    /// Each timed render pass, detail, and hole's GPU time in the dispatch, while a run times the
+    /// passes (`jc3vr_view::gpu_passes`); empty otherwise.
+    pub passes: Vec<(GpuPassLabel, i64)>,
 }
 
 /// Where the lane hands its resolved dispatches while armed.

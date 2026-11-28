@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use jc3gi::graphics_engine::graphics_engine::{
     self, FrequencyStatus, HContext_t, HDevice_t, HTimeStampDisjointQuery_t, HTimeStampQuery_t,
 };
+use jc3vr_core::published::Stamp;
 use jc3vr_view::{gpu_passes, gpu_passes::GpuPassLabel};
 use puffin::{GlobalProfiler, ScopeDetails, ScopeId};
 
@@ -54,6 +55,9 @@ pub(super) struct Dispatch {
     /// thread spent recording the dispatch (the submit span).
     cpu_ref_ns: i64,
     cpu_end_ns: i64,
+    /// The same two moments on the wall clock, for the recording run's timeline.
+    cpu_begin: Stamp,
+    cpu_end: Stamp,
     intervals: Vec<Interval>,
     pub(super) pass_intervals: u32,
 }
@@ -139,6 +143,8 @@ impl GpuProfiler {
             disjoint,
             cpu_ref_ns: puffin::now_ns(),
             cpu_end_ns: 0,
+            cpu_begin: Stamp::now(),
+            cpu_end: Stamp::ZERO,
             intervals: Vec::new(),
             pass_intervals: 0,
         });
@@ -149,6 +155,7 @@ impl GpuProfiler {
     pub(super) unsafe fn end_dispatch(&mut self, ctx: *mut HContext_t) {
         if let Some(mut dispatch) = self.current.take() {
             dispatch.cpu_end_ns = puffin::now_ns();
+            dispatch.cpu_end = Stamp::now();
             unsafe { graphics_engine::EndTimeStampDisjointQuery(ctx, dispatch.disjoint) };
             self.pending.push_back(dispatch);
         }
@@ -339,30 +346,38 @@ impl GpuProfiler {
                         *slot = Some(slot.unwrap_or(0) + (r.stop_ns - r.start_ns));
                     }
                 }
-                gpu_passes::record(
-                    dispatch.lane as u8,
-                    resolved
-                        .iter()
-                        .filter_map(|r| {
-                            let label = match r.label {
-                                IntervalLabel::Seam(_) => return None,
-                                IntervalLabel::Pass(_, name) => GpuPassLabel::RenderPass(name),
-                                IntervalLabel::Detail(_, name) => GpuPassLabel::Detail(name),
-                            };
-                            Some((label, r.stop_ns - r.start_ns))
-                        })
-                        .chain(
-                            named_gaps(&resolved, outer_start, outer_stop)
-                                .into_iter()
-                                .map(|(at, ns)| (GpuPassLabel::Gap(at.name()), ns)),
-                        ),
-                );
+                let passes: Vec<(GpuPassLabel, i64)> = resolved
+                    .iter()
+                    .filter_map(|r| {
+                        let label = match r.label {
+                            IntervalLabel::Seam(_) => return None,
+                            IntervalLabel::Pass(_, name) => GpuPassLabel::RenderPass(name),
+                            IntervalLabel::Detail(_, name) => GpuPassLabel::Detail(name),
+                        };
+                        Some((label, r.stop_ns - r.start_ns))
+                    })
+                    .chain(
+                        named_gaps(&resolved, outer_start, outer_stop)
+                            .into_iter()
+                            .map(|(at, ns)| (GpuPassLabel::Gap(at.name()), ns)),
+                    )
+                    .collect();
+                gpu_passes::record(dispatch.lane as u8, passes.iter().copied());
                 gpu_samples::record(GpuDispatchSample {
                     lane: dispatch.lane as u8,
                     span_ns,
                     idle_before_ns: idle_ns,
                     submit_ns,
                     seams_ns,
+                    cpu_begin: dispatch.cpu_begin,
+                    cpu_end: dispatch.cpu_end,
+                    gpu_begin_ns: tick_to_ns(first_ticks),
+                    gpu_end_ns: tick_to_ns(last_ticks),
+                    passes: if gpu_passes::armed() {
+                        passes
+                    } else {
+                        Vec::new()
+                    },
                 });
             }
             if !puffin::are_scopes_on() {
