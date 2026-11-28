@@ -35,7 +35,9 @@ use jc3vr_core::{
 use jc3vr_render::{
     hooks::{
         draw_count,
-        graphics_engine::{post::post_effects::vr_forces_blurs_off, shader},
+        graphics_engine::{
+            config::POST_FX_CONFIG, post::post_effects::vr_forces_blurs_off, shader,
+        },
     },
     probes::{Arming, arm, submission_total},
     profiler::{
@@ -280,6 +282,9 @@ fn start(state: &mut State, request: BenchmarkRequest, now: Instant) -> Result<R
         }
         if request.taa == Some(true) {
             next.part_mut(&FSR_CONFIG).antialiasing = AntiAliasing::Taa;
+        }
+        if let Some(antialiasing) = request.antialiasing {
+            next.part_mut(&POST_FX_CONFIG).skip_anti_aliasing = !antialiasing;
         }
         if let Some(hybrid) = request.fsr_hybrid_velocity {
             next.part_mut(&FSR_CONFIG).hybrid_velocity = hybrid;
@@ -626,6 +631,7 @@ struct RequestEcho<'a> {
     overlap_render_update: Option<bool>,
     fsr: Option<bool>,
     taa: Option<bool>,
+    antialiasing: Option<bool>,
     fsr_hybrid_velocity: Option<bool>,
     fsr_jitter: Option<bool>,
     foveation: Option<bool>,
@@ -649,6 +655,7 @@ impl<'a> From<&'a BenchmarkRequest> for RequestEcho<'a> {
             overlap_render_update: request.overlap_render_update,
             fsr: request.fsr,
             taa: request.taa,
+            antialiasing: request.antialiasing,
             fsr_hybrid_velocity: request.fsr_hybrid_velocity,
             fsr_jitter: request.fsr_jitter,
             foveation: request.foveation,

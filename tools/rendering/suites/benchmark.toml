@@ -38,6 +38,11 @@ location = { position = [7586.867, 1514.6827, -4081.8762], yaw_deg = 0.0 }
 name = "meadow"
 config = "coverage_forest_midday.toml"
 
+# Inside the airport hangar: a dim interior with railings, wire crates, and painted floor markings.
+[[scene]]
+name = "airbase"
+config = "coverage_airbase_midday.toml"
+
 # Single-pass with one of its draw-count reductions or per-eye passes switched off, to put a cost on
 # each. Some of these render one eye wrongly; they are measurements, not settings.
 [[variant]]
@@ -82,6 +87,13 @@ switches = { terrain_cull_both_eyes = false }
 [[variant]]
 name = "fsr-off"
 fsr = false
+
+# No anti-aliasing at all: FSR off and the game's SMAA dropped to its passthrough, for weighing a
+# larger render size against anti-aliasing at equal cost (docs/mod/rendering/fsr.md).
+[[variant]]
+name = "no-aa"
+fsr = false
+antialiasing = false
 
 [[variant]]
 name = "fsr-hybrid-off"

@@ -66,6 +66,10 @@ pub struct BenchmarkTable {
     /// The mod's own temporal resolve for the run, in place of FSR, when true (`fsr.antialiasing`
     /// TAA); `None` or false leaves the choice to `fsr`.
     taa: Option<bool>,
+    /// The game's own anti-aliasing for the run, while neither FSR nor the mod's temporal resolve
+    /// runs: false leaves the image with none (`post_fx.skip_anti_aliasing`); `None` runs it as
+    /// configured.
+    antialiasing: Option<bool>,
     /// FSR's hybrid decode for the run (`fsr.hybrid_velocity`); `None` runs it as shipped.
     fsr_hybrid_velocity: Option<bool>,
     /// FSR's sub-pixel jitter for the run (`fsr.jitter`); `None` runs it as shipped.
@@ -131,6 +135,7 @@ pub struct BenchmarkRequest {
     pub(crate) overlap_render_update: Option<bool>,
     pub(crate) fsr: Option<bool>,
     pub(crate) taa: Option<bool>,
+    pub(crate) antialiasing: Option<bool>,
     pub(crate) fsr_hybrid_velocity: Option<bool>,
     pub(crate) fsr_jitter: Option<bool>,
     pub(crate) foveation: Option<bool>,
@@ -147,6 +152,7 @@ pub enum BenchmarkError {
     ResolutionScale(f32),
     Switches(String),
     SwitchesOnMultipass,
+    AntialiasingOffWithResolve,
     Camera,
 }
 
@@ -175,6 +181,11 @@ impl std::fmt::Display for BenchmarkError {
             Self::SwitchesOnMultipass => {
                 write!(f, "single_pass switches apply only to the single_pass mode")
             }
+            Self::AntialiasingOffWithResolve => write!(
+                f,
+                "antialiasing = false drops the game's anti-aliasing, which runs only with \
+                 fsr = false and without taa"
+            ),
             Self::Camera => write!(
                 f,
                 "the camera path needs |yaw_deg| <= {MAX_YAW_DEG}, |forward_m| <= \
@@ -214,6 +225,11 @@ impl BenchmarkRequest {
             Some(entries) => SinglePassOverrides::from_names(entries)
                 .map_err(|error| BenchmarkError::Switches(error.to_string()))?,
         };
+        if table.antialiasing == Some(false)
+            && (table.fsr != Some(false) || table.taa == Some(true))
+        {
+            return Err(BenchmarkError::AntialiasingOffWithResolve);
+        }
         let camera = match table.camera {
             None => CameraPath::STILL,
             Some(camera) => {
@@ -251,6 +267,7 @@ impl BenchmarkRequest {
             overlap_render_update: table.overlap_render_update,
             fsr: table.fsr,
             taa: table.taa,
+            antialiasing: table.antialiasing,
             fsr_hybrid_velocity: table.fsr_hybrid_velocity,
             fsr_jitter: table.fsr_jitter,
             foveation: table.foveation,
@@ -376,6 +393,19 @@ mod tests {
             .unwrap_err(),
             BenchmarkError::Camera
         );
+    }
+
+    #[test]
+    fn no_anti_aliasing_needs_the_engine_resolve() {
+        let base = "label = 'a'\nmode = 'single_pass'\nrecord_seconds = 1.0\n";
+        let request = parse(&format!("{base}fsr = false\nantialiasing = false\n")).unwrap();
+        assert_eq!(request.antialiasing, Some(false));
+        for resolve in ["", "fsr = true\n", "fsr = false\ntaa = true\n"] {
+            assert_eq!(
+                parse(&format!("{base}{resolve}antialiasing = false\n")).unwrap_err(),
+                BenchmarkError::AntialiasingOffWithResolve
+            );
+        }
     }
 
     #[test]

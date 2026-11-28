@@ -248,6 +248,7 @@ class ScheduleTests(unittest.TestCase):
                             or variant.fsr is not None or variant.hybrid_velocity is not None
                             or variant.large_cache_cores is not None or variant.jitter is not None
                             or variant.foveation is not None or variant.taa is not None
+                            or variant.antialiasing is not None
                             for variant in suite.variants))
         jitter_off = {variant.name: variant for variant in suite.variants}["fsr-jitter-off"]
         self.assertIs(Mode.variant(jitter_off).jitter, False)
@@ -260,6 +261,13 @@ class ScheduleTests(unittest.TestCase):
                          (BenchmarkMode.MULTIPASS, False))
         fsr_off = {variant.name: variant for variant in suite.variants}["fsr-off"]
         self.assertIs(Mode.variant(fsr_off).fsr, False)
+        no_aa = Mode.variant({variant.name: variant for variant in suite.variants}["no-aa"])
+        self.assertEqual((no_aa.fsr, no_aa.antialiasing), (False, False))
+        self.assertIn("antialiasing = false",
+                      BenchmarkRequest("b1", "x", "single_pass", 1.0, fsr=False,
+                                       antialiasing=False).to_toml())
+        with self.assertRaises(ProtocolError):
+            BenchmarkRequest("b1", "x", "single_pass", 1.0, antialiasing=False)
         serial = {variant.name: variant for variant in suite.variants}["multipass-serial"]
         self.assertEqual(serial.base, BenchmarkMode.MULTIPASS)
         self.assertIs(Mode.variant(serial).overlap_render_update, False)

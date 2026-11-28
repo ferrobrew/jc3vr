@@ -74,6 +74,9 @@ class BenchmarkRequest:
     fsr_jitter: bool | None = None
     # The mod's own temporal resolve in place of FSR when true; None or false leaves it to `fsr`.
     taa: bool | None = None
+    # The game's own anti-aliasing while neither FSR nor the temporal resolve runs: false leaves
+    # the image with none (needs fsr = false); None runs it as configured.
+    antialiasing: bool | None = None
     # The foveation for the run; None runs it as shipped.
     foveation: bool | None = None
     # `vr.large_cache_cores` for the run; None keeps the session's.
@@ -96,9 +99,12 @@ class BenchmarkRequest:
         if self.resolution_scale is not None and not 0.1 <= self.resolution_scale <= 4.0:
             raise ProtocolError("benchmark: resolution_scale must be within [0.1, 4.0]")
         for name in ("overlap_render_update", "fsr", "fsr_hybrid_velocity", "fsr_jitter", "taa",
-                     "foveation", "large_cache_cores"):
+                     "antialiasing", "foveation", "large_cache_cores"):
             if getattr(self, name) is not None and type(getattr(self, name)) is not bool:
                 raise ProtocolError(f"benchmark: {name} must be a boolean")
+        if self.antialiasing is False and (self.fsr is not False or self.taa):
+            raise ProtocolError("benchmark: antialiasing = false drops the game's anti-aliasing, "
+                                "which runs only with fsr = false and without taa")
         if self.gpu_passes and not self.gpu:
             raise ProtocolError("benchmark: gpu_passes needs gpu")
         if self.switches and self.mode != BenchmarkMode.SINGLE_PASS:
@@ -124,7 +130,7 @@ class BenchmarkRequest:
         if self.gpu_passes:
             lines.append("gpu_passes = true")
         for name in ("overlap_render_update", "fsr", "fsr_hybrid_velocity", "fsr_jitter", "taa",
-                     "foveation", "large_cache_cores"):
+                     "antialiasing", "foveation", "large_cache_cores"):
             if getattr(self, name) is not None:
                 lines.append(f"{name} = {json.dumps(getattr(self, name))}")
         if self.switches:
