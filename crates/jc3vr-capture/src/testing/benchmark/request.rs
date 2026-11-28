@@ -46,6 +46,10 @@ pub struct BenchmarkTable {
     /// run of its own, since suspending the draw thread slows the frames it measures.
     #[serde(default)]
     sample_draw_task: bool,
+    /// Record a timeline of every frame-breakdown scope with its thread and start
+    /// (`jc3vr_core::frame_timing::trace`), for reading a frame's critical path across threads.
+    #[serde(default)]
+    timeline: bool,
     /// Install the stereo draw path's detours before the run, as a session that has run single-pass
     /// has them, so every mode's submissions are counted and every mode pays for the detours alike.
     #[serde(default)]
@@ -128,6 +132,7 @@ pub struct BenchmarkRequest {
     pub(crate) gpu_passes: bool,
     pub(crate) detour_timing: bool,
     pub(crate) sample_draw_task: bool,
+    pub(crate) timeline: bool,
     pub(crate) install_draw_detours: bool,
     pub(crate) recapture_camera: bool,
     pub(crate) restore: bool,
@@ -260,6 +265,7 @@ impl BenchmarkRequest {
             gpu_passes: table.gpu_passes,
             detour_timing: table.detour_timing,
             sample_draw_task: table.sample_draw_task,
+            timeline: table.timeline,
             install_draw_detours: table.install_draw_detours,
             recapture_camera: table.recapture_camera,
             restore: table.restore,
@@ -316,7 +322,7 @@ mod tests {
         assert_eq!(request.warmup_seconds, 3.0);
         assert!(request.gpu && request.restore);
         assert!(!request.detour_timing && !request.recapture_camera);
-        assert!(!request.sample_draw_task && !request.gpu_passes);
+        assert!(!request.sample_draw_task && !request.gpu_passes && !request.timeline);
         assert!(!request.install_draw_detours);
         assert!(request.switches.is_empty());
         assert!(request.camera.is_still());

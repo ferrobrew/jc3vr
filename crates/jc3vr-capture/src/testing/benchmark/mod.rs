@@ -21,6 +21,7 @@ pub(crate) mod sampler;
 
 use std::{
     cell::Cell,
+    collections::HashMap,
     path::Path,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -30,7 +31,11 @@ use anyhow::Context as _;
 use jc3vr_core::{
     config::{Parts, Snapshot, lock_parts},
     frame_timing,
-    frame_timing::Slot,
+    frame_timing::{
+        Slot,
+        trace::{self, Trace},
+    },
+    published::Stamp,
 };
 use jc3vr_render::{
     hooks::{
@@ -48,7 +53,7 @@ use jc3vr_render::{
 };
 use jc3vr_view::{
     fsr::{AntiAliasing, FSR_CONFIG, FsrConfig},
-    gpu_passes::{self, GpuPassTotal},
+    gpu_passes::{self, GpuPassLabel, GpuPassTotal},
     stereo::{
         config::{STEREO_CONFIG, set_single_pass_feature},
         layout,
@@ -69,7 +74,7 @@ pub use crate::testing::benchmark::request::{BenchmarkError, BenchmarkRequest, B
 use crate::testing::{
     benchmark::{
         request::{BenchmarkMode, CameraPath},
-        sample::{COLUMN_COUNT, COLUMNS, Reading, frame_row},
+        sample::{COLUMN_COUNT, COLUMNS, FrameSpan, Reading, frame_row, slot_row},
         sampler::{DrawTaskSamples, Sampler},
     },
     visual::{OrientationOffset, TranslationOffset, overrides::SinglePassOverrides},
@@ -193,6 +198,9 @@ thread_local! {
 const MAX_FRAMES: usize = 20_000;
 #[cfg(feature = "profiler")]
 const MAX_GPU_DISPATCHES: usize = 60_000;
+/// The most timeline events a run keeps: about a minute of frames at a hundred and fifty scopes
+/// each and well over a hundred frames a second.
+const MAX_TIMELINE_EVENTS: usize = 1_000_000;
 /// How long a run may wait for its configuration to apply before it fails.
 const SETTLE_TIMEOUT: Duration = Duration::from_secs(90);
 /// The frames a run renders under its configuration before it may warm up, past the reload.
@@ -209,6 +217,8 @@ struct Run {
     /// When the camera path's time starts: the warm-up's beginning.
     path_origin: Option<Instant>,
     frames: Vec<[u64; COLUMN_COUNT]>,
+    /// Each frame's self time per slot, beside [`Self::frames`].
+    slot_frames: Vec<[u64; Slot::COUNT]>,
 }
 
 enum Phase {
@@ -220,6 +230,10 @@ enum Phase {
 /// A recording run's state: the readings it differences, boxed since they are large.
 struct Recording {
     started: Instant,
+    /// [`Self::started`] on the wall clock: the moment the run's times are reported after.
+    origin: Stamp,
+    /// The wall clock against the Unix epoch's clock when the recording started.
+    clock_start: ClockPair,
     epoch_start: f64,
     first: Reading,
     previous: Reading,
@@ -230,7 +244,10 @@ struct Recording {
 
 /// What a completed run publishes besides its request.
 struct RunResult {
+    origin: Stamp,
     frames: Vec<[u64; COLUMN_COUNT]>,
+    slot_frames: Vec<[u64; Slot::COUNT]>,
+    timeline: Option<Trace>,
     gpu: Vec<GpuDispatchSample>,
     gpu_dropped: u64,
     gpu_passes: Vec<GpuPassTotal>,
@@ -324,6 +341,7 @@ fn start(state: &mut State, request: BenchmarkRequest, now: Instant) -> Result<R
         settled_after: Duration::ZERO,
         path_origin: None,
         frames: Vec::new(),
+        slot_frames: Vec::new(),
     })
 }
 
@@ -360,9 +378,15 @@ impl Run {
                 GPU_RECORDING.store(self.request.gpu, Ordering::Relaxed);
                 gpu_passes::set_recording(self.request.gpu && self.request.gpu_passes);
                 detour_timing::set_armed(self.request.detour_timing);
+                if self.request.timeline {
+                    trace::start(MAX_TIMELINE_EVENTS);
+                }
+                let origin = Stamp::from_instant(now);
                 let reading = read();
                 self.phase = Phase::Recording(Box::new(Recording {
                     started: now,
+                    origin,
+                    clock_start: ClockPair::now(origin),
                     epoch_start: epoch_seconds(),
                     first: reading.clone(),
                     previous: reading,
@@ -375,6 +399,8 @@ impl Run {
             Phase::Recording(recording) => {
                 let Recording {
                     started,
+                    origin,
+                    clock_start,
                     epoch_start,
                     first,
                     previous,
@@ -386,8 +412,15 @@ impl Run {
                 let frame_ns = duration_ns(now - *previous_at);
                 let (_, sim_ticks) = frame_timing::last_frame();
                 if self.frames.len() < MAX_FRAMES {
-                    self.frames
-                        .push(frame_row(previous, &reading, frame_ns, sim_ticks));
+                    let span = FrameSpan {
+                        start_ns: Stamp::from_instant(*previous_at)
+                            .as_nanos()
+                            .saturating_sub(origin.as_nanos()),
+                        frame_ns,
+                        sim_ticks,
+                    };
+                    self.frames.push(frame_row(previous, &reading, span));
+                    self.slot_frames.push(slot_row(previous, &reading));
                 }
                 *previous = reading;
                 *previous_at = now;
@@ -398,10 +431,15 @@ impl Run {
                 GPU_RECORDING.store(false, Ordering::Relaxed);
                 gpu_passes::set_recording(false);
                 detour_timing::set_armed(false);
+                let timeline = self.request.timeline.then(trace::stop);
+                let clock_end = ClockPair::now(*origin);
                 let samples = sampler.take().and_then(Sampler::finish);
                 let slots = slot_totals(first, previous);
                 let result = RunResult {
+                    origin: *origin,
                     frames: std::mem::take(&mut self.frames),
+                    slot_frames: std::mem::take(&mut self.slot_frames),
+                    timeline,
                     gpu: std::mem::take(&mut *GPU_SAMPLES.lock()),
                     gpu_dropped: GPU_DROPPED.load(Ordering::Relaxed) - *dropped_before,
                     gpu_passes: gpu_passes::take(),
@@ -414,6 +452,7 @@ impl Run {
                         record_seconds: elapsed.as_secs_f64(),
                         epoch_start: *epoch_start,
                         epoch_end: epoch_seconds(),
+                        clock: [*clock_start, clock_end],
                     },
                     samples,
                 };
@@ -505,6 +544,7 @@ fn disarm() {
     gpu_passes::set_recording(false);
     NAME_THREADS.store(false, Ordering::Relaxed);
     detour_timing::set_armed(false);
+    drop(trace::stop());
 }
 
 /// Put back the configuration from before the first run, re-creating the shaders if it differs
@@ -614,6 +654,28 @@ struct RunTiming {
     /// outside the process.
     epoch_start: f64,
     epoch_end: f64,
+    /// The wall clock the run's times are on against the Unix epoch's, read together at the
+    /// recording's start and end, for placing the run against samples taken outside the process.
+    clock: [ClockPair; 2],
+}
+
+/// One reading of the wall clock ([`Stamp`]) and the system clock, taken back to back.
+#[derive(Clone, Copy, Serialize)]
+struct ClockPair {
+    /// Nanoseconds after the recording's origin.
+    after_origin_ns: i64,
+    /// Seconds since the Unix epoch.
+    epoch: f64,
+}
+
+impl ClockPair {
+    fn now(origin: Stamp) -> Self {
+        let stamp = Stamp::now();
+        Self {
+            after_origin_ns: after(origin, stamp),
+            epoch: epoch_seconds(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -626,6 +688,7 @@ struct RequestEcho<'a> {
     gpu_passes: bool,
     detour_timing: bool,
     sample_draw_task: bool,
+    timeline: bool,
     install_draw_detours: bool,
     switches: &'a SinglePassOverrides,
     overlap_render_update: Option<bool>,
@@ -650,6 +713,7 @@ impl<'a> From<&'a BenchmarkRequest> for RequestEcho<'a> {
             gpu_passes: request.gpu_passes,
             detour_timing: request.detour_timing,
             sample_draw_task: request.sample_draw_task,
+            timeline: request.timeline,
             install_draw_detours: request.install_draw_detours,
             switches: &request.switches,
             overlap_render_update: request.overlap_render_update,
@@ -669,9 +733,16 @@ impl<'a> From<&'a BenchmarkRequest> for RequestEcho<'a> {
 struct GpuRecords<'a> {
     seams: [&'static str; GPU_SEAM_NAMES.len()],
     columns: Vec<String>,
-    /// One row per dispatch, in microseconds; -1 for a value that was not measured.
+    /// One row per dispatch, in microseconds; -1 for a value that was not measured. The CPU times
+    /// are after the recording's origin and the GPU times after the first dispatch's GPU begin, on
+    /// the GPU's own clock.
     dispatches: Vec<Vec<i64>>,
     dropped: u64,
+    /// Each dispatch's GPU time per pass, detail, and hole, when the run timed them: the labels,
+    /// and one row per dispatch in [`Self::dispatches`]'s order, in microseconds, -1 for a label
+    /// the dispatch did not draw.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pass_frames: Option<PassFrames>,
     /// Each render pass's and detail's GPU time over the recording, when the run timed them.
     #[serde(skip_serializing_if = "Option::is_none")]
     passes: Option<&'a [GpuPassTotal]>,
@@ -691,23 +762,71 @@ struct BenchmarkAck<'a> {
     columns: &'static [&'static str],
     frames: Vec<&'a [u64]>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    frame_slots: Option<FrameSlots>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     gpu: Option<GpuRecords<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timeline: Option<Timeline>,
     slots: &'a [SlotTotal],
     #[serde(skip_serializing_if = "Option::is_none")]
     draw_task_samples: Option<&'a DrawTaskSamples>,
 }
 
+#[derive(Serialize)]
+struct PassFrames {
+    /// Each label as `[kind, name]`, `kind` being `render_pass`, `detail`, or `gap`.
+    labels: Vec<[&'static str; 2]>,
+    rows: Vec<Vec<i64>>,
+}
+
+#[derive(Serialize)]
+struct FrameSlots {
+    /// The slots any frame of the run spent time in.
+    columns: Vec<&'static str>,
+    /// One row per frame in the frame table's order, each slot's self time in microseconds.
+    rows: Vec<Vec<u64>>,
+}
+
+#[derive(Serialize)]
+struct Timeline {
+    /// The slot names the events index, in `Slot::ALL`'s order.
+    slots: Vec<&'static str>,
+    /// The threads the events index, as `[Windows thread ID, class]`: one entry per thread and
+    /// class it closed scopes under.
+    threads: Vec<(u32, &'static str)>,
+    /// One row per closed scope or interval: `[slot, thread, start_us, length_us]`, the start
+    /// after the recording's origin, the length with the scopes nested in it.
+    events: Vec<[i64; 4]>,
+    dropped: u64,
+}
+
+fn us(ns: i64) -> i64 {
+    (ns + 500).div_euclid(1000)
+}
+
+/// Nanoseconds from `origin` to `stamp`, negative when `stamp` is earlier.
+fn after(origin: Stamp, stamp: Stamp) -> i64 {
+    let ns = |stamp: Stamp| i64::try_from(stamp.as_nanos()).unwrap_or(i64::MAX);
+    ns(stamp).saturating_sub(ns(origin))
+}
+
 fn gpu_records<'a>(
     samples: &[GpuDispatchSample],
+    origin: Stamp,
     dropped: u64,
     passes: Option<&'a [GpuPassTotal]>,
 ) -> GpuRecords<'a> {
-    let us = |ns: i64| (ns + 500).div_euclid(1000);
     let mut columns: Vec<String> = ["lane", "span_us", "idle_before_us", "submit_us"]
         .iter()
         .map(|c| (*c).to_owned())
         .collect();
     columns.extend(GPU_SEAM_NAMES.iter().map(|seam| format!("{seam}_us")));
+    columns.extend(
+        ["cpu_begin_us", "cpu_end_us", "gpu_begin_us", "gpu_end_us"]
+            .iter()
+            .map(|c| (*c).to_owned()),
+    );
+    let gpu_origin = samples.first().map_or(0, |sample| sample.gpu_begin_ns);
     let dispatches = samples
         .iter()
         .map(|sample| {
@@ -718,6 +837,12 @@ fn gpu_records<'a>(
                 us(sample.submit_ns),
             ];
             row.extend(sample.seams_ns.iter().map(|ns| ns.map_or(-1, us)));
+            row.extend([
+                us(after(origin, sample.cpu_begin)),
+                us(after(origin, sample.cpu_end)),
+                us(sample.gpu_begin_ns - gpu_origin),
+                us(sample.gpu_end_ns - gpu_origin),
+            ]);
             row
         })
         .collect();
@@ -726,7 +851,80 @@ fn gpu_records<'a>(
         columns,
         dispatches,
         dropped,
+        pass_frames: passes.map(|_| pass_frames(samples)),
         passes,
+    }
+}
+
+/// The per-dispatch pass table: a column per label any dispatch timed, in the order first seen.
+fn pass_frames(samples: &[GpuDispatchSample]) -> PassFrames {
+    let mut labels: Vec<GpuPassLabel> = Vec::new();
+    let mut index: HashMap<GpuPassLabel, usize> = HashMap::new();
+    for (label, _) in samples.iter().flat_map(|sample| &sample.passes) {
+        index.entry(*label).or_insert_with(|| {
+            labels.push(*label);
+            labels.len() - 1
+        });
+    }
+    let rows = samples
+        .iter()
+        .map(|sample| {
+            let mut row = vec![-1; labels.len()];
+            for (label, ns) in &sample.passes {
+                let cell = &mut row[index[label]];
+                // A label drawn twice in one dispatch sums.
+                *cell = (*cell).max(0) + ns;
+            }
+            row.iter()
+                .map(|&ns| if ns < 0 { -1 } else { us(ns) })
+                .collect()
+        })
+        .collect();
+    PassFrames {
+        labels: labels.iter().map(|label| label.wire()).collect(),
+        rows,
+    }
+}
+
+/// The per-frame slot table, keeping the slots any frame spent time in.
+fn frame_slots(rows: &[[u64; Slot::COUNT]]) -> FrameSlots {
+    let used: Vec<usize> = (0..Slot::COUNT)
+        .filter(|&slot| rows.iter().any(|row| row[slot] != 0))
+        .collect();
+    FrameSlots {
+        columns: used.iter().map(|&slot| Slot::ALL[slot].name()).collect(),
+        rows: rows
+            .iter()
+            .map(|row| used.iter().map(|&slot| row[slot]).collect())
+            .collect(),
+    }
+}
+
+fn timeline(trace: &Trace, origin: Stamp) -> Timeline {
+    let mut threads: Vec<(u32, &'static str)> = Vec::new();
+    let mut index: HashMap<(u32, usize), usize> = HashMap::new();
+    let events = trace
+        .events
+        .iter()
+        .map(|event| {
+            let key = (event.thread_id, event.class.index());
+            let thread = *index.entry(key).or_insert_with(|| {
+                threads.push((event.thread_id, event.class.name()));
+                threads.len() - 1
+            });
+            [
+                event.slot.index() as i64,
+                thread as i64,
+                us(after(origin, event.start)),
+                us(i64::try_from(event.elapsed_ns).unwrap_or(i64::MAX)),
+            ]
+        })
+        .collect();
+    Timeline {
+        slots: Slot::ALL.iter().map(|slot| slot.name()).collect(),
+        threads,
+        events,
+        dropped: trace.dropped,
     }
 }
 
@@ -741,13 +939,19 @@ fn publish(request: &BenchmarkRequest, result: &RunResult) {
         timing: Some(&result.timing),
         columns: &COLUMNS,
         frames: result.frames.iter().map(|row| row.as_slice()).collect(),
+        frame_slots: Some(frame_slots(&result.slot_frames)),
         gpu: request.gpu.then(|| {
             gpu_records(
                 &result.gpu,
+                result.origin,
                 result.gpu_dropped,
                 request.gpu_passes.then_some(result.gpu_passes.as_slice()),
             )
         }),
+        timeline: result
+            .timeline
+            .as_ref()
+            .map(|trace| timeline(trace, result.origin)),
         slots: &result.slots,
         draw_task_samples: result.samples.as_ref(),
     };
@@ -772,7 +976,9 @@ fn publish_failure(request: &BenchmarkRequest, error: String) {
         timing: None,
         columns: &COLUMNS,
         frames: Vec::new(),
+        frame_slots: None,
         gpu: None,
+        timeline: None,
         slots: &[],
         draw_task_samples: None,
     };
@@ -833,6 +1039,44 @@ mod tests {
             pitch_deg: -5.0,
             roll_deg: 0.0,
         }
+    }
+
+    fn dispatch(passes: Vec<(GpuPassLabel, i64)>) -> GpuDispatchSample {
+        GpuDispatchSample {
+            lane: 0,
+            span_ns: 8_000_000,
+            idle_before_ns: None,
+            submit_ns: 0,
+            seams_ns: [None; GPU_SEAM_NAMES.len()],
+            cpu_begin: Stamp::ZERO,
+            cpu_end: Stamp::ZERO,
+            gpu_begin_ns: 0,
+            gpu_end_ns: 0,
+            passes,
+        }
+    }
+
+    #[test]
+    fn the_pass_table_has_a_column_per_label_and_sums_repeats() {
+        let fog = GpuPassLabel::Detail("fog");
+        let blur = GpuPassLabel::Detail("blur");
+        let table = pass_frames(&[
+            dispatch(vec![(fog, 1_000_000), (fog, 499_600)]),
+            dispatch(vec![(blur, 20_000)]),
+        ]);
+        assert_eq!(table.labels, vec![["detail", "fog"], ["detail", "blur"]]);
+        assert_eq!(table.rows, vec![vec![1_500, -1], vec![-1, 20]]);
+    }
+
+    #[test]
+    fn the_slot_table_keeps_the_slots_a_frame_used() {
+        let mut first = [0; Slot::COUNT];
+        first[Slot::DrawTask.index()] = 6_000;
+        let mut second = [0; Slot::COUNT];
+        second[Slot::SimPhysics.index()] = 900;
+        let table = frame_slots(&[first, second]);
+        assert_eq!(table.columns, vec!["sim_physics", "draw_task"]);
+        assert_eq!(table.rows, vec![vec![0, 6_000], vec![900, 0]]);
     }
 
     #[test]

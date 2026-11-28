@@ -73,6 +73,9 @@ def run_main(argv) -> int:
     parser.add_argument("--no-gpu", action="store_true", help="skip the GPU timestamp queries")
     parser.add_argument("--gpu-passes", action="store_true",
                         help="also time every render pass and post effect on the GPU")
+    parser.add_argument("--timeline", action="store_true",
+                        help="record every frame-breakdown scope with its thread and start, for "
+                             "reading the frame's critical path")
     parser.add_argument("--detour-timing", action="store_true",
                         help="time the draw detours (inflates the cost it measures; a run of its own)")
     parser.add_argument("--sample-draw-task", action="store_true",
@@ -117,7 +120,8 @@ def run_main(argv) -> int:
                           args.detour_timing, not args.no_draw_detours, args.restage,
                           _compositor_fps(args.session), args.session,
                           sample_draw_task=args.sample_draw_task,
-                          gpu_passes=args.gpu_passes and not args.no_gpu)
+                          gpu_passes=args.gpu_passes and not args.no_gpu,
+                          timeline=args.timeline)
         output.mkdir(parents=True, exist_ok=True)
         if args.build:
             LOG.info("benchmark: built in %.1f s", build(args.release))

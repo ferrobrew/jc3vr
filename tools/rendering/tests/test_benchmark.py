@@ -179,6 +179,9 @@ class ProtocolTests(unittest.TestCase):
         self.assertNotIn("gpu_passes", still["benchmark"])
         passes = BenchmarkRequest("b4", "town", "single_pass", 1.0, gpu_passes=True)
         self.assertIs(tomllib.loads(passes.to_toml())["benchmark"]["gpu_passes"], True)
+        self.assertNotIn("timeline", still["benchmark"])
+        timeline = BenchmarkRequest("b5", "town", "single_pass", 1.0, timeline=True)
+        self.assertIs(tomllib.loads(timeline.to_toml())["benchmark"]["timeline"], True)
         serial = BenchmarkRequest("b3", "town", "multipass", 1.0, overlap_render_update=False)
         self.assertIs(tomllib.loads(serial.to_toml())["benchmark"]["overlap_render_update"], False)
 
@@ -205,6 +208,26 @@ class ProtocolTests(unittest.TestCase):
         failed = {"id": "b1", "state": "failed", "error": "benchmark: busy"}
         self.assertEqual(acknowledgement_from_wire(failed, Command.BENCHMARK, "b1").error,
                          "benchmark: busy")
+
+    def test_the_per_frame_and_timeline_tables_are_checked(self):
+        value = ack([frame(10000), frame(9000)], [gpu_row(0, 100)])
+        value["frame_slots"] = {"columns": ["draw_task", "sim_tick"], "rows": [[5000, 0], [5100, 2]]}
+        value["gpu"]["pass_frames"] = {"labels": [["render_pass", "GBUFFER"]], "rows": [[1200]]}
+        value["timeline"] = {"slots": ["draw_task", "sim_tick"], "threads": [[584, "game"]],
+                             "events": [[0, 0, -60, 104], [1, 0, 45, 2600]], "dropped": 0}
+        self.assertIsInstance(acknowledgement_from_wire(value, Command.BENCHMARK, "b1"),
+                              BenchmarkAck)
+        for key, broken in (("frame_slots", {"columns": ["draw_task"], "rows": [[1]]}),
+                            ("timeline", {"slots": ["draw_task"], "threads": [[584, "game"]],
+                                          "events": [[1, 0, 0, 10]], "dropped": 0})):
+            bad = ack([frame(10000), frame(9000)], [gpu_row(0, 100)])
+            bad[key] = broken
+            with self.assertRaises(ProtocolError):
+                acknowledgement_from_wire(bad, Command.BENCHMARK, "b1")
+        bad = ack([frame(10000)], [gpu_row(0, 100)])
+        bad["gpu"]["pass_frames"] = {"labels": [["render_pass", "GBUFFER"]], "rows": [[1], [2]]}
+        with self.assertRaises(ProtocolError):
+            acknowledgement_from_wire(bad, Command.BENCHMARK, "b1")
 
 
 class ThreadTests(unittest.TestCase):

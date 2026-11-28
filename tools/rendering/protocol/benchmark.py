@@ -62,6 +62,8 @@ class BenchmarkRequest:
     gpu_passes: bool = False
     detour_timing: bool = False
     sample_draw_task: bool = False
+    # Record every frame-breakdown scope with its thread and start, for the critical path.
+    timeline: bool = False
     install_draw_detours: bool = True
     recapture_camera: bool = False
     restore: bool = True
@@ -129,6 +131,8 @@ class BenchmarkRequest:
             lines.append("sample_draw_task = true")
         if self.gpu_passes:
             lines.append("gpu_passes = true")
+        if self.timeline:
+            lines.append("timeline = true")
         for name in ("overlap_render_update", "fsr", "fsr_hybrid_velocity", "fsr_jitter", "taa",
                      "antialiasing", "foveation", "large_cache_cores"):
             if getattr(self, name) is not None:
@@ -178,3 +182,31 @@ def validate_ack(value: dict) -> None:
                 not isinstance(row, list) or len(row) != len(gpu_columns)
                 or any(type(item) is not int for item in row) for row in dispatches):
             raise ProtocolError("benchmark: invalid GPU rows")
+        pass_frames = gpu.get("pass_frames")
+        if pass_frames is not None:
+            labels, rows = pass_frames.get("labels"), pass_frames.get("rows")
+            if (not isinstance(labels, list) or not isinstance(rows, list)
+                    or len(rows) != len(dispatches) or any(
+                        not isinstance(row, list) or len(row) != len(labels)
+                        or any(type(item) is not int for item in row) for row in rows)):
+                raise ProtocolError("benchmark: invalid per-dispatch pass rows")
+    frame_slots = value.get("frame_slots")
+    if frame_slots is not None:
+        slot_columns, slot_rows = frame_slots.get("columns"), frame_slots.get("rows")
+        if (not isinstance(slot_columns, list) or not isinstance(slot_rows, list)
+                or len(slot_rows) != len(frames) or any(
+                    not isinstance(row, list) or len(row) != len(slot_columns)
+                    or any(type(item) is not int or item < 0 for item in row)
+                    for row in slot_rows)):
+            raise ProtocolError("benchmark: invalid per-frame slot rows")
+    timeline = value.get("timeline")
+    if timeline is not None:
+        slots, threads, events = (timeline.get("slots"), timeline.get("threads"),
+                                  timeline.get("events"))
+        if (not isinstance(slots, list) or not isinstance(threads, list)
+                or not isinstance(events, list) or any(
+                    not isinstance(event, list) or len(event) != 4
+                    or any(type(item) is not int for item in event)
+                    or not 0 <= event[0] < len(slots) or not 0 <= event[1] < len(threads)
+                    for event in events)):
+            raise ProtocolError("benchmark: invalid timeline")

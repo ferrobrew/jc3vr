@@ -57,9 +57,10 @@ pub(crate) const COLUMNS: [&str; COLUMN_COUNT] = [
     "forward_calls",
     "pose_age_us",
     "pose_ages",
+    "start_us",
 ];
 
-pub(crate) const COLUMN_COUNT: usize = 37;
+pub(crate) const COLUMN_COUNT: usize = 38;
 
 /// The slots that make up the simulation's time: the sim tick, its phases, and the managers timed
 /// inside it.
@@ -89,21 +90,28 @@ const SIM_SLOTS: [Slot; 23] = [
     Slot::InputJob,
 ];
 
-/// The row for the frame between `earlier` and `later`, which lasted `frame_ns` and ran
-/// `sim_ticks` simulation ticks.
+/// When a frame began and what it lasted and ran: its start in nanoseconds after the recording's
+/// origin, its length, and its simulation ticks.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FrameSpan {
+    pub(crate) start_ns: u64,
+    pub(crate) frame_ns: u64,
+    pub(crate) sim_ticks: u32,
+}
+
+/// The row for the frame `span` between `earlier` and `later`.
 pub(crate) fn frame_row(
     earlier: &Reading,
     later: &Reading,
-    frame_ns: u64,
-    sim_ticks: u32,
+    span: FrameSpan,
 ) -> [u64; COLUMN_COUNT] {
     let (a, b) = (&earlier.timing, &later.timing);
     let bucket = |class, kind| us(b.bucket_since(a, class, kind));
     let slot = |slot| us(b.slot_since(a, slot));
     let sim: u64 = SIM_SLOTS.iter().map(|&s| b.slot_since(a, s)).sum();
     [
-        us(frame_ns),
-        u64::from(sim_ticks),
+        us(span.frame_ns),
+        u64::from(span.sim_ticks),
         bucket(ThreadClass::Game, Kind::Mod),
         bucket(ThreadClass::Game, Kind::Runtime),
         bucket(ThreadClass::Game, Kind::Engine),
@@ -154,7 +162,13 @@ pub(crate) fn frame_row(
             .saturating_sub(earlier.detours.forward_calls),
         us(later.pose_age.0.saturating_sub(earlier.pose_age.0)),
         later.pose_age.1.saturating_sub(earlier.pose_age.1),
+        us(span.start_ns),
     ]
+}
+
+/// Every slot's self time between `earlier` and `later`, in microseconds, by [`Slot::index`].
+pub(crate) fn slot_row(earlier: &Reading, later: &Reading) -> [u64; Slot::COUNT] {
+    std::array::from_fn(|index| us(later.timing.slot_since(&earlier.timing, Slot::ALL[index])))
 }
 
 /// Nanoseconds to whole microseconds, rounded to nearest.
@@ -209,7 +223,15 @@ mod tests {
         later.submissions = 4_050;
         later.detours.detour_ns = 2_000_000;
         later.detours.detour_calls = 3_000;
-        let row = frame_row(&earlier, &later, 13_888_888, 1);
+        let row = frame_row(
+            &earlier,
+            &later,
+            FrameSpan {
+                start_ns: 2_000_400,
+                frame_ns: 13_888_888,
+                sim_ticks: 1,
+            },
+        );
         assert_eq!(column(&row, "frame_us"), 13_889);
         assert_eq!(column(&row, "sim_ticks"), 1);
         assert_eq!(column(&row, "draw_task_us"), 6_400);
@@ -221,5 +243,10 @@ mod tests {
         assert_eq!(column(&row, "detour_us"), 2_000);
         assert_eq!(column(&row, "detour_calls"), 3_000);
         assert_eq!(column(&row, "forward_calls"), 0);
+        assert_eq!(column(&row, "start_us"), 2_000);
+        let slots = slot_row(&earlier, &later);
+        assert_eq!(slots[Slot::DrawTask.index()], 6_400);
+        assert_eq!(slots[Slot::SimPhysics.index()], 1_250);
+        assert_eq!(slots[Slot::VrWaitFrame.index()], 0);
     }
 }

@@ -21,9 +21,12 @@ from tools.rendering.session.stage_record import record, reuse_distance, stage_k
 LOG = logging.getLogger("tools.rendering.benchmark")
 
 # The result files' format. Bump the version when a field changes meaning or goes away; adding a
-# field keeps it.
+# field keeps it. Version 2 adds each frame's start and per-slot times, each dispatch's CPU and GPU
+# times and per-pass times, and the optional timeline.
 RUN_FORMAT = "jc3vr-benchmark-run"
-RUN_FORMAT_VERSION = 1
+RUN_FORMAT_VERSION = 2
+# The versions the summary reads: version 2 only adds to version 1.
+READABLE_RUN_FORMAT_VERSIONS = (1, 2)
 
 
 @dataclass(frozen=True)
@@ -71,6 +74,8 @@ class Options:
     sample_draw_task: bool = False
     # Time every render pass and post effect on the GPU (two timestamp queries each).
     gpu_passes: bool = False
+    # Record every frame-breakdown scope with its thread and start.
+    timeline: bool = False
 
 
 def schedule(modes: tuple[Mode, ...], repeats: int, scales) -> list[tuple[float | None, int, Mode]]:
@@ -109,6 +114,7 @@ def run_scene(session, scene: BenchmarkScene, modes: tuple[Mode, ...], options: 
             record_seconds=options.record_seconds, warmup_seconds=options.warmup_seconds,
             resolution_scale=scale, gpu=options.gpu, detour_timing=options.detour_timing,
             sample_draw_task=options.sample_draw_task, gpu_passes=options.gpu_passes,
+            timeline=options.timeline,
             install_draw_detours=options.install_draw_detours,
             recapture_camera=index == 0, restore=index == len(steps) - 1,
             switches=mode.switches, overlap_render_update=mode.overlap_render_update,

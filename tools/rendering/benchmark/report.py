@@ -5,7 +5,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-from tools.rendering.benchmark.run import RUN_FORMAT, RUN_FORMAT_VERSION
+from tools.rendering.benchmark.run import RUN_FORMAT, READABLE_RUN_FORMAT_VERSIONS
 from tools.rendering.benchmark.stats import aggregate
 
 SUMMARY_FORMAT = "jc3vr-benchmark-summary"
@@ -33,9 +33,10 @@ def load_runs(root: Path) -> list[dict]:
     runs = []
     for path in sorted((root / "runs").rglob("*.json")):
         value = json.loads(path.read_text())
-        if value.get("format") != RUN_FORMAT or value.get("version") != RUN_FORMAT_VERSION:
-            raise ValueError(f"benchmark summary: {path} is not a version "
-                             f"{RUN_FORMAT_VERSION} run file")
+        if (value.get("format") != RUN_FORMAT
+                or value.get("version") not in READABLE_RUN_FORMAT_VERSIONS):
+            raise ValueError(f"benchmark summary: {path} is not a run file of version "
+                             f"{' or '.join(map(str, READABLE_RUN_FORMAT_VERSIONS))}")
         runs.append(value)
     return runs
 
