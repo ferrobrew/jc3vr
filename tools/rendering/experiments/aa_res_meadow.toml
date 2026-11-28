@@ -1,0 +1,155 @@
+# Anti-aliasing against resolution: the meadow below the wooded hill, grass and tree crowns at
+# midday. FSR as shipped (the mode's own snapshots), the mod's TAA, the game's SMAA 1x, and no anti-
+# aliasing, each at render scales from 1.0 to 1.5, and a reference at twice the size on each side,
+# all in one schedule at one clock and pose. Run with `fast --planes final --save` and read with
+# `fsr-quality`. See docs/mod/rendering/fsr.md.
+name = "aa-res-meadow"
+warmup_frames = 120
+# FSR's history settles about 64 frames after a reset at a still camera (docs/mod/rendering/fsr.md).
+samples = 3
+
+[visual_overrides]
+fsr = "enabled"
+
+[scene.environment]
+hour = 13.0
+weather = "sunny"
+
+[scene.stage]
+settle_seconds = 20.0
+
+[scene.stage.location]
+position = [4620.3, 1563.5, -3213.5]
+yaw_deg = 0.0
+
+[motion]
+period_frames = 120
+phase = 15
+
+[[configurations]]
+mode = "left_only"
+
+[[configurations]]
+mode = "single_pass"
+
+# The reference first, while the most video memory is free: four times the pixels (each side
+# scaled by two) with no anti-aliasing, downsampled offline by area, so it favours no
+# anti-aliasing method.
+[[fsr_variants]]
+name = "reference"
+fsr = false
+antialiasing = false
+resolution_scale = 2.0
+modes = ["left_only"]
+
+[[fsr_variants]]
+name = "taa-100"
+taa = true
+modes = ["single_pass"]
+
+[[fsr_variants]]
+name = "smaa-100"
+fsr = false
+modes = ["single_pass"]
+
+[[fsr_variants]]
+name = "none-100"
+fsr = false
+antialiasing = false
+modes = ["single_pass"]
+
+[[fsr_variants]]
+name = "fsr-110"
+modes = ["single_pass"]
+resolution_scale = 1.1
+
+[[fsr_variants]]
+name = "taa-110"
+taa = true
+modes = ["single_pass"]
+resolution_scale = 1.1
+
+[[fsr_variants]]
+name = "smaa-110"
+fsr = false
+modes = ["single_pass"]
+resolution_scale = 1.1
+
+[[fsr_variants]]
+name = "none-110"
+fsr = false
+antialiasing = false
+modes = ["single_pass"]
+resolution_scale = 1.1
+
+[[fsr_variants]]
+name = "fsr-120"
+modes = ["single_pass"]
+resolution_scale = 1.2
+
+[[fsr_variants]]
+name = "taa-120"
+taa = true
+modes = ["single_pass"]
+resolution_scale = 1.2
+
+[[fsr_variants]]
+name = "smaa-120"
+fsr = false
+modes = ["single_pass"]
+resolution_scale = 1.2
+
+[[fsr_variants]]
+name = "none-120"
+fsr = false
+antialiasing = false
+modes = ["single_pass"]
+resolution_scale = 1.2
+
+[[fsr_variants]]
+name = "fsr-130"
+modes = ["single_pass"]
+resolution_scale = 1.3
+
+[[fsr_variants]]
+name = "taa-130"
+taa = true
+modes = ["single_pass"]
+resolution_scale = 1.3
+
+[[fsr_variants]]
+name = "smaa-130"
+fsr = false
+modes = ["single_pass"]
+resolution_scale = 1.3
+
+[[fsr_variants]]
+name = "none-130"
+fsr = false
+antialiasing = false
+modes = ["single_pass"]
+resolution_scale = 1.3
+
+[[fsr_variants]]
+name = "fsr-150"
+modes = ["single_pass"]
+resolution_scale = 1.5
+
+[[fsr_variants]]
+name = "taa-150"
+taa = true
+modes = ["single_pass"]
+resolution_scale = 1.5
+
+[[fsr_variants]]
+name = "smaa-150"
+fsr = false
+modes = ["single_pass"]
+resolution_scale = 1.5
+
+[[fsr_variants]]
+name = "none-150"
+fsr = false
+antialiasing = false
+modes = ["single_pass"]
+resolution_scale = 1.5

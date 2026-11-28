@@ -1,0 +1,43 @@
+# Anti-aliasing against resolution: FSR (the mode's own snapshots at the session's size), the mod's
+# TAA, the game's SMAA 1x, and no anti-aliasing, each at render scales from 1.0 to 1.5, against a
+# reference at twice the size on each side, in one schedule per scene. Read with `fsr-quality`,
+# which resamples every candidate to the eye's size as a compositor samples it. The `*-slow` and
+# `town-fast` scenes move the camera and are run with `--next-frame-repeat`, so the flicker
+# measures shimmer in motion. See docs/mod/rendering/fsr.md, "Anti-aliasing against resolution".
+#
+#   python3 -m tools.rendering fast --session N --suite tools/rendering/suites/aa_resolution.toml \
+#       --only capital town meadow shore airbase --planes final --save
+#   python3 -m tools.rendering fast --session N --suite tools/rendering/suites/aa_resolution.toml \
+#       --only town-slow meadow-slow town-fast --planes final --save --next-frame-repeat
+
+[[scene]]
+name = "capital"
+config = "aa_res_capital.toml"
+
+[[scene]]
+name = "town"
+config = "aa_res_town.toml"
+
+[[scene]]
+name = "meadow"
+config = "aa_res_meadow.toml"
+
+[[scene]]
+name = "shore"
+config = "aa_res_shore.toml"
+
+[[scene]]
+name = "airbase"
+config = "aa_res_airbase.toml"
+
+[[scene]]
+name = "town-slow"
+config = "aa_res_town_slow.toml"
+
+[[scene]]
+name = "meadow-slow"
+config = "aa_res_meadow_slow.toml"
+
+[[scene]]
+name = "town-fast"
+config = "aa_res_town_fast.toml"

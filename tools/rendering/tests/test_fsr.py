@@ -81,6 +81,14 @@ class VariantTests(unittest.TestCase):
         names = [v.name for v in scenes["taa-rotation"].config.fsr_variants]
         self.assertEqual(names[:4], ["taa", "fsr-off", "no-aa", "reference"])
 
+    def test_the_anti_aliasing_against_resolution_suite_loads(self):
+        scenes = {scene.name: scene for scene in load_suite(ROOT / "suites/aa_resolution.toml")}
+        self.assertIn("town-fast", scenes)
+        variants = scenes["meadow"].config.fsr_variants
+        self.assertEqual((variants[0].name, variants[0].resolution_scale), ("reference", 2.0))
+        self.assertEqual({v.name.split("-")[0] for v in variants[1:]},
+                         {"fsr", "taa", "smaa", "none"})
+
     def test_the_motion_phase_can_be_swept(self):
         scene = next(scene for scene in load_suite(ROOT / "suites/taa.toml")
                      if scene.name == "taa-translation")
