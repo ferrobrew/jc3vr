@@ -23,7 +23,12 @@ Most of the draw task is not the engine's walk of its render blocks but DXVK rec
 
 The remaining costs at the headset's size, largest first: FSR's 1.9 to 2.1 ms of GPU time ([fsr.md](../rendering/fsr.md)); the SSAO's 0.25 to 0.45 ms at half its scale ([below](#the-measured-leads)), screen-space over the double-wide target and unable to skip the foveation's dropped pixels; the engine's context lock, 1.3 to 1.4 ms of the draw task; the payload's per-draw work, about 1.7 ms of the draw task spread over many small sites with none above 0.15 ms; and the per-eye submissions. On a processor with one size of L3 the placement does nothing, and where the draw task limits the frame, the last three are the levers.
 
-The 99th percentile sits 4 to 9 ms above the median under the null compositor, while the GPU's own 99th percentile is only 1 to 3 ms above its median: most of the tail is the runtime holding the next frame back in `xrWaitFrame` after a frame the simulation tick lengthened. A headset's compositor paces differently, so the tail needs measuring there before work on it.
+The 99th percentile sits 4 to 9 ms above the median under the null compositor, while the GPU's own 99th percentile is only 1 to 3 ms above its median, and in the slowest frames the difference is almost all `xrWaitFrame`. Two causes put a frame there:
+
+- The simulation tick. The game ticks at 30 Hz, so about one frame in four carries a whole tick on the game thread: 2.1 to 2.5 ms of simulation (the world's pre and post updates and the physics, about 0.5 to 0.7 ms each at the capital) and 0.3 to 0.4 ms of the mod's per-tick work, chiefly the physical hands' character hull. At the capital and the town four in five of the slowest 1% of frames are tick frames, and a tick frame averages 9.8 ms at the capital against 8.1 ms for the others. The lengthened frame is the tick frame itself, not the one after it.
+- The runtime's pacing. In GPU-bound scenes with little simulation (the tunnel, the shore, and the meadow) the slowest frames are no more likely than any other to carry a tick, no work in them or in the frame before rises, and the runtime holds them about one display period longer in `xrWaitFrame`. With frames of about 7.8 ms against the null compositor's period of about 6 ms, the runtime periodically pushes a frame to the next period. A headset's compositor has its own period, so this part of the tail says nothing about a headset.
+
+The capital also has GPU spikes of about 3 ms, nearly all in the G-buffer and before it, and only weakly tied to the tick. The benchmark keeps per-pass GPU times as totals over a run, so it cannot yet say which pass spikes. The tail needs measuring on a headset before work on its pacing part.
 
 ### The measured leads
 
