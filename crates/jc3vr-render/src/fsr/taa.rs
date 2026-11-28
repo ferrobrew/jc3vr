@@ -522,7 +522,7 @@ unsafe fn resolve(
 
         let output: ID3D11Resource = lane.output.texture.cast().expect("texture is a resource");
         context.CopySubresourceRegion(
-            &textures.slot_color.m_Texture,
+            &textures.result.m_Texture,
             0,
             0,
             0,

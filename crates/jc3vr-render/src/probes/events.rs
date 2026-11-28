@@ -13,6 +13,7 @@ use jc3gi::{
         render_block::RenderBlockWaterReflectionPlane,
         render_engine::RenderEngine,
         render_pass::RenderPass,
+        texture::Texture,
     },
     types::math::Vector4,
 };
@@ -42,8 +43,9 @@ pub enum PipelinePoint<'a> {
     /// The engine's anti-aliasing is about to read post-chain slot `slot` of the post-effects
     /// manager `mgr`.
     BeforeAntiAliasing { mgr: *mut c_void, slot: u32 },
-    /// The engine's anti-aliasing has written post-chain slot `slot` of `mgr`.
-    AfterAntiAliasing { mgr: *mut c_void, slot: u32 },
+    /// The anti-aliasing stage has finished, with its image in `result`: the post-chain slot the
+    /// engine's anti-aliasing wrote, or wherever the mod's resolve copied its own.
+    AfterAntiAliasing { result: *mut Texture },
     /// The upscaler is about to read eye `eye`'s motion vectors and depth.
     FsrInputs {
         eye: usize,

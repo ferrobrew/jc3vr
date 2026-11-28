@@ -12,6 +12,7 @@
 //! advance once per real frame, so their `dt` is zeroed on later scene dispatches.
 
 use std::{
+    cell::Cell,
     ffi::c_void,
     sync::atomic::{AtomicBool, AtomicU8, Ordering},
 };
@@ -22,6 +23,7 @@ use jc3gi::graphics_engine::{
     post_effects::{
         AAMode, AntiAliasingEffect, PostEffectContext, PostEffectsManager, SunHaloEffect,
     },
+    texture::Texture,
 };
 use jc3vr_view::{
     fsr::{AntiAliasing, FSR_CONFIG, TaaConfig},
@@ -32,6 +34,17 @@ use jc3vr_view::{
     stereo::{config::SinglePassSwitch, draw_index, later_scene},
 };
 use re_utilities::hook_library::HookLibrary;
+use windows::{
+    Win32::Graphics::{
+        Direct3D11::{D3D11_TEXTURE2D_DESC, ID3D11Texture2D},
+        Dxgi::Common::{
+            DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM,
+            DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_TYPELESS,
+            DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+        },
+    },
+    core::Interface,
+};
 
 use crate::{
     debug::trace::{TraceEvent, TraceState},
@@ -97,32 +110,95 @@ fn note_resolve_choice(resolve: Option<TemporalResolve>) {
     }
 }
 
+/// What a temporal resolve left behind.
+#[derive(Clone, Copy)]
+struct Resolved {
+    /// The texture that holds the resolved image.
+    result: *mut Texture,
+    /// Whether that texture is the chain's target, which leaves the engine's anti-aliasing nothing
+    /// to draw.
+    in_target: bool,
+}
+
+/// The texture the chain's final copy draws into, when a resolve's result can be copied straight
+/// into it: the target has one colour texture, of the slot's size and of a format a copy from the
+/// slot's may land in, and is not multisampled. The engine's passthrough reads the slot and writes
+/// the target through views of one encoding, so the copy lands the same bytes.
+///
+/// # Safety
+/// `mgr` must be the live post-effects manager and `slot_color` one of its slot textures.
+unsafe fn copyable_chain_target(mgr: *mut c_void, slot_color: &Texture) -> Option<*mut Texture> {
+    // SAFETY: the caller's contract; the setup and its textures are live while the chain runs.
+    unsafe {
+        let setup = mgr
+            .cast::<PostEffectsManager>()
+            .as_ref()?
+            .m_TargetRenderSetup
+            .as_ref()?;
+        if setup.m_ColorTextureCount != 1 {
+            return None;
+        }
+        let target = setup.m_ColorTextures[0];
+        let slot_desc = texture_desc(slot_color)?;
+        let target_desc = texture_desc(target.as_ref()?)?;
+        (target_desc.Width == slot_desc.Width
+            && target_desc.Height == slot_desc.Height
+            && copy_family(target_desc.Format) == copy_family(slot_desc.Format)
+            && target_desc.SampleDesc.Count == 1
+            && slot_desc.SampleDesc.Count == 1)
+            .then_some(target)
+    }
+}
+
+/// The typeless format whose members Direct3D copies between, for the two four-channel byte
+/// layouts the post chain's textures use; any other format stands for itself.
+fn copy_family(format: DXGI_FORMAT) -> DXGI_FORMAT {
+    match format {
+        DXGI_FORMAT_R8G8B8A8_TYPELESS
+        | DXGI_FORMAT_R8G8B8A8_UNORM
+        | DXGI_FORMAT_R8G8B8A8_UNORM_SRGB => DXGI_FORMAT_R8G8B8A8_TYPELESS,
+        DXGI_FORMAT_B8G8R8A8_TYPELESS
+        | DXGI_FORMAT_B8G8R8A8_UNORM
+        | DXGI_FORMAT_B8G8R8A8_UNORM_SRGB => DXGI_FORMAT_B8G8R8A8_TYPELESS,
+        other => other,
+    }
+}
+
+/// The description of the Direct3D texture behind an engine texture, or `None` when the resource
+/// is not a two-dimensional texture.
+fn texture_desc(texture: &Texture) -> Option<D3D11_TEXTURE2D_DESC> {
+    let texture: ID3D11Texture2D = texture.m_Texture.cast().ok()?;
+    let mut desc = D3D11_TEXTURE2D_DESC::default();
+    // SAFETY: `texture` is a live texture and `desc` receives its description.
+    unsafe { texture.GetDesc(&mut desc) };
+    Some(desc)
+}
+
 /// Dispatch the chosen temporal resolve for the current eye, reading the chain's current slot color
 /// (`mgr[slot + PostEffectsManager::RESULT_TEXTURE_SLOT_BASE]`) as
-/// input and writing the anti-aliased result back into it. Returns whether it ran (in which case
+/// input and writing the anti-aliased result into the chain's target, or back into the slot when
+/// the target cannot take a copy. Returns where the result is when the resolve ran (in which case
 /// the engine AA should be neutralized to a passthrough). Mirrors `capture_post_result`'s slot
 /// access.
-fn temporal_dispatch(mgr: *mut c_void, slot: u32, resolve: TemporalResolve) -> bool {
+fn temporal_dispatch(mgr: *mut c_void, slot: u32, resolve: TemporalResolve) -> Option<Resolved> {
     if mgr.is_null() {
-        return false;
+        return None;
     }
     // SAFETY: at the AA stage
     // `mgr[slot + PostEffectsManager::RESULT_TEXTURE_SLOT_BASE]` is the chain's current result
     // texture (the LDR, post-tonemap color), and the engine buffers are live on the render thread.
-    let ran = unsafe {
-        let slot_color = (mgr as *const *mut jc3gi::graphics_engine::texture::Texture)
+    let resolved = unsafe {
+        let slot_color = (mgr as *const *mut Texture)
             .add(slot as usize + PostEffectsManager::RESULT_TEXTURE_SLOT_BASE as usize)
             .read();
-        let Some(ge) = jc3gi::graphics_engine::graphics_engine::GraphicsEngine::get() else {
-            return false;
-        };
+        let ge = jc3gi::graphics_engine::graphics_engine::GraphicsEngine::get()?;
         let (Some(device), Some(color), Some(depth), Some(velocity)) = (
             ge.m_Device.as_ref(),
             slot_color.as_ref(),
             ge.m_MainDepthTexture.as_ref(),
             ge.m_VelocityBufferTexture.as_ref(),
         ) else {
-            return false;
+            return None;
         };
         let layout = if jc3vr_view::stereo::layout::double_wide_active()
             && crate::stereo::single_pass::config_flags().has(SinglePassSwitch::FsrPerEye)
@@ -131,14 +207,17 @@ fn temporal_dispatch(mgr: *mut c_void, slot: u32, resolve: TemporalResolve) -> b
         } else {
             crate::fsr::EyeLayout::Single(draw_index())
         };
+        let target = copyable_chain_target(mgr, color);
+        let result = target.unwrap_or(slot_color);
         let textures = crate::fsr::ChainTextures {
             slot_color: color,
+            result: &*result,
             depth,
             velocity,
         };
         #[cfg(feature = "profiler")]
         let _gpu = crate::profiler::gpu::nested_seam(crate::profiler::gpu::GpuSeam::Fsr);
-        match resolve {
+        let ran = match resolve {
             TemporalResolve::Fsr(sharpness) => crate::fsr::dispatch(
                 &mut crate::fsr::FSR_STATE.lock(),
                 device,
@@ -153,10 +232,30 @@ fn temporal_dispatch(mgr: *mut c_void, slot: u32, resolve: TemporalResolve) -> b
                 layout,
                 tuning,
             ),
-        }
+        };
+        ran.then_some(Resolved {
+            result,
+            in_target: target.is_some(),
+        })
     };
-    TraceState::record_eye(TraceEvent::FsrDispatch { input: slot, ran });
-    ran
+    TraceState::record_eye(TraceEvent::FsrDispatch {
+        input: slot,
+        ran: resolved.is_some(),
+    });
+    resolved
+}
+
+thread_local! {
+    /// Whether the engine's next non-indexed draw on this thread is the anti-aliasing passthrough
+    /// of a resolve that already wrote the chain's target.
+    static PASSTHROUGH_DRAW_IS_REDUNDANT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the engine draw being issued on this thread is the anti-aliasing passthrough of a resolve
+/// whose result is already in the chain's target, so the draw would copy the stale slot over it.
+/// Consumes the mark: the passthrough is one draw.
+pub(crate) fn take_redundant_passthrough_draw() -> bool {
+    PASSTHROUGH_DRAW_IS_REDUNDANT.replace(false)
 }
 
 /// Whether the world post-effects block has already drawn during the current dispatch. Reset by the
@@ -237,8 +336,9 @@ fn apply_global_filters(this: *mut c_void, dt: f32, ctx: *mut c_void) {
 
 // AntiAliasingEffect::Apply -- the AA stage of the post chain. Three roles:
 //   * FSR or the mod's TAA chosen: resolve the slot color ourselves (post-tonemap) via
-//     temporal_dispatch, then neutralize the engine AA to AA_NONE so it passthrough-blits our result
-//     onward (docs/mod/rendering/fsr.md, docs/mod/rendering/taa.md).
+//     temporal_dispatch, then neutralize the engine AA to AA_NONE, whose passthrough binds the
+//     chain's target for the effects after it; its blit is dropped when the resolve already wrote
+//     the target (docs/mod/rendering/fsr.md, docs/mod/rendering/taa.md).
 //   * else, in stereo, drop T2X to SMAA 1x -- T2X's temporal resolve blends a single history shared
 //     across the two eye dispatches, so each eye ghosts the other.
 //   * `post_fx.skip_anti_aliasing` drops the engine AA to AA_NONE without FSR, for a baseline with
@@ -265,18 +365,18 @@ fn anti_aliasing_apply(
     });
     let skip_aa = POST_FX_CONFIG.lock().skip_anti_aliasing;
 
-    // When FSR or the mod's TAA is chosen, resolve into the current slot ourselves, then let the
-    // engine AA run as a passthrough (AA_NONE blits the slot onward without filtering). The mod's
-    // resolve replaces SMAA, so its 1x-forcing is moot here.
+    // When FSR or the mod's TAA is chosen, resolve the current slot ourselves, then let the engine
+    // AA run as a passthrough (AA_NONE blits the slot onward without filtering). The mod's resolve
+    // replaces SMAA, so its 1x-forcing is moot here.
     let saved_mode = unsafe { (*this).m_Mode };
     let mut restore = false;
     note_resolve_choice(fsr);
-    let fsr_ran = fsr.is_some_and(|resolve| {
+    let resolved = fsr.and_then(|resolve| {
         // SAFETY: `slot` is a valid out-param holding the current chain slot index.
         let slot_index = unsafe { *slot };
         temporal_dispatch(mgr, slot_index, resolve)
     });
-    if fsr_ran || skip_aa {
+    if resolved.is_some() || skip_aa {
         unsafe { (*this).m_Mode = AAMode::AA_NONE };
         restore = true;
     } else if fsr.is_none() && force_smaa_1x && saved_mode == AAMode::AA_SMAA_T2X {
@@ -295,16 +395,32 @@ fn anti_aliasing_apply(
         || {
             #[cfg(feature = "profiler")]
             let gpu = crate::profiler::gpu::detail_interval("post: engine anti-aliasing");
+            // With the result already in the target, the passthrough still binds the target and
+            // the state the sun halo and the fade draw with, but its one draw is dropped.
+            let in_target = resolved.is_some_and(|resolved| resolved.in_target);
+            PASSTHROUGH_DRAW_IS_REDUNDANT.set(in_target);
             let r = ANTI_ALIASING_APPLY
                 .get()
                 .unwrap()
                 .call(this, ctx, pec, mgr, slot);
+            PASSTHROUGH_DRAW_IS_REDUNDANT.set(false);
             #[cfg(feature = "profiler")]
             drop(gpu);
             if let Some(probes) = probes::armed() {
-                // SAFETY: the AA result updates the same live slot parameter.
-                let slot = unsafe { *slot };
-                probes.point(PipelinePoint::AfterAntiAliasing { mgr, slot });
+                let result = match resolved {
+                    Some(resolved) => resolved.result,
+                    // SAFETY: the engine's AA leaves its result in the slot it returns through the
+                    // live slot parameter.
+                    None => unsafe {
+                        (mgr as *const *mut Texture)
+                            .add(
+                                *slot as usize
+                                    + PostEffectsManager::RESULT_TEXTURE_SLOT_BASE as usize,
+                            )
+                            .read()
+                    },
+                };
+                probes.point(PipelinePoint::AfterAntiAliasing { result });
             }
             r
         },
@@ -325,7 +441,7 @@ fn capture_post_result(stage: usize, mgr: *mut c_void, slot: u32) {
     }
     let eye = draw_index();
     unsafe {
-        let result = (mgr as *const *mut jc3gi::graphics_engine::texture::Texture)
+        let result = (mgr as *const *mut Texture)
             .add(slot as usize + PostEffectsManager::RESULT_TEXTURE_SLOT_BASE as usize)
             .read();
         capture_post_stage(stage, eye, result);
@@ -529,4 +645,25 @@ fn sun_halo_apply(this: *mut c_void, a2: *mut c_void) -> u64 {
     #[cfg(feature = "profiler")]
     let _gpu = crate::profiler::gpu::detail_interval("post: sun halo");
     SUN_HALO_APPLY.get().unwrap().call(this, a2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_typeless_slot_and_its_typed_target_share_a_copy_family() {
+        assert_eq!(
+            copy_family(DXGI_FORMAT_R8G8B8A8_TYPELESS),
+            copy_family(DXGI_FORMAT_R8G8B8A8_UNORM)
+        );
+        assert_eq!(
+            copy_family(DXGI_FORMAT_B8G8R8A8_UNORM_SRGB),
+            copy_family(DXGI_FORMAT_B8G8R8A8_UNORM)
+        );
+        assert_ne!(
+            copy_family(DXGI_FORMAT_R8G8B8A8_UNORM),
+            copy_family(DXGI_FORMAT_B8G8R8A8_UNORM)
+        );
+    }
 }

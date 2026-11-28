@@ -25,6 +25,12 @@ The remaining costs at the headset's size, largest first: FSR's 1.9 to 2.1 ms of
 
 The 99th percentile sits 4 to 9 ms above the median under the null compositor, while the GPU's own 99th percentile is only 1 to 3 ms above its median: most of the tail is the runtime holding the next frame back in `xrWaitFrame` after a frame the simulation tick lengthened. A headset's compositor paces differently, so the tail needs measuring there before work on it.
 
+### The measured leads
+
+Each lead from the per-pass GPU timings was tried under the harness and kept only if it saved time and the fast comparison showed no new difference. The savings are GPU time per frame at the headset's size.
+
+- The engine anti-aliasing's passthrough blit after FSR: kept, 0.06 to 0.08 ms. The resolve copies its result into the chain's target itself and the blit's draw is dropped ([fsr.md](../rendering/fsr.md#where-it-dispatches)).
+
 ## Measuring
 
 - Measure the release payload (`scripts/proton_run.sh --release`). A debug payload's numbers describe the debug build.

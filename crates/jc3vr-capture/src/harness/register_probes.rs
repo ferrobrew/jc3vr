@@ -106,8 +106,8 @@ impl CaptureProbes for HarnessProbes {
             PipelinePoint::BeforeAntiAliasing { mgr, slot } => {
                 stages::capture_slot(Stage::PreAa, mgr, slot)
             }
-            PipelinePoint::AfterAntiAliasing { mgr, slot } => {
-                stages::capture_slot(Stage::PostAa, mgr, slot)
+            PipelinePoint::AfterAntiAliasing { result } => {
+                stages::capture_texture(Stage::PostAa, result)
             }
             PipelinePoint::FsrInputs { eye, motion, depth } => {
                 snapshot::eye_plane_hook(Plane::FsrMotion, eye, motion);

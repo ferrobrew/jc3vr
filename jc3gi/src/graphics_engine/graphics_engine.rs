@@ -727,10 +727,21 @@ impl std::convert::AsMut<HDevice_t> for HDevice_t {
 pub use windows::Win32::UI::WindowsAndMessaging::HICON as HICON;
 #[repr(C, align(8))]
 /// A render-target configuration a pass draws into: the output views bound via `OMSetRenderTargets`,
-/// and optionally a fixed viewport. Applied by [`SetRenderSetup`](crate::graphics_engine::graphics_engine::SetRenderSetup). Partial: only the viewport fields
-/// are mapped; the type extends past them (`min_size` is the 8-aligned bound just past the last field).
+/// and optionally a fixed viewport. Applied by [`SetRenderSetup`](crate::graphics_engine::graphics_engine::SetRenderSetup). Partial: the unordered-access
+/// outputs between the colour targets and their count are not mapped, and the type extends past the
+/// viewport (`min_size` is the 8-aligned bound just past the last field).
 pub struct HRenderSetup_t {
-    _field_0: [u8; 216],
+    /// The depth-stencil target, whose [`m_DSV`](crate::graphics_engine::texture::Texture::m_DSV) [`SetRenderSetup`](crate::graphics_engine::graphics_engine::SetRenderSetup) binds; null for a
+    /// setup without depth.
+    pub m_DepthTexture: *mut crate::graphics_engine::texture::Texture,
+    /// The colour targets, whose [`m_RTV`](crate::graphics_engine::texture::Texture::m_RTV)s [`SetRenderSetup`](crate::graphics_engine::graphics_engine::SetRenderSetup) binds in order; the
+    /// first [`m_ColorTextureCount`](crate::graphics_engine::graphics_engine::HRenderSetup_t::m_ColorTextureCount) entries are live. The first colour
+    /// target sizes the synthesized viewport, and the depth target does when there is none.
+    pub m_ColorTextures: [*mut crate::graphics_engine::texture::Texture; 8],
+    _field_48: [u8; 128],
+    /// How many entries of [`m_ColorTextures`](crate::graphics_engine::graphics_engine::HRenderSetup_t::m_ColorTextures) the setup binds.
+    pub m_ColorTextureCount: u32,
+    _field_cc: [u8; 12],
     /// When set, [`SetRenderSetup`](crate::graphics_engine::graphics_engine::SetRenderSetup) applies [`m_Viewport`](crate::graphics_engine::graphics_engine::HRenderSetup_t::m_Viewport) as the
     /// rasterizer viewport; when clear, it synthesizes a viewport covering the full render target.
     pub m_HasCustomViewport: bool,

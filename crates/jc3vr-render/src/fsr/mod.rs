@@ -2,8 +2,8 @@
 //!
 //! Runs FSR2 (via [`fsr_sys`]) in place of the engine's SMAA: per eye, it resolves the post-tonemap
 //! scene color (plus the engine's depth and velocity) into our own output texture, which is then
-//! copied back into the post-effect chain's working slot. The engine AA is suppressed while FSR is
-//! active. See `docs/mod/rendering/fsr.md` for the dispatch-point rationale and the upscaling design.
+//! copied into the post-effect chain's target, or back into its working slot when the target cannot
+//! take a copy. The engine AA is suppressed while FSR is active. See `docs/mod/rendering/fsr.md` for the dispatch-point rationale and the upscaling design.
 //!
 //! State is one [`fsr_sys::Context`] and one output texture per eye, lazily (re)created whenever the
 //! render resolution changes -- the same compare-and-recreate pattern the debug captures use, which
@@ -63,8 +63,11 @@ pub enum EyeLayout {
 
 /// The engine textures one resolve reads and writes.
 pub struct ChainTextures<'a> {
-    /// The chain's current result texture: the resolve's colour input and its copy-back target.
+    /// The chain's current result texture: the resolve's colour input.
     pub(crate) slot_color: &'a Texture,
+    /// Where the resolved image is copied: the chain's target when it can take the copy, so the
+    /// engine's anti-aliasing has nothing left to draw, and the slot otherwise.
+    pub(crate) result: &'a Texture,
     /// The engine's main depth buffer.
     pub depth: &'a Texture,
     /// The engine's velocity buffer.
@@ -300,8 +303,8 @@ pub fn split_dispatch_count() -> usize {
     SPLIT_DISPATCHES.load(Ordering::Relaxed)
 }
 
-/// Drive an FSR resolve over the current frame's buffers, writing the anti-aliased result back into
-/// the chain's working LDR texture. Returns `true` if FSR ran for any eye; `false` means it fell
+/// Drive an FSR resolve over the current frame's buffers, writing the anti-aliased result to
+/// [`ChainTextures::result`]. Returns `true` if FSR ran for any eye; `false` means it fell
 /// through and the engine AA should proceed as normal.
 ///
 /// `device` is the engine D3D11 device and `sharpness` the optional RCAS strength. Runs on the render
@@ -552,7 +555,7 @@ struct EyeResolve<'a> {
 }
 
 /// Resolve one eye: copy its half in when the textures hold both eyes, decode its motion vectors,
-/// dispatch FSR, and copy the result back into the chain's working slot.
+/// dispatch FSR, and copy the result to [`ChainTextures::result`].
 ///
 /// # Safety
 /// `context` must be the engine's immediate context, held under its mutex.
@@ -678,12 +681,11 @@ unsafe fn resolve_eye(
 
         let ran = eye_state.context.dispatch(&info);
         if ran {
-            // Copy the AA'd result back into the chain's working slot so the rest of the post chain
-            // (and the back-buffer capture) sees it.
+            // Copy the AA'd result to where the rest of the post chain reads it.
             match region_x {
-                None => context.CopyResource(&textures.slot_color.m_Texture, &output_res),
+                None => context.CopyResource(&textures.result.m_Texture, &output_res),
                 Some(left) => context.CopySubresourceRegion(
-                    &textures.slot_color.m_Texture,
+                    &textures.result.m_Texture,
                     0,
                     left,
                     0,

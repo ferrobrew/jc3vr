@@ -21,7 +21,9 @@ use re_utilities::hook_library::HookLibrary;
 use crate::{
     debug::trace::{DrawCounts, TraceEvent, TraceState},
     draw_path::DrawPathCounter,
-    hooks::graphics_engine::{clustered_lighting, reconstruction},
+    hooks::graphics_engine::{
+        clustered_lighting, post::post_effects::take_redundant_passthrough_draw, reconstruction,
+    },
     probes,
     probes::PipelinePoint,
 };
@@ -112,6 +114,9 @@ fn draw_indexed(
 
 #[detour(address = jc3gi::graphics_engine::draw::Draw_ADDRESS)]
 fn draw(ctx: *mut c_void, prim: i32, arg2: i32, arg3: i32) {
+    if take_redundant_passthrough_draw() {
+        return;
+    }
     bump_draw();
     DRAW.get().unwrap().call(ctx, prim, arg2, arg3);
     if let Some(probes) = probes::armed() {
