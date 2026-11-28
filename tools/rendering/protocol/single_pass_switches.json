@@ -19,6 +19,7 @@
     {"name": "nvwater_per_eye", "default": true, "rebuilds_shaders": false},
     {"name": "ssdecal_per_eye", "default": true, "rebuilds_shaders": true},
     {"name": "ssdecal_geometry_per_eye", "default": true, "rebuilds_shaders": false},
+    {"name": "ssdecal_once", "default": true, "rebuilds_shaders": true},
     {"name": "foveation_per_eye", "default": true, "rebuilds_shaders": false},
     {"name": "foveation_gbuffer", "default": true, "rebuilds_shaders": false},
     {"name": "foveation_lighting", "default": true, "rebuilds_shaders": false},

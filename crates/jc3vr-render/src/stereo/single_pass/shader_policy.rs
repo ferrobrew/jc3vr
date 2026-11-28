@@ -13,9 +13,12 @@ use dxbc_stereo::{Applicable, DxbcError, DxbcErrorKind};
 use jc3vr_view::stereo::config::SinglePassSwitch;
 use parking_lot::Mutex;
 
-use crate::stereo::single_pass::{
-    DEFERRED, ERRORED, NO_REFS, PATCHED, TERRAIN_DS_REPROJECTED, TERRAIN_HS_FORWARDED, active,
-    config_flags,
+use crate::{
+    hooks::graphics_engine::ss_decal,
+    stereo::single_pass::{
+        DEFERRED, ERRORED, NO_REFS, PATCHED, TERRAIN_DS_REPROJECTED, TERRAIN_HS_FORWARDED, active,
+        config_flags,
+    },
 };
 
 /// Vertex-shader name prefixes whose no-`cb0` shaders are reprojected for single-pass: the scene
@@ -100,12 +103,19 @@ const AO_VOLUME_REPROJECT_NAME: &str = "aobox";
 /// multiply-add chain over it, so the reprojection moves either into each eye.
 const WATER_PLANE_REPROJECT_NAME: &str = "watermask";
 
+/// The screen-space decals' vertex shader, which builds the decal box's clip position from a baked
+/// world-view-projection in its own constant buffer. Reprojected under `single_pass.ssdecal_once`,
+/// so one instance-doubled draw lands the box in each eye; the block's pixel shaders are localized
+/// alongside it (`hooks::graphics_engine::screen::ss_decal`).
+const SSDECAL_REPROJECT_NAME: &str = "ssdecal";
+
 /// Whether a no-`cb0` vertex shader named `name` should be reprojected for single-pass: the
 /// `reproject` switch is on and the name is on [`REPROJECT_NAME_PREFIXES`], the name is on
 /// [`VEGETATION_REPROJECT_NAME_PREFIXES`] or [`STATIC_LIGHT_REPROJECT_NAME_PREFIXES`], the
 /// ambient-occlusion volume switch is on and the name is [`AO_VOLUME_REPROJECT_NAME`], the name is
-/// [`WATER_PLANE_REPROJECT_NAME`] or [`STARS_REPROJECT_NAME`], or the cloud switch is on and the name
-/// is one of [`CLOUD_REPROJECT_NAMES`].
+/// [`WATER_PLANE_REPROJECT_NAME`] or [`STARS_REPROJECT_NAME`], the cloud switch is on and the name
+/// is one of [`CLOUD_REPROJECT_NAMES`], or the decals are drawn once and the name is
+/// [`SSDECAL_REPROJECT_NAME`].
 /// Called from the `CreateVertexProgram` hook when `patch_vertex_shader` reports no per-eye `cb0`
 /// operands.
 pub(crate) fn should_reproject(name: Option<&str>) -> bool {
@@ -125,6 +135,7 @@ pub(crate) fn should_reproject(name: Option<&str>) -> bool {
         || name == WATER_PLANE_REPROJECT_NAME
         || (flags.has(SinglePassSwitch::CloudsPerEye) && CLOUD_REPROJECT_NAMES.contains(&name))
         || name == STARS_REPROJECT_NAME
+        || (ss_decal::once_enabled() && name == SSDECAL_REPROJECT_NAME)
 }
 
 /// Whether a scene family the `cb0` remap *claims* should be reprojected instead, because the only

@@ -36,3 +36,7 @@ mode = "single_pass"
 
 [[single_pass_variants]]
 name = "repeat"
+
+[[single_pass_variants]]
+name = "decals-reissue"
+switches = { ssdecal_once = false }

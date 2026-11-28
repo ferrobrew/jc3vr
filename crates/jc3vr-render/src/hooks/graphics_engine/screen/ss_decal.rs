@@ -59,22 +59,44 @@
 //! `TEXCOORD0` derived from the very clip position being reprojected, so moving the box into the
 //! eye's own frustum is what makes the eye's own reconstruction basis the right one to read it with.
 
+//!
+//! # One draw for both eyes
+//!
+//! Behind [`SinglePassSwitch::SsdecalOnce`] the block is not re-issued at all. The decal's vertex
+//! shader is reprojected at creation (`shader_policy`), so the engine's one `DrawIndexed` is
+//! promoted to two instances with the viewport split and the box lands in each eye's half, and the
+//! pixel permutations are rewritten by [`dxbc_stereo::localize_ssdecal`] to take their eye from the
+//! pixel position. This module stages what they read: each eye's basis composed with the map from
+//! a pixel position to that eye's viewport UV, in a mod-owned buffer bound for the draw
+//! ([`once_rows`]). The fragment registers the re-issue stages are left as the pass staged them;
+//! the rewritten permutations no longer read them.
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use detours_macro::detour;
+use dxbc_stereo::{
+    SSDECAL_EYES_CB_REGISTER, SSDECAL_EYES_CB_ROWS, SSDECAL_ROWS_PER_EYE, SSDECAL_TARGET_ROW,
+};
 use glam::Mat4;
 use jc3gi::{
     graphics_engine::{
         draw::SetFragmentProgramConstants,
-        graphics_engine::{HContext_t, RenderContext},
+        graphics_engine::{GraphicsEngine, HContext_t, RenderContext},
         render_block::{RBIInfo, RenderBlockSSDecal},
     },
-    types::math::Matrix4,
+    types::math::{Matrix4, Vector4},
 };
-use jc3vr_view::{stereo::config::SinglePassSwitch, vr::render_params};
+use jc3vr_view::{
+    stereo::{
+        center_transform, config::SinglePassSwitch, engine_context::EngineContext,
+        layout::collapse_active,
+    },
+    vr::{EyeRenderParams, render_params},
+};
+use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
-use crate::stereo::single_pass::config_flags;
+use crate::stereo::single_pass::{PerEyeCb, config_flags};
 
 pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new().with_static_binder(&SS_DECAL_DRAW_BINDER)
@@ -109,6 +131,34 @@ pub(crate) fn shader_rewrite_enabled() -> bool {
     enabled
 }
 
+/// Whether the decals are drawn once for both eyes: the collapse is live and both the per-eye fix
+/// and its once-drawn form are switched on. Read when the decal's vertex and pixel shaders are
+/// created, which is when the two rewrites the once-drawn form needs are applied.
+pub(crate) fn once_enabled() -> bool {
+    let flags = config_flags();
+    collapse_active()
+        && flags.has(SinglePassSwitch::SsdecalPerEye)
+        && flags.has(SinglePassSwitch::SsdecalOnce)
+}
+
+/// Record that a decal permutation was created with the eye localisation, so [`ss_decal_draw`]
+/// stages the rows it reads. The latch follows the last permutation created: a shader reload
+/// re-creates all twelve under one answer.
+pub(crate) fn record_localized() {
+    LOCALIZED.store(true, Ordering::Relaxed);
+}
+
+/// Release the mod-owned buffer, so it does not outlive an eject.
+pub(crate) fn release() {
+    let mut once = ONCE.lock();
+    once.rows.release();
+    once.staged = None;
+    LOCALIZED.store(false, Ordering::Relaxed);
+}
+
+/// Whether the decal permutations now bound read their eye from the pixel position.
+static LOCALIZED: AtomicBool = AtomicBool::new(false);
+
 /// Whether [`shader_rewrite_enabled`] has ever answered `true` this session, so a rewritten `ssdecal`
 /// permutation may exist. See [`shader_rewrite_enabled`] for why this is a latch rather than a
 /// re-derived condition.
@@ -117,6 +167,16 @@ static EVER_REWRITTEN: AtomicBool = AtomicBool::new(false);
 #[detour(address = jc3gi::graphics_engine::render_block::RenderBlockSSDecal::Draw_ADDRESS)]
 fn ss_decal_draw(this: *const RenderBlockSSDecal, rc: *mut RenderContext, info: *const RBIInfo) {
     let detour = SS_DECAL_DRAW.get().unwrap();
+    if LOCALIZED.load(Ordering::Relaxed) && once_enabled() {
+        // SAFETY: `rc` is the live render context the engine passed into `Draw`.
+        if unsafe { bind_once_rows(rc) } {
+            detour.call(this, rc, info);
+            return;
+        }
+        // Without the rows the localized permutations read nothing valid; the re-issue below
+        // cannot help them either, so the decal is left out of the frame.
+        return;
+    }
     // SAFETY: `rc` is the live render context the engine passed into `Draw`, read only for its
     // matrices and its graphics context; the closure re-invokes the original `Draw` trampoline.
     let handled = unsafe {
@@ -171,6 +231,134 @@ unsafe fn neutralize_eye_bias(rc: *mut RenderContext) {
     // SAFETY: `ctx` is the render context's live graphics context, and the offset is one float4 row.
     unsafe { stage(ctx, EYE_BIAS_REGISTER, &eye_bias(0), 1) };
 }
+
+/// Stage and bind both eyes' rows for a decal drawn once, and report whether they are bound. The
+/// rows depend only on the frame's cameras and the target's size, so they are uploaded when either
+/// changes and otherwise only bound; the buffer stays bound after the draw, at a slot the mod's
+/// other passes bind for themselves.
+///
+/// # Safety
+///
+/// `rc` must be the live [`RenderContext`] the detoured `Draw` received.
+unsafe fn bind_once_rows(rc: *mut RenderContext) -> bool {
+    // SAFETY: `rc` is live per the caller contract.
+    let Some(rc_ref) = (unsafe { rc.as_ref() }) else {
+        return false;
+    };
+    let view = rotation_only(&rc_ref.m_View);
+    let (Some(left), Some(right), Some(center)) =
+        (render_params(0), render_params(1), center_transform())
+    else {
+        return false;
+    };
+    let center = Mat4::from(center);
+    // SAFETY: the graphics engine and its depth buffer are live on the draw thread inside a
+    // dispatch.
+    let size = unsafe {
+        GraphicsEngine::get()
+            .and_then(|ge| ge.m_MainDepthTexture.as_ref())
+            .map(|depth| [f32::from(depth.m_Width), f32::from(depth.m_Height)])
+    };
+    let (Some([width, height]), Some(d3d)) = (size, EngineContext::get()) else {
+        return false;
+    };
+    let inputs = OnceInputs {
+        view: view.data,
+        projections: [
+            left.projection_reverse_z.data,
+            right.projection_reverse_z.data,
+        ],
+        turns: [
+            left.orientation_delta.to_array(),
+            right.orientation_delta.to_array(),
+        ],
+        offsets: [
+            left.world_offset(center).to_array(),
+            right.world_offset(center).to_array(),
+        ],
+        size: [width, height],
+    };
+    let bound = d3d.with_lock(|ctx| {
+        let mut once = ONCE.lock();
+        // SAFETY: the engine's immediate context, under its own mutex.
+        unsafe {
+            if once.staged != Some(inputs) {
+                let bases = [left, right].map(|eye| eye_basis(&view, &eye, center));
+                once.rows
+                    .upload(ctx, &once_rows(&bases, width / 2.0, height))?;
+                once.staged = Some(inputs);
+            }
+            if let Some(buffer) = once.rows.buffer() {
+                OnceRows::bind_pixel(ctx, buffer);
+            }
+        }
+        Ok::<_, windows::core::Error>(())
+    });
+    match bound {
+        Ok(()) => true,
+        Err(error) => {
+            if !ONCE_WARNED.swap(true, Ordering::Relaxed) {
+                tracing::warn!(
+                    target: "single_pass",
+                    "ssdecal: could not stage the eyes' rows ({error}); the decals are not drawn",
+                );
+            }
+            false
+        }
+    }
+}
+
+/// The rows a decal drawn once reads: each eye's basis over pixel coordinates, then the target row.
+///
+/// The pass's basis `B` takes an eye's viewport UV and a depth as `u · B0 + v · B1 + depth · B2 +
+/// B3`. A pixel at `(x, y)` of the double-wide target lies at `u = x / eye_width - eye` and
+/// `v = y / height` of its eye, so over pixel coordinates the rows are `B0 / eye_width`,
+/// `B1 / height`, `B2`, and `B3 - eye · B0`. The target row scales a pixel position into the UV of
+/// the whole target and holds the first column of the right eye's half.
+fn once_rows(bases: &[[f32; 16]; 2], eye_width: f32, height: f32) -> [Vector4; ONCE_ROWS] {
+    let mut rows = [Vector4 { data: [0.0; 4] }; ONCE_ROWS];
+    for (eye, basis) in bases.iter().enumerate() {
+        let row = |index: usize| -> [f32; 4] {
+            basis[4 * index..4 * index + 4]
+                .try_into()
+                .expect("four floats")
+        };
+        let block = eye * SSDECAL_ROWS_PER_EYE as usize;
+        rows[block].data = row(0).map(|term| term / eye_width);
+        rows[block + 1].data = row(1).map(|term| term / height);
+        rows[block + 2].data = row(2);
+        rows[block + 3].data = std::array::from_fn(|lane| row(3)[lane] - eye as f32 * row(0)[lane]);
+    }
+    rows[SSDECAL_TARGET_ROW as usize].data = [0.5 / eye_width, 1.0 / height, eye_width, 0.0];
+    rows
+}
+
+/// What the staged rows were built from.
+#[derive(Clone, Copy, PartialEq)]
+struct OnceInputs {
+    view: [f32; 16],
+    projections: [[f32; 16]; 2],
+    turns: [[f32; 4]; 2],
+    offsets: [[f32; 3]; 2],
+    size: [f32; 2],
+}
+
+/// The size of the eyes' buffer in rows.
+const ONCE_ROWS: usize = SSDECAL_EYES_CB_ROWS as usize;
+
+type OnceRows = PerEyeCb<ONCE_ROWS, SSDECAL_EYES_CB_REGISTER>;
+
+/// The mod-owned buffer a decal drawn once reads, with what its contents were built from.
+struct Once {
+    rows: OnceRows,
+    staged: Option<OnceInputs>,
+}
+
+static ONCE: Mutex<Once> = Mutex::new(Once {
+    rows: OnceRows::new(),
+    staged: None,
+});
+static ONCE_WARNED: AtomicBool = AtomicBool::new(false);
 
 /// The fragment constant-buffer slot the decal permutations read (`cbInstanceConsts`).
 const INSTANCE_CB: i32 = 1;
@@ -295,17 +483,34 @@ unsafe fn stage(ctx: *mut HContext_t, register: u32, data: &[f32], rows: u32) {
 }
 
 /// Both eyes' reconstruction bases, or `None` when no VR frame is in flight (flatscreen, or a frame
-/// the runtime asked to skip) and there is therefore no per-eye projection to build them from.
+/// the runtime asked to skip) and there is therefore no per-eye camera to build them from.
 fn eye_bases(view: &Matrix4) -> Option<[[f32; 16]; 2]> {
+    let center = Mat4::from(center_transform()?);
     let params = [render_params(0)?, render_params(1)?];
-    // `m_ProjectionF` carries the reverse-Z remap `SetupRenderCamera` applies, so the per-eye stand-in
-    // for it is the reverse-Z off-axis matrix, not the standard-depth one.
-    Some(params.map(|p| {
-        reconstruction_basis(
-            &eye_view(view, p.orientation_delta),
-            &p.projection_reverse_z,
-        )
-    }))
+    Some(params.map(|eye| eye_basis(view, &eye, center)))
+}
+
+/// One eye's reconstruction basis: the one `Setup` would compose for the eye's own camera, moved so
+/// the position it yields is relative to the centred render camera.
+///
+/// `m_ProjectionF` carries the reverse-Z remap `SetupRenderCamera` applies, so the per-eye stand-in
+/// for it is the reverse-Z off-axis matrix, not the standard-depth one. The basis reconstructs a
+/// position relative to the camera it was built for, which here is the eye, while `Draw` stages the
+/// decal's own position relative to the render camera, which the collapse keeps centred. Each
+/// basis row's `w` therefore carries the eye's offset from the centre into its position terms, so
+/// the shader's divide by `w` adds the offset itself.
+fn eye_basis(view: &Matrix4, eye: &EyeRenderParams, center: Mat4) -> [f32; 16] {
+    let mut basis = reconstruction_basis(
+        &eye_view(view, eye.orientation_delta),
+        &eye.projection_reverse_z,
+    );
+    let offset = eye.world_offset(center).to_array();
+    for row in basis.as_chunks_mut::<4>().0 {
+        for lane in 0..3 {
+            row[lane] += offset[lane] * row[3];
+        }
+    }
+    basis
 }
 
 /// `eye`'s camera-relative view from the centred render camera's: the collapse keeps the render camera
@@ -479,6 +684,89 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A basis built for an eye must yield positions relative to the centred camera, since that is
+    /// what the decal's own staged position is relative to: project a point through the eye's
+    /// camera, sitting off the centre, and the basis hands back the point's offset from the centre.
+    #[test]
+    fn an_eye_basis_reconstructs_relative_to_the_centre() {
+        let centred = rotation_only(&view());
+        // The centred camera's world transform is the inverse of its view; the eye sits to its side.
+        let center = Mat4::from(centred).inverse();
+        let eye = EyeRenderParams {
+            projection_standard: asymmetric(),
+            projection_reverse_z: asymmetric(),
+            local_offset: glam::Vec3::new(0.032, 0.0, 0.0),
+            orientation_delta: glam::Quat::from_rotation_y(3.0_f32.to_radians()),
+            jitter: None,
+        };
+        let offset = eye.world_offset(center);
+        let basis = Mat4::from(Matrix4 {
+            data: eye_basis(&centred, &eye, center),
+        });
+        let eye_view = Mat4::from(eye_view(&centred, eye.orientation_delta));
+        let world_to_clip = Mat4::from(eye.projection_reverse_z) * eye_view;
+        for from_center in [
+            glam::Vec3::new(0.4, -0.2, 3.0),
+            glam::Vec3::new(-6.0, 1.5, 40.0),
+        ] {
+            let from_center = Mat4::from(centred).inverse().transform_vector3(from_center);
+            let clip = world_to_clip * (from_center - offset).extend(1.0);
+            let ndc = clip / clip.w;
+            let uv = glam::Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+            let reconstructed = basis * glam::Vec4::new(uv.x, uv.y, ndc.z, 1.0);
+            let reconstructed = reconstructed.truncate() / reconstructed.w;
+            assert!(
+                (reconstructed - from_center).length() <= 1e-3 * from_center.length().max(1.0),
+                "{from_center:?} reconstructed as {reconstructed:?}",
+            );
+        }
+    }
+
+    /// The rows a decal drawn once reads must give each pixel what its eye's basis gives the
+    /// pixel's viewport UV in that eye, and the target row must turn the pixel into the UV over the
+    /// whole target.
+    #[test]
+    fn the_once_rows_read_a_pixel_as_its_eyes_viewport_uv() {
+        let rotation = rotation_only(&view());
+        let bases = [
+            reconstruction_basis(&rotation, &asymmetric()),
+            reconstruction_basis(
+                &eye_view(&rotation, glam::Quat::from_rotation_y(0.05)),
+                &asymmetric(),
+            ),
+        ];
+        let (eye_width, height) = (3584.0, 3561.0);
+        let rows = once_rows(&bases, eye_width, height);
+        let through = |rows: &[[f32; 4]], x: f32, y: f32, depth: f32| -> [f32; 4] {
+            std::array::from_fn(|lane| {
+                x * rows[0][lane] + y * rows[1][lane] + depth * rows[2][lane] + rows[3][lane]
+            })
+        };
+        for eye in 0..2 {
+            let basis: Vec<[f32; 4]> = bases[eye].as_chunks::<4>().0.to_vec();
+            let block: Vec<[f32; 4]> = rows[eye * 4..eye * 4 + 4]
+                .iter()
+                .map(|row| row.data)
+                .collect();
+            for (x, y) in [(0.5, 0.5), (1200.5, 3000.5), (3583.5, 17.5)] {
+                let pixel = (x + eye as f32 * eye_width, y);
+                let expected = through(&basis, x / eye_width, y / height, 0.25);
+                let actual = through(&block, pixel.0, pixel.1, 0.25);
+                for lane in 0..4 {
+                    assert!(
+                        (actual[lane] - expected[lane]).abs()
+                            <= 2e-4 * expected[lane].abs().max(1.0),
+                        "eye {eye} pixel {pixel:?}: {actual:?} vs {expected:?}",
+                    );
+                }
+            }
+        }
+        let target = rows[SSDECAL_TARGET_ROW as usize].data;
+        assert_eq!(target[2], eye_width);
+        assert!((7167.5 * target[0] - 7167.5 / 7168.0).abs() < 1e-6);
+        assert!((3560.5 * target[1] - 3560.5 / 3561.0).abs() < 1e-6);
     }
 
     /// The rotation-only view must keep the whole 3x3 basis and drop only the translation -- keeping it

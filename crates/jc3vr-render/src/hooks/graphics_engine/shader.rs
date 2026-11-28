@@ -269,6 +269,7 @@ fn create_fragment_program(
     // `CreatePixelShader` call; the caller's pair is put back after it.
     let mut saved: Option<(*const u8, u64, Vec<u8>)> = None;
     let bias_ssdecal = ss_decal::shader_rewrite_enabled();
+    let localize_ssdecal = bias_ssdecal && ss_decal::once_enabled();
     // The final composite's vignette and lens dirt, mapped over one eye instead of the whole
     // double-wide target, and its bloom lookups kept to each eye's half: right only while the
     // collapse is live.
@@ -356,7 +357,18 @@ fn create_fragment_program(
             // Structural, not name-gated: the rewrite declines every shader without the decals'
             // projective-UV depth fetch, and reassembles (and re-checksums) the container itself.
             let mut biased = false;
-            if bias_ssdecal
+            if localize_ssdecal
+                && let Some(blob) = crate::stereo::single_pass::applied(
+                    "ssdecal eye localisation",
+                    dxbc_stereo::localize_ssdecal(&copy),
+                )
+            {
+                // The decal drawn once reads its eye from the pixel; the bias below finds no site
+                // left in it.
+                copy = blob;
+                biased = true;
+                ss_decal::record_localized();
+            } else if bias_ssdecal
                 && let Some(blob) = crate::stereo::single_pass::applied(
                     "ssdecal depth-UV bias",
                     dxbc_stereo::bias_ssdecal_depth_uv(&copy),

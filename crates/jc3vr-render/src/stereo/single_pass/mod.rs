@@ -118,6 +118,7 @@ use jc3vr_view::stereo::{
     config::SinglePassSwitch,
     layout::{Capability, capability, collapse_active},
 };
+pub(crate) use per_eye_cb::PerEyeCb;
 #[cfg(test)]
 pub(crate) use per_eye_reissue::eye_half_screen_uv_rows;
 pub(crate) use per_eye_reissue::{
@@ -695,6 +696,7 @@ pub(crate) fn uninstall_com_detours() -> bool {
     release_cb13();
     ambient_occlusion::release();
     ao_volumes::release();
+    crate::hooks::graphics_engine::ss_decal::release();
     screen_space_reflection::release();
     eye_camera::release();
     for shader in std::mem::take(&mut *PATCHED_VS.lock()) {

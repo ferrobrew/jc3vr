@@ -57,8 +57,8 @@ name = "foveation-per-eye-off"
 switches = { foveation_per_eye = false }
 
 [[variant]]
-name = "ssdecal-reissue-off"
-switches = { ssdecal_geometry_per_eye = false }
+name = "ssdecal-once-off"
+switches = { ssdecal_once = false }
 
 [[variant]]
 name = "water-reissue-off"

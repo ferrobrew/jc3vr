@@ -485,6 +485,21 @@ single_pass_switches! {
                 so its screen coverage has parallax too. The reconstruction fix alone stops the \
                 sliding; this adds depth to it.",
     }
+    /// Draw each **screen-space decal** once for both eyes, on top of
+    /// [`ssdecal_per_eye`](Self::ssdecal_per_eye), in place of the block's re-issue per eye.
+    ///
+    /// The decal's vertex shader is reprojected, so one instance-doubled draw rasterizes the box
+    /// into each eye's half, and its pixel shaders take the eye from the pixel position and read
+    /// that eye's reconstruction basis from a mod-owned buffer. Both are shader rewrites, so the
+    /// switch reloads the shaders. On by default.
+    SsdecalOnce => ssdecal_once {
+        default: true,
+        rebuilds: true,
+        label: "...and draw each decal once",
+        hover: "Sub-option of the decal fix: draws each decal box once for both eyes, with \
+                shaders that pick the eye per instance and per pixel, in place of one draw per \
+                eye. Reloads shaders to apply.",
+    }
     /// Lay the static **foveation** out over each eye's half of the double-wide target under the
     /// collapse.
     ///

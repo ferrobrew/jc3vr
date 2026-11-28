@@ -69,9 +69,18 @@ At an already-instanced routed draw with a patched shader, or with a vegetation 
 
 A patched shader on a geometry pass of the non-indexed entry point picks its eye from the instance parity, so one two-instance `DrawInstanced` with the viewport split replaces the per-eye re-issue, as for the promoted draws in [single-pass-per-eye-inputs.md](single-pass-per-eye-inputs.md). It is left to the re-issue when a domain or geometry shader is bound, because only the last stage before the rasteriser routes: the tessellated particles' unpatched domain shader would put both instances in the left eye.
 
+## The screen-space decals, once
+
+A screen-space decal is a box whose vertex shader (`ssdecal`) builds clip from a baked world-view-projection in its own constant buffer, and whose pixel shader reads the scene depth under each pixel, reconstructs a camera-relative position through a basis the block type stages once per pass, and keeps the pixel if the position lies in the box. `single_pass.ssdecal_once` (`hooks/graphics_engine/screen/ss_decal.rs`) draws it once for both eyes:
+
+- The vertex shader is reprojected at creation, as the other baked families are, so the engine's `DrawIndexed` is promoted to two instances with the viewport split and the box lands in each eye's half.
+- The twelve pixel permutations are rewritten by `dxbc_stereo::localize_ssdecal` to work from the pixel position: the eye is the half the pixel lies in, the basis is that eye's block of a mod-owned buffer (the eye's basis composed with the map from a pixel to the eye's viewport UV), and the depth is fetched at the pixel itself. The interpolated screen coordinate the vertex shader hands down, which is the centred camera's, is no longer read.
+
+The buffer is uploaded when the frame's cameras or the target's size change and bound at each decal. Against the per-eye re-issue in one held schedule in the airport hangar, where decals cover the floor and walls, the final image differs in under 70 pixels per eye and the G-buffer's albedo in 6,000 to 8,000 by a representable value, since the pixel position and the interpolated coordinate round differently. The shader's other users, which the re-issue did not cover, are reprojected with it.
+
 ## What is still drawn twice
 
-- The screen-space decals, the WaveWorks water, and the terrain detail, re-issued as blocks.
+- The WaveWorks water and the terrain detail, re-issued as blocks.
 - The terrain patch system's tessellated and GPU-indirect passes, pinned-eye re-issues.
 - The tessellated particles (`particleeffecttess*`).
 - The fullscreen passes split per eye (the subsurface skin, the light assignment and clustered resolve, the atmospheric scattering, and the fog volume's blur), a second masked run each.

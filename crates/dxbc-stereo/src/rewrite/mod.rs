@@ -99,7 +99,10 @@ pub use remap::{ClipOrigin, patch_vertex_shader, patch_vertex_shader_with};
 pub use reproject::{
     remap_full_view_projection, reproject_instanced_vertex_shader, reproject_vertex_shader,
 };
-pub use ssdecal::{SSDECAL_EYE_BIAS_REGISTER, bias_ssdecal_depth_uv};
+pub use ssdecal::{
+    SSDECAL_EYE_BIAS_REGISTER, SSDECAL_EYES_CB_REGISTER, SSDECAL_EYES_CB_ROWS,
+    SSDECAL_ROWS_PER_EYE, SSDECAL_TARGET_ROW, bias_ssdecal_depth_uv, localize_ssdecal,
+};
 pub use terrain::{
     forward_eye_hull_shader, inject_eye_forward_vertex_shader, rebase_domain_shader,
 };

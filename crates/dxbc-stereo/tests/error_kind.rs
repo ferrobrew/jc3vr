@@ -46,6 +46,7 @@ const SHIPPED: &[(&str, Rewrite)] = &[
     ),
     ("rebase_domain_shader", dxbc_stereo::rebase_domain_shader),
     ("bias_ssdecal_depth_uv", dxbc_stereo::bias_ssdecal_depth_uv),
+    ("localize_ssdecal", dxbc_stereo::localize_ssdecal),
     (
         "localize_screen_overlays",
         dxbc_stereo::localize_screen_overlays,

@@ -531,7 +531,7 @@ fn emit(out: &mut Vec<u32>, opcode: u32, operands: &[&[u32]]) {
 }
 
 /// The input signature with the `SV_Position` element marked as read through `.xy`.
-fn mark_position_read(isgn: &[u8]) -> Result<Vec<u8>, DxbcError> {
+pub(super) fn mark_position_read(isgn: &[u8]) -> Result<Vec<u8>, DxbcError> {
     let word = |offset: usize| {
         isgn.get(offset..offset + 4)
             .map(|bytes| u32::from_le_bytes(bytes.try_into().expect("four bytes")) as usize)

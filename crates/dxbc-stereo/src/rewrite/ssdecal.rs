@@ -31,15 +31,51 @@
 //! The site is matched structurally, not by name: a multiply of a temp by `cb1[12].xyxx` whose result
 //! is immediately sampled from `t0`, with that temp produced by an earlier `div`. In the game's
 //! bundle that matches exactly the twelve `ssdecal*` fragment permutations.
+//!
+//! # One draw for both eyes
+//!
+//! [`localize_ssdecal`] is the rewrite for a decal drawn once over both halves of a double-wide
+//! target, its box rasterized into each half by a reprojected vertex shader. The interpolated
+//! coordinate is then the centred camera's, and one basis cannot serve both halves, so every pixel
+//! works from its own position instead:
+//!
+//! ```text
+//! ge  rE.x, v0.x, cb13[8].z                 // the eye is the half the pixel lies in
+//! and rE.x, rE.x, l(4)                      // as the first row of the eye's block
+//! mov r0.xy, v0.xyxx                        // was: div r0.xy, v1.xyxx, v1.wwww
+//! mul r1.xyzw, r0.yyyy, cb13[rE.x + 1].xyzw // the eye's basis, over pixel coordinates
+//! mad r1.xyzw, r0.xxxx, cb13[rE.x + 0].xyzw, r1.xyzw
+//! mul r0.xy, r0.xyxx, cb13[8].xyxx          // the pixel as a UV over the whole target
+//! mul r0.xy, r0.xyxx, cb1[12].xyxx
+//! ```
+//!
+//! The buffer at [`SSDECAL_EYES_CB_REGISTER`] holds [`SSDECAL_ROWS_PER_EYE`] rows per eye, the eye's
+//! reconstruction basis composed with the map from a pixel position to the eye's own viewport UV, so
+//! the shader's four reads of `cb1[0..3]` become reads of the eye's block, and one more row
+//! ([`SSDECAL_TARGET_ROW`]) with the scale from a pixel position to the target's UV in `.xy` and the
+//! first pixel column of the right eye's half in `.z`. The pixel position is at the pixel's centre,
+//! where the interpolated coordinate of an eye rendered on its own also is.
 
 use crate::{
     container::{Dxbc, DxbcError},
     isa::{
-        OPCODE_DCL_CONSTANT_BUFFER, OPCODE_DIV, OPCODE_MAD, OPCODE_MUL, OPCODE_SAMPLE,
-        OPERAND_CB_2D_SELECT_X, OPERAND_IMM32_SCALAR, OPERAND_TEMP_MASK_X, OPERAND_TEMP_SELECT_X,
-        OPERAND_TYPE_CONSTANT_BUFFER, OPERAND_TYPE_RESOURCE, OPERAND_TYPE_TEMP,
+        IDX_IMM32_PLUS_RELATIVE, INTERPOLATION_LINEAR_NOPERSPECTIVE, LENGTH_MASK, OPCODE_AND,
+        OPCODE_DCL_CONSTANT_BUFFER, OPCODE_DCL_INPUT_PS_SIV, OPCODE_DCL_TEMPS, OPCODE_DIV,
+        OPCODE_GE, OPCODE_MAD, OPCODE_MOV, OPCODE_MUL, OPCODE_SAMPLE, OPERAND_CB_2D_SELECT_X,
+        OPERAND_CB_2D_SELECT_Z, OPERAND_IMM32_SCALAR, OPERAND_INPUT_MASK_XY,
+        OPERAND_INPUT_SELECT_X, OPERAND_INPUT_SWIZZLE_XYXX, OPERAND_TEMP_MASK_X,
+        OPERAND_TEMP_MASK_XY, OPERAND_TEMP_SELECT_X, OPERAND_TEMP_SWIZZLE_XYXX,
+        OPERAND_TYPE_CONSTANT_BUFFER, OPERAND_TYPE_INPUT, OPERAND_TYPE_RESOURCE, OPERAND_TYPE_TEMP,
+        SB_NAME_POSITION, instruction,
     },
-    tokens::{ShaderStage, TokenStream, parse_operand},
+    rewrite::{
+        common::{
+            CB_ACCESS_DYNAMIC_INDEXED, OPERAND_CB_2D_IMM, declared_register, reassemble,
+            signature_register,
+        },
+        volume::mark_position_read,
+    },
+    tokens::{Instruction, ShaderStage, TokenStream, parse_operand},
 };
 
 /// The fragment `cb1` register the inserted `mad` reads its horizontal offset from. The `ssdecal*`
@@ -103,6 +139,302 @@ pub fn bias_ssdecal_depth_uv(blob: &[u8]) -> Result<Vec<u8>, DxbcError> {
         false,
     )
 }
+
+/// The pixel-stage constant-buffer slot a decal drawn once reads each eye's basis and the target's
+/// layout from. No game pixel shader declares it, and the mod's other buffers at the slot are bound
+/// only inside their own passes.
+pub const SSDECAL_EYES_CB_REGISTER: u32 = 13;
+/// The rows each eye's block occupies: the four rows of its reconstruction basis over pixel
+/// coordinates, in the order the pass stages its own basis at `cb1[0..3]`.
+pub const SSDECAL_ROWS_PER_EYE: u32 = 4;
+/// The row after both eyes' blocks: `.xy` scales a pixel position into the UV over the whole target,
+/// and `.z` is the first pixel column of the right eye's half.
+pub const SSDECAL_TARGET_ROW: u32 = 2 * SSDECAL_ROWS_PER_EYE;
+/// The size of [`SSDECAL_EYES_CB_REGISTER`] in float4 rows.
+pub const SSDECAL_EYES_CB_ROWS: u32 = SSDECAL_TARGET_ROW + 1;
+
+/// Rewrite an `ssdecal*` pixel shader for a decal drawn once over both eyes' halves of a double-wide
+/// target (see the module docs): each pixel takes its eye from its position, reads that eye's basis,
+/// and fetches the scene depth at its own position.
+///
+/// Returns [`DxbcError::NoDepthUvFetch`] for any shader that is not one of the decal permutations,
+/// or whose shape this rewrite does not recognise.
+pub fn localize_ssdecal(blob: &[u8]) -> Result<Vec<u8>, DxbcError> {
+    let dxbc = Dxbc::parse(blob)?;
+    if dxbc.chunk(b"SHEX").is_none() && dxbc.chunk(b"SHDR").is_some() {
+        return Err(DxbcError::UnsupportedShaderModel);
+    }
+    let shex = dxbc.chunk(b"SHEX").ok_or(DxbcError::NoShaderChunk)?;
+    let stream = TokenStream::new(shex.body(blob))?;
+    if stream.stage() != ShaderStage::Pixel {
+        return Err(DxbcError::NoDepthUvFetch);
+    }
+    // The structural match the bias uses: only the decal permutations carry the site.
+    find_site(&stream)?;
+    let isgn = dxbc
+        .chunk(b"ISGN")
+        .ok_or(DxbcError::MissingInputSignature)?
+        .body(blob);
+    let (position, _) =
+        signature_register(isgn, "SV_Position", 0).ok_or(DxbcError::NoDepthUvFetch)?;
+    let (projective, _) =
+        signature_register(isgn, "TEXCOORD", 0).ok_or(DxbcError::NoDepthUvFetch)?;
+
+    let tokens = stream.tokens();
+    let mut temps = None;
+    let mut position_declared = false;
+    for insn in stream.instructions() {
+        let insn = insn?;
+        match insn.opcode {
+            OPCODE_DCL_TEMPS => temps = tokens.get(insn.start + 1).copied(),
+            OPCODE_DCL_INPUT_PS_SIV if tokens.get(insn.end - 1) == Some(&SB_NAME_POSITION) => {
+                let operand = *tokens
+                    .get(insn.start + 1)
+                    .ok_or(DxbcError::UnexpectedEndOfTokens)?;
+                if (operand >> 4) & 0b0011 != 0b0011 {
+                    return Err(DxbcError::NoDepthUvFetch);
+                }
+                position_declared = true;
+            }
+            OPCODE_DCL_CONSTANT_BUFFER
+                if declared_register(tokens, &insn)? == SSDECAL_EYES_CB_REGISTER =>
+            {
+                return Err(DxbcError::NoDepthUvFetch);
+            }
+            _ => {}
+        }
+    }
+    let eye = temps.ok_or(DxbcError::NoDepthUvFetch)?;
+
+    let mut localizer = Localizer {
+        tokens,
+        eye,
+        position,
+        projective,
+        out: tokens[..2].to_vec(),
+        uvs: 0,
+        basis_rows: [0; SSDECAL_ROWS_PER_EYE as usize],
+        fetches: 0,
+    };
+    let mut prologue_emitted = false;
+    for insn in stream.instructions() {
+        let insn = insn?;
+        if insn.is_declaration() {
+            if insn.opcode == OPCODE_DCL_TEMPS {
+                localizer.out.extend([tokens[insn.start], eye + 1]);
+            } else {
+                localizer
+                    .out
+                    .extend_from_slice(&tokens[insn.start..insn.end]);
+            }
+            continue;
+        }
+        if !prologue_emitted {
+            localizer.emit_prologue(position_declared);
+            prologue_emitted = true;
+        }
+        localizer.rewrite(&insn)?;
+    }
+    if localizer.uvs != 1 || localizer.fetches != 1 || localizer.basis_rows != [1; 4] {
+        return Err(DxbcError::NoDepthUvFetch);
+    }
+    let mut out = localizer.out;
+    out[1] = u32::try_from(out.len()).map_err(|_| DxbcError::InstructionTooLong)?;
+    reassemble(
+        &dxbc,
+        blob,
+        mark_position_read(isgn).map_err(|_| DxbcError::NoDepthUvFetch)?,
+        dxbc.chunk(b"OSGN")
+            .ok_or(DxbcError::MissingOutputSignature)?
+            .body(blob)
+            .to_vec(),
+        out.iter().flat_map(|token| token.to_le_bytes()).collect(),
+        false,
+    )
+}
+
+/// The state of one [`localize_ssdecal`] pass over a shader's instructions.
+struct Localizer<'a> {
+    tokens: &'a [u32],
+    /// The temporary whose `.x` holds the first row of the pixel's eye's block.
+    eye: u32,
+    /// The `SV_Position` input register.
+    position: u32,
+    /// The input register of the interpolated projective screen coordinate.
+    projective: u32,
+    out: Vec<u32>,
+    /// How many projective divides became reads of the pixel position.
+    uvs: usize,
+    /// How many times each basis row was read.
+    basis_rows: [usize; SSDECAL_ROWS_PER_EYE as usize],
+    /// How many depth-fetch UVs were formed.
+    fetches: usize,
+}
+
+impl Localizer<'_> {
+    fn emit_prologue(&mut self, position_declared: bool) {
+        self.out.extend([
+            (4 << 24) | CB_ACCESS_DYNAMIC_INDEXED | OPCODE_DCL_CONSTANT_BUFFER,
+            OPERAND_CB_2D_IMM,
+            SSDECAL_EYES_CB_REGISTER,
+            SSDECAL_EYES_CB_ROWS,
+        ]);
+        if !position_declared {
+            self.out.extend([
+                (4 << 24) | (INTERPOLATION_LINEAR_NOPERSPECTIVE << 11) | OPCODE_DCL_INPUT_PS_SIV,
+                OPERAND_INPUT_MASK_XY,
+                self.position,
+                SB_NAME_POSITION,
+            ]);
+        }
+        self.emit(
+            OPCODE_GE,
+            &[
+                &[OPERAND_TEMP_MASK_X, self.eye],
+                &[OPERAND_INPUT_SELECT_X, self.position],
+                &[
+                    OPERAND_CB_2D_SELECT_Z,
+                    SSDECAL_EYES_CB_REGISTER,
+                    SSDECAL_TARGET_ROW,
+                ],
+            ],
+        );
+        self.emit(
+            OPCODE_AND,
+            &[
+                &[OPERAND_TEMP_MASK_X, self.eye],
+                &[OPERAND_TEMP_SELECT_X, self.eye],
+                &[OPERAND_IMM32_SCALAR, SSDECAL_ROWS_PER_EYE],
+            ],
+        );
+    }
+
+    fn rewrite(&mut self, insn: &Instruction<'_>) -> Result<(), DxbcError> {
+        let tokens = self.tokens;
+        let offsets: Vec<usize> = insn
+            .operands()
+            .map(|operand| operand.map(|operand| operand.token_offset))
+            .collect::<Result<_, _>>()?;
+        let span = |index: usize| {
+            let end = offsets.get(index + 1).copied().unwrap_or(insn.end);
+            offsets[index]..end
+        };
+        let reads_projective = |index: usize| {
+            matches!(tokens[span(index)], [token, register]
+                if (token >> 12) & 0xff == OPERAND_TYPE_INPUT && register == self.projective)
+        };
+
+        // `div rN.xy, vP.xyxx, vP.wwww`: the viewport UV, replaced by the pixel position.
+        if insn.opcode == OPCODE_DIV
+            && offsets.len() == 3
+            && reads_projective(1)
+            && reads_projective(2)
+        {
+            let destination = &tokens[span(0)];
+            if destination.len() != 2 || destination[0] != OPERAND_TEMP_MASK_XY {
+                return Err(DxbcError::NoDepthUvFetch);
+            }
+            self.emit(
+                OPCODE_MOV,
+                &[destination, &[OPERAND_INPUT_SWIZZLE_XYXX, self.position]],
+            );
+            self.uvs += 1;
+            return Ok(());
+        }
+        if (1..offsets.len()).any(reads_projective) {
+            return Err(DxbcError::NoDepthUvFetch);
+        }
+
+        // `mul rN.xy, rN.xyxx, cb1[12].xyxx`: the depth-fetch UV, formed from the pixel position.
+        let instance_row = |index: usize| match tokens[span(index)] {
+            [token, DEPTH_UV_CB, row]
+                if (token >> 12) & 0xff == OPERAND_TYPE_CONSTANT_BUFFER
+                    && token >> 31 == 0
+                    && (token >> 25) & 0x7 == 0 =>
+            {
+                Some(row)
+            }
+            _ => None,
+        };
+        if (1..offsets.len()).any(|index| instance_row(index) == Some(DEPTH_UV_SCALE_REGISTER)) {
+            let (OPCODE_MUL, [destination, source]) =
+                (insn.opcode, [&tokens[span(0)], &tokens[span(1)]])
+            else {
+                return Err(DxbcError::NoDepthUvFetch);
+            };
+            if offsets.len() != 3
+                || destination.len() != 2
+                || destination[0] != OPERAND_TEMP_MASK_XY
+                || *source != [OPERAND_TEMP_SWIZZLE_XYXX, destination[1]]
+            {
+                return Err(DxbcError::NoDepthUvFetch);
+            }
+            self.emit(
+                OPCODE_MUL,
+                &[
+                    destination,
+                    source,
+                    &[
+                        OPERAND_CB_2D_XYXX,
+                        SSDECAL_EYES_CB_REGISTER,
+                        SSDECAL_TARGET_ROW,
+                    ],
+                ],
+            );
+            self.out.extend_from_slice(&tokens[insn.start..insn.end]);
+            self.fetches += 1;
+            return Ok(());
+        }
+
+        // A read of a basis row becomes a read of the same row of the eye's block.
+        let basis_reads: Vec<(usize, u32)> = (1..offsets.len())
+            .filter_map(|index| {
+                instance_row(index)
+                    .filter(|&row| row < SSDECAL_ROWS_PER_EYE)
+                    .map(|row| (index, row))
+            })
+            .collect();
+        if basis_reads.is_empty() {
+            self.out.extend_from_slice(&tokens[insn.start..insn.end]);
+            return Ok(());
+        }
+        let start = self.out.len();
+        self.out
+            .extend_from_slice(&tokens[insn.start..insn.operands_start()]);
+        for index in 0..offsets.len() {
+            match basis_reads.iter().find(|(read, _)| *read == index) {
+                Some(&(_, row)) => {
+                    let token = tokens[offsets[index]];
+                    self.out.extend([
+                        (token & !(0x7 << 25)) | IDX_IMM32_PLUS_RELATIVE << 25,
+                        SSDECAL_EYES_CB_REGISTER,
+                        row,
+                        OPERAND_TEMP_SELECT_X,
+                        self.eye,
+                    ]);
+                    self.basis_rows[row as usize] += 1;
+                }
+                None => self.out.extend_from_slice(&tokens[span(index)]),
+            }
+        }
+        let length = self.out.len() - start;
+        self.out[start] = (self.out[start] & !LENGTH_MASK) | instruction(0, length)?;
+        Ok(())
+    }
+
+    /// Append one instruction of `opcode` with `operands`.
+    fn emit(&mut self, opcode: u32, operands: &[&[u32]]) {
+        let length = 1 + operands.iter().map(|operand| operand.len()).sum::<usize>();
+        self.out
+            .push(instruction(opcode, length).expect("injected instructions are short"));
+        for operand in operands {
+            self.out.extend_from_slice(operand);
+        }
+    }
+}
+
+/// A constant-buffer operand with two immediate indices, swizzled `.xyxx`.
+const OPERAND_CB_2D_XYXX: u32 = 0x0020_8046;
 
 /// The dwords of the inserted `mad`: the opcode, a two-dword destination and two-dword temp source, a
 /// two-dword scalar immediate, and a three-dword `cbN[r]` source.

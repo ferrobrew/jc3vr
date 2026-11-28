@@ -64,6 +64,12 @@ config = "coverage_forest_midday.toml"
 name = "capital"
 config = "coverage_capital_midday.toml"
 
+# A hangar at a military airport, whose floor and walls carry the screen-space decals the other
+# scenes barely show.
+[[scene]]
+name = "airbase"
+config = "coverage_airbase_midday.toml"
+
 [[scene]]
 name = "capital-night"
 config = "coverage_capital_night.toml"
