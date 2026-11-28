@@ -1204,6 +1204,58 @@ pub unsafe fn TextureCacheGetTexture(
         f(cache, holder, path, texture_type)
     }
 }
+pub const ShaderCacheGetVertexProgram_ADDRESS: usize = 0x14196B6F0;
+/// Looks a vertex program up in `cache` by its name's hash and binds it to `holder` (a
+/// `CVertexProgramHolder`), releasing whatever the holder held before. Returns the
+/// `EShaderCacheResult`.
+pub unsafe fn ShaderCacheGetVertexProgram(
+    cache: *mut crate::graphics_engine::render_engine::ShaderCache,
+    holder: *mut ::std::ffi::c_void,
+    name: *const u8,
+) -> i32 {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            cache: *mut crate::graphics_engine::render_engine::ShaderCache,
+            holder: *mut ::std::ffi::c_void,
+            name: *const u8,
+        ) -> i32 = ::std::mem::transmute(ShaderCacheGetVertexProgram_ADDRESS);
+        f(cache, holder, name)
+    }
+}
+pub const ShaderCacheGetFragmentProgram_ADDRESS: usize = 0x14196B780;
+/// The fragment-program counterpart of [`ShaderCacheGetVertexProgram`](crate::graphics_engine::render_engine::ShaderCacheGetVertexProgram), binding a
+/// `CFragmentProgramHolder`.
+pub unsafe fn ShaderCacheGetFragmentProgram(
+    cache: *mut crate::graphics_engine::render_engine::ShaderCache,
+    holder: *mut ::std::ffi::c_void,
+    name: *const u8,
+) -> i32 {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            cache: *mut crate::graphics_engine::render_engine::ShaderCache,
+            holder: *mut ::std::ffi::c_void,
+            name: *const u8,
+        ) -> i32 = ::std::mem::transmute(ShaderCacheGetFragmentProgram_ADDRESS);
+        f(cache, holder, name)
+    }
+}
+pub const ShaderCacheGetGeometryProgram_ADDRESS: usize = 0x14196B8A0;
+/// The geometry-program counterpart of [`ShaderCacheGetVertexProgram`](crate::graphics_engine::render_engine::ShaderCacheGetVertexProgram), binding a
+/// `CGeometryProgramHolder`.
+pub unsafe fn ShaderCacheGetGeometryProgram(
+    cache: *mut crate::graphics_engine::render_engine::ShaderCache,
+    holder: *mut ::std::ffi::c_void,
+    name: *const u8,
+) -> i32 {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            cache: *mut crate::graphics_engine::render_engine::ShaderCache,
+            holder: *mut ::std::ffi::c_void,
+            name: *const u8,
+        ) -> i32 = ::std::mem::transmute(ShaderCacheGetGeometryProgram_ADDRESS);
+        f(cache, holder, name)
+    }
+}
 pub const GetRenderPassInfo_ADDRESS: usize = 0x1401743A0;
 /// Returns the display name of render pass `pass` and writes its category (`ERenderPassCategory`) to
 /// `out_category` and the name to `out_name`; unknown ids give `"NONE"` and category 0.

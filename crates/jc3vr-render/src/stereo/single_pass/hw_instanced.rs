@@ -1,5 +1,5 @@
-//! Hardware-instanced draws once for both eyes: the step-rate-doubled twins of the buildings' input
-//! layouts, and how they are obtained after a late injection.
+//! Hardware-instanced draws once for both eyes: the step-rate-doubled twins of the buildings' and
+//! the vegetation's input layouts, and how they are obtained after a late injection.
 //!
 //! A hardware-instanced draw takes its per-instance data from vertex-buffer elements that advance
 //! once every `InstanceDataStepRate` instances. Doubling the instance count of such a draw would read
@@ -8,21 +8,24 @@
 //! parity. So one draw serves both eyes once the layout bound for it is swapped for a twin whose
 //! per-instance step rates are doubled.
 //!
-//! D3D11 cannot read a layout's elements back, and the engine builds them on the stack inside
-//! [`RenderBlockTypeGeneralMkIII::Create`] at registration, long before the payload is injected. The
-//! twins are therefore made by running that `Create` again, on a scratch copy of the live type
-//! object, with the type's other side effects suppressed for that one call by the detours in
-//! `crate::hooks::graphics_engine::declaration_replay`: the texture, shader-holder, sampler, and
-//! constant-buffer acquisitions return without acquiring anything (the copy already holds the live
-//! object's shader holders, which is all the declaration code reads), the per-vertex declarations
-//! are skipped, and each instanced declaration is created by the engine's own
+//! D3D11 cannot read a layout's elements back, and the engine builds them on the stack inside each
+//! render block type's `Create` at registration, long before the payload is injected. The twins are
+//! therefore made by running that `Create` again, on a scratch copy of the live type object, for
+//! each type that draws hardware-instanced in the eye passes ([`ReplayedType`]: the buildings'
+//! [`RenderBlockTypeGeneralMkIII`], the trees' [`RenderBlockBarkType`], and the foliage's
+//! [`RenderBlockFoliageType`]). The type's other side effects are suppressed for that one call by
+//! the detours in `crate::hooks::graphics_engine::declaration_replay`: the texture, shader-holder,
+//! sampler, and constant-buffer acquisitions and the environment-parameter callback registration
+//! return without doing anything (the copy already holds the live object's shader holders, which is
+//! all the declaration code reads), the per-vertex declarations are skipped, and each instanced
+//! declaration is created by the engine's own
 //! [`CreateVertexDeclarationInstanced`](jc3gi::graphics_engine::graphics_engine::CreateVertexDeclarationInstanced)
 //! from its element array with every step rate doubled. `Create` stores each result in the field the
 //! live object keeps the original in, so pairing the scratch copy's declaration fields with the live
 //! object's maps every live layout to its twin, with no element table in the mod.
 //!
 //! The replay runs on the draw thread at the start of a dispatch, once per injection and again if
-//! the live type's declarations ever change, and the twins are destroyed through the engine on
+//! a live type's declarations ever change, and the twins are destroyed through the engine on
 //! eject ([`release`]). A draw whose bound layout has no twin keeps `instanced_per_eye`'s re-issue.
 
 use std::{
@@ -37,8 +40,8 @@ use jc3gi::graphics_engine::{
     graphics_engine::{
         DestroyVertexDeclaration, HDevice_t, HVertexDeclaration_t, SInstancedVertexElement,
     },
-    render_block::RenderBlockTypeGeneralMkIII,
-    render_engine::RenderEngine,
+    render_block::{RenderBlockBarkType, RenderBlockFoliageType, RenderBlockTypeGeneralMkIII},
+    render_engine::{RenderEngine, ResourceContext},
 };
 use parking_lot::Mutex;
 use windows::{Win32::Graphics::Direct3D11::ID3D11InputLayout, core::Interface};
@@ -81,22 +84,125 @@ pub(crate) unsafe fn replay_instanced(
     twin
 }
 
-/// Build the twins if they are missing or stale. Runs on the draw thread at the start of a
-/// dispatch, where no draw of this thread is in flight.
+/// Build each replayed type's twins if they are missing or stale. Runs on the draw thread at the
+/// start of a dispatch, where no draw of this thread is in flight.
 pub(super) fn maintain() {
     if !crate::stereo::single_pass::active() {
         return;
     }
+    maintain_type::<RenderBlockTypeGeneralMkIII>();
+    maintain_type::<RenderBlockBarkType>();
+    maintain_type::<RenderBlockFoliageType>();
+}
+
+/// A render block type whose `Create` the replay runs for its instanced declarations.
+trait ReplayedType: Sized + 'static {
+    /// The type's name in the log.
+    const NAME: &'static str;
+    /// The type's twins.
+    const STATE: &'static Mutex<State>;
+
+    /// The registered type object, or `None` before the engine registers it.
+    ///
+    /// # Safety
+    /// Reads the engine's singleton slot.
+    unsafe fn live() -> Option<&'static Self>;
+
+    /// The type's declaration fields as addresses, in field order.
+    fn declaration_slots(&self) -> Slots;
+
+    /// The engine's `Create` of the type.
+    ///
+    /// # Safety
+    /// `self` must be a complete type object and `resource_context` the render engine's.
+    unsafe fn create(&mut self, resource_context: *const ResourceContext);
+}
+
+impl ReplayedType for RenderBlockTypeGeneralMkIII {
+    const NAME: &'static str = "GeneralMkIII";
+    const STATE: &'static Mutex<State> = &GENERAL_MK_III_STATE;
+
+    unsafe fn live() -> Option<&'static Self> {
+        // SAFETY: the singleton slot is static engine storage, set once at registration.
+        unsafe { Self::get() }.map(|live| &*live)
+    }
+
+    fn declaration_slots(&self) -> Slots {
+        self.m_VertexDeclaration
+            .iter()
+            .chain(
+                self.m_VertexDeclarationHWInstancingVelocity
+                    .iter()
+                    .flatten(),
+            )
+            .chain(self.m_VertexDeclarationDepth.iter())
+            .chain(self.m_VertexDeclarationDepthAlphaTest.iter())
+            .map(|&field| field as usize)
+            .collect()
+    }
+
+    unsafe fn create(&mut self, resource_context: *const ResourceContext) {
+        // SAFETY: the caller's contract.
+        unsafe { self.Create(resource_context) }
+    }
+}
+
+impl ReplayedType for RenderBlockBarkType {
+    const NAME: &'static str = "VegetationBark";
+    const STATE: &'static Mutex<State> = &BARK_STATE;
+
+    unsafe fn live() -> Option<&'static Self> {
+        // SAFETY: the singleton slot is static engine storage, set once at registration.
+        unsafe { Self::get() }.map(|live| &*live)
+    }
+
+    fn declaration_slots(&self) -> Slots {
+        self.m_VertexDeclarations
+            .iter()
+            .map(|&field| field as usize)
+            .collect()
+    }
+
+    unsafe fn create(&mut self, resource_context: *const ResourceContext) {
+        // SAFETY: the caller's contract.
+        unsafe { self.Create(resource_context) }
+    }
+}
+
+impl ReplayedType for RenderBlockFoliageType {
+    const NAME: &'static str = "VegetationFoliage";
+    const STATE: &'static Mutex<State> = &FOLIAGE_STATE;
+
+    unsafe fn live() -> Option<&'static Self> {
+        // SAFETY: the singleton slot is static engine storage, set once at registration.
+        unsafe { Self::get() }.map(|live| &*live)
+    }
+
+    fn declaration_slots(&self) -> Slots {
+        self.m_VertexDeclarations
+            .iter()
+            .map(|&field| field as usize)
+            .collect()
+    }
+
+    unsafe fn create(&mut self, resource_context: *const ResourceContext) {
+        // SAFETY: the caller's contract.
+        unsafe { self.Create(resource_context) }
+    }
+}
+
+/// Build one type's twins if they are missing or stale.
+fn maintain_type<T: ReplayedType>() {
     // SAFETY: the singleton slot is static engine storage, set once at registration.
-    let Some(live) = (unsafe { RenderBlockTypeGeneralMkIII::get() }) else {
+    let Some(live) = (unsafe { T::live() }) else {
         return;
     };
-    let live_slots = declaration_slots(live);
+    let live_slots = live.declaration_slots();
     if live_slots.iter().all(|&slot| slot == 0) {
         return;
     }
     let previous = {
-        let mut state = STATE.lock();
+        let mut state = T::STATE.lock();
         match &*state {
             State::Built(twins) if twins.live_slots == live_slots => return,
             State::Failed { live_slots: seen } if *seen == live_slots => return,
@@ -106,39 +212,44 @@ pub(super) fn maintain() {
     if let State::Built(stale) = previous {
         tracing::info!(
             target: "single_pass",
-            "hardware-instanced twins: the GeneralMkIII declarations changed; rebuilding"
+            "hardware-instanced twins: the {} declarations changed; rebuilding",
+            T::NAME
         );
         destroy(stale.device, &stale.handles);
     }
     // SAFETY: `live` is the registered type object, and this is the draw thread between draws.
-    let next = match unsafe { build(live, live_slots) } {
+    let next = match unsafe { build(live, live_slots.clone()) } {
         Ok(twins) => {
             tracing::info!(
                 target: "single_pass",
-                "hardware-instanced twins: {} GeneralMkIII layouts twinned",
-                twins.by_layout.len()
+                "hardware-instanced twins: {} {} layouts twinned",
+                twins.by_layout.len(),
+                T::NAME
             );
             State::Built(twins)
         }
         Err(error) => {
-            tracing::warn!(target: "single_pass", "{error}");
+            tracing::warn!(target: "single_pass", "{}: {error}", T::NAME);
             State::Failed { live_slots }
         }
     };
-    *STATE.lock() = next;
+    *T::STATE.lock() = next;
 }
 
 /// The twin of `layout`, if it has one, with its own reference.
 pub(super) fn twin_for(layout: &ID3D11InputLayout) -> Option<ID3D11InputLayout> {
     let key = layout.as_raw() as usize;
-    let state = STATE.lock();
-    let State::Built(twins) = &*state else {
-        return None;
-    };
-    let handle = *twins.by_layout.get(&key)?;
-    // SAFETY: the handle is a twin this module created and destroys only after removing it from the
-    // state under this lock; cloning takes a reference that outlives that destruction.
-    Some(unsafe { (*(handle as *const HVertexDeclaration_t)).m_Layout.clone() })
+    STATES.iter().find_map(|state| {
+        let state = state.lock();
+        let State::Built(twins) = &*state else {
+            return None;
+        };
+        let handle = *twins.by_layout.get(&key)?;
+        // SAFETY: the handle is a twin this module created and destroys only after removing it
+        // from the state under this lock; cloning takes a reference that outlives that
+        // destruction.
+        Some(unsafe { (*(handle as *const HVertexDeclaration_t)).m_Layout.clone() })
+    })
 }
 
 /// Note a hardware-instanced draw whose layout has no twin, logging each such layout once.
@@ -170,18 +281,32 @@ pub(super) fn take_counts() -> (usize, usize) {
 
 /// A one-line status for the debug UI.
 pub fn status() -> String {
-    match &*STATE.lock() {
-        State::Unbuilt => "twins not built yet (built at the first single-pass dispatch)".into(),
-        State::Built(twins) => format!("{} layouts twinned", twins.by_layout.len()),
-        State::Failed { .. } => "twin build failed; see the log".into(),
+    let mut twinned = 0;
+    let mut failed = false;
+    let mut unbuilt = false;
+    for state in STATES {
+        match &*state.lock() {
+            State::Unbuilt => unbuilt = true,
+            State::Built(twins) => twinned += twins.by_layout.len(),
+            State::Failed { .. } => failed = true,
+        }
+    }
+    if failed {
+        format!("{twinned} layouts twinned; a twin build failed, see the log")
+    } else if unbuilt && twinned == 0 {
+        "twins not built yet (built at the first single-pass dispatch)".into()
+    } else {
+        format!("{twinned} layouts twinned")
     }
 }
 
 /// Destroy the twins. Runs on eject once the draw detours are disabled.
 pub(super) fn release() {
-    let previous = std::mem::replace(&mut *STATE.lock(), State::Unbuilt);
-    if let State::Built(twins) = previous {
-        destroy(twins.device, &twins.handles);
+    for state in STATES {
+        let previous = std::mem::replace(&mut *state.lock(), State::Unbuilt);
+        if let State::Built(twins) = previous {
+            destroy(twins.device, &twins.handles);
+        }
     }
     UNTWINNED_LAYOUTS.lock().clear();
 }
@@ -191,15 +316,17 @@ thread_local! {
     static REPLAY_CREATED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
-static STATE: Mutex<State> = Mutex::new(State::Unbuilt);
+static GENERAL_MK_III_STATE: Mutex<State> = Mutex::new(State::Unbuilt);
+static BARK_STATE: Mutex<State> = Mutex::new(State::Unbuilt);
+static FOLIAGE_STATE: Mutex<State> = Mutex::new(State::Unbuilt);
+/// Every replayed type's twins.
+static STATES: [&Mutex<State>; 3] = [&GENERAL_MK_III_STATE, &BARK_STATE, &FOLIAGE_STATE];
 static UNTWINNED_LAYOUTS: Mutex<BTreeSet<usize>> = Mutex::new(BTreeSet::new());
 static DRAWN_ONCE: AtomicUsize = AtomicUsize::new(0);
 static UNTWINNED_DRAWS: AtomicUsize = AtomicUsize::new(0);
 
-/// The number of declaration fields of [`RenderBlockTypeGeneralMkIII`].
-const SLOT_COUNT: usize = 22;
-
-type Slots = [usize; SLOT_COUNT];
+/// A type's declaration fields as addresses, in field order.
+type Slots = Vec<usize>;
 
 enum State {
     Unbuilt,
@@ -219,21 +346,6 @@ struct Twins {
     handles: Vec<usize>,
     /// Each live layout's twin handle, keyed by the live `ID3D11InputLayout` address.
     by_layout: BTreeMap<usize, usize>,
-}
-
-/// The type's declaration fields as addresses, in field order.
-fn declaration_slots(ty: &RenderBlockTypeGeneralMkIII) -> Slots {
-    let mut slots = [0; SLOT_COUNT];
-    let fields = ty
-        .m_VertexDeclaration
-        .iter()
-        .chain(ty.m_VertexDeclarationHWInstancingVelocity.iter().flatten())
-        .chain(ty.m_VertexDeclarationDepth.iter())
-        .chain(ty.m_VertexDeclarationDepthAlphaTest.iter());
-    for (slot, field) in slots.iter_mut().zip(fields) {
-        *slot = *field as usize;
-    }
-    slots
 }
 
 /// The elements with every step rate doubled, or `None` when one would overflow.
@@ -270,7 +382,7 @@ impl fmt::Display for BuildError {
             Self::NothingCreated => {
                 write!(
                     f,
-                    "replaying GeneralMkIII's Create created no instanced declaration"
+                    "replaying the type's Create created no instanced declaration"
                 )
             }
             Self::Pairing(error) => write!(f, "{error}"),
@@ -285,17 +397,14 @@ impl std::error::Error for BuildError {}
 ///
 /// # Safety
 /// `live` must be the registered type object, and the caller must be the draw thread between draws.
-unsafe fn build(
-    live: &RenderBlockTypeGeneralMkIII,
-    live_slots: Slots,
-) -> Result<Twins, BuildError> {
+unsafe fn build<T: ReplayedType>(live: &T, live_slots: Slots) -> Result<Twins, BuildError> {
     // SAFETY: the singleton slot is static engine storage.
     let engine = unsafe { RenderEngine::get() }.ok_or(BuildError::NoDevice)?;
     let device = engine.m_ResourceContext.m_GraphicsDevice;
     if device.is_null() {
         return Err(BuildError::NoDevice);
     }
-    let mut scratch = Box::new(ScratchType(MaybeUninit::uninit()));
+    let mut scratch = Box::new(ScratchType::<T>(MaybeUninit::uninit()));
     // SAFETY: a bitwise copy into storage of the same type; the copy is never dropped or destroyed
     // through the engine, so the shader holders and other references it duplicates are not released
     // twice.
@@ -306,12 +415,12 @@ unsafe fn build(
     REPLAYING.with(|flag| flag.set(true));
     // SAFETY: the scratch copy is a complete type object; the replay detours keep `Create` from
     // acquiring anything but the instanced declarations while the flag is raised on this thread.
-    unsafe { (*scratch.0.as_mut_ptr()).Create(&raw const engine.m_ResourceContext) };
+    unsafe { (*scratch.0.as_mut_ptr()).create(&raw const engine.m_ResourceContext) };
     REPLAYING.with(|flag| flag.set(false));
     let created = REPLAY_CREATED.with(|created| std::mem::take(&mut *created.borrow_mut()));
     // SAFETY: `Create` initialised the copy's declaration fields (and the copy held the live values
     // before that).
-    let scratch_slots = declaration_slots(unsafe { scratch.0.assume_init_ref() });
+    let scratch_slots = unsafe { scratch.0.assume_init_ref() }.declaration_slots();
     if created.is_empty() {
         return Err(BuildError::NothingCreated);
     }
@@ -345,7 +454,7 @@ unsafe fn build(
 /// Storage for the scratch copy, aligned past the type's own alignment so the engine's code sees an
 /// object placed as the allocator places the live one.
 #[repr(C, align(16))]
-struct ScratchType(MaybeUninit<RenderBlockTypeGeneralMkIII>);
+struct ScratchType<T>(MaybeUninit<T>);
 
 /// Why the scratch copy's declaration fields could not be paired with the live object's.
 #[derive(Debug, PartialEq, Eq)]
@@ -455,7 +564,7 @@ mod tests {
     }
 
     fn slots(values: &[(usize, usize)]) -> Slots {
-        let mut slots = [0; SLOT_COUNT];
+        let mut slots = vec![0; 22];
         for &(index, value) in values {
             slots[index] = value;
         }

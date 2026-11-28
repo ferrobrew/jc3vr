@@ -59,6 +59,45 @@ impl std::convert::AsMut<DayCycle> for DayCycle {
     }
 }
 #[repr(C, align(8))]
+/// The environment graphics manager (`CEnvironmentGfxManager`), which blends the environment's
+/// graphics parameters and hands each to the callbacks registered for it. Opaque.
+pub struct EnvironmentGfxManager {}
+impl EnvironmentGfxManager {
+    pub const RegisterCallbackForParameter_ADDRESS: usize = 0x1400CE590;
+    /// Registers `callback` (a `std::tr1::function<void(const float*)>`, copied) to receive the
+    /// parameter whose name hashes to `parameter` whenever the manager publishes it, under the
+    /// `EEGMBlendMode` `blend_mode`. The render block types whose shaders take an environment
+    /// parameter register one from their `Create`, capturing the type object.
+    pub unsafe fn RegisterCallbackForParameter(
+        &mut self,
+        parameter: u32,
+        callback: *const ::std::ffi::c_void,
+        blend_mode: i32,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                parameter: u32,
+                callback: *const ::std::ffi::c_void,
+                blend_mode: i32,
+            ) -> bool = ::std::mem::transmute(
+                Self::RegisterCallbackForParameter_ADDRESS,
+            );
+            f(self as *mut Self as _, parameter, callback, blend_mode)
+        }
+    }
+}
+impl std::convert::AsRef<EnvironmentGfxManager> for EnvironmentGfxManager {
+    fn as_ref(&self) -> &EnvironmentGfxManager {
+        self
+    }
+}
+impl std::convert::AsMut<EnvironmentGfxManager> for EnvironmentGfxManager {
+    fn as_mut(&mut self) -> &mut EnvironmentGfxManager {
+        self
+    }
+}
+#[repr(C, align(8))]
 pub struct LandscapeManager {
     _field_0: [u8; 288],
     pub m_Atmosphere: *mut crate::environment::Atmosphere,

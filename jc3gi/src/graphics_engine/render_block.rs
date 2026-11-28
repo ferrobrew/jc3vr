@@ -511,10 +511,39 @@ impl std::convert::AsMut<RenderBlockBark> for RenderBlockBark {
 }
 #[repr(C, align(8))]
 /// The bark render block *type* (`NGraphicsEngine::CRenderBlockBark::CRenderBlockBarkType`).
-pub struct RenderBlockBarkType {}
+/// `CRenderBlockFactory::PostInitializeFixup3D` allocates it, stores it in the singleton, calls its
+/// [`Create`](crate::graphics_engine::render_block::RenderBlockBarkType::Create), and registers it with the factory.
+pub struct RenderBlockBarkType {
+    _field_0: [u8; 384],
+    /// The type's vertex declarations, in the order [`Create`](crate::graphics_engine::render_block::RenderBlockBarkType::Create) fills them: the
+    /// per-vertex colour declaration, its hardware-instanced counterpart, the per-vertex shadow
+    /// declaration, and its hardware-instanced counterpart.
+    pub m_VertexDeclarations: [*mut crate::graphics_engine::graphics_engine::HVertexDeclaration_t; 4],
+    _field_1a0: [u8; 64],
+}
+fn _RenderBlockBarkType_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x1E0], RenderBlockBarkType>([0u8; 0x1E0]);
+    }
+    unreachable!()
+}
+impl RenderBlockBarkType {
+    pub unsafe fn get() -> Option<&'static mut Self> {
+        unsafe {
+            let ptr: *mut Self = *(5417825240usize as *mut *mut Self);
+            ptr.as_mut()
+        }
+    }
+}
 impl RenderBlockBarkType {
     pub const Create_ADDRESS: usize = 0x140152DF0;
-    /// Creates the type's GPU resources ([`RenderBlockTypeBase::Create`](crate::graphics_engine::render_engine::RenderBlockTypeBase::Create)).
+    /// Creates the type's GPU resources ([`RenderBlockTypeBase::Create`](crate::graphics_engine::render_engine::RenderBlockTypeBase::Create)):
+    /// registers an environment-parameter callback that captures the type
+    /// ([`EnvironmentGfxManager::RegisterCallbackForParameter`](crate::environment::EnvironmentGfxManager::RegisterCallbackForParameter)),
+    /// binds every shader holder through the `ShaderCacheGet*Program` family, creates the four
+    /// [`m_VertexDeclarations`](crate::graphics_engine::render_block::RenderBlockBarkType::m_VertexDeclarations) from element arrays it assembles on its
+    /// stack (the two hardware-instanced ones share one per-instance array), and creates the
+    /// sampler states through [`SetupSamplerState`](crate::graphics_engine::render_block::RenderBlockBarkType::SetupSamplerState).
     pub unsafe fn Create(
         &mut self,
         resource_context: *const crate::graphics_engine::render_engine::ResourceContext,
@@ -524,6 +553,20 @@ impl RenderBlockBarkType {
                 this: *mut Self,
                 resource_context: *const crate::graphics_engine::render_engine::ResourceContext,
             ) = ::std::mem::transmute(Self::Create_ADDRESS);
+            f(self as *mut Self as _, resource_context)
+        }
+    }
+    pub const SetupSamplerState_ADDRESS: usize = 0x140102E20;
+    /// Creates the type's sampler states.
+    pub unsafe fn SetupSamplerState(
+        &mut self,
+        resource_context: *const crate::graphics_engine::render_engine::ResourceContext,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                resource_context: *const crate::graphics_engine::render_engine::ResourceContext,
+            ) = ::std::mem::transmute(Self::SetupSamplerState_ADDRESS);
             f(self as *mut Self as _, resource_context)
         }
     }
@@ -1000,8 +1043,68 @@ impl std::convert::AsMut<RenderBlockFoliage> for RenderBlockFoliage {
 /// The foliage render block *type* (`NGraphicsEngine::CRenderBlockFoliage::CRenderBlockFoliageType`).
 /// IDA labels its `Setup` as `CRenderBlockTypeWindow::Setup`; the vtable
 /// and body (the wind and interaction parameter upload) identify it.
-pub struct RenderBlockFoliageType {}
+///
+/// `CRenderBlockFactory::PostInitializeFixup3D` allocates it, stores it in the singleton, calls its
+/// [`Create`](crate::graphics_engine::render_block::RenderBlockFoliageType::Create), and registers it with the factory.
+pub struct RenderBlockFoliageType {
+    _field_0: [u8; 544],
+    /// The type's vertex declarations: the per-vertex colour, shadow, and reflective-shadow
+    /// declarations, then the hardware-instanced counterpart of each in the same order.
+    pub m_VertexDeclarations: [*mut crate::graphics_engine::graphics_engine::HVertexDeclaration_t; 6],
+    _field_250: [u8; 144],
+}
+fn _RenderBlockFoliageType_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x2E0], RenderBlockFoliageType>([0u8; 0x2E0]);
+    }
+    unreachable!()
+}
 impl RenderBlockFoliageType {
+    pub unsafe fn get() -> Option<&'static mut Self> {
+        unsafe {
+            let ptr: *mut Self = *(5417825416usize as *mut *mut Self);
+            ptr.as_mut()
+        }
+    }
+}
+impl RenderBlockFoliageType {
+    pub const Create_ADDRESS: usize = 0x140154630;
+    /// Creates the type's GPU resources ([`RenderBlockTypeBase::Create`](crate::graphics_engine::render_engine::RenderBlockTypeBase::Create)):
+    /// registers an environment-parameter callback that captures the type
+    /// ([`EnvironmentGfxManager::RegisterCallbackForParameter`](crate::environment::EnvironmentGfxManager::RegisterCallbackForParameter)),
+    /// binds the wind noise texture
+    /// ([`TextureCacheGetTexture`](crate::graphics_engine::render_engine::TextureCacheGetTexture)) and
+    /// every shader holder through the `ShaderCacheGet*Program` family, creates the six
+    /// [`m_VertexDeclarations`](crate::graphics_engine::render_block::RenderBlockFoliageType::m_VertexDeclarations) from element arrays it assembles on its
+    /// stack (the three hardware-instanced ones share one per-instance array), creates the sampler
+    /// states through [`SetupSamplerState`](crate::graphics_engine::render_block::RenderBlockFoliageType::SetupSamplerState), and latches whether the video
+    /// card is one vendor's.
+    pub unsafe fn Create(
+        &mut self,
+        resource_context: *const crate::graphics_engine::render_engine::ResourceContext,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                resource_context: *const crate::graphics_engine::render_engine::ResourceContext,
+            ) = ::std::mem::transmute(Self::Create_ADDRESS);
+            f(self as *mut Self as _, resource_context)
+        }
+    }
+    pub const SetupSamplerState_ADDRESS: usize = 0x14010CE90;
+    /// Creates the type's sampler states.
+    pub unsafe fn SetupSamplerState(
+        &mut self,
+        resource_context: *const crate::graphics_engine::render_engine::ResourceContext,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                resource_context: *const crate::graphics_engine::render_engine::ResourceContext,
+            ) = ::std::mem::transmute(Self::SetupSamplerState_ADDRESS);
+            f(self as *mut Self as _, resource_context)
+        }
+    }
     pub const SetupConstantBuffers_ADDRESS: usize = 0x14010CB00;
     /// Binds the per-pass constant buffers (the `IRenderBlockType::SetupConstantBuffers` override): `m_VPGlobals` at vertex
     /// `cb0`, a vertex `cb2`, and `m_FPGlobals` at fragment `cb0`.
