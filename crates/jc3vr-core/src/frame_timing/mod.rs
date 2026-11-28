@@ -28,6 +28,7 @@
 
 mod report;
 mod slot;
+pub mod trace;
 
 use std::{
     cell::{Cell, RefCell},
@@ -83,7 +84,12 @@ impl Drop for Scope {
     fn drop(&mut self) {
         let elapsed = duration_ns(self.start.elapsed());
         let children = CHILD_NS.with(|c| c.replace(self.outer_child_ns.saturating_add(elapsed)));
-        record(self.slot, elapsed.saturating_sub(children), elapsed);
+        record(
+            self.slot,
+            elapsed.saturating_sub(children),
+            elapsed,
+            self.start,
+        );
     }
 }
 
@@ -121,7 +127,7 @@ impl Interval {
             c.set(c.get().saturating_add(self_ns));
             self_ns
         });
-        record(slot, self_ns, elapsed);
+        record(slot, self_ns, elapsed, self.start);
     }
 }
 
@@ -293,9 +299,9 @@ static REPORT_SINK: OnceLock<fn(&Report)> = OnceLock::new();
 /// The breakdown over the last complete [`UI_WINDOW`].
 static LATEST: Mutex<Option<Report>> = Mutex::new(None);
 
-/// Add one closed region of `slot` to the live counters: `self_ns` of its own time, and `elapsed`
-/// with its nested scopes for the maximum.
-fn record(slot: Slot, self_ns: u64, elapsed: u64) {
+/// Add one closed region of `slot` that began at `start` to the live counters: `self_ns` of its own
+/// time, and `elapsed` with its nested scopes for the maximum and the timeline.
+fn record(slot: Slot, self_ns: u64, elapsed: u64, start: Instant) {
     let counters = &SLOTS[slot.index()];
     counters.self_ns.fetch_add(self_ns, Ordering::Relaxed);
     counters.calls.fetch_add(1, Ordering::Relaxed);
@@ -303,10 +309,11 @@ fn record(slot: Slot, self_ns: u64, elapsed: u64) {
     let totals = &TOTALS[slot.index()];
     totals.self_ns.fetch_add(self_ns, Ordering::Relaxed);
     totals.calls.fetch_add(1, Ordering::Relaxed);
-    let class = thread_class().index();
+    let class = thread_class();
     let kind = slot.kind().index();
-    BUCKETS[class][kind].fetch_add(self_ns, Ordering::Relaxed);
-    TOTAL_BUCKETS[class][kind].fetch_add(self_ns, Ordering::Relaxed);
+    BUCKETS[class.index()][kind].fetch_add(self_ns, Ordering::Relaxed);
+    TOTAL_BUCKETS[class.index()][kind].fetch_add(self_ns, Ordering::Relaxed);
+    trace::note(slot, start, elapsed, class);
 }
 
 fn duration_ns(d: Duration) -> u64 {
