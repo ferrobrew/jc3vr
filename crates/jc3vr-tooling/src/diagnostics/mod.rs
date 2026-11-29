@@ -24,6 +24,7 @@ mod body_state;
 pub(crate) mod pose;
 mod sample;
 mod state_names;
+pub(crate) use state_names::NAMES;
 mod world_state;
 
 use std::time::Instant;
