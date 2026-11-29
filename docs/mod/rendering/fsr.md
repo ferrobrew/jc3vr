@@ -30,7 +30,7 @@ The render size is always the display size. FSR's anti-aliasing and upscaling mo
 
 ## Choosing the resolve
 
-`fsr.antialiasing` picks the resolve at the engine's anti-aliasing stage: `None` (the default: the engine's anti-aliasing dropped to its passthrough, nothing in its place, and no jitter), `Engine` (the game's SMAA 1x in stereo, with no jitter), `Taa` ([taa.md](taa.md)), or `Fsr`. The player picks it on the pause menu's `VR: DISPLAY` page as `ANTI-ALIASING` (`NONE`, `SMAA`, `TAA`, `FSR`), where FSR's sharpening rows show while FSR is chosen ([pause-menu.md](../pause-menu.md)). The debug UI's stereo section keeps the switches for the stereo correction, the hybrid decode, and the jitter, and TAA's tuning while TAA is chosen.
+`fsr.antialiasing` picks the resolve at the engine's anti-aliasing stage: `None` (the default: the engine's anti-aliasing dropped to its passthrough, nothing in its place, and no jitter), `Engine` (the game's SMAA 1x in stereo, with no jitter), `Taa` ([taa.md](taa.md)), or `Fsr`. The player picks it on the pause menu's `VR: DISPLAY` page as `ANTI-ALIASING` (`NONE`, `SMAA`, `TAA`, `FSR`), where FSR's sharpening rows show while FSR is chosen ([pause-menu.md](../pause-menu.md)). The debug UI's stereo section keeps the switches for the stereo correction, the hybrid decode, and the jitter; TAA's weights are data ([taa.md](taa.md)).
 
 The default is none because, at equal GPU cost, the pixels the resolve would take buy a higher render scale, and more pixels with no anti-aliasing beat FSR in motion almost everywhere measured ([anti-aliasing against resolution](#anti-aliasing-against-resolution)); foliage at rest is the exception, where a temporal resolve keeps sub-pixel detail, so the menu offers all four.
 

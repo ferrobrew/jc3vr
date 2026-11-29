@@ -51,17 +51,17 @@ grade = "scoped"
   - `pistol`: iron sights on a one-handed weapon (pistols, revolvers, SMGs, and the sawn-off shotgun) whose line passes the plausibility checks. The sights sit within about 1 cm of the fire point, so an error here is small.
   - `iron_uncertain`: iron sights on a two-handed weapon, or a one-handed result that fails the checks. These need review against the plots before use.
   - `failed`: no line was derived. The entry carries a zero offset and zero angles, which is the same as no correction.
-  - `tuned`: tuned in the headset and pasted in (see "Tuned entries"). The tool never derives this grade, and keeps these entries when it regenerates the table.
+  - `tuned`: saved into the table by the in-headset tuning tool (see "Tuned entries"). The tool never derives this grade, and keeps these entries when it regenerates the table.
 
 The fields `weapon_hash`, `offset_m`, and `angles_deg` are the serde form of `SightOverride`; `weapon` and `grade` are the entry's other keys, which the table's own type (`TableEntry`) reads.
 
 ## In the payload
 
-The payload looks a held weapon's sight correction up by `weapon_hash`: the per-weapon entry in the mod's config first, then this table, then none, which leaves the sight line on the fire point. It uses only the `scoped`, `pistol`, and `tuned` entries; an `iron_uncertain` or `failed` entry is not trusted and leaves the weapon on its fire point. See [`docs/mod/input/hands-and-aiming.md`, "Sight lines"](../../docs/mod/input/hands-and-aiming.md#sight-lines).
+The payload looks a held weapon's sight correction up by `weapon_hash`: this table's entry, then none, which leaves the sight line on the fire point. It uses only the `scoped`, `pistol`, and `tuned` entries; an `iron_uncertain` or `failed` entry is not trusted and leaves the weapon on its fire point. See [`docs/mod/input/hands-and-aiming.md`, "Sight lines"](../../docs/mod/input/hands-and-aiming.md#sight-lines).
 
 ## Tuned entries
 
-The payload's sight tuning tool, in the Controllers tab's aiming settings, captures a held weapon's offset from lining its sights up on a marker, and offers fine adjustment. Its values live in the mod's config, which is not saved, so its "Copy as TOML" button puts the weapon's entry on the clipboard as one `[[sight]]` table, graded `tuned`. Paste it over the weapon's table here (or add it, for a weapon the table lacks); the running game picks the edit up. A regeneration keeps every `tuned` entry of the existing output in place of the derived entry for its weapon hash, so `--output` must point at the file that holds them.
+The payload's sight tuning tool, in the Controllers tab's aiming settings, captures a held weapon's offset from lining its sights up on a marker, and offers fine adjustment. It saves the weapon's entry into this table itself, as one `[[sight]]` table graded `tuned`, replacing the weapon's entry or adding one for a weapon the table lacks; the running game picks the edit up. A regeneration keeps every `tuned` entry of the existing output in place of the derived entry for its weapon hash, so `--output` must point at the file that holds them.
 
 ## Pipeline
 
