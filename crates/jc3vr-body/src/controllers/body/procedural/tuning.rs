@@ -2,7 +2,8 @@
 //! `data/body/procedural.toml` ([`PROCEDURAL`]): the hand-over's blends and the flight's hold, the
 //! torso's limits and shares, the chest's clearance of the camera, the arms' keep-out, the elbow
 //! hints, the clavicles, the square stance, the hips' follower, the in-air debounce, the hit
-//! reaction's hold, the wingsuit's arms, the arms' twist, and the relaxed legs' swing.
+//! reaction's hold, the wingsuit's arms, the arms' twist, the relaxed legs' swing, and the firm
+//! ragdoll's blends.
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
@@ -34,6 +35,7 @@ pub struct ProceduralTuning {
     pub(crate) wings: WingsTuning,
     pub twist: TwistTuning,
     pub(crate) leg_swing: LegSwingTuning,
+    pub(crate) firm_ragdoll: FirmRagdollTuning,
 }
 
 impl Tuning for ProceduralTuning {
@@ -52,8 +54,28 @@ impl Tuning for ProceduralTuning {
             .validate("hit_reaction.hold_ms", 10_000)?;
         self.wings.validate()?;
         self.twist.validate()?;
-        self.leg_swing.validate()
+        self.leg_swing.validate()?;
+        positive(
+            "firm_ragdoll.blend_in_s",
+            self.firm_ragdoll.blend_in_s,
+            5.0,
+        )?;
+        positive(
+            "firm_ragdoll.blend_out_s",
+            self.firm_ragdoll.blend_out_s,
+            5.0,
+        )
     }
+}
+
+/// The firm ragdoll's blends ([`crate::controllers::body::firm_ragdoll`]).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FirmRagdollTuning {
+    /// How long the physics takes to come in, seconds.
+    pub(crate) blend_in_s: f32,
+    /// How long the physics takes to go out, seconds.
+    pub(crate) blend_out_s: f32,
 }
 
 /// How a region of the body hands over between the animation and the procedural pose.

@@ -1,6 +1,6 @@
-//! The body's tuning, read from the shipped `data/body/estimator.toml` ([`BODY`]): the calibration flow's
-//! capture, the firm ragdoll's blends, and the learned estimator's submission rate. The procedural
-//! body and the IK body keep their own files, beside their code.
+//! The body's tuning, read from the shipped `data/body/estimator.toml` ([`BODY`]): the calibration
+//! flow's capture and the learned estimator's submission rate. The procedural body (the firm
+//! ragdoll's blends among its values) and the IK body keep their own files, beside their code.
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
@@ -20,7 +20,6 @@ jc3vr_core::tuning_file! {
 #[serde(deny_unknown_fields)]
 pub struct BodyTuning {
     pub calibration: CalibrationTuning,
-    pub firm_ragdoll: FirmRagdollTuning,
     pub estimator: EstimatorTuning,
 }
 
@@ -56,9 +55,6 @@ impl Tuning for BodyTuning {
             1.0,
             3.0,
         )?;
-        let f = &self.firm_ragdoll;
-        positive("firm_ragdoll.blend_in_s", f.blend_in_s, 5.0)?;
-        positive("firm_ragdoll.blend_out_s", f.blend_out_s, 5.0)?;
         let e = &self.estimator;
         positive("estimator.submit_hz", e.submit_hz, 120.0)?;
         e.submit_early_ms.validate("estimator.submit_early_ms", 100)
@@ -92,16 +88,6 @@ pub struct CalibrationTuning {
     /// The arm span, as a fraction of the height, above which the review flags the two as out of
     /// proportion.
     pub(crate) arm_span_flag_ratio: f32,
-}
-
-/// The firm ragdoll's blends ([`crate::controllers::body::firm_ragdoll`]).
-#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FirmRagdollTuning {
-    /// How long the physics takes to come in, seconds.
-    pub(crate) blend_in_s: f32,
-    /// How long the physics takes to go out, seconds.
-    pub(crate) blend_out_s: f32,
 }
 
 /// The learned estimator's submissions ([`crate::controllers::body::estimator`]).

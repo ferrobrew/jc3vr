@@ -12,10 +12,6 @@ arm_span_m = [1.2, 2.4]
 arm_span_min_ratio = 0.85
 arm_span_flag_ratio = 1.15
 
-[firm_ragdoll]
-blend_in_s = 0.15
-blend_out_s = 0.2
-
 [estimator]
 submit_hz = 30.0
 submit_early_ms = 2

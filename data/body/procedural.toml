@@ -91,3 +91,7 @@ max_rate = 6.0
 max_offset = 1.4
 substep_s = 0.008333334
 jump_m = 8.0
+
+[firm_ragdoll]
+blend_in_s = 0.15
+blend_out_s = 0.2

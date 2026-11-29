@@ -55,7 +55,7 @@ use crate::{
                 stand_in::StandIn,
                 target::{IkLegs, TargetBones},
             },
-            tuning::BODY,
+            procedural::tuning::PROCEDURAL,
         },
         physics::local_player::LocalPlayer,
     },
@@ -236,7 +236,7 @@ fn tick(player: &mut LocalPlayer<'_>, want: Want) {
         }
         (Mode::Out { since, .. }, Want::Off) => {
             if now.saturating_duration_since(since).as_secs_f32()
-                >= BODY.get().firm_ragdoll.blend_out_s
+                >= PROCEDURAL.get().firm_ragdoll.blend_out_s
             {
                 if let Some(saved) = state.saved.take()
                     && character.m_CurrentRagdollParamsID != saved
@@ -345,11 +345,11 @@ impl Mode {
         match self {
             Mode::Off => 0.0,
             Mode::In { since, .. } => {
-                let blend_in_s = BODY.get().firm_ragdoll.blend_in_s;
+                let blend_in_s = PROCEDURAL.get().firm_ragdoll.blend_in_s;
                 (now.saturating_duration_since(since).as_secs_f32() / blend_in_s).clamp(0.0, 1.0)
             }
             Mode::Out { since, from, .. } => {
-                let blend_out_s = BODY.get().firm_ragdoll.blend_out_s;
+                let blend_out_s = PROCEDURAL.get().firm_ragdoll.blend_out_s;
                 let out = now.saturating_duration_since(since).as_secs_f32() / blend_out_s;
                 (from * (1.0 - out)).clamp(0.0, 1.0)
             }
@@ -410,7 +410,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::controllers::body::tuning::FirmRagdollTuning;
+    use crate::controllers::body::procedural::tuning::FirmRagdollTuning;
 
     #[test]
     fn the_weight_ramps_in_and_out_from_where_it_was() {
@@ -419,7 +419,7 @@ mod tests {
         let FirmRagdollTuning {
             blend_in_s,
             blend_out_s,
-        } = BODY.get().firm_ragdoll;
+        } = PROCEDURAL.get().firm_ragdoll;
         let entering = Mode::In {
             preset: 7,
             since: start,
