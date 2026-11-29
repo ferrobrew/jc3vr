@@ -284,7 +284,7 @@ class VisualOverrides:
     fsr_hybrid_velocity: str | None = None
     # FSR's sub-pixel camera jitter left out in every mode.
     fsr_jitter: str | None = None
-    # The engine's anti-aliasing left out wherever FSR does not run, for an image with none.
+    # The engine's anti-aliasing left out, for an image with none; rules out fsr and taa.
     anti_aliasing: str | None = None
     # FSR's sharpening pass left out in every mode.
     fsr_sharpen: str | None = None
@@ -312,6 +312,9 @@ class VisualOverrides:
         for name in SHIPPED_OVERRIDES:
             if getattr(self, name) not in (None, "enabled"):
                 raise ProtocolError(f"visual protocol: invalid {name} override")
+        if self.anti_aliasing is not None and (self.fsr is not None or self.taa is not None):
+            raise ProtocolError("visual protocol: anti_aliasing = \"disabled\" leaves the image with no "
+                                "anti-aliasing, which rules out fsr and taa")
         if self.headset is not None and self.headset not in HEADSET_RIGS:
             raise ProtocolError(f"visual protocol: unknown headset rig {self.headset!r}; expected one of "
                                 f"{sorted(HEADSET_RIGS)}")

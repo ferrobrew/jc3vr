@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 /// Which anti-aliasing resolves the eye images at the engine's anti-aliasing stage.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AntiAliasing {
+    /// None at all: the engine's anti-aliasing is dropped to its passthrough and nothing resolves
+    /// in its place, with no jitter. At equal GPU cost, the pixels this saves buy a higher render
+    /// scale (see "Anti-aliasing against resolution" in `docs/mod/rendering/fsr.md`).
+    None,
     /// FSR 2 at 1:1, in place of the engine's SMAA, which is suppressed.
     Fsr,
     /// The mod's own temporal resolve (`jc3vr_render::fsr::taa`), in place of the engine's SMAA,
@@ -31,7 +35,8 @@ pub static FSR_CONFIG: ConfigSlot<FsrConfig> = ConfigSlot::new("fsr");
 #[derive(Copy, Clone, Serialize, Deserialize)]
 pub struct FsrConfig {
     /// Which resolve runs at the anti-aliasing stage. A settings file that holds the older
-    /// `enabled` switch instead is migrated on load (the payload's `config::format`).
+    /// `enabled` switch or `post_fx.skip_anti_aliasing` instead is migrated on load (the payload's
+    /// `config::format`).
     #[serde(default = "default_antialiasing")]
     pub antialiasing: AntiAliasing,
     /// Run the RCAS sharpening pass after the upscale, at [`sharpness`](Self::sharpness). Off by

@@ -47,6 +47,9 @@ class VariantTests(unittest.TestCase):
         self.assertEqual((none.fsr, none.anti_aliasing), (None, "disabled"))
         self.assertIn('anti_aliasing = "disabled"', none.to_toml())
         self.assertEqual(VisualOverrides.from_wire(none.to_wire()), none)
+        for resolve in ({"fsr": "enabled"}, {"taa": "enabled"}):
+            with self.assertRaises(ProtocolError):
+                VisualOverrides(anti_aliasing="disabled", **resolve)
         sharper = FsrVariant("sharp", sharpness=0.5).overrides(base)
         self.assertEqual((sharper.fsr, sharper.fsr_sharpness), ("enabled", 0.5))
         self.assertIn("fsr_sharpness = 0.5", sharper.to_toml())

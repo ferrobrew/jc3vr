@@ -38,6 +38,7 @@ pub(crate) fn to_text(config: &Config) -> Result<String, TextError> {
 /// loses the defaults a later build replaced. Returns the settings removed.
 pub(crate) fn migrate(file: &mut Table, format: Format) -> Vec<Migrated> {
     let mut migrated: Vec<Migrated> = migrate_antialiasing_switch(file).into_iter().collect();
+    migrated.extend(migrate_skip_anti_aliasing(file));
     migrated.extend(migrate_retired_key_actions(file));
     if format == Format::Zero {
         migrated.extend(migrate_single_pass_group(file));
@@ -50,7 +51,7 @@ pub(crate) fn migrate(file: &mut Table, format: Format) -> Vec<Migrated> {
 /// that superseded it: off becomes the engine's anti-aliasing, and on is the choice's default, FSR,
 /// so it is left out. A file that already names the choice keeps it, and the switch is dropped.
 fn migrate_antialiasing_switch(file: &mut Table) -> Option<Migrated> {
-    let Some(Value::Table(fsr)) = file.get_mut(LEGACY_FSR_TABLE) else {
+    let Some(Value::Table(fsr)) = file.get_mut(FSR_TABLE) else {
         return None;
     };
     let removed = fsr.remove(LEGACY_FSR_ENABLED)?;
@@ -61,7 +62,30 @@ fn migrate_antialiasing_switch(file: &mut Table) -> Option<Migrated> {
         );
     }
     Some(Migrated {
-        path: format!("{LEGACY_FSR_TABLE}.{LEGACY_FSR_ENABLED}"),
+        path: format!("{FSR_TABLE}.{LEGACY_FSR_ENABLED}"),
+        removed: removed.to_string(),
+    })
+}
+
+/// Fold the older `post_fx.skip_anti_aliasing` switch, in a file of any format, into the
+/// anti-aliasing choice. The switch dropped the engine's anti-aliasing only while the engine's ran,
+/// so on over a saved choice of the engine's becomes no anti-aliasing; beside any other choice, or
+/// beside none (the old default, FSR, which the switch did not touch), it had no effect and is
+/// dropped. Runs after [`migrate_antialiasing_switch`], whose engine choice it may then replace.
+fn migrate_skip_anti_aliasing(file: &mut Table) -> Option<Migrated> {
+    let Some(Value::Table(post_fx)) = file.get_mut(POST_FX_TABLE) else {
+        return None;
+    };
+    let removed = post_fx.remove(LEGACY_SKIP_ANTI_ALIASING)?;
+    if removed == Value::Boolean(true)
+        && let Some(Value::Table(fsr)) = file.get_mut(FSR_TABLE)
+        && let Some(choice) = fsr.get_mut(ANTIALIASING_KEY)
+        && choice.as_str() == Some(ENGINE_ANTIALIASING)
+    {
+        *choice = Value::String(NO_ANTIALIASING.to_owned());
+    }
+    Some(Migrated {
+        path: format!("{POST_FX_TABLE}.{LEGACY_SKIP_ANTI_ALIASING}"),
         removed: removed.to_string(),
     })
 }
@@ -154,12 +178,16 @@ const SINGLE_PASS_GROUP_SWITCHES: [&str; 8] = [
     "occluder",
 ];
 
-/// The table and key of the switch the anti-aliasing choice superseded.
-const LEGACY_FSR_TABLE: &str = "fsr";
+/// The table of the anti-aliasing choice, and the key of the switch the choice superseded there.
+const FSR_TABLE: &str = "fsr";
 const LEGACY_FSR_ENABLED: &str = "enabled";
-/// The anti-aliasing choice's key in the `fsr` table, and its engine value as written.
+/// The table and key of the switch for no anti-aliasing that the choice absorbed.
+const POST_FX_TABLE: &str = "post_fx";
+const LEGACY_SKIP_ANTI_ALIASING: &str = "skip_anti_aliasing";
+/// The anti-aliasing choice's key in the `fsr` table, and its values as written.
 const ANTIALIASING_KEY: &str = "antialiasing";
 const ENGINE_ANTIALIASING: &str = "Engine";
+const NO_ANTIALIASING: &str = "None";
 
 /// The defaults a later build replaced, by setting: each list holds the values the setting's
 /// default once had. Only numeric tunings are listed: a file of format zero that holds one of
@@ -459,6 +487,41 @@ enabled = false
         assert_eq!(
             parse(&text).unwrap().config.fsr.antialiasing,
             AntiAliasing::Taa
+        );
+    }
+
+    #[test]
+    fn the_old_skip_switch_becomes_no_anti_aliasing_over_the_engines() {
+        let skipped = parse(
+            "version = 1\n[fsr]\nantialiasing = \"Engine\"\n[post_fx]\nskip_anti_aliasing = true\n",
+        )
+        .unwrap();
+        assert_eq!(skipped.config.fsr.antialiasing, AntiAliasing::None);
+        assert_eq!(
+            paths(&skipped.report.migrated),
+            ["post_fx.skip_anti_aliasing"]
+        );
+        // The older FSR switch turned off is the engine's anti-aliasing, which the skip then drops.
+        let both =
+            parse("version = 1\n[fsr]\nenabled = false\n[post_fx]\nskip_anti_aliasing = true\n")
+                .unwrap();
+        assert_eq!(both.config.fsr.antialiasing, AntiAliasing::None);
+        // Beside a temporal resolve the switch did nothing, and it is dropped.
+        let resolved = parse(
+            "version = 1\n[fsr]\nantialiasing = \"Taa\"\n[post_fx]\nskip_anti_aliasing = true\n",
+        )
+        .unwrap();
+        assert_eq!(resolved.config.fsr.antialiasing, AntiAliasing::Taa);
+        let kept = parse(
+            "version = 1\n[fsr]\nantialiasing = \"Engine\"\n[post_fx]\nskip_anti_aliasing = false\n",
+        )
+        .unwrap();
+        assert_eq!(kept.config.fsr.antialiasing, AntiAliasing::Engine);
+        assert_eq!(paths(&kept.report.migrated), ["post_fx.skip_anti_aliasing"]);
+        assert!(
+            !to_text(&kept.config)
+                .unwrap()
+                .contains("skip_anti_aliasing")
         );
     }
 

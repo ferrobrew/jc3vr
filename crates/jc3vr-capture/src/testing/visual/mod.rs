@@ -1159,7 +1159,6 @@ fn apply_profile(config: &mut impl Parts, mode: Mode) {
     post_fx.skip_player_damage = true;
     post_fx.skip_sun_halo = false;
     post_fx.skip_histogram = true;
-    post_fx.skip_anti_aliasing = false;
     // Every mode states single-pass explicitly: the isolated eyes and multipass turn the group off,
     // whatever the defaults are, and single-pass turns it on over the default production switches.
     config.part_mut(&STEREO_CONFIG).single_pass = SinglePassConfig::new();

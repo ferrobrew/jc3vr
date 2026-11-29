@@ -71,8 +71,8 @@ pub struct BenchmarkTable {
     /// TAA); `None` or false leaves the choice to `fsr`.
     taa: Option<bool>,
     /// The game's own anti-aliasing for the run, while neither FSR nor the mod's temporal resolve
-    /// runs: false leaves the image with none (`post_fx.skip_anti_aliasing`); `None` runs it as
-    /// configured.
+    /// runs: false leaves the image with none (`fsr.antialiasing` none); `None` or true leaves the
+    /// choice to `fsr` and `taa`.
     antialiasing: Option<bool>,
     /// FSR's hybrid decode for the run (`fsr.hybrid_velocity`); `None` runs it as shipped.
     fsr_hybrid_velocity: Option<bool>,

@@ -341,8 +341,7 @@ fn apply_global_filters(this: *mut c_void, dt: f32, ctx: *mut c_void) {
 //     the target (docs/mod/rendering/fsr.md, docs/mod/rendering/taa.md).
 //   * else, in stereo, drop T2X to SMAA 1x -- T2X's temporal resolve blends a single history shared
 //     across the two eye dispatches, so each eye ghosts the other.
-//   * `post_fx.skip_anti_aliasing` drops the engine AA to AA_NONE without FSR, for a baseline with
-//     no anti-aliasing at all.
+//   * no anti-aliasing chosen: drop the engine AA to AA_NONE with nothing resolving in its place.
 // Either way, restore the real mode afterwards so the engine's own state stays intact.
 #[detour(address = jc3gi::graphics_engine::post_effects::AntiAliasingEffect::Apply_ADDRESS)]
 fn anti_aliasing_apply(
@@ -358,12 +357,15 @@ fn anti_aliasing_apply(
         probes.point(PipelinePoint::BeforeAntiAliasing { mgr, slot });
     }
     let force_smaa_1x = stereo::active();
-    let fsr = FSR_CONFIG.query(|fsr| match fsr.antialiasing {
-        AntiAliasing::Fsr => Some(TemporalResolve::Fsr(fsr.sharpen.then_some(fsr.sharpness))),
-        AntiAliasing::Taa => Some(TemporalResolve::Taa(fsr.taa)),
-        AntiAliasing::Engine => None,
+    let (fsr, skip_aa) = FSR_CONFIG.query(|fsr| match fsr.antialiasing {
+        AntiAliasing::Fsr => (
+            Some(TemporalResolve::Fsr(fsr.sharpen.then_some(fsr.sharpness))),
+            false,
+        ),
+        AntiAliasing::Taa => (Some(TemporalResolve::Taa(fsr.taa)), false),
+        AntiAliasing::Engine => (None, false),
+        AntiAliasing::None => (None, true),
     });
-    let skip_aa = POST_FX_CONFIG.lock().skip_anti_aliasing;
 
     // When FSR or the mod's TAA is chosen, resolve the current slot ourselves, then let the engine
     // AA run as a passthrough (AA_NONE blits the slot onward without filtering). The mod's resolve

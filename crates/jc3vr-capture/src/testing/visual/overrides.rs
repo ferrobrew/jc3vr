@@ -171,7 +171,8 @@ pub struct VisualOverrides {
     /// FSR's sub-pixel camera jitter.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fsr_jitter: Option<CorrectionOverride>,
-    /// The engine's anti-aliasing where FSR does not run: disabled leaves the image with none.
+    /// The engine's anti-aliasing where neither FSR nor the mod's temporal resolve runs: disabled
+    /// leaves the image with none (`fsr.antialiasing` none), and rules out `fsr` and `taa`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) anti_aliasing: Option<CorrectionOverride>,
     /// FSR's sharpening pass.
@@ -253,6 +254,8 @@ pub enum OverrideError {
     UnknownSwitch(String),
     /// Single-pass switches were requested for a mode that does not run single-pass.
     SinglePassOnMode(RenderMode),
+    /// The game's anti-aliasing was disabled together with a temporal resolve, which replaces it.
+    AntiAliasingWithResolve,
 }
 
 impl std::fmt::Display for OverrideError {
@@ -273,6 +276,11 @@ impl std::fmt::Display for OverrideError {
             Self::SinglePassOnMode(mode) => write!(
                 f,
                 "single_pass switches apply only to the single_pass mode, not {mode:?}"
+            ),
+            Self::AntiAliasingWithResolve => write!(
+                f,
+                "anti_aliasing = 'disabled' leaves the image with no anti-aliasing, which rules \
+                 out fsr and taa"
             ),
         }
     }
@@ -328,6 +336,11 @@ impl TryFrom<VisualOverridesTable> for VisualOverrides {
         {
             return Err(OverrideError::Empty);
         }
+        if overrides.anti_aliasing == Some(CorrectionOverride::Disabled)
+            && (overrides.fsr.is_some() || overrides.taa.is_some())
+        {
+            return Err(OverrideError::AntiAliasingWithResolve);
+        }
         Ok(overrides)
     }
 }
@@ -373,7 +386,7 @@ impl VisualOverrides {
             config.part_mut(&FSR_CONFIG).jitter = false;
         }
         if let Some(CorrectionOverride::Disabled) = self.anti_aliasing {
-            config.part_mut(&POST_FX_CONFIG).skip_anti_aliasing = true;
+            config.part_mut(&FSR_CONFIG).antialiasing = AntiAliasing::None;
         }
         if let Some(sharpness) = self.fsr_sharpness {
             config.part_mut(&FSR_CONFIG).sharpen = true;
@@ -653,11 +666,8 @@ mod tests {
     #[test]
     fn fsrs_jitter_sharpening_and_the_game_anti_aliasing_can_be_overridden() {
         crate::test_config::register();
-        let overrides = parse(
-            "fsr = 'enabled'\nfsr_jitter = 'disabled'\nfsr_sharpness = 0.45\n\
-             anti_aliasing = 'disabled'\n",
-        )
-        .unwrap();
+        let overrides =
+            parse("fsr = 'enabled'\nfsr_jitter = 'disabled'\nfsr_sharpness = 0.45\n").unwrap();
         let mut config = Snapshot::defaults();
         overrides.apply(&mut config);
         assert!(
@@ -666,16 +676,28 @@ mod tests {
                 && config.part(&FSR_CONFIG).sharpen
         );
         assert!((config.part(&FSR_CONFIG).sharpness - 0.45).abs() < 1e-6);
-        assert!(config.part(&POST_FX_CONFIG).skip_anti_aliasing);
         assert_eq!(
             serde_json::to_value(overrides).unwrap(),
             serde_json::json!({
                 "fsr": "enabled",
                 "fsr_jitter": "disabled",
                 "fsr_sharpness": 0.45,
-                "anti_aliasing": "disabled",
             })
         );
+        let mut config = Snapshot::defaults();
+        config.part_mut(&FSR_CONFIG).antialiasing = AntiAliasing::Engine;
+        parse("anti_aliasing = 'disabled'\n")
+            .unwrap()
+            .apply(&mut config);
+        assert_eq!(config.part(&FSR_CONFIG).antialiasing, AntiAliasing::None);
+        for resolve in ["fsr", "taa"] {
+            assert_eq!(
+                parse(&format!(
+                    "{resolve} = 'enabled'\nanti_aliasing = 'disabled'\n"
+                )),
+                Err(OverrideError::AntiAliasingWithResolve)
+            );
+        }
         let mut config = Snapshot::defaults();
         parse("fsr_sharpen = 'disabled'\n")
             .unwrap()

@@ -41,10 +41,6 @@ pub(super) fn section(ui: &mut egui::Ui, post_fx: &mut PostFxConfig) {
         ui.checkbox(&mut post_fx.skip_glare, "Glare / bloom");
         ui.checkbox(&mut post_fx.skip_fade, "Fade");
         ui.checkbox(&mut post_fx.skip_sun_halo, "Sun halo");
-        ui.checkbox(
-            &mut post_fx.skip_anti_aliasing,
-            "Anti-aliasing (when FSR is off)",
-        );
         ui.checkbox(&mut post_fx.skip_player_damage, "Player-damage vignette");
     });
 }
