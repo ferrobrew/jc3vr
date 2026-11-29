@@ -1,33 +1,12 @@
-//! The core stereo widgets: the temporal resolves' inputs and TAA's tuning, the shadow fit, and the
-//! shader reload that applies the shader patches.
+//! The core stereo widgets: the temporal resolves' inputs, the shadow fit, and the shader reload that applies the shader patches.
 
 use jc3vr_core::config::Parts;
 use jc3vr_render::hooks::graphics_engine::{shader, shadow_fit_gap_m};
-use jc3vr_view::{
-    fsr::{AntiAliasing, FSR_CONFIG},
-    stereo::config::STEREO_CONFIG,
-};
+use jc3vr_view::{fsr::FSR_CONFIG, stereo::config::STEREO_CONFIG};
 
 pub(super) fn section(ui: &mut egui::Ui, cfg: &mut impl Parts) {
-    // The anti-aliasing itself is chosen on the pause menu's `VR: DISPLAY` page; TAA's tuning
-    // shows here while it is the choice.
-    if cfg.part_mut(&FSR_CONFIG).antialiasing == AntiAliasing::Taa {
-        let taa = &mut cfg.part_mut(&FSR_CONFIG).taa;
-        ui.add(egui::Slider::new(&mut taa.history_weight, 0.0..=0.98).text("TAA history at rest"))
-            .on_hover_text("The history's share of each pixel with the pixel still");
-        ui.add(
-            egui::Slider::new(&mut taa.motion_history_weight, 0.0..=0.98)
-                .text("TAA history in motion"),
-        )
-        .on_hover_text("The history's share once the pixel moves 16 pixels a frame or more");
-        ui.add(egui::Slider::new(&mut taa.clip_gamma_rest, 0.5..=3.0).text("TAA clip box at rest"))
-            .on_hover_text("The colour box's half-size in standard deviations, pixel still");
-        ui.add(
-            egui::Slider::new(&mut taa.current_sharpness, 0.5..=16.0)
-                .text("TAA current-frame sharpness"),
-        )
-        .on_hover_text("The falloff of the kernel that unjitters the current frame");
-    }
+    // The anti-aliasing itself is chosen on the pause menu's `VR: DISPLAY` page; TAA's weights are
+    // data (Tools > Data files, `render/render.toml`).
     ui.checkbox(
         &mut cfg.part_mut(&FSR_CONFIG).jitter,
         "Sub-pixel jitter (FSR and TAA)",

@@ -66,10 +66,6 @@ pub struct FsrConfig {
     /// or the mod's own temporal resolve runs, which reads the same offset.
     #[serde(default = "default_jitter")]
     pub jitter: bool,
-    /// The mod's own temporal resolve's tuning, while [`antialiasing`](Self::antialiasing) is
-    /// [`AntiAliasing::Taa`].
-    #[serde(default)]
-    pub taa: TaaConfig,
 }
 impl FsrConfig {
     pub const fn new() -> Self {
@@ -80,7 +76,6 @@ impl FsrConfig {
             stereo_mv_correction: true,
             hybrid_velocity: true,
             jitter: true,
-            taa: TaaConfig::new(),
         }
     }
 }
@@ -101,42 +96,4 @@ fn default_hybrid_velocity() -> bool {
 
 fn default_jitter() -> bool {
     FsrConfig::new().jitter
-}
-
-/// The tuning of the mod's own temporal resolve (`jc3vr_render::fsr::taa`). See
-/// `docs/mod/rendering/taa.md`.
-#[derive(Copy, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct TaaConfig {
-    /// The history's share of each resolved pixel at rest (0..1): the exponential blend's
-    /// feedback, which sets how many frames the accumulation averages.
-    pub history_weight: f32,
-    /// The history's share once the pixel moves by 16 pixels a frame or more, interpolated with
-    /// the motion between the two.
-    pub motion_history_weight: f32,
-    /// The half-size, in standard deviations, of the current neighbourhood's colour box the history
-    /// is clipped to at rest, wider than in motion to keep sub-pixel detail the current frame's
-    /// neighbourhood misses at some jitter offsets.
-    pub clip_gamma_rest: f32,
-    /// The falloff of the kernel that reconstructs the current colour at the pixel's unjittered
-    /// centre from its neighbourhood: a neighbour `d` pixels from that centre weighs
-    /// `exp(-current_sharpness * d^2)`.
-    pub current_sharpness: f32,
-}
-
-impl TaaConfig {
-    pub const fn new() -> Self {
-        Self {
-            history_weight: 0.9,
-            motion_history_weight: 0.4,
-            clip_gamma_rest: 1.5,
-            current_sharpness: 4.0,
-        }
-    }
-}
-
-impl Default for TaaConfig {
-    fn default() -> Self {
-        Self::new()
-    }
 }

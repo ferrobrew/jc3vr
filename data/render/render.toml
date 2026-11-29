@@ -9,6 +9,22 @@ max_copy_age_ms = 100
 
 # How the anti-aliasing blends each frame with the frames before it.
 [taa]
+# How much of each pixel comes from the past frames when it is still, as a fraction. Higher averages
+# more frames and shimmers less, but trails more after a change.
+history_weight = 0.9
+
+# How much of each pixel comes from the past frames when it moves fast, as a fraction. Lower ghosts
+# less in motion.
+motion_history_weight = 0.4
+
+# How far a still pixel's past colour may stray from its neighbours' colours before it is pulled
+# back. Lower reduces ghosting; higher keeps more fine detail.
+clip_gamma_rest = 1.5
+
+# How sharply the current frame is rebuilt from the pixels around each one. Higher is sharper and
+# shimmers more.
+current_sharpness = 4.0
+
 # How far a moving pixel's past colour may stray from its neighbours' colours before it is pulled
 # back. Lower reduces ghosting; higher keeps more smoothing.
 clip_gamma = 1.0

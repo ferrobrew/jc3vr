@@ -1,5 +1,5 @@
 //! The render layer's tuning, read from the shipped `data/render/render.toml` ([`RENDER`]): the scope
-//! lens's source staleness, the temporal resolve's clipping and rejection, the camera-cut test FSR
+//! lens's source staleness, the temporal resolve's weights, clipping, and rejection, the camera-cut test FSR
 //! and the temporal resolve reset on, the cull camera's size-cull field of view, the spawn and
 //! terrain detail budgets' scales, and the ambient occlusion's working scale.
 
@@ -37,6 +37,14 @@ pub struct RenderTuning {
     pub(crate) fog_volume: FogVolumeTuning,
 }
 
+impl RenderTuning {
+    /// This tuning with another temporal resolve's weights, for a caller that stages a variant in
+    /// the file's place ([`jc3vr_core::data::DataFile::replace`]).
+    pub fn with_taa(self, taa: TaaTuning) -> Self {
+        Self { taa, ..self }
+    }
+}
+
 impl Data for RenderTuning {
     fn validate(&self) -> Result<(), Invalid> {
         if !(1..=1000).contains(&self.scope_lens.max_copy_age_ms) {
@@ -45,7 +53,16 @@ impl Data for RenderTuning {
                 self.scope_lens.max_copy_age_ms
             )));
         }
+        range("taa.history_weight", self.taa.history_weight, 0.0, 0.99)?;
+        range(
+            "taa.motion_history_weight",
+            self.taa.motion_history_weight,
+            0.0,
+            0.99,
+        )?;
         positive("taa.clip_gamma", self.taa.clip_gamma, 8.0)?;
+        positive("taa.clip_gamma_rest", self.taa.clip_gamma_rest, 8.0)?;
+        positive("taa.current_sharpness", self.taa.current_sharpness, 64.0)?;
         range("taa.depth_tolerance", self.taa.depth_tolerance, 0.0, 1.0)?;
         positive("camera_cut.ndc", self.camera_cut.ndc, 2.0)?;
         positive(
@@ -97,22 +114,47 @@ pub(crate) struct ScopeLensTuning {
 
 /// How the anti-aliasing blends each frame with the frames before it.
 ///
-/// The temporal resolve's clipping and rejection (see [`crate::fsr::taa`]), short of the weights
-/// the settings hold.
+/// The temporal resolve's weights, clipping, and rejection (see [`crate::fsr::taa`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaaTuning {
+    /// How much of each pixel comes from the past frames when it is still, as a fraction. Higher
+    /// averages more frames and shimmers less, but trails more after a change.
+    ///
+    /// The history's share of each resolved pixel at rest: the exponential blend's feedback, which
+    /// sets how many frames the accumulation averages.
+    pub history_weight: f32,
+    /// How much of each pixel comes from the past frames when it moves fast, as a fraction. Lower
+    /// ghosts less in motion.
+    ///
+    /// The history's share once the pixel moves by 16 pixels a frame or more, interpolated with the
+    /// motion between the two.
+    pub motion_history_weight: f32,
+    /// How far a still pixel's past colour may stray from its neighbours' colours before it is
+    /// pulled back. Lower reduces ghosting; higher keeps more fine detail.
+    ///
+    /// The half-size, in standard deviations, of the current neighbourhood's colour box the history
+    /// is clipped to at rest, wider than in motion to keep sub-pixel detail the current frame's
+    /// neighbourhood misses at some jitter offsets.
+    pub clip_gamma_rest: f32,
+    /// How sharply the current frame is rebuilt from the pixels around each one. Higher is sharper
+    /// and shimmers more.
+    ///
+    /// The falloff of the kernel that reconstructs the current colour at the pixel's unjittered
+    /// centre from its neighbourhood: a neighbour `d` pixels from that centre weighs
+    /// `exp(-current_sharpness * d^2)`.
+    pub current_sharpness: f32,
     /// How far a moving pixel's past colour may stray from its neighbours' colours before it is
     /// pulled back. Lower reduces ghosting; higher keeps more smoothing.
     ///
     /// The half-size, in standard deviations, of the current neighbourhood's colour box the history
     /// is clipped to while the pixel moves.
-    pub(crate) clip_gamma: f32,
+    pub clip_gamma: f32,
     /// How much a pixel's depth may change before its past colour is thrown away, as a fraction.
     /// Lower drops the past more readily where objects uncover what was behind them.
     ///
     /// The relative slack of the depth test that rejects a disoccluded history.
-    pub(crate) depth_tolerance: f32,
+    pub depth_tolerance: f32,
 }
 
 /// When a jump of the camera counts as a cut, so the anti-aliasing and upscaling start afresh.

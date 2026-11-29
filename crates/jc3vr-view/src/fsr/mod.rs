@@ -4,4 +4,4 @@
 mod config;
 pub mod jitter;
 
-pub use config::{AntiAliasing, FSR_CONFIG, FsrConfig, TaaConfig};
+pub use config::{AntiAliasing, FSR_CONFIG, FsrConfig};

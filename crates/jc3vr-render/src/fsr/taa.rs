@@ -20,7 +20,7 @@ use jc3gi::{
     graphics_engine::{device::Device, texture::Texture},
     types::math::Matrix4,
 };
-use jc3vr_view::fsr::{FSR_CONFIG, TaaConfig, jitter};
+use jc3vr_view::fsr::{FSR_CONFIG, jitter};
 use parking_lot::Mutex;
 use windows::{
     Win32::Graphics::{
@@ -92,7 +92,6 @@ pub fn dispatch(
     device: &Device,
     textures: &ChainTextures<'_>,
     layout: EyeLayout,
-    tuning: TaaConfig,
 ) -> bool {
     if jc3vr_core::is_shutting_down() {
         return false;
@@ -155,11 +154,11 @@ pub fn dispatch(
         texture_size: [width, height],
         eye_width: build.eye_width,
         eye_count: eyes.len() as u32,
-        history_weight: tuning.history_weight.clamp(0.0, 0.99),
-        motion_history_weight: tuning.motion_history_weight.clamp(0.0, 0.99),
+        history_weight: taa_tuning.history_weight,
+        motion_history_weight: taa_tuning.motion_history_weight,
         clip_gamma: taa_tuning.clip_gamma,
-        clip_gamma_rest: tuning.clip_gamma_rest.max(0.0),
-        current_sharpness: tuning.current_sharpness.max(0.0),
+        clip_gamma_rest: taa_tuning.clip_gamma_rest,
+        current_sharpness: taa_tuning.current_sharpness,
         depth_tolerance: taa_tuning.depth_tolerance,
         padding: [0.0; 2],
         eyes: [EyeParams::ZERO; 2],

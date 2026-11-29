@@ -9,8 +9,9 @@
 use std::collections::BTreeMap;
 
 use jc3vr_core::config::Parts;
-use jc3vr_render::hooks::graphics_engine::config::{
-    EXPOSURE_CONFIG, ExposureConfig, POST_FX_CONFIG,
+use jc3vr_render::{
+    hooks::graphics_engine::config::{EXPOSURE_CONFIG, ExposureConfig, POST_FX_CONFIG},
+    tuning::TaaTuning,
 };
 use jc3vr_view::{
     fsr::{AntiAliasing, FSR_CONFIG, FsrConfig},
@@ -400,23 +401,38 @@ impl VisualOverrides {
         if let Some(CorrectionOverride::Disabled) = self.fsr_sharpen {
             config.part_mut(&FSR_CONFIG).sharpen = false;
         }
-        if let Some(weight) = self.taa_history_weight {
-            config.part_mut(&FSR_CONFIG).taa.history_weight = weight.value();
-        }
-        if let Some(gamma) = self.taa_clip_gamma_rest {
-            config.part_mut(&FSR_CONFIG).taa.clip_gamma_rest = gamma.value();
-        }
-        if let Some(weight) = self.taa_motion_history_weight {
-            config.part_mut(&FSR_CONFIG).taa.motion_history_weight = weight.value();
-        }
-        if let Some(sharpness) = self.taa_current_sharpness {
-            config.part_mut(&FSR_CONFIG).taa.current_sharpness = sharpness.value() * 10.0;
-        }
         if let Some(scale) = self.resolution_scale {
             config.part_mut(&VR_CONFIG).resolution_scale = scale.scale();
         }
         self.single_pass
             .apply(&mut config.part_mut(&STEREO_CONFIG).single_pass);
+    }
+
+    /// The temporal resolve's weights with these overrides on top of `shipped`, or none when the
+    /// overrides leave them alone. The weights are data, so the caller stages the result in place
+    /// of the data file's ([`jc3vr_core::data::DataFile::replace`]) and puts `shipped` back after.
+    pub(crate) fn taa_weights(&self, shipped: TaaTuning) -> Option<TaaTuning> {
+        let overridden = self.taa_history_weight.is_some()
+            || self.taa_clip_gamma_rest.is_some()
+            || self.taa_current_sharpness.is_some()
+            || self.taa_motion_history_weight.is_some();
+        overridden.then(|| TaaTuning {
+            history_weight: self
+                .taa_history_weight
+                .map_or(shipped.history_weight, TaaTuningOverride::value),
+            clip_gamma_rest: self
+                .taa_clip_gamma_rest
+                .map_or(shipped.clip_gamma_rest, TaaTuningOverride::value),
+            current_sharpness: self
+                .taa_current_sharpness
+                .map_or(shipped.current_sharpness, |sharpness| {
+                    sharpness.value() * 10.0
+                }),
+            motion_history_weight: self
+                .taa_motion_history_weight
+                .map_or(shipped.motion_history_weight, TaaTuningOverride::value),
+            ..shipped
+        })
     }
 
     /// The shipped-behaviour overrides by wire name.
@@ -745,6 +761,20 @@ mod tests {
             serde_json::json!({"stages": "geometry"})
         );
         assert!(toml::from_str::<VisualOverridesTable>("stages = 'all'\n").is_err());
+    }
+
+    #[test]
+    fn the_taa_weights_overlay_the_data_files_and_nothing_else() {
+        let shipped = jc3vr_render::tuning::RENDER.get().taa;
+        let none = parse("fsr = 'enabled'\n").unwrap();
+        assert_eq!(none.taa_weights(shipped), None);
+
+        let tuned = parse("taa_history_weight = 0.85\ntaa_current_sharpness = 0.6\n").unwrap();
+        let weights = tuned.taa_weights(shipped).unwrap();
+        assert_eq!(weights.history_weight, 0.85);
+        assert_eq!(weights.current_sharpness, 6.0);
+        assert_eq!(weights.motion_history_weight, shipped.motion_history_weight);
+        assert_eq!(weights.clip_gamma, shipped.clip_gamma);
     }
 
     #[test]

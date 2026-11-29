@@ -26,7 +26,7 @@ use jc3gi::graphics_engine::{
     texture::Texture,
 };
 use jc3vr_view::{
-    fsr::{AntiAliasing, FSR_CONFIG, TaaConfig},
+    fsr::{AntiAliasing, FSR_CONFIG},
     hooks::graphics_engine::capture::{
         POST_STAGE_DOF, POST_STAGE_MB, capture_post_stage, previews_visible,
     },
@@ -82,14 +82,14 @@ enum TemporalResolve {
     /// FSR, with its optional RCAS strength.
     Fsr(Option<f32>),
     /// The mod's own resolve.
-    Taa(TaaConfig),
+    Taa,
 }
 
 impl TemporalResolve {
     const fn code(self) -> u8 {
         match self {
             Self::Fsr(_) => 1,
-            Self::Taa(_) => 2,
+            Self::Taa => 2,
         }
     }
 }
@@ -225,12 +225,11 @@ fn temporal_dispatch(mgr: *mut c_void, slot: u32, resolve: TemporalResolve) -> O
                 layout,
                 sharpness,
             ),
-            TemporalResolve::Taa(tuning) => crate::fsr::taa::dispatch(
+            TemporalResolve::Taa => crate::fsr::taa::dispatch(
                 &mut crate::fsr::taa::TAA_STATE.lock(),
                 device,
                 &textures,
                 layout,
-                tuning,
             ),
         };
         ran.then_some(Resolved {
@@ -362,7 +361,7 @@ fn anti_aliasing_apply(
             Some(TemporalResolve::Fsr(fsr.sharpen.then_some(fsr.sharpness))),
             false,
         ),
-        AntiAliasing::Taa => (Some(TemporalResolve::Taa(fsr.taa)), false),
+        AntiAliasing::Taa => (Some(TemporalResolve::Taa), false),
         AntiAliasing::Engine => (None, false),
         AntiAliasing::None => (None, true),
     });

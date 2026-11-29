@@ -31,11 +31,12 @@ pub use environment::{
 };
 use jc3vr_core::{
     clean_view::{CLEAN_VIEW_CONFIG, CleanViewScope},
-    config::{ConfigSlot, Parts, Snapshot, lock_parts},
+    config::{ConfigSlot, Invalid, Parts, Snapshot, lock_parts},
 };
 use jc3vr_render::{
     hooks::graphics_engine::{shader, tone_mapping},
     stereo::{single_pass, switches::ShaderBuild},
+    tuning::{RENDER, TaaTuning},
 };
 pub use jc3vr_view::stereo::dispatch::RenderMode;
 use jc3vr_view::{
@@ -351,6 +352,10 @@ pub fn process_pending() {
                 }
                 apply_profile_with_overrides(&mut config, mode, visual_overrides);
             }
+            if let Err(error) = state.apply_taa_weights(visual_overrides) {
+                state.fail(format!("visual control: {error}"));
+                return;
+            }
             // Every configuration accumulates FSR's history from its own warm-up, so modes compared
             // against each other start from the same number of frames.
             jc3vr_render::fsr::request_history_reset();
@@ -413,6 +418,7 @@ pub fn process_pending() {
             state.clear_pose();
             CLOCK_HELD.store(false, Ordering::Release);
             dispatch::set_mode(RenderMode::Native);
+            state.restore_taa_weights();
             if let Some(saved) = state.saved.as_ref() {
                 saved.restore();
                 single_pass::refresh_config_flags();
@@ -547,6 +553,7 @@ pub fn shutdown() {
     if let Some(error) = state.cleanup_environment() {
         tracing::warn!("{error}");
     }
+    state.restore_taa_weights();
     if let Some(saved) = state.saved.take() {
         saved.restore();
         pose_control::clear();
@@ -569,6 +576,8 @@ static STATE: Mutex<State> = Mutex::new(State::new());
 struct State {
     pending: VecDeque<Request>,
     saved: Option<Snapshot>,
+    /// The temporal resolve's data weights before an override staged others in their place.
+    shipped_taa: Option<TaaTuning>,
     operation: Operation,
     mode: Option<Mode>,
     visual_overrides: Option<VisualOverrides>,
@@ -628,6 +637,7 @@ impl State {
         Self {
             pending: VecDeque::new(),
             saved: None,
+            shipped_taa: None,
             operation: Operation::Idle,
             mode: None,
             visual_overrides: None,
@@ -747,6 +757,24 @@ impl State {
                 None
             }
             Err(error) => Some(error),
+        }
+    }
+
+    /// Stages the overrides' temporal resolve weights over the data file's, or the file's own when
+    /// a later configuration leaves them alone. The weights apply at the next frame, inside the
+    /// warm-up.
+    fn apply_taa_weights(&mut self, overrides: Option<VisualOverrides>) -> Result<(), Invalid> {
+        let shipped = *self.shipped_taa.get_or_insert_with(|| RENDER.get().taa);
+        let wanted = overrides
+            .and_then(|overrides| overrides.taa_weights(shipped))
+            .unwrap_or(shipped);
+        RENDER.replace(RENDER.get().with_taa(wanted))
+    }
+
+    /// Puts the data file's own weights back after the overrides.
+    fn restore_taa_weights(&mut self) {
+        if let Some(shipped) = self.shipped_taa.take() {
+            let _ = RENDER.replace(RENDER.get().with_taa(shipped));
         }
     }
 
