@@ -3,7 +3,7 @@
 use jc3vr_core::config::ConfigSlot;
 use serde::{Deserialize, Serialize};
 
-use crate::controllers::intent::tuning::CONTROLS;
+use crate::controllers::overlay::tuning::OVERLAY;
 
 /// The world-space overlay layer's settings, at `controllers.overlay` in the settings file; the
 /// payload binds the slot at startup.
@@ -12,7 +12,7 @@ pub static OVERLAY_CONFIG: ConfigSlot<OverlayConfig> = ConfigSlot::new("controll
 /// How far ahead of Rico the body mirror stands, metres (the controls tuning's
 /// `overlay.body_mirror_distance_m`).
 pub fn body_mirror_distance_m() -> f32 {
-    CONTROLS.get().overlay.body_mirror_distance_m
+    OVERLAY.get().overlay.body_mirror_distance_m
 }
 
 /// The world-space overlay layer's switches: the grip markers and the in-world diagnostics. The

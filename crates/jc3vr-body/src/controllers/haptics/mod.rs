@@ -23,6 +23,7 @@
 
 pub mod rumble;
 pub mod shot;
+pub mod tuning;
 
 use std::time::{Duration, Instant};
 
@@ -43,7 +44,7 @@ use jc3vr_view::{
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
-use crate::controllers::{intent::tuning::CONTROLS, scheme, telemetry};
+use crate::controllers::{haptics::tuning::RUMBLE, scheme, telemetry};
 
 /// The haptics' hooks, enabled by the payload's composition.
 pub fn hook_library() -> HookLibrary {
@@ -134,7 +135,7 @@ pub fn test(hand: Hand, primitive: Primitive) {
     let shape = HAPTICS.get().shape(primitive);
     // A sustained primitive tests as a one-off a little longer than its hold, so it is felt alone.
     let duration_s = if primitive.is_sustained() {
-        CONTROLS.get().haptics_test.sustain_s
+        RUMBLE.get().haptics_test.sustain_s
     } else {
         shape.duration_s
     };

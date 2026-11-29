@@ -37,10 +37,11 @@
 
 pub mod config;
 pub mod producers;
+pub mod tuning;
 
 use jc3vr_view::controllers::overlay::{inputs::DrawSettings, resolve::HandPoses};
 
-use crate::controllers::{hands::late, intent::tuning::CONTROLS, scheme};
+use crate::controllers::{hands::late, overlay::tuning::OVERLAY, scheme};
 
 /// Run the overlay's producers. Called once per render dispatch at the end of
 /// `RenderEngine::PostDraw`, before the engine's context lock is taken; it acts only on the
@@ -68,7 +69,7 @@ pub fn render_poses() -> [Option<HandPoses>; 2] {
 /// How the overlay draws, or `None` while the controllers are off.
 pub fn draw_settings() -> Option<DrawSettings> {
     scheme::enabled().then(|| {
-        let tuning = &CONTROLS.get().overlay;
+        let tuning = &OVERLAY.get().overlay;
         DrawSettings {
             min_line_px: tuning.min_line_px,
             depth_tolerance_m: tuning.depth_tolerance_m,

@@ -1,6 +1,7 @@
-//! The controls' tuning, read from the shipped `data/input/controls.toml` ([`CONTROLS`]): the bindings'
-//! thresholds and chord timings, the held actions' analog press, the mode detection's debounce, the
-//! game rumble's forward, the haptic test, and the world-space overlay's drawing.
+//! The controls' tuning, read from the shipped `data/input/controls.toml` ([`CONTROLS`]): the
+//! bindings' thresholds and chord timings, the held actions' analog press, and the mode detection's
+//! debounce. The game rumble's forward and the haptic test are in `data/haptics/rumble.toml`, and
+//! the world-space overlay's drawing is in `data/overlay/world.toml`.
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
@@ -20,9 +21,6 @@ pub struct ControlsTuning {
     pub bindings: BindingsTuning,
     pub hold: HoldTuning,
     pub mode: ModeTuning,
-    pub rumble: RumbleTuning,
-    pub(crate) haptics_test: HapticsTestTuning,
-    pub overlay: OverlayTuning,
 }
 
 impl Tuning for ControlsTuning {
@@ -51,33 +49,7 @@ impl Tuning for ControlsTuning {
                 self.mode.debounce_ticks
             )));
         }
-
-        let r = &self.rumble;
-        range("rumble.min_amplitude", r.min_amplitude, 0.0, 1.0)?;
-        nonnegative(
-            "rumble.kick_amplitude_per_rad",
-            r.kick_amplitude_per_rad,
-            1000.0,
-        )?;
-        nonnegative("rumble.max_shot_s", r.max_shot_s, 10.0)?;
-
-        positive("haptics_test.sustain_s", self.haptics_test.sustain_s, 10.0)?;
-
-        let o = &self.overlay;
-        nonnegative("overlay.min_line_px", o.min_line_px, 100.0)?;
-        nonnegative("overlay.depth_tolerance_m", o.depth_tolerance_m, 10.0)?;
-        nonnegative("overlay.depth_tolerance_rel", o.depth_tolerance_rel, 1.0)?;
-        positive(
-            "overlay.body_mirror_distance_m",
-            o.body_mirror_distance_m,
-            20.0,
-        )?;
-        nonnegative("overlay.ticked_jump_m", o.ticked_jump_m, 1000.0)?;
-        nonnegative("overlay.surface_match_m", o.surface_match_m, 100.0)?;
-        positive("overlay.grapple_ring_rad", o.grapple_ring_rad, 1.0)?;
-        positive("overlay.assist_ring_scale", o.assist_ring_scale, 10.0)?;
-        positive("overlay.marker_ring_rad", o.marker_ring_rad, 1.0)?;
-        positive("overlay.marker_dot_rad", o.marker_dot_rad, 1.0)
+        Ok(())
     }
 }
 
@@ -123,58 +95,6 @@ pub struct ModeTuning {
     /// One switches at once; two rides out a one-tick flicker during an animation blend. Counted
     /// at the game's 30 Hz tick.
     pub(crate) debounce_ticks: u32,
-}
-
-/// The game rumble's forward to the controllers ([`crate::controllers::haptics::rumble`]).
-#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RumbleTuning {
-    /// Below this, a kick plays nothing, `0..1`.
-    pub(crate) min_amplitude: f32,
-    /// How much a shot's recoil kick adds to its pulse's amplitude, per radian of kick.
-    pub(crate) kick_amplitude_per_rad: f32,
-    /// The longest a weapon's fire rumble plays on a controller, seconds: the game's rumbles can
-    /// last long enough to blur into one another.
-    pub(crate) max_shot_s: f32,
-}
-
-/// The debug UI's haptic test ([`crate::controllers::haptics::test`]).
-#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct HapticsTestTuning {
-    /// How long a sustained primitive plays when tested, seconds: a little longer than its hold,
-    /// so it is felt alone.
-    pub(crate) sustain_s: f32,
-}
-
-/// The world-space overlay's drawing ([`crate::controllers::overlay`]).
-#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct OverlayTuning {
-    /// A line thinner than this fades instead, pixels.
-    pub min_line_px: f32,
-    /// A primitive this far behind the scene's depth still counts as visible, metres, so that a
-    /// marker on a surface is not hidden by that surface.
-    pub depth_tolerance_m: f32,
-    /// The depth tolerance as a share of the distance, which takes over at a distance, where the
-    /// depth buffer's precision falls.
-    pub depth_tolerance_rel: f32,
-    /// How far ahead of Rico the body mirror stands, metres.
-    pub body_mirror_distance_m: f32,
-    /// A move of the grapple's aim point beyond this between ticks is a new target, metres, drawn
-    /// there at once rather than swept across.
-    pub(crate) ticked_jump_m: f32,
-    /// How close the off-hand's hit must be to the grapple's point for the highlight to take its
-    /// surface normal, metres.
-    pub(crate) surface_match_m: f32,
-    /// The grapple highlight's ring's size, radians seen from the head.
-    pub(crate) grapple_ring_rad: f32,
-    /// The aim assist's lock ring's size against the grapple's ring.
-    pub(crate) assist_ring_scale: f32,
-    /// The sight tuning marker's ring's size, radians seen from the head.
-    pub(crate) marker_ring_rad: f32,
-    /// The sight tuning marker's dots' size, radians seen from the head.
-    pub(crate) marker_dot_rad: f32,
 }
 
 #[cfg(test)]

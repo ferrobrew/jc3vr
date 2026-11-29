@@ -1,0 +1,7 @@
+[rumble]
+min_amplitude = 0.01
+kick_amplitude_per_rad = 6.0
+max_shot_s = 0.4
+
+[haptics_test]
+sustain_s = 0.4

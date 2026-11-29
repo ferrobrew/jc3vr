@@ -39,8 +39,7 @@ use crate::{
             estimator,
             rig::{grounded, visual},
         },
-        intent::tuning::CONTROLS,
-        overlay::config::OVERLAY_CONFIG,
+        overlay::{config::OVERLAY_CONFIG, tuning::OVERLAY},
         scheme,
     },
     tuning::FRESHNESS,
@@ -123,7 +122,7 @@ fn ticked_grapple_point(point: Vec3) -> Anchor {
     let mut ticks = GRAPPLE_TICKS.lock();
     let (_, current) = *ticks;
     let (previous, current) = match current {
-        Some(current) if current.distance(point) < CONTROLS.get().overlay.ticked_jump_m => {
+        Some(current) if current.distance(point) < OVERLAY.get().overlay.ticked_jump_m => {
             (current, point)
         }
         _ => (point, point),
@@ -148,7 +147,7 @@ pub(crate) fn grapple_highlight(
     if !g.valid {
         return;
     }
-    let overlay = &CONTROLS.get().overlay;
+    let overlay = &OVERLAY.get().overlay;
     let facing = off_hit
         .filter(|hit| hit.position.distance(g.point) < overlay.surface_match_m)
         .map_or(Facing::Billboard, |hit| Facing::Surface {
@@ -193,7 +192,7 @@ pub(crate) fn grapple_highlight(
 /// The sight tuning marker: a ring and a centre dot at the marker, over the scene, and a dot where
 /// the dominant hand's sight line passes closest to it, while that hand aims a gun.
 pub(crate) fn sight_marker(marker: Vec3, dominant: Option<HandAim>, out: &mut Vec<Primitive>) {
-    let overlay = &CONTROLS.get().overlay;
+    let overlay = &OVERLAY.get().overlay;
     for (shape, size) in [
         (Shape::Ring { thickness: 0.25 }, overlay.marker_ring_rad),
         (Shape::Disc, overlay.marker_dot_rad),

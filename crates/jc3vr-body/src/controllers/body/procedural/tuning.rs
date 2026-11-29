@@ -55,11 +55,7 @@ impl Tuning for ProceduralTuning {
         self.wings.validate()?;
         self.twist.validate()?;
         self.leg_swing.validate()?;
-        positive(
-            "firm_ragdoll.blend_in_s",
-            self.firm_ragdoll.blend_in_s,
-            5.0,
-        )?;
+        positive("firm_ragdoll.blend_in_s", self.firm_ragdoll.blend_in_s, 5.0)?;
         positive(
             "firm_ragdoll.blend_out_s",
             self.firm_ragdoll.blend_out_s,

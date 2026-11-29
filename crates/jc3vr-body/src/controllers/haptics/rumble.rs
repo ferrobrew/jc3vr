@@ -37,8 +37,7 @@ use jc3vr_view::vr::input::config::{HAPTICS_CONFIG, HapticsConfig};
 use re_utilities::hook_library::HookLibrary;
 
 use crate::controllers::{
-    haptics::{self, shot},
-    intent::tuning::CONTROLS,
+    haptics::{self, shot, tuning::RUMBLE},
     scheme,
 };
 
@@ -69,13 +68,13 @@ impl Motors {
 
 /// A shot's amplitude: its rumble's strength raised by its recoil kick (radians).
 pub(crate) fn shot_amplitude(strength: f32, kick_rad: f32) -> f32 {
-    (strength + kick_rad.abs() * CONTROLS.get().rumble.kick_amplitude_per_rad).clamp(0.0, 1.0)
+    (strength + kick_rad.abs() * RUMBLE.get().rumble.kick_amplitude_per_rad).clamp(0.0, 1.0)
 }
 
 /// The length a weapon's fire rumble plays for on a controller.
 pub(crate) fn shot_duration(time: f32) -> f32 {
     if time.is_finite() {
-        time.clamp(0.0, CONTROLS.get().rumble.max_shot_s)
+        time.clamp(0.0, RUMBLE.get().rumble.max_shot_s)
     } else {
         0.0
     }
@@ -88,7 +87,7 @@ pub fn kick(hand: Hand, kick_rad: f32) {
         return;
     }
     let scale = shot_amplitude(0.0, kick_rad);
-    if scale > CONTROLS.get().rumble.min_amplitude {
+    if scale > RUMBLE.get().rumble.min_amplitude {
         haptics::play_scaled(hand, Event::Kick, scale);
     }
 }
@@ -283,7 +282,7 @@ mod tests {
 
     #[test]
     fn long_rumbles_are_capped() {
-        assert_eq!(shot_duration(5.0), CONTROLS.get().rumble.max_shot_s);
+        assert_eq!(shot_duration(5.0), RUMBLE.get().rumble.max_shot_s);
         assert_eq!(shot_duration(0.1), 0.1);
         assert_eq!(shot_duration(f32::NAN), 0.0);
     }

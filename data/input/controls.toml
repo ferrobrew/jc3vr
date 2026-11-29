@@ -17,23 +17,3 @@ analog_press = 0.2
 
 [mode]
 debounce_ticks = 2
-
-[rumble]
-min_amplitude = 0.01
-kick_amplitude_per_rad = 6.0
-max_shot_s = 0.4
-
-[haptics_test]
-sustain_s = 0.4
-
-[overlay]
-min_line_px = 1.5
-depth_tolerance_m = 0.05
-depth_tolerance_rel = 0.01
-body_mirror_distance_m = 1.2
-ticked_jump_m = 3.0
-surface_match_m = 0.5
-grapple_ring_rad = 0.035
-assist_ring_scale = 1.6
-marker_ring_rad = 0.02
-marker_dot_rad = 0.003
