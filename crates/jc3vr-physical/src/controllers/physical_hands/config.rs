@@ -4,7 +4,7 @@ use jc3vr_core::config::ConfigSlot;
 use serde::{Deserialize, Serialize};
 
 use crate::controllers::physical_hands::{
-    collider_view::ColliderViewConfig, grab_view::GrabViewConfig, physics::HandBodiesConfig,
+    collider_view::ColliderViewConfig, grab_view::GrabViewConfig,
 };
 
 /// The physical hands' settings, at `controllers.physical_hands` in the settings file; the payload
@@ -19,8 +19,6 @@ pub static PHYSICAL_HANDS_CONFIG: ConfigSlot<PhysicalHandsConfig> =
 #[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PhysicalHandsConfig {
-    /// The hand bodies' strength.
-    pub bodies: HandBodiesConfig,
     /// The collider view: the physics world's bodies near the player drawn in the overlay, a
     /// diagnostic.
     pub collider_view: ColliderViewConfig,
@@ -32,7 +30,6 @@ pub struct PhysicalHandsConfig {
 impl PhysicalHandsConfig {
     pub const fn new() -> Self {
         Self {
-            bodies: HandBodiesConfig::new(),
             collider_view: ColliderViewConfig::new(),
             grab_view: GrabViewConfig::new(),
         }

@@ -547,7 +547,7 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
         palms,
         space,
         joints: joint_inputs(),
-        strength: pickup::HandStrength::at(config.bodies.strength),
+        strength: pickup::HandStrength::current(),
         dt,
         // SAFETY: the clock singleton is read on the game thread.
         time_scale: time_scale.get(),

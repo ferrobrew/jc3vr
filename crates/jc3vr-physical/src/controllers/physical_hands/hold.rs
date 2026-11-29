@@ -359,7 +359,7 @@ mod tests {
     }
 
     fn tuning() -> HoldTuning {
-        HoldTuning::of(PICKUP.get(), HandStrength::full())
+        HoldTuning::of(PICKUP.get(), HandStrength::current())
     }
 
     fn hold(anchor: Vec3, point: Vec3, orientation: Quat) -> HandHold {
@@ -415,8 +415,8 @@ mod tests {
         for _ in 0..180 {
             let holds =
                 [0, 1].map(|i| Some(hold(body.pose.point(ends[i]), goals[i], Quat::IDENTITY)));
-            let tuning = HoldTuning::carrying(&config, HandStrength::full(), 100.0, &holds);
-            assert_eq!(tuning.hand_force_n, HandStrength::full().force_n);
+            let tuning = HoldTuning::carrying(&config, HandStrength::current(), 100.0, &holds);
+            assert_eq!(tuning.hand_force_n, HandStrength::current().force_n);
             let solution = solve(&body, holds, DT, &tuning);
             step(&mut body, solution.velocities, &tuning);
         }
@@ -473,7 +473,7 @@ mod tests {
                     ..hold(body.pose.point(ends[i]), ends[i] + raised, Quat::IDENTITY)
                 })
             });
-            let tuning = HoldTuning::carrying(PICKUP.get(), HandStrength::full(), mass, &holds)
+            let tuning = HoldTuning::carrying(PICKUP.get(), HandStrength::current(), mass, &holds)
                 .in_real_time(time_scale);
             let solution = solve(&body, holds, game_dt, &tuning);
             body.velocities = solution.velocities;
@@ -517,15 +517,15 @@ mod tests {
         let config = *PICKUP.get();
         let left = hold(Vec3::NEG_X * 0.3, Vec3::NEG_X * 0.3, Quat::IDENTITY);
         let right = hold(Vec3::X * 0.3, Vec3::X * 0.3, Quat::IDENTITY);
-        let baseline = HoldTuning::of(&config, HandStrength::full());
+        let baseline = HoldTuning::of(&config, HandStrength::current());
         assert_eq!(
-            HoldTuning::carrying(&config, HandStrength::full(), 100.0, &[Some(left), None]),
+            HoldTuning::carrying(&config, HandStrength::current(), 100.0, &[Some(left), None]),
             baseline
         );
         assert_eq!(
             HoldTuning::carrying(
                 &config,
-                HandStrength::full(),
+                HandStrength::current(),
                 100.0,
                 &[Some(left), Some(left)]
             ),
@@ -535,7 +535,7 @@ mod tests {
             assert_eq!(
                 HoldTuning::carrying(
                     &config,
-                    HandStrength::full(),
+                    HandStrength::current(),
                     mass,
                     &[Some(left), Some(right)]
                 ),
@@ -545,7 +545,7 @@ mod tests {
         assert_eq!(
             HoldTuning::carrying(
                 &config,
-                HandStrength::full(),
+                HandStrength::current(),
                 f32::NAN,
                 &[Some(left), Some(right)]
             ),
@@ -563,13 +563,13 @@ mod tests {
         assert!(body.pose.orientation.angle_between(Quat::IDENTITY) < 0.02);
         // Holding it up takes its weight and no more.
         let weight = 3.0 * GRAVITY_MPS2;
-        let expected = weight / HandStrength::full().force_n;
+        let expected = weight / HandStrength::current().force_n;
         assert!((solution.loads[0] - expected).abs() < 0.05);
     }
 
     #[test]
     fn a_body_too_heavy_to_lift_sinks() {
-        let mass = 2.0 * HandStrength::full().force_n / GRAVITY_MPS2;
+        let mass = 2.0 * HandStrength::current().force_n / GRAVITY_MPS2;
         let mut body = crate_body(mass, Vec3::splat(0.6), Vec3::ZERO, Quat::IDENTITY);
         let on_body = Vec3::new(0.0, 0.3, 0.0);
         let point = body.pose.point(on_body);
@@ -580,7 +580,7 @@ mod tests {
 
     #[test]
     fn a_plank_held_by_its_end_droops_from_the_hand() {
-        let mass = HandStrength::full().torque_nm * 1.5 / (GRAVITY_MPS2 * 0.58);
+        let mass = HandStrength::current().torque_nm * 1.5 / (GRAVITY_MPS2 * 0.58);
         let mut plank = crate_body(mass, Vec3::new(0.1, 0.05, 1.2), Vec3::ZERO, Quat::IDENTITY);
         let on_body = Vec3::new(0.0, 0.0, 0.58);
         let point = plank.pose.point(on_body);
@@ -620,7 +620,7 @@ mod tests {
     #[test]
     fn two_hands_carry_a_long_body_between_them_and_tilt_it() {
         let tuning = tuning();
-        let mass = 1.5 * HandStrength::full().force_n / GRAVITY_MPS2;
+        let mass = 1.5 * HandStrength::current().force_n / GRAVITY_MPS2;
         let mut pole = crate_body(mass, Vec3::new(2.0, 0.1, 0.1), Vec3::ZERO, Quat::IDENTITY);
         let ends = [Vec3::new(-0.9, 0.0, 0.0), Vec3::new(0.9, 0.0, 0.0)];
         // One hand raised: the pole should tilt to join the hands.
@@ -646,7 +646,7 @@ mod tests {
             );
         }
         // Too heavy for one hand, the pair shares it.
-        let weight = mass * GRAVITY_MPS2 / HandStrength::full().force_n;
+        let weight = mass * GRAVITY_MPS2 / HandStrength::current().force_n;
         assert!(last.loads.iter().all(|&l| l > 0.3), "{last:?}");
         assert!(last.loads[0] + last.loads[1] >= weight * 0.95, "{last:?}");
     }

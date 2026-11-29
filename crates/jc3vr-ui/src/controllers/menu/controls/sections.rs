@@ -62,13 +62,6 @@ pub(super) fn hands_and_aim_section(page: Page) -> Page {
         .item(config_toggle!("GRIP MARKERS", CONTROLLERS_CONFIG, |c| c
             .overlay
             .markers))
-        .item(config_slider!(
-            "HAND STRENGTH",
-            STRENGTH_RANGE,
-            SliderFormat::new(2, "X"),
-            CONTROLLERS_CONFIG,
-            |c| c.physical_hands.bodies.strength
-        ))
 }
 
 /// The `WEAPONS` section.
@@ -203,5 +196,3 @@ pub(super) const DEADZONE_RANGE: SliderRange = SliderRange::new(0.0, 0.5, 50);
 pub(super) const RECOIL_RANGE: SliderRange = SliderRange::new(0.0, 2.0, 40);
 /// The steering wheel's full lock either way, in whole degrees: at most half a turn.
 pub(super) const WHEEL_LOCK_RANGE: SliderRange = SliderRange::new(60.0, 180.0, 120);
-/// The hands' strength scale, in twentieths.
-pub(super) const STRENGTH_RANGE: SliderRange = SliderRange::new(0.0, 2.0, 40);

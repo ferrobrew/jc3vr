@@ -5,10 +5,12 @@
 # A hand body's mass, kilograms. A heavier hand makes a prop caught between it and the world jitter.
 mass_kg = 3.0
 
-# The strongest pull of one hand at a strength of one, newtons.
+# The strongest pull of one hand, newtons. One hand lifts what weighs less; two hands pull twice as
+# hard.
 max_force_n = 3333.0
 
-# The strongest twist of one hand at a strength of one, newton metres.
+# The strongest twist of one hand, newton metres. A long object held at one end droops when its
+# weight's lever is longer.
 max_torque_nm = 267.0
 
 # The share of a hand's position error the drive closes in one step, `0..=1`.

@@ -445,7 +445,7 @@ mod tests {
         let config = *PICKUP.get();
         let strength = HandStrength {
             force_n: 350.0,
-            ..HandStrength::full()
+            ..HandStrength::current()
         };
         let palm = PalmMotion {
             pose: Pose::default(),

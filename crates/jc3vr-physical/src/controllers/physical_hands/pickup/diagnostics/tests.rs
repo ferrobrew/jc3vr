@@ -194,7 +194,7 @@ fn queue_replacement_and_no_palm_consumer_preserve_the_actual_request_key() {
                 palms: [None; 2],
                 space: None,
                 joints: JointInputs::default(),
-                strength: HandStrength::full(),
+                strength: HandStrength::current(),
                 dt: 0.01,
                 time_scale: 1.0,
                 unlatch_pull_m: 0.05,
@@ -244,7 +244,7 @@ fn an_evicted_observed_request_consumes_the_same_target_as_a_remote_grab() {
                     palms: [None; 2],
                     space: None,
                     joints: JointInputs::default(),
-                    strength: HandStrength::full(),
+                    strength: HandStrength::current(),
                     dt: 0.01,
                     time_scale: 1.0,
                     unlatch_pull_m: 0.05,
@@ -306,7 +306,7 @@ fn real_body_consumer_acceptance_and_refusal_match_the_state_transition() {
                 grab(joined),
                 Ok(body),
                 &config,
-                HandStrength::full(),
+                HandStrength::current(),
                 &mut outcome
             ),
             ConsumerResult::BodyAccepted { joined: false }
@@ -326,7 +326,7 @@ fn real_body_consumer_acceptance_and_refusal_match_the_state_transition() {
                     ..body
                 }),
                 &config,
-                HandStrength::full(),
+                HandStrength::current(),
                 &mut outcome,
             ),
             ConsumerResult::FixedOrTooHeavy
@@ -350,7 +350,7 @@ fn real_body_consumer_acceptance_and_refusal_match_the_state_transition() {
                 grab(false),
                 Err(error),
                 &config,
-                HandStrength::full(),
+                HandStrength::current(),
                 &mut outcome
             ),
             ConsumerResult::BodyRefused(error)
@@ -401,7 +401,7 @@ fn actual_prop_consumer_acquires_both_barrel_sides_with_the_shared_strength() {
                 },
                 Ok(body),
                 &config,
-                HandStrength::full(),
+                HandStrength::current(),
                 &mut outcome,
             ),
             ConsumerResult::BodyAccepted { joined: false }
@@ -422,8 +422,8 @@ fn actual_prop_consumer_acquires_both_barrel_sides_with_the_shared_strength() {
             angular_velocity: Vec3::ZERO,
         })
     });
-    let assisted = tick::carry_tuning(&held, &holds, &config, HandStrength::full());
-    assert_eq!(assisted.hand_force_n, HandStrength::full().force_n);
+    let assisted = tick::carry_tuning(&held, &holds, &config, HandStrength::current());
+    assert_eq!(assisted.hand_force_n, HandStrength::current().force_n);
     let driven = hold::solve(&body.rigid(), holds, 1.0 / 60.0, &assisted);
     assert!(driven.velocities.linear.y > GRAVITY_MPS2 / 60.0);
     for kind in [HeldKind::Articulated, HeldKind::Door] {
@@ -432,9 +432,9 @@ fn actual_prop_consumer_acquires_both_barrel_sides_with_the_shared_strength() {
                 &Held { kind, ..held },
                 &holds,
                 &config,
-                HandStrength::full()
+                HandStrength::current()
             ),
-            HoldTuning::of(&config, HandStrength::full())
+            HoldTuning::of(&config, HandStrength::current())
         );
     }
     // A ragdoll carries with the scoped strength, above the hand's own, and every kind but a
@@ -446,15 +446,15 @@ fn actual_prop_consumer_acquires_both_barrel_sides_with_the_shared_strength() {
         },
         &holds,
         &config,
-        HandStrength::full(),
+        HandStrength::current(),
     );
     assert_eq!(
         ragdoll.hand_force_n,
-        HandStrength::full().force_n * CHARACTERS.get().characters.ragdoll_carry_strength
+        HandStrength::current().force_n * CHARACTERS.get().characters.ragdoll_carry_strength
     );
     assert_eq!(
         ragdoll.hand_torque_nm,
-        HandStrength::full().torque_nm * CHARACTERS.get().characters.ragdoll_carry_strength
+        HandStrength::current().torque_nm * CHARACTERS.get().characters.ragdoll_carry_strength
     );
     for kind in [
         HeldKind::Prop,
@@ -467,8 +467,8 @@ fn actual_prop_consumer_acquires_both_barrel_sides_with_the_shared_strength() {
     }
     state.held[0] = None;
     assert_eq!(
-        tick::carry_tuning(&held, &[None, holds[1]], &config, HandStrength::full()),
-        HoldTuning::of(&config, HandStrength::full())
+        tick::carry_tuning(&held, &[None, holds[1]], &config, HandStrength::current()),
+        HoldTuning::of(&config, HandStrength::current())
     );
     state.drop_all();
     assert_eq!(state.held, [None; 2]);

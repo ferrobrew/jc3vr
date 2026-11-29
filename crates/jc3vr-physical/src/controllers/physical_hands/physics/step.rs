@@ -15,9 +15,7 @@ use jc3vr_core::published::Stamp;
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::physical_hands::{
-    climb,
-    config::PHYSICAL_HANDS_CONFIG,
-    impacts, mode_acts,
+    climb, impacts, mode_acts,
     physics::{
         PHYSICS,
         body::{BodyShape, BodySpec, Capsule, HandBody, player_system_group},
@@ -144,7 +142,6 @@ pub unsafe fn step() {
     // SAFETY: forwarded from the caller.
     let group = unsafe { player_system_group() };
     let b = &physics.hand_bodies;
-    let strength = PHYSICAL_HANDS_CONFIG.query(|c| c.bodies.strength);
     let scale = if world_scale.is_finite() && world_scale > 0.0 {
         world_scale
     } else {
@@ -152,8 +149,8 @@ pub unsafe fn step() {
     };
     let tuning = DriveTuning {
         mass_kg: b.mass_kg,
-        max_force_n: b.force_n(strength),
-        max_torque_nm: b.torque_nm(strength),
+        max_force_n: b.max_force_n,
+        max_torque_nm: b.max_torque_nm,
         linear_gain: b.linear_gain,
         angular_gain: b.angular_gain,
         max_speed_mps: b.max_speed_mps,
@@ -177,7 +174,7 @@ pub unsafe fn step() {
     };
     let push_tuning = PushTuning {
         stiffness_n_per_m: b.push_stiffness_n_per_m,
-        max_force_n: b.force_n(strength),
+        max_force_n: b.max_force_n,
         body_mass_kg: b.body_mass_kg,
         deadband_m: b.push_deadband_m * scale,
         min_horizontal: b.min_push_horizontal,

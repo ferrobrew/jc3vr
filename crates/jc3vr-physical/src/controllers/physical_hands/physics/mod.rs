@@ -53,7 +53,6 @@
 pub(super) mod blows;
 pub(super) mod body;
 mod callback;
-pub mod config;
 mod contact;
 pub(crate) mod drawn_body;
 pub mod drive;
@@ -70,7 +69,6 @@ mod types;
 
 pub(crate) use blows::queue_shove;
 pub use blows::{Shove, ShoveForce};
-pub use config::HandBodiesConfig;
 pub(crate) use lifecycle::release_body_joints;
 
 pub use self::{
@@ -105,8 +103,8 @@ mod tests {
         };
         let tuning = DriveTuning {
             mass_kg: b.mass_kg,
-            max_force_n: b.force_n(1.0),
-            max_torque_nm: b.torque_nm(1.0),
+            max_force_n: b.max_force_n,
+            max_torque_nm: b.max_torque_nm,
             linear_gain: b.linear_gain,
             angular_gain: b.angular_gain,
             max_speed_mps: b.max_speed_mps,
@@ -123,7 +121,7 @@ mod tests {
             mass_kg: 75.0,
             keep_out: Vec3::ZERO,
             shared: false,
-            hand_force_n: HandStrength::full().force_n,
+            hand_force_n: HandStrength::current().force_n,
             constrained: false,
         };
         let one = holding_tuning(&tuning, &hold);
@@ -143,13 +141,13 @@ mod tests {
         );
         assert!(shared_soft.linear_gain < soft.linear_gain);
         assert_eq!(one.mass_kg, tuning.mass_kg + hold.mass_kg);
-        assert_eq!(one.max_force_n, HandStrength::full().force_n);
-        assert_eq!(one.max_torque_nm, HandStrength::full().torque_nm);
+        assert_eq!(one.max_force_n, HandStrength::current().force_n);
+        assert_eq!(one.max_torque_nm, HandStrength::current().torque_nm);
         let ragdoll = holding_tuning(
             &tuning,
             &HoldTarget {
                 mass_kg: 6.0,
-                hand_force_n: HandStrength::full().force_n
+                hand_force_n: HandStrength::current().force_n
                     * CHARACTERS.get().characters.ragdoll_carry_strength,
                 constrained: false,
                 ..hold
@@ -164,38 +162,43 @@ mod tests {
             &tuning,
             &HoldTarget {
                 shared: true,
-                hand_force_n: HandStrength::full().force_n * 1.5,
+                hand_force_n: HandStrength::current().force_n * 1.5,
                 constrained: false,
                 ..hold
             },
         );
         assert_eq!(
             two.max_force_n,
-            tuning.max_force_n.min(HandStrength::full().force_n * 1.5)
+            tuning
+                .max_force_n
+                .min(HandStrength::current().force_n * 1.5)
         );
         assert!(
             (two.max_torque_nm
                 - tuning.max_torque_nm.min(
-                    HandStrength::full().torque_nm * 1.5 * PICKUP.get().two_hand_angular_share,
+                    HandStrength::current().torque_nm * 1.5 * PICKUP.get().two_hand_angular_share,
                 ))
             .abs()
                 < 1e-5
         );
         let stronger = DriveTuning {
-            max_force_n: b.force_n(2.0),
-            max_torque_nm: b.torque_nm(2.0),
+            max_force_n: b.max_force_n * 2.0,
+            max_torque_nm: b.max_torque_nm * 2.0,
             ..tuning
         };
         let scaled = holding_tuning(
             &stronger,
             &HoldTarget {
-                hand_force_n: HandStrength::full().force_n * 2.0,
+                hand_force_n: HandStrength::current().force_n * 2.0,
                 constrained: false,
                 ..hold
             },
         );
-        assert_eq!(scaled.max_force_n, HandStrength::full().force_n * 2.0);
-        assert_eq!(scaled.max_torque_nm, HandStrength::full().torque_nm * 2.0);
+        assert_eq!(scaled.max_force_n, HandStrength::current().force_n * 2.0);
+        assert_eq!(
+            scaled.max_torque_nm,
+            HandStrength::current().torque_nm * 2.0
+        );
         // Never stronger than the hand itself.
         let weak = DriveTuning {
             max_force_n: 10.0,

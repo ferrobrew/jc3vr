@@ -229,7 +229,7 @@ pub(super) unsafe fn run(owner: &Character, dt: f32) {
         palms,
         space: None,
         joints: pickup::JointInputs::default(),
-        strength: pickup::HandStrength::at(config.bodies.strength),
+        strength: pickup::HandStrength::current(),
         dt,
         time_scale: time_scale.get(),
         unlatch_pull_m: DOORS.get().grip.unlatch_pull_m * active.world_scale,

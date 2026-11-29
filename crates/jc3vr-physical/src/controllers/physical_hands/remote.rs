@@ -187,7 +187,7 @@ pub(crate) fn spread_pull(
 /// and no heavier than one hand's strongest pull holds up.
 pub fn carry_max_kg() -> f32 {
     let pickup = PICKUP.get();
-    let lifted = HandStrength::full().force_n / GRAVITY_MPS2;
+    let lifted = HandStrength::current().force_n / GRAVITY_MPS2;
     if grasp::can_hold(lifted, pickup) {
         lifted
     } else {

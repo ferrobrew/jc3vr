@@ -91,7 +91,7 @@ fn inputs(join: bool) -> TickInputs {
             join: [join; 2],
             ..Default::default()
         },
-        strength: HandStrength::full(),
+        strength: HandStrength::current(),
         dt: 1.0 / 30.0,
         time_scale: 1.0,
         unlatch_pull_m: 0.1,
@@ -526,7 +526,8 @@ fn a_joined_ragdoll_hold_persists_and_keeps_its_scoped_joint() {
             assert_eq!(joint.mass_kg, 2.5);
             assert_eq!(
                 joint.hand_force_n,
-                HandStrength::full().force_n * CHARACTERS.get().characters.ragdoll_carry_strength
+                HandStrength::current().force_n
+                    * CHARACTERS.get().characters.ragdoll_carry_strength
             );
         }
     }
@@ -539,24 +540,24 @@ fn a_ragdoll_carry_is_scoped_stronger_and_shares_one_assembly_between_hands() {
         mass_kg: 100.0,
         ..held(false, HeldKind::Ragdoll)
     };
-    let scoped = carry_tuning(&ragdoll, &[None; 2], PICKUP.get(), HandStrength::full());
+    let scoped = carry_tuning(&ragdoll, &[None; 2], PICKUP.get(), HandStrength::current());
     assert_eq!(
         scoped.hand_force_n,
-        HandStrength::full().force_n * CHARACTERS.get().characters.ragdoll_carry_strength
+        HandStrength::current().force_n * CHARACTERS.get().characters.ragdoll_carry_strength
     );
     assert_eq!(
         scoped.hand_torque_nm,
-        HandStrength::full().torque_nm * CHARACTERS.get().characters.ragdoll_carry_strength
+        HandStrength::current().torque_nm * CHARACTERS.get().characters.ragdoll_carry_strength
     );
     for kind in [HeldKind::Prop, HeldKind::Articulated, HeldKind::Door] {
         let tuning = carry_tuning(
             &Held { kind, ..ragdoll },
             &[None; 2],
             PICKUP.get(),
-            HandStrength::full(),
+            HandStrength::current(),
         );
-        assert_eq!(tuning.hand_force_n, HandStrength::full().force_n);
-        assert_eq!(tuning.hand_torque_nm, HandStrength::full().torque_nm);
+        assert_eq!(tuning.hand_force_n, HandStrength::current().force_n);
+        assert_eq!(tuning.hand_torque_nm, HandStrength::current().torque_nm);
     }
     // Two hands on different bones of one ragdoll carry half the whole body each, and the scoped
     // pull lifts a body the hand's own strength cannot.
@@ -571,23 +572,23 @@ fn a_ragdoll_carry_is_scoped_stronger_and_shares_one_assembly_between_hands() {
     assert!(!lifts_count(
         &heavy,
         1,
-        &HoldTuning::of(PICKUP.get(), HandStrength::full())
+        &HoldTuning::of(PICKUP.get(), HandStrength::current())
     ));
     assert!(lifts_count(&heavy, 1, &scoped));
-    assert!(can_throw(&heavy, HandStrength::full()));
+    assert!(can_throw(&heavy, HandStrength::current()));
     assert!(!can_throw(
         &Held {
             kind: HeldKind::Prop,
             ..heavy
         },
-        HandStrength::full(),
+        HandStrength::current(),
     ));
     assert!(!can_throw(
         &Held {
             mass_kg: 3_000.0,
             ..heavy
         },
-        HandStrength::full(),
+        HandStrength::current(),
     ));
 }
 
@@ -615,13 +616,13 @@ fn a_thrown_object_leaves_with_the_one_release_and_the_hands_spin() {
         ..held(false, HeldKind::Ragdoll)
     };
     let release = released(Vec3::new(1.0, 2.0, -3.0), Vec3::Y * 2.0, Vec3::X * 30.0);
-    let (speed, velocities) = release_velocities(&held, &release, HandStrength::full()).unwrap();
+    let (speed, velocities) = release_velocities(&held, &release, HandStrength::current()).unwrap();
     assert_eq!(velocities.linear, release.thrown().linear);
     assert_eq!(velocities.angular, Vec3::Y * 2.0);
     assert_eq!(speed, release.thrown().linear.length());
     // The carried 30 m/s passes; only the hand's share is held to the one cap.
     let flung = released(Vec3::NEG_Z * 100.0, Vec3::ZERO, Vec3::X * 30.0);
-    let (_, velocities) = release_velocities(&held, &flung, HandStrength::full()).unwrap();
+    let (_, velocities) = release_velocities(&held, &flung, HandStrength::current()).unwrap();
     let hand = velocities.linear - Vec3::X * 30.0;
     assert!((hand.length() - PHYSICS.get().release.max_hand_mps).abs() < 1e-3);
     // What one hand cannot lift, and a release with no motion to give, keep their velocity.
@@ -631,11 +632,11 @@ fn a_thrown_object_leaves_with_the_one_release_and_the_hands_spin() {
         ..held
     };
     assert_eq!(
-        release_velocities(&heavy, &release, HandStrength::full()),
+        release_velocities(&heavy, &release, HandStrength::current()),
         None
     );
     assert_eq!(
-        release_velocities(&held, &ReleaseMotion::REST, HandStrength::full()),
+        release_velocities(&held, &ReleaseMotion::REST, HandStrength::current()),
         None
     );
 }
@@ -720,11 +721,12 @@ fn a_falling_anatomical_contact_converges_only_within_the_soft_hold_force_budget
         assert_eq!(fake.body.pose, fallen.pose);
         let driven = fake.driven.unwrap();
         let impulse = (driven.linear - fallen.velocities.linear).length() * 75.0;
-        let scoped =
-            HandStrength::full().force_n * CHARACTERS.get().characters.ragdoll_carry_strength * dt;
+        let scoped = HandStrength::current().force_n
+            * CHARACTERS.get().characters.ragdoll_carry_strength
+            * dt;
         assert!(impulse <= scoped + 1e-3, "{impulse} > {scoped}");
         assert!(
-            impulse > HandStrength::full().force_n * dt + 1e-3,
+            impulse > HandStrength::current().force_n * dt + 1e-3,
             "{impulse} not scoped"
         );
         assert!(outcome.reports[0].unwrap().lag_m > 0.4);
@@ -771,7 +773,7 @@ fn a_heavy_object_dragging_behind_the_hand_stays_held_carried_or_joined() {
     let lag = Vec3::new(0.0, 0.0, -(PICKUP.get().break_distance_m + 0.2));
     for (joined, kind) in [(false, HeldKind::Prop), (true, HeldKind::Articulated)] {
         let heavy = Held {
-            mass_kg: HandStrength::full().force_n * 1.2 / GRAVITY_MPS2,
+            mass_kg: HandStrength::current().force_n * 1.2 / GRAVITY_MPS2,
             ..held(joined, kind)
         };
         let (ticks, outcome) = ticks_held(heavy, lag, lag.normalize() * 0.6, 90);
@@ -844,7 +846,7 @@ fn two_hands_on_a_joined_heavy_object_pull_as_a_carry_of_it_would() {
     let outcome = unsafe { tick_with(&mut state, inputs, PICKUP.get(), &mut fake) };
     let carry = HoldTuning::carrying(
         PICKUP.get(),
-        HandStrength::full(),
+        HandStrength::current(),
         75.0,
         &ends.map(|end| {
             Some(HandHold {
@@ -858,7 +860,7 @@ fn two_hands_on_a_joined_heavy_object_pull_as_a_carry_of_it_would() {
             })
         }),
     );
-    assert_eq!(carry.hand_force_n, HandStrength::full().force_n);
+    assert_eq!(carry.hand_force_n, HandStrength::current().force_n);
     for joint in outcome.joints {
         let joint = joint.unwrap();
         assert!(joint.shared);
@@ -924,11 +926,12 @@ fn a_tear_judges_the_other_hand_with_the_strength_left() {
     // Two hands can lift this, one cannot. The left hand is torn away at once; the right holds it
     // up from straight above, which is a sag for one hand alone and no snag.
     let heavy = Held {
-        mass_kg: HandStrength::full().force_n * 1.2 / GRAVITY_MPS2,
+        mass_kg: HandStrength::current().force_n * 1.2 / GRAVITY_MPS2,
         ..held(false, HeldKind::Prop)
     };
-    let liftable =
-        |hands: usize| heavy.mass_kg * GRAVITY_MPS2 <= HandStrength::full().force_n * hands as f32;
+    let liftable = |hands: usize| {
+        heavy.mass_kg * GRAVITY_MPS2 <= HandStrength::current().force_n * hands as f32
+    };
     assert!(liftable(2) && !liftable(1));
     let mut state = PickupState::new();
     state.held = [Some(heavy); 2];

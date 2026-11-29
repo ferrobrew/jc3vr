@@ -363,7 +363,7 @@ pub(super) fn holding_tuning(
     constrained_gain_share: f32,
 ) -> DriveTuning {
     let pickup = PICKUP.get();
-    let full = HandStrength::full();
+    let full = HandStrength::current();
     let twist_share = if hold.shared {
         pickup.two_hand_angular_share.clamp(0.0, 1.0)
     } else {

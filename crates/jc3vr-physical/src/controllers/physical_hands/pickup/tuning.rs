@@ -137,10 +137,10 @@ pub(crate) struct FloorWeaponsTuning {
     pub max_bodies: usize,
 }
 
-/// One hand's strength on what it holds: the hand bodies' strongest pull and twist at the hands'
-/// strength setting ([`HandBodyTuning::force_n`]).
+/// One hand's strength on what it holds: the hand bodies' strongest pull and twist
+/// ([`HandBodyTuning::max_force_n`]).
 ///
-/// [`HandBodyTuning::force_n`]: crate::controllers::physical_hands::physics::tuning::HandBodyTuning::force_n
+/// [`HandBodyTuning::max_force_n`]: crate::controllers::physical_hands::physics::tuning::HandBodyTuning
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct HandStrength {
     /// The strongest pull of one hand on what it holds, newtons. One hand lifts what weighs less;
@@ -152,17 +152,8 @@ pub struct HandStrength {
 }
 
 impl HandStrength {
-    /// The strength of a hand at the strength setting `strength`.
-    pub fn at(strength: f32) -> Self {
-        let bodies = &PHYSICS.get().hand_bodies;
-        Self {
-            force_n: bodies.force_n(strength),
-            torque_nm: bodies.torque_nm(strength),
-        }
-    }
-
-    /// The strength of a hand at a strength of one.
-    pub fn full() -> Self {
+    /// The strength of a hand.
+    pub fn current() -> Self {
         let bodies = &PHYSICS.get().hand_bodies;
         Self {
             force_n: bodies.max_force_n,

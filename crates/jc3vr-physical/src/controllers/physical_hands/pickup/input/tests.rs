@@ -217,7 +217,7 @@ fn tick_inputs() -> TickInputs {
         palms: [None; 2],
         space: None,
         joints: JointInputs::default(),
-        strength: HandStrength::full(),
+        strength: HandStrength::current(),
         dt: 0.01,
         time_scale: 1.0,
         unlatch_pull_m: 0.05,

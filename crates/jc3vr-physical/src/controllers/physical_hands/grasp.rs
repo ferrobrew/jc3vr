@@ -309,7 +309,7 @@ mod tests {
 
     /// Whether `hands` hands at a strength of one can lift a body of `mass_kg` against gravity.
     fn can_lift(mass_kg: f32, hands: usize) -> bool {
-        let strength = hands as f32 * HandStrength::full().force_n;
+        let strength = hands as f32 * HandStrength::current().force_n;
         mass_kg.is_finite() && mass_kg > 0.0 && mass_kg * GRAVITY_MPS2 <= strength
     }
 
@@ -356,7 +356,7 @@ mod tests {
             own_body: false,
         };
         let max_acquisition_s = PHYSICAL_HANDS.get().grasp.max_acquisition_s;
-        let mut strain = Strain::acquired(11.0, 10.0, HandStrength::full().force_n);
+        let mut strain = Strain::acquired(11.0, 10.0, HandStrength::current().force_n);
         assert!(strain.acquisition_s <= max_acquisition_s);
         let mut torn_at = None;
         for tick in 0..100 {
@@ -445,7 +445,7 @@ mod tests {
     #[test]
     fn the_lift_follows_the_hands_strength() {
         let config = *PICKUP.get();
-        let one = HandStrength::full().force_n / GRAVITY_MPS2;
+        let one = HandStrength::current().force_n / GRAVITY_MPS2;
         assert!(can_lift(one * 0.9, 1));
         assert!(!can_lift(one * 1.1, 1));
         assert!(can_lift(one * 1.1, 2));

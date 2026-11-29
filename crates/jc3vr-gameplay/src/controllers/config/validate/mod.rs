@@ -13,7 +13,6 @@
 mod aim;
 mod haptics;
 mod input;
-mod physical_hands;
 mod weapons;
 
 use jc3vr_core::config::{
@@ -31,7 +30,6 @@ pub fn controllers(c: &ControllersConfig) -> Result<(), Invalid> {
     aim::aim(&c.aim)?;
     weapons::weapons(&c.weapons)?;
     c.vehicles.validate()?;
-    physical_hands::physical_hands(&c.physical_hands)?;
     haptics::haptics(&c.haptics)
 }
 

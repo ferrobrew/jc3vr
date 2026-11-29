@@ -69,9 +69,11 @@ pub struct HandBodyTuning {
     /// The hand's strength is its force and twist caps, not its mass: a light hand meets a light prop without throwing it, and still shoves a heavy one within its
     /// strength over a few steps, while a heavy hand makes a prop between it and the world jitter.
     pub mass_kg: f32,
-    /// The strongest pull of one hand at a strength of one, newtons.
+    /// The strongest pull of one hand, newtons. One hand lifts what weighs less; two hands pull
+    /// twice as hard.
     pub(crate) max_force_n: f32,
-    /// The strongest twist of one hand at a strength of one, newton metres.
+    /// The strongest twist of one hand, newton metres. A long object held at one end droops when
+    /// its weight's lever is longer.
     pub(crate) max_torque_nm: f32,
     /// The share of a hand's position error the drive closes in one step, `0..=1`.
     pub(crate) linear_gain: f32,
@@ -119,26 +121,6 @@ pub struct HandBodyTuning {
 }
 
 impl HandBodyTuning {
-    /// The strongest pull of one hand at `strength`, newtons.
-    pub(crate) fn force_n(&self, strength: f32) -> f32 {
-        self.max_force_n
-            * if strength.is_finite() {
-                strength.max(0.0)
-            } else {
-                0.0
-            }
-    }
-
-    /// The strongest twist of one hand at `strength`, newton metres.
-    pub(crate) fn torque_nm(&self, strength: f32) -> f32 {
-        self.max_torque_nm
-            * if strength.is_finite() {
-                strength.max(0.0)
-            } else {
-                0.0
-            }
-    }
-
     fn validate(&self) -> Result<(), Invalid> {
         positive("hand_bodies.mass_kg", self.mass_kg, 1000.0)?;
         nonnegative("hand_bodies.max_force_n", self.max_force_n, 1.0e6)?;
