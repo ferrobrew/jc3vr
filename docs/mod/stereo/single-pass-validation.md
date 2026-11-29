@@ -43,7 +43,7 @@ position = [2087.0, 1041.1, 5007.5]
 yaw_deg = 0.0
 ```
 
-A spawn takes any tag set the spawn system matches (the spawner's `spawn_defs.json` lists them). Spawned entities persist, so each tag set and position is submitted once per session. A stage is refused while a configuration holds the clock, and the player stays where it left them, so a later config without a stage runs there.
+A spawn takes any tag set the spawn system matches (the spawner's `spawn_defs.toml` lists them). Spawned entities persist, so each tag set and position is submitted once per session. A stage is refused while a configuration holds the clock, and the player stays where it left them, so a later config without a stage runs there.
 
 ### Weather
 

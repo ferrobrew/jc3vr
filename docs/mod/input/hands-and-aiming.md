@@ -69,7 +69,7 @@ The grapple slot follows a ray from the grapple hand: [grapple.md, "The aim"](..
 
 ## Sight lines
 
-A weapon's sight correction moves and turns the sight line in the fire point's frame (`aim/sights/`), looked up by the weapon's name hash: the settings' entry (`controllers.aim.sights`), then the loaded `data/weapons/sights.json` ([README](../../../tools/sights/README.md)), then none. Only the table's `scoped`, `pistol`, and `tuned` grades are used, because iron sights with rails or carry handles do not derive reliably. The sight tuning tool (Weapons > Aim, sights, and scopes) places a marker ahead of the head, solves the offset that puts the sight line through it when the player lines up and captures, and copies the result as a `tuned` JSON line.
+A weapon's sight correction moves and turns the sight line in the fire point's frame (`aim/sights/`), looked up by the weapon's name hash: the settings' entry (`controllers.aim.sights`), then the loaded `data/weapons/sights.toml` ([README](../../../tools/sights/README.md)), then none. Only the table's `scoped`, `pistol`, and `tuned` grades are used, because iron sights with rails or carry handles do not derive reliably. The sight tuning tool (Weapons > Aim, sights, and scopes) places a marker ahead of the head, solves the offset that puts the sight line through it when the player lines up and captures, and copies the result as a `tuned` table entry.
 
 ## The world-space overlay
 

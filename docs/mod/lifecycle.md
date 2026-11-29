@@ -4,7 +4,7 @@ The payload starts on the injector's thread, finishes initializing on the game t
 
 ## Startup
 
-`initialize_startup` sets up, in order, the session folder ([sessions.md](sessions.md)), logging, the worker table (`teardown::register`), the tuning ([tuning.md](tuning.md)), the crash handler, the settings ([settings.md](settings.md#loading)), and the composition (`composition::install`). A failure in the worker table, the tuning, or the composition stops what started and unloads the payload. The rest needs the game thread and runs at the first `Game::Update` (`initialize_from_game`): the egui state, the capture targets, the HUD redirect, and the OpenXR runtime.
+`initialize_startup` sets up, in order, the session folder ([sessions.md](sessions.md)), logging, the worker table (`teardown::register`), the data files ([tuning.md](tuning.md)), the crash handler, the settings ([settings.md](settings.md#loading)), and the composition (`composition::install`). A failure in the worker table, the data files, or the composition stops what started and unloads the payload. The rest needs the game thread and runs at the first `Game::Update` (`initialize_from_game`): the egui state, the capture targets, the HUD redirect, and the OpenXR runtime.
 
 ## Shutdown preparation
 

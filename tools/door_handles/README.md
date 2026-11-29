@@ -1,6 +1,6 @@
 # Vehicle door handles
 
-`extract_door_handles.py` places every vehicle door's handle from the game's own data and writes the table the payload loads at startup, `data/vehicles/door_handles.json`. For the front doors that the player's entry animations open, the handle is where the animation's hand is at the moment the door opens, projected onto the door's outer surface. For every other door (rear doors, hoods, trunks, hatches, and the doors of vehicles whose entries open no door by hand) it is a box guess that takes the door's hinge from its constraint point. The engine facts the tool rests on are in [`docs/engine/gameplay/vehicle-doors.md`](../../docs/engine/gameplay/vehicle-doors.md), "Entering through a door"; how the payload uses the table is in [`docs/mod/input/vehicle-doors.md`](../../docs/mod/input/vehicle-doors.md).
+`extract_door_handles.py` places every vehicle door's handle from the game's own data and writes the table the payload loads at startup, `data/vehicles/door_handles.toml`. For the front doors that the player's entry animations open, the handle is where the animation's hand is at the moment the door opens, projected onto the door's outer surface. For every other door (rear doors, hoods, trunks, hatches, and the doors of vehicles whose entries open no door by hand) it is a box guess that takes the door's hinge from its constraint point. The engine facts the tool rests on are in [`docs/engine/gameplay/vehicle-doors.md`](../../docs/engine/gameplay/vehicle-doors.md), "Entering through a door"; how the payload uses the table is in [`docs/mod/input/vehicle-doors.md`](../../docs/mod/input/vehicle-doors.md).
 
 The tool uses only the Python standard library, and borrows the archive, entity, and property container readers from [`tools/sights`](../sights).
 
@@ -21,15 +21,31 @@ python3 extract_door_handles.py --game "$JC3_GAME_DIR" --gibbed-tools "$JC3_GIBB
 python3 extract_door_handles.py --self-check
 ```
 
-`--output` defaults to `data/vehicles/door_handles.json`. A run takes about 20 seconds and logs one line per door of each vehicle model to stderr, saying how its handle was placed and any doubt about it. Like `sights.json`, the table is generated but kept in the repository, and the payload loads it from `data/` at startup (`crates/jc3vr-physical/src/controllers/physical_hands/doors/table.rs`).
+`--output` defaults to `data/vehicles/door_handles.toml`. A run takes about 20 seconds and logs one line per door of each vehicle model to stderr, saying how its handle was placed and any doubt about it. Like `sights.toml`, the table is generated but kept in the repository, and the payload loads it from `data/` at startup (`crates/jc3vr-physical/src/controllers/physical_hands/doors/table.rs`).
 
 ## Output
 
-A JSON array with one object per door part, sorted by vehicle and part, one object per line:
+A TOML array of tables, `[[door]]`, one per door part, sorted by vehicle and part:
 
-```json
-{"vehicle": "modernsaloon", "part": "modernsaloon_door_f_l", "part_hash": 3153224613, "slot": "FrontLeftDoor", "handle_m": [-0.9307, 0.9869, 0.3669], "normal": [-0.9716, 0.2361, -0.0165], "grade": "clip", "entity": "v0009_car_autostraad_modernsaloon_civilian_01", "entry": "entry.driver", "clip": "rico_vehi_car_low_std_to_driver.ban", "hand": "left", "open_s": 0.2333, "palm_m": [-0.897, 0.9869, 0.3669], "notes": ""}
+```toml
+[[door]]
+vehicle = "modernsaloon"
+part = "modernsaloon_door_f_l"
+part_hash = 3153224613
+slot = "FrontLeftDoor"
+handle_m = [-0.9307, 0.9869, 0.3669]
+normal = [-0.9716, 0.2361, -0.0165]
+grade = "clip"
+entity = "v0009_car_autostraad_modernsaloon_civilian_01"
+entry = "entry.driver"
+clip = "rico_vehi_car_low_std_to_driver.ban"
+hand = "left"
+open_s = 0.2333
+palm_m = [-0.897, 0.9869, 0.3669]
+notes = ""
 ```
+
+The keys for a door no clip reaches (`entry`, `clip`, `hand`, `open_s`, and `palm_m`) are left out.
 
 - `part_hash` is the `hashlittle` hash of the part's name, as the vehicle's parts resource stores it and as a live part's entry carries it (`Part::m_name`). It is the table's key: every variant of a model shares its parts, so one entry serves them all.
 - `slot` is the part's behaviour, which names its door slot.
@@ -38,7 +54,7 @@ A JSON array with one object per door part, sorted by vehicle and part, one obje
   - `clip`: from an entry clip, with no doubt.
   - `clip_doubtful`: from an entry clip, with a doubt in `notes`: the hand more than 10 cm outside the door's box, the palm more than 20 cm from the surface, an entry state other than the two standard ones, or the warp not finished when the door opens.
   - `hinge`: from the door's box and constraint point.
-- `entry`, `clip`, `hand`, `open_s`, and `palm_m` (the hand's point before projection, in the part's space) are there for review on clip-placed doors; `entity` is the variant the entry came from. The payload reads only `vehicle`, `part`, `part_hash`, `handle_m`, `normal`, and `grade`.
+- `entry`, `clip`, `hand`, `open_s`, and `palm_m` (the hand's point before projection, in the part's space) are there for review on clip-placed doors; `entity` is the variant the entry came from. The payload reads only `vehicle`, `part`, `part_hash`, `handle_m`, `normal`, and `grade`; the rest are in the table's types so that the file stays strict.
 
 The table as generated covers 224 door parts of 56 vehicle models: 50 `clip`, 18 `clip_doubtful` (all front doors), and 156 `hinge`. Every vehicle model with a door part in its parts resource is in it.
 
