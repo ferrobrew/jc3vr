@@ -1,4 +1,4 @@
-//! The grenade throw's and the catch's tuning, read from the shipped `tuning/grenade.toml`
+//! The grenade throw's and the catch's tuning, read from the shipped `data/weapons/grenade.toml`
 //! ([`GRENADE`]): the hold, the fuse warning, the catch, the pin, and the locker's reach.
 
 use glam::Vec3;

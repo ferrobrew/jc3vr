@@ -1,4 +1,4 @@
-//! The tooling's tuning, read from the shipped `tuning/tooling.toml` ([`TOOLING`]): the directing
+//! The tooling's tuning, read from the shipped `data/tooling/tooling.toml` ([`TOOLING`]): the directing
 //! tools' teleport reach and time-scale ladder, the tracking recording's body and body-state
 //! samplers, the session recording's wait for the capture host, and the visual stage's arrival
 //! dwell.

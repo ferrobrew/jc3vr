@@ -1,4 +1,4 @@
-//! The grapple's tuning, read from the shipped `tuning/grapple.toml` ([`GRAPPLE`]): the comfort
+//! The grapple's tuning, read from the shipped `data/grapple/grapple.toml` ([`GRAPPLE`]): the comfort
 //! filter on the head pose, the free hand's reach for the line, the least held length of any line,
 //! the seat grapple, the lock, the physical grapple's pull, reel, tether retract, and hang swing,
 //! the grapple button's gestures, and the yank.

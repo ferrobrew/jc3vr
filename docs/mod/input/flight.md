@@ -1,6 +1,6 @@
 # Wingsuit and parachute
 
-The arms fly the wingsuit and parachute: they steer the suit, throw its barrel roll, open, brake, and close it by pose, take the parachute's handles, and pull the ripcord. The flight buttons are in [bindings.md, "Wingsuit"](bindings.md#wingsuit), and the engine side is [wingsuit.md](../../engine/gameplay/wingsuit.md). The code is `crates/jc3vr-vehicles/src/vehicles/wingsuit/` and `parachute/`, with the detours in `crates/jc3vr-body/src/hooks/input/`, tuned by `crates/jc3vr-vehicles/tuning/vehicles.toml`. Everything acts only under the controller scheme, and the debug UI's Air feature reads it out.
+The arms fly the wingsuit and parachute: they steer the suit, throw its barrel roll, open, brake, and close it by pose, take the parachute's handles, and pull the ripcord. The flight buttons are in [bindings.md, "Wingsuit"](bindings.md#wingsuit), and the engine side is [wingsuit.md](../../engine/gameplay/wingsuit.md). The code is `crates/jc3vr-vehicles/src/vehicles/wingsuit/` and `parachute/`, with the detours in `crates/jc3vr-body/src/hooks/input/`, tuned by `data/vehicles/vehicles.toml`. Everything acts only under the controller scheme, and the debug UI's Air feature reads it out.
 
 ## Wingsuit arm steering
 

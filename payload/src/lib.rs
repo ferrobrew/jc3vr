@@ -2,7 +2,7 @@ use std::{ffi::c_void, sync::OnceLock};
 
 use jc3vr_core::{
     clean_view, cpu_placement, game_tick::GameTick, is_shutting_down, lifecycle, logging, module,
-    session, thread_role,
+    paths, session, thread_role,
 };
 use jc3vr_hud::{egui_impl::EguiState, hooks::ui::cancel_pointer_on_game_thread, hud};
 use jc3vr_physical::controllers::physical_hands;
@@ -37,22 +37,24 @@ pub extern "system" fn DllMain(module: HMODULE, reason: u32, _unk: *mut c_void) 
     true
 }
 
-/// Starts the payload, reading the tuning packaged beside the DLL.
+/// Starts the payload, which loads everything it ships from the install root the injector names
+/// ([`jc3vr_core::paths`]).
 ///
-/// When the startup cannot continue (a tuning file is missing or invalid), the payload logs why and
-/// unloads itself from this thread, so the injector finds it gone once the call returns.
+/// `install_root` points, in this process, at the root's path as a NUL-terminated UTF-16 string the
+/// injector wrote there and frees once this call returns, so the payload copies it before anything
+/// else. When the startup cannot continue (the root or a tuning file is missing or invalid), the
+/// payload logs why and unloads itself from this thread, so the injector finds it gone once the call
+/// returns.
+///
+/// # Safety
+///
+/// `install_root` is null or points at a NUL-terminated UTF-16 string.
 #[unsafe(no_mangle)]
 #[allow(non_snake_case)]
-pub extern "system" fn run(_: *mut c_void) {
-    start(tuning::Source::Packaged);
-}
-
-/// Starts the payload as [`run`] does, reading the tuning from the source tree it was built from,
-/// so that an edit to the repository's files applies live. The development launchers start the
-/// payload with this export.
-#[unsafe(no_mangle)]
-pub extern "system" fn run_source_tuning(_: *mut c_void) {
-    start(tuning::Source::SourceTree);
+pub unsafe extern "system" fn run(install_root: *const u16) {
+    // SAFETY: the caller's promise.
+    unsafe { paths::set_root_from_buffer(install_root) };
+    start();
 }
 
 /// Asks the game thread to eject the payload, for an injector that cannot signal it any other way.
@@ -65,16 +67,16 @@ pub extern "system" fn eject(_: *mut c_void) {
     lifecycle::request_shutdown();
 }
 
-fn start(source: tuning::Source) {
+fn start() {
     lifecycle::set_build_stamp(BUILD_STAMP);
-    if !initialize_startup(source) {
+    if !initialize_startup() {
         module::exit();
     }
 }
 
 /// The startup the `run` exports perform. Returns `false` when the startup stopped before
 /// installing anything, in which case the caller unloads the payload.
-fn initialize_startup(source: tuning::Source) -> bool {
+fn initialize_startup() -> bool {
     // Resolve this run's output directory first, so the log, crash dumps, and every other artifact
     // land under the same timestamped session folder.
     session::init();
@@ -118,7 +120,7 @@ fn initialize_startup(source: tuning::Source) -> bool {
     }
     // Before anything that reads the tuning, and before anything that would need undoing: a
     // payload without its tuning stops here and unloads.
-    if let Err(error) = tuning::init(source) {
+    if let Err(error) = tuning::init() {
         tracing::error!("{error}");
         tracing::error!("startup: stopped; the payload unloads itself");
         return false;

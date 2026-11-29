@@ -1,4 +1,4 @@
-//! The gun handling's tuning, read from the shipped `tuning/handling.toml` ([`HANDLING`]): the
+//! The gun handling's tuning, read from the shipped `data/weapons/handling.toml` ([`HANDLING`]): the
 //! weight of a long gun, the recoil, the foregrip, aiming down the sights, the scope, the push out
 //! of walls, the grip watch, and when a throwing hand opens. Each section's type lives with the
 //! subsystem that reads it and documents its values.

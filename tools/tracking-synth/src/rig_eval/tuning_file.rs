@@ -1,5 +1,5 @@
 //! The body rig's tuning file as the evaluator reads it: the repository's
-//! `crates/jc3vr-body/tuning/rig.toml`, read when a command runs rather than built in, so an edit to
+//! `data/body/rig.toml`, read when a command runs rather than built in, so an edit to
 //! it applies to the next run without a rebuild.
 //!
 //! The evaluator takes the pure core's table (`core`, [`CoreTuning`]) and the grounded rig's
@@ -50,7 +50,7 @@ impl RigFile {
 
 /// Where the repository keeps the rig's tuning file.
 pub fn repository_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/jc3vr-body/tuning/rig.toml")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/body/rig.toml")
 }
 
 /// The rig's tuning file could not be read.

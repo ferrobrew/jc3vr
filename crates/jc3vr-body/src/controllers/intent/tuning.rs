@@ -1,4 +1,4 @@
-//! The controls' tuning, read from the shipped `tuning/controls.toml` ([`CONTROLS`]): the bindings'
+//! The controls' tuning, read from the shipped `data/body/controls.toml` ([`CONTROLS`]): the bindings'
 //! thresholds and chord timings, the held actions' analog press, the mode detection's debounce, the
 //! game rumble's forward, the haptic test, and the world-space overlay's drawing.
 

@@ -1,4 +1,4 @@
-//! The human hull's tuning, read from the shipped `tuning/human_hull.toml` ([`HUMAN_HULL`]): the
+//! The human hull's tuning, read from the shipped `data/physical/human_hull.toml` ([`HUMAN_HULL`]): the
 //! step-up, and the pacing and budgets of the native passes that discover and restore the hulls.
 
 use jc3vr_core::{

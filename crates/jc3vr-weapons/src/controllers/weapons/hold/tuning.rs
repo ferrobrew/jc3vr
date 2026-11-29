@@ -1,4 +1,4 @@
-//! The weapon handling's hold tuning, read from the shipped `tuning/hold.toml` ([`HOLD`]): the
+//! The weapon handling's hold tuning, read from the shipped `data/weapons/hold.toml` ([`HOLD`]): the
 //! hold's slides, reaches, and windows, the takes from characters and racks, the grip targets'
 //! volumes and marks, the sockets' attraction, the body's grab volumes, the gun's regions, the
 //! dual-wield split's waits, the guns' bodies, the pouches' models, and the pouch returns.

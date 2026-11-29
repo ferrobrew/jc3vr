@@ -1,4 +1,4 @@
-//! The IK body's tuning, read from the shipped `tuning/ik_body.toml` ([`IK_BODY`]): the gate's
+//! The IK body's tuning, read from the shipped `data/body/ik_body.toml` ([`IK_BODY`]): the gate's
 //! blend and hand-overs, the FK pelvis's follower, the seeded pose, the climbing feet's casts and
 //! braces, the feet's ground probes, the supports' prediction, and the HumanIK targets' gains.
 //!

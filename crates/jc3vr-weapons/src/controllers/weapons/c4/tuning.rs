@@ -1,4 +1,4 @@
-//! The C4 throw's, the press's, and the detonator's tuning, read from the shipped `tuning/c4.toml`
+//! The C4 throw's, the press's, and the detonator's tuning, read from the shipped `data/weapons/c4.toml`
 //! ([`C4`]).
 
 use glam::Vec3;

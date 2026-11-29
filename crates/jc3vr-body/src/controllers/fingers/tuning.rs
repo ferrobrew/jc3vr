@@ -1,4 +1,4 @@
-//! The finger curls' tuning, read from the shipped `tuning/fingers.toml` ([`FINGERS_TUNING`]): the
+//! The finger curls' tuning, read from the shipped `data/body/fingers.toml` ([`FINGERS_TUNING`]): the
 //! curl-to-bend mapping, the splay, and the smoothing ([`FingerTuning`]), the curls measured from
 //! tracked joints and estimated from the inputs, the grip poses' shapes, the contact fit, and the
 //! bar diameters of the sources that hold one.

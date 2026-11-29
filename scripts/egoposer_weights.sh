@@ -1,6 +1,6 @@
 #!/bin/sh
 # Convert EgoPoser's released checkpoint into the safetensors file the body estimator loads, and
-# stage it beside the built payload.
+# stage it in the install root.
 #
 # The checkpoint is a PyTorch state dict (`egoposer.pth`, the base model, from the authors' Google
 # Drive folder linked in https://github.com/eth-siplab/EgoPoser). It is trained on AMASS, whose
@@ -11,8 +11,8 @@
 #
 # The conversion keeps PyTorch's own parameter names and stores every tensor as 32-bit floats; the
 # payload rounds the weight matrices to 16 bits as it uploads them. The result is cached as
-# `.egoposer/egoposer.safetensors` and copied next to `jc3vr_payload.dll` in every built target
-# profile, where the payload looks for it by default (`docs/mod/body/body-estimator.md`). PyTorch
+# `.egoposer/egoposer.safetensors` and copied into the install root (the repository root in a
+# checkout), where the payload looks for it by default (`docs/mod/body/body-estimator.md`). PyTorch
 # comes from `uv`, in a throwaway environment, from PyTorch's CPU-only index.
 set -eu
 
@@ -56,14 +56,5 @@ uv run --quiet --no-project --python 3.12 \
     --with torch --with safetensors --with numpy \
     python -I "$converter" "$pth" "$out"
 
-staged=0
-for profile in debug release; do
-    dir="$repo/target/x86_64-pc-windows-msvc/$profile"
-    [ -d "$dir" ] || continue
-    cp "$out" "$dir/egoposer.safetensors"
-    echo "egoposer_weights: staged -> $dir/egoposer.safetensors" >&2
-    staged=1
-done
-if [ "$staged" = 0 ]; then
-    echo "egoposer_weights: no built target dir yet; the weights are cached at $out" >&2
-fi
+cp "$out" "$repo/egoposer.safetensors"
+echo "egoposer_weights: staged -> $repo/egoposer.safetensors" >&2

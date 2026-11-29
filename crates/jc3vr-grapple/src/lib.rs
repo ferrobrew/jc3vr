@@ -23,8 +23,8 @@
 //! The payload's composition enables the hook libraries, [`controllers::snatch::hook_library`],
 //! [`grapple::physical::hook_library`], and [`grapple::device::hook_library`], in its order with
 //! the other layers', and calls [`register()`] once before the hooks are installed. The grapple has
-//! no settings group: its tuning is read from the crate's tuning files, `tuning/grapple.toml`
-//! ([`grapple::tuning::GRAPPLE`]) and `tuning/snatch.toml`
+//! no settings group: its tuning is read from the crate's tuning files, `data/grapple/grapple.toml`
+//! ([`grapple::tuning::GRAPPLE`]) and `data/grapple/snatch.toml`
 //! ([`controllers::snatch::config::SNATCH`]).
 //!
 //! The crate's own tests register a configuration root of their own (`test_config`), since the

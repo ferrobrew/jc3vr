@@ -1,7 +1,7 @@
 //! The haptics' tuning: the primitives' shapes, the mixer's rules, and the primitive and strength
 //! of every source's cue.
 //!
-//! The values are the file `crates/jc3vr-view/tuning/haptics.toml` holds (`docs/mod/tuning.md`).
+//! The values are the file `data/view/haptics.toml` holds (`docs/mod/tuning.md`).
 //! This crate depends on no layer crate, so it declares the types and takes the values as
 //! arguments: the view crate, which runs the haptic output, owns the file, loads and checks it
 //! (`jc3vr_view::tuning::HAPTICS`), and the sources and the frame loop read it from there.
@@ -190,7 +190,7 @@ pub(crate) mod tests {
     /// read without the view crate's loader.
     pub(crate) fn shipped() -> &'static HapticsTuning {
         static SHIPPED: LazyLock<HapticsTuning> = LazyLock::new(|| {
-            toml::from_str(include_str!("../../../jc3vr-view/tuning/haptics.toml"))
+            toml::from_str(include_str!("../../../../data/view/haptics.toml"))
                 .unwrap_or_else(|error| panic!("haptics.toml: {error}"))
         });
         &SHIPPED
@@ -198,7 +198,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_table_missing_a_source_names_it() {
-        let text = include_str!("../../../jc3vr-view/tuning/haptics.toml")
+        let text = include_str!("../../../../data/view/haptics.toml")
             .replace("\npalm_touch = ", "\n# palm_touch = ");
         let error = toml::from_str::<HapticsTuning>(&text).unwrap_err();
         assert!(

@@ -32,7 +32,7 @@
 //! `--tuning` takes the rig's tuning as JSON, any field left out keeping its default, and it and
 //! `--height` and `--eye-height` override the calibration and tuning a recording notes. The rest of
 //! the rig's tuning, which a recording does not carry, is read from the repository's
-//! `crates/jc3vr-body/tuning/rig.toml` each time `rig-eval` or `export-rerun` runs. `--weights`,
+//! `data/body/rig.toml` each time `rig-eval` or `export-rerun` runs. `--weights`,
 //! for `rig-eval` and `export-rerun`, runs EgoPoser over the whole recording first and hands the
 //! rig its estimate at the game's cadence, as the payload's rig takes it. `--ik` also replays the
 //! IK body's FK pelvis and foot contacts over that estimate (`rig_eval::ik`) and logs its summary,

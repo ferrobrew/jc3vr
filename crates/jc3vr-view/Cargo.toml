@@ -26,7 +26,7 @@ fsr-sys = { path = "../fsr-sys" }
 tracking-format = { path = "../tracking-format" }
 body-rig = { path = "../body-rig" }
 # Runtime-loaded (`loaded` default feature): the OpenXR loader is opened at runtime via
-# `xr::Entry::load_from`, not linked, so an `openxr_loader.dll` must sit beside the payload DLL (see
+# `xr::Entry::load_from`, not linked, so an `openxr_loader.dll` must sit in the install root (see
 # the `vr` module docs). The `static` feature would build the loader in and drop that DLL, but it does
 # not cross-build cleanly on Linux: with cmake + ninja added it compiles the loader, then CMake feeds
 # the Windows resource step (`loader.rc`) a spurious Clang `-fPIC` that clang-cl rejects, and the fix

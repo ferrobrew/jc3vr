@@ -1,4 +1,4 @@
-//! The body rig's tuning, read from the shipped `tuning/rig.toml` ([`RIG`]): the pure core's
+//! The body rig's tuning, read from the shipped `data/body/rig.toml` ([`RIG`]): the pure core's
 //! ([`CoreTuning`]), the step's walk, the torso readout, the head probe, the root's warp test and
 //! jump trace, the ledger's obstruction, and the push-back.
 //!

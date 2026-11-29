@@ -23,7 +23,7 @@ The tail (the final drain, the mirror, and the submit) runs on the frame-tail wo
 
 ## Session lifecycle
 
-Bring-up loads the OpenXR loader (`vr.loader_path`, else the one beside the payload), creates the instance and a session against the engine's device, and uses the LOCAL space, locating STAGE only for the floor height. A loader that will not load is a deployment fault and aborts the process; any other failure leaves the mod in flatscreen stereo and is retried, so a game without a headset plays normally.
+Bring-up loads the OpenXR loader (`vr.loader_path`, else the one in the install root, [architecture.md](../architecture.md#install-layout)), creates the instance and a session against the engine's device, and uses the LOCAL space, locating STAGE only for the floor height. A loader that will not load is a deployment fault and aborts the process; any other failure leaves the mod in flatscreen stereo and is retried, so a game without a headset plays normally.
 
 The runtime allows few instances and sessions per process, and Proton's startup probe uses part of that budget, so an eject stashes the instance and session handles in the process environment and a reinject re-wraps them (`vr::persist`). Turning `vr.enabled` off, an `EXITING` or `LOSS_PENDING` transition, and instance loss destroy everything and clear the stashes.
 

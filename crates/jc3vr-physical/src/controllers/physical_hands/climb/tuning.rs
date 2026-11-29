@@ -1,4 +1,4 @@
-//! The hand climbing's and the push-up's tuning, read from the shipped `tuning/climb.toml`
+//! The hand climbing's and the push-up's tuning, read from the shipped `data/physical/climb.toml`
 //! ([`CLIMB`]).
 
 use jc3vr_core::{

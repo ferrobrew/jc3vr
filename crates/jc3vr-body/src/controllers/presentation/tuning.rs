@@ -1,4 +1,4 @@
-//! The presentation layer's tuning, read from the shipped `tuning/presentation.toml`
+//! The presentation layer's tuning, read from the shipped `data/body/presentation.toml`
 //! ([`PRESENTATION`]): the elbow pole's rule and smoothing, and the render-time re-solve's spine
 //! shares, head residual, chain passes, clavicle turn, and drawn-elbow confidence.
 

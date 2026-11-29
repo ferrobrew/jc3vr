@@ -1,4 +1,4 @@
-//! The input detours' tuning, read from the shipped `tuning/input.toml` ([`INPUT_HOOKS`]): the
+//! The input detours' tuning, read from the shipped `data/body/input.toml` ([`INPUT_HOOKS`]): the
 //! carried air speed, the on-foot heading pin, the parachute's yaw alignment, and the swim heading
 //! and dive.
 

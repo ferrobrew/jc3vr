@@ -38,7 +38,7 @@ from tools.rendering.session.channel import RequestChannel
 from tools.rendering.session.errors import SessionError
 from tools.rendering.session.options import Options
 from tools.rendering.session.processes import ProcessError, processes, steam_client
-from tools.rendering.session.reinject import PAYLOAD_FEATURES
+from tools.rendering.session.reinject import INJECTOR_ROOT_ARGS, PAYLOAD_FEATURES
 from tools.rendering.viewer.server import DEFAULT_POINTER, publish_run
 
 LOG = logging.getLogger("tools.rendering.session.launch")
@@ -353,7 +353,7 @@ class RenderingSession(RequestChannel):
 
     def inject(self, timeout=30, check=True):
         return self.run_in_container([self.proton / "proton", "runinprefix", self.injector,
-                                      "--no-capture-host"], timeout=timeout, check=check)
+                                      *INJECTOR_ROOT_ARGS, "--no-capture-host"], timeout=timeout, check=check)
 
     def inject_until_ready(self):
         end = time.monotonic() + self.options.startup_timeout

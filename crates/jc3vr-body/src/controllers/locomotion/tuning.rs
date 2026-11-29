@@ -1,4 +1,4 @@
-//! The locomotion's tuning, read from the shipped `tuning/locomotion.toml` ([`LOCOMOTION`]): the
+//! The locomotion's tuning, read from the shipped `data/body/locomotion.toml` ([`LOCOMOTION`]): the
 //! stick's integrator and its stillness thresholds, the act filter's watchdog, the stable view
 //! anchor, its height smoothing, the held view's head follow, and the arm strokes.
 

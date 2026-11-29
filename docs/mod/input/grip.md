@@ -1,6 +1,6 @@
 # The grip
 
-The grip takes things: a gun from a socket, a rack, or a soldier's hands, a grenade from its pouch, a prop off the ground, the steering wheel, a door's handle, a wall to climb. This page covers how a hand's grip decides what it takes, when, what letting go does, the markers that show it, and the finger poses a held thing gets. The subsystems that act on what was taken describe their own side. The code is `crates/jc3vr-body/src/controllers/grab/` and `fingers/grip/`, tuned by `grab.toml` and `fingers.toml` in `crates/jc3vr-body/tuning/`.
+The grip takes things: a gun from a socket, a rack, or a soldier's hands, a grenade from its pouch, a prop off the ground, the steering wheel, a door's handle, a wall to climb. This page covers how a hand's grip decides what it takes, when, what letting go does, the markers that show it, and the finger poses a held thing gets. The subsystems that act on what was taken describe their own side. The code is `crates/jc3vr-body/src/controllers/grab/` and `fingers/grip/`, tuned by `grab.toml` and `fingers.toml` in `data/body/`.
 
 The model is hold to hold everywhere: whatever a hand takes stays only while the hand stays closed, and letting go drops it with the hand's velocity or docks it in the socket under the hand. Of everything a hand can reach, the nearest grab point wins, whichever subsystem placed it, and every target has a marker. An empty grip in the air is a fist and fires no game action; on a surface it climbs. The grapple is on a face button, not the grip.
 

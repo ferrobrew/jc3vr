@@ -1,4 +1,4 @@
-//! The grapple snatch's tuning, read from the shipped `tuning/snatch.toml` ([`SNATCH`]), and the
+//! The grapple snatch's tuning, read from the shipped `data/grapple/snatch.toml` ([`SNATCH`]), and the
 //! settings one snatch tick reads.
 
 use jc3vr_body::controllers::overlay::config::OverlayConfig;

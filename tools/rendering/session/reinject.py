@@ -14,6 +14,9 @@ from tools.rendering.session.errors import SessionError
 
 LOG = logging.getLogger("tools.rendering.session.reinject")
 ROOT = Path(__file__).resolve().parents[3]
+# The injector's install root, as the Windows path wine gives the checkout (the host's root is the Z:
+# drive), since the injector's working directory in the game's container is not the checkout's.
+INJECTOR_ROOT_ARGS = ["--root", "Z:" + str(ROOT).replace("/", "\\")]
 # The payload's features every harness build enables: the shader rewrites only the committed
 # experiments request, which the shipped payload leaves out.
 PAYLOAD_FEATURES = "--features jc3vr_payload/capture-rewrites"
@@ -82,7 +85,8 @@ def reinject(runner_path: Path, release: bool = False, timeout: float = 120.0) -
     env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={state['runtime_dir']}/bus"
     env.update(_display(Path(state["display_file"])))
     base = ["steam-run", str(client), f"--bus-name={state['bus_name']}", "--",
-            str(proton / "proton"), "runinprefix", str(injector), "--no-capture-host"]
+            str(proton / "proton"), "runinprefix", str(injector), *INJECTOR_ROOT_ARGS,
+            "--no-capture-host"]
     started = time.monotonic()
     action = ["--reload"]
     for attempt in range(1, INJECT_ATTEMPTS + 1):

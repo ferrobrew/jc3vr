@@ -6,7 +6,13 @@ jc3vr is a VR mod for Just Cause 3. A DLL, the payload, is injected into the run
 
 ## Payload lifecycle
 
-The injector calls the payload's `run` export (or `run_source_tuning`, [mod/tuning.md](mod/tuning.md)). Startup loads the tuning and the settings and installs the hooks through `composition::install`; a failure there unloads the payload. The rest of the initialization, the OpenXR runtime among it, runs on the game thread at the first [`Game::Update`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/game::Game##func-Update). An eject (F5, or the injector's `--eject`) prepares every subsystem on the game thread, tears down in a fixed order, removes the hooks, and unmaps the module. [mod/lifecycle.md](mod/lifecycle.md) owns the order.
+The injector calls the payload's `run` export with the install root the payload loads its shipped files from ([Install layout](#install-layout)). Startup loads the tuning and the settings and installs the hooks through `composition::install`; a failure there unloads the payload. The rest of the initialization, the OpenXR runtime among it, runs on the game thread at the first [`Game::Update`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/game::Game##func-Update). An eject (F5, or the injector's `--eject`) prepares every subsystem on the game thread, tears down in a fixed order, removes the hooks, and unmaps the module. [mod/lifecycle.md](mod/lifecycle.md) owns the order.
+
+## Install layout
+
+The mod ships as one directory, the install root: the injector, the payload DLL, `data/`, and the files fetched beside them (the OpenXR loader and the body estimator's weights). The injector's current directory is the root unless `--root <dir>` names another, so `cargo run -p injector` from the workspace and the shipped injector run from its own folder read the same layout. The injector writes the root's absolute path into the game process as a UTF-16 string and starts the payload's `run` export with its address; under wine its working directory is already a Windows path, which the game process opens as it is.
+
+The payload keeps the root for its whole life, and `jc3vr_core::paths` is the one place that turns it into paths: the data directory (`<root>/data`, whose tuning is in [mod/tuning.md](mod/tuning.md)), the OpenXR loader, and the estimator's weights. A new shipped file gets its path function there. The player's own files are per-user and not under the root: the settings (`jc3vr_core::config::paths`, [mod/settings.md](mod/settings.md)) and the session folders (`jc3vr_core::session`, [mod/sessions.md](mod/sessions.md)).
 
 ## Path of a frame
 

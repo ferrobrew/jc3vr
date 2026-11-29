@@ -1,4 +1,4 @@
-//! The gameplay layer's tuning, read from the shipped `tuning/gameplay.toml` ([`GAMEPLAY`]): the
+//! The gameplay layer's tuning, read from the shipped `data/gameplay/gameplay.toml` ([`GAMEPLAY`]): the
 //! bindings' press thresholds, hysteresis, and holds, the controller pointer's aim hold, scroll,
 //! click slop, and laser, the controls summary's layout, and the online hooks' stall threshold.
 

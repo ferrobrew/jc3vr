@@ -22,42 +22,35 @@ pub trait Tuning: DeserializeOwned + Send + Sync + 'static {
     fn validate(&self) -> Result<(), Invalid>;
 }
 
-/// Where a tuning file lives: its owning crate, its name, and the owning crate's directory in the
-/// source tree the payload was built from.
+/// Where a tuning file lives: its owning crate and its name. The file sits at
+/// `<data root>/<directory>/<file>`, where the directory is the crate's name without its `jc3vr-`
+/// prefix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Location {
-    /// The owning crate's package name, which names its directory under the packaged `tuning/`.
+    /// The owning crate's package name.
     pub crate_name: &'static str,
-    /// The file's name in the owning crate's `tuning/` directory.
+    /// The file's name in the owning crate's directory under the data root.
     pub file_name: &'static str,
-    /// The owning crate's manifest directory at build time.
-    pub manifest_dir: &'static str,
 }
 
 impl Location {
-    /// The file under a packaged tuning directory: `<root>/<crate>/<file>`.
-    pub(crate) fn packaged(&self, root: &Path) -> PathBuf {
-        root.join(self.crate_name).join(self.file_name)
+    /// The owning crate's directory under the data root: its package name without the `jc3vr-`
+    /// prefix the layer crates share.
+    pub fn directory(&self) -> &'static str {
+        self.crate_name
+            .strip_prefix("jc3vr-")
+            .unwrap_or(self.crate_name)
     }
 
-    /// The file in the source tree, as the build named it: `<manifest dir>/tuning/<file>`. Under
-    /// wine this is a host path, which [`crate::tuning::Source::path`] converts.
-    pub(crate) fn source_tree(&self) -> String {
-        let separator = if self.manifest_dir.starts_with('/') {
-            '/'
-        } else {
-            '\\'
-        };
-        format!(
-            "{}{separator}tuning{separator}{}",
-            self.manifest_dir, self.file_name
-        )
+    /// The file under a data root: `<root>/<directory>/<file>`.
+    pub fn path(&self, root: &Path) -> PathBuf {
+        root.join(self.directory()).join(self.file_name)
     }
 }
 
 impl fmt::Display for Location {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}/{}", self.crate_name, self.file_name)
+        write!(f, "{}/{}", self.directory(), self.file_name)
     }
 }
 
@@ -92,7 +85,7 @@ impl<T: Tuning> TuningFile<T> {
     /// The published values.
     ///
     /// Reading before startup published them is a programming error and panics, except in a build
-    /// with the `test-support` feature, where the first read loads the file from the source tree.
+    /// with the `test-support` feature, where the first read loads the file from the repository's `data/`.
     #[inline]
     pub fn get(&'static self) -> &'static T {
         let current = self.current.load(Ordering::Acquire);
@@ -119,13 +112,11 @@ impl<T: Tuning> TuningFile<T> {
         }
     }
 
-    /// Loads the file from the source tree and publishes it, for tests, which read the tuning the
+    /// Loads the file from the repository's `data/` and publishes it, for tests, which read the tuning the
     /// repository holds without a startup.
     #[cfg(any(test, feature = "test-support"))]
     fn load_for_tests(&'static self) -> &'static T {
-        let path = crate::tuning::Source::SourceTree
-            .path(&self.location, Path::new(""))
-            .unwrap_or_else(|error| panic!("{error}"));
+        let path = self.location.path(&crate::paths::test_data_dir());
         let text = std::fs::read_to_string(&path)
             .map_err(|error| FileCause::read(error).at(&path))
             .unwrap_or_else(|error| panic!("{error}"));

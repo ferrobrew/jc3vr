@@ -1,4 +1,4 @@
-//! The core crate's tuning, read from the shipped `tuning/core.toml` ([`CORE`]): when the settings
+//! The core crate's tuning, read from the shipped `data/core/core.toml` ([`CORE`]): when the settings
 //! file is saved after a change, and how long the eject lets the engine's frames run between its
 //! teardown steps.
 

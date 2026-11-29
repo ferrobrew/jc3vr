@@ -12,7 +12,7 @@
 //! `static` loader route (build the Khronos loader through cmake against the xwin/clang-cl cross
 //! toolchain) does not build in this environment -- cmake selects the Ninja generator, which the
 //! cross toolchain lacks -- so the portable choice is the runtime loader. The loader DLL defaults to
-//! `openxr_loader.dll` next to the payload DLL ([`jc3vr_core::module::get_path`]) and is overridable via
+//! the install root's `openxr_loader.dll` ([`jc3vr_core::paths::openxr_loader`]) and is overridable via
 //! [`crate::vr::VrConfig::loader_path`]. A loader that will not load is a deployment fault, so the
 //! bring-up treats it as fatal rather than retrying (see the `loader` module).
 //!

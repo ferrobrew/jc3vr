@@ -1,4 +1,4 @@
-//! The pickups' tuning, read from the shipped `tuning/pickup.toml` ([`PICKUP`]): the reach, the
+//! The pickups' tuning, read from the shipped `data/physical/pickup.toml` ([`PICKUP`]): the reach, the
 //! weight limits, the drive toward the hand, the tearing away, the carry along with the
 //! character, and the floor scan. The hand's strength on what it holds is the hand bodies'
 //! ([`HandStrength`]).

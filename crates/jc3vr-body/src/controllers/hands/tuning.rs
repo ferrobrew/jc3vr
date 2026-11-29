@@ -1,4 +1,4 @@
-//! The hands' tuning, read from the shipped `tuning/hands.toml` ([`HANDS`]): the blends between the
+//! The hands' tuning, read from the shipped `data/body/hands.toml` ([`HANDS`]): the blends between the
 //! controller and the animation, the grapple hand's anchor and hang swing, the palm's centre, the
 //! arm reach and the rendered hand's detach, the wrist targets' reaches, and the rigid grip's
 //! automatic choice.

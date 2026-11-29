@@ -1,6 +1,6 @@
 # The procedural torso
 
-The procedural torso poses Rico's spine, neck, and clavicles from the player, on the hips the game's animation keeps. The hips and the legs stay the game's, because the body rig moves Rico by driving the game's own movement ([rig.md](rig.md)); standing on foot and in a jump the IK body poses the pelvis and the legs from the learned estimate ([ik-body.md](ik-body.md)). Without the procedural torso the body is the game's animation with HumanIK corrections ([head-and-body.md](head-and-body.md)). The code is in `crates/jc3vr-body/src/controllers/body/procedural/` and its tuning in `crates/jc3vr-body/tuning/procedural.toml` ([tuning.md](../tuning.md)). The states outside standing play are in [procedural-states.md](procedural-states.md).
+The procedural torso poses Rico's spine, neck, and clavicles from the player, on the hips the game's animation keeps. The hips and the legs stay the game's, because the body rig moves Rico by driving the game's own movement ([rig.md](rig.md)); standing on foot and in a jump the IK body poses the pelvis and the legs from the learned estimate ([ik-body.md](ik-body.md)). Without the procedural torso the body is the game's animation with HumanIK corrections ([head-and-body.md](head-and-body.md)). The code is in `crates/jc3vr-body/src/controllers/body/procedural/` and its tuning in `data/body/procedural.toml` ([tuning.md](../tuning.md)). The states outside standing play are in [procedural-states.md](procedural-states.md).
 
 ## Where the pose is written
 

@@ -1,6 +1,6 @@
 # Flight controls and cockpit buttons
 
-The driver's seat has physical controls ([bindings.md, "Vehicles"](bindings.md#vehicles)): the plane's flight stick (or yoke) and throttle, the helicopter's cyclic and collective, and the cockpit's buttons. The wheel and handlebars are in [steering-wheel.md](steering-wheel.md). The code is `crates/jc3vr-vehicles/src/vehicles/driving/physical/`, with the pulses in `driving/haptics.rs`; placement and feel are the `physical`, `controls`, `cues`, and `calibration` sections of `crates/jc3vr-vehicles/tuning/vehicles.toml`.
+The driver's seat has physical controls ([bindings.md, "Vehicles"](bindings.md#vehicles)): the plane's flight stick (or yoke) and throttle, the helicopter's cyclic and collective, and the cockpit's buttons. The wheel and handlebars are in [steering-wheel.md](steering-wheel.md). The code is `crates/jc3vr-vehicles/src/vehicles/driving/physical/`, with the pulses in `driving/haptics.rs`; placement and feel are the `physical`, `controls`, `cues`, and `calibration` sections of `data/vehicles/vehicles.toml`.
 
 ## The sticks and levers
 

@@ -81,7 +81,7 @@ impl IkEvalOptions {
 pub const DEFAULT_MAX_PELVIS_DROP_M: f32 = 0.2;
 
 /// The square stance's `stance.width_m` and `stance.toe_out_deg` (the body crate's
-/// `tuning/procedural.toml`).
+/// `data/body/procedural.toml`).
 pub const DEFAULT_STANCE: Stance = Stance {
     width_m: 0.29,
     toe_out_deg: 10.0,

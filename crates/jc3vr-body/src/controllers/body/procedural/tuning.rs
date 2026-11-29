@@ -1,5 +1,5 @@
 //! The procedural body's tuning (`docs/mod/body/procedural-body.md`), read from the shipped
-//! `tuning/procedural.toml` ([`PROCEDURAL`]): the hand-over's blends and the flight's hold, the
+//! `data/body/procedural.toml` ([`PROCEDURAL`]): the hand-over's blends and the flight's hold, the
 //! torso's limits and shares, the chest's clearance of the camera, the arms' keep-out, the elbow
 //! hints, the clavicles, the square stance, the hips' follower, the in-air debounce, the hit
 //! reaction's hold, the wingsuit's arms, the arms' twist, and the relaxed legs' swing.

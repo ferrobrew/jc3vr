@@ -1,4 +1,4 @@
-//! The HUD's tuning, read from the shipped `tuning/hud.toml` ([`HUD`]): the floating panel's shape
+//! The HUD's tuning, read from the shipped `data/hud/hud.toml` ([`HUD`]): the floating panel's shape
 //! and follow, the cursor, the aim depth, the debug panel's placement and pointer, the controls
 //! map's pointer and zoom, the body-anchored readouts, the world markers, the grip markers' labels,
 //! the lost weapons' markers, the grab hints, the game's reticles, the controls summary's timing,

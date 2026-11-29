@@ -1,5 +1,5 @@
 //! The inventory's, the loadout table's, and the weapon wheel's tuning, read from the shipped
-//! `tuning/inventory.toml` ([`INVENTORY`]): the pins, the lost-weapon return, the sockets' offsets,
+//! `data/weapons/inventory.toml` ([`INVENTORY`]): the pins, the lost-weapon return, the sockets' offsets,
 //! the docked guns' view, the waits of the restore and the table, and the wheel's thresholds.
 
 use std::time::Duration;

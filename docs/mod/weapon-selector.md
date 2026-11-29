@@ -1,6 +1,6 @@
 # Weapon wheel
 
-The weapon wheel opens the game's own selection cross with a held input and lets the hand choose an arm, as in Half-Life: Alyx. It is off by default (`controllers.weapons.wheel.enabled`, in the debug UI's weapons feature), because one game-drawn cross shared by both hands breaks the artifice of weapons drawn from the body's sockets. The code is `crates/jc3vr-weapons/src/controllers/weapons/wheel/`, tuned by the `wheel` section of `crates/jc3vr-weapons/tuning/inventory.toml`.
+The weapon wheel opens the game's own selection cross with a held input and lets the hand choose an arm, as in Half-Life: Alyx. It is off by default (`controllers.weapons.wheel.enabled`, in the debug UI's weapons feature), because one game-drawn cross shared by both hands breaks the artifice of weapons drawn from the body's sockets. The code is `crates/jc3vr-weapons/src/controllers/weapons/wheel/`, tuned by the `wheel` section of `data/weapons/inventory.toml`.
 
 The game's selection logic is in [weapon-selection.md](../engine/gameplay/weapon-selection.md): four float slot-select actions, the largest held one wins, and the release commits. The wheel produces exactly that input through the binding injection, so the game's offer, highlight, sound, and commit rules stay in charge.
 

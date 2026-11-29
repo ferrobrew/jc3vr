@@ -11,13 +11,10 @@ use serde::{Deserialize, Serialize};
 pub struct EstimatorConfig {
     /// Run the estimator under the controller scheme, and let the grounded rig take its estimate.
     pub enabled: bool,
-    /// The checkpoint's safetensors file. Unset, it is [`DEFAULT_WEIGHTS_FILE`] next to the
-    /// payload DLL.
+    /// The checkpoint's safetensors file. Unset, it is the weights shipped in the install root
+    /// ([`jc3vr_core::paths::estimator_weights`]).
     pub weights_path: Option<String>,
 }
-
-/// The weights' file name next to the payload DLL when no path is set.
-pub const DEFAULT_WEIGHTS_FILE: &str = "egoposer.safetensors";
 
 /// The script that converts the authors' checkpoint into the file the estimator loads.
 pub(crate) const WEIGHTS_SCRIPT: &str = "scripts/egoposer_weights.sh";
@@ -30,12 +27,12 @@ impl EstimatorConfig {
         }
     }
 
-    /// Where the weights are read from: the configured path, or [`DEFAULT_WEIGHTS_FILE`] beside
-    /// `payload`, the payload DLL's path. `None` when neither names a file.
-    pub fn weights(&self, payload: Option<PathBuf>) -> Option<PathBuf> {
+    /// Where the weights are read from: the configured path, or `shipped`, the weights in the
+    /// install root. `None` when neither names a file.
+    pub fn weights(&self, shipped: Option<PathBuf>) -> Option<PathBuf> {
         match self.weights_path.as_deref().map(str::trim) {
             Some(path) if !path.is_empty() => Some(PathBuf::from(path)),
-            _ => Some(payload?.parent()?.join(DEFAULT_WEIGHTS_FILE)),
+            _ => shipped,
         }
     }
 }
@@ -51,12 +48,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_weights_default_to_beside_the_payload() {
-        let payload = Some(PathBuf::from("C:/jc3vr/jc3vr_payload.dll"));
-        assert_eq!(
-            EstimatorConfig::new().weights(payload.clone()),
-            Some(PathBuf::from("C:/jc3vr").join(DEFAULT_WEIGHTS_FILE))
-        );
+    fn the_weights_default_to_the_shipped_file() {
+        let payload = Some(PathBuf::from("C:/jc3vr/egoposer.safetensors"));
+        assert_eq!(EstimatorConfig::new().weights(payload.clone()), payload);
         let set = EstimatorConfig {
             weights_path: Some("D:/models/egoposer.safetensors".into()),
             ..EstimatorConfig::new()

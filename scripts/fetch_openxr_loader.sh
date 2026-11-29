@@ -1,13 +1,13 @@
 #!/bin/sh
-# Fetch the official Khronos OpenXR loader and stage it beside the built payload.
+# Fetch the official Khronos OpenXR loader and stage it in the install root.
 #
-# The payload loads the OpenXR loader dynamically at runtime, from an `openxr_loader.dll` next to
-# `jc3vr_payload.dll` (the `openxr` crate's `static` feature does not cross-build on Linux -- see the
-# note in `payload/Cargo.toml`). This script provides that DLL from a pinned, checksum-verified
+# The payload loads the OpenXR loader dynamically at runtime, from an `openxr_loader.dll` in the
+# install root (the injector's working directory; `jc3vr_core::paths`), because the `openxr` crate's
+# `static` feature does not cross-build on Linux -- see the note in `payload/Cargo.toml`. This script provides that DLL from a pinned, checksum-verified
 # Khronos release, so it never has to be staged by hand and a clean rebuild can restore it in one
 # command. The download is cached under `.openxr/`; only the first run needs the network.
 #
-#   scripts/fetch_openxr_loader.sh    # stage into every built target/.../{debug,release} dir
+#   scripts/fetch_openxr_loader.sh    # stage into the repository root
 set -eu
 
 # Pinned Khronos OpenXR-SDK release. The `OpenXR.Loader` NuGet package is the lean asset (just the
@@ -51,15 +51,6 @@ with open(sys.argv[3], "wb") as f:
     f.write(data)
 PY
 
-# Stage beside the payload in every built target profile.
-staged=0
-for profile in debug release; do
-    dir="$repo/target/x86_64-pc-windows-msvc/$profile"
-    [ -d "$dir" ] || continue
-    cp "$dll" "$dir/openxr_loader.dll"
-    echo "fetch_openxr_loader: staged -> $dir/openxr_loader.dll" >&2
-    staged=1
-done
-if [ "$staged" = 0 ]; then
-    echo "fetch_openxr_loader: no built target dir yet; the loader is cached at $dll" >&2
-fi
+# Stage in the install root, which is the repository root in a checkout.
+cp "$dll" "$repo/openxr_loader.dll"
+echo "fetch_openxr_loader: staged -> $repo/openxr_loader.dll" >&2

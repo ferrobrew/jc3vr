@@ -1,5 +1,5 @@
 //! Every layer crate's tuning file, which the startup loads before anything reads the tuning
-//! (`docs/mod/tuning.md`). A file added to a crate's `tuning/` directory is listed here; the test
+//! (`docs/mod/tuning.md`). A file added to a crate's directory under `data/` is listed here; the test
 //! below fails until it is.
 
 use jc3vr_body::{
@@ -21,10 +21,11 @@ use jc3vr_body::{
     hooks::{character::tuning::CHARACTER, input::tuning::INPUT_HOOKS},
     tuning::FRESHNESS,
 };
-pub(crate) use jc3vr_core::tuning::{Source, shutdown, tick};
+pub(crate) use jc3vr_core::tuning::{shutdown, tick};
 use jc3vr_core::{
     core_tuning::CORE,
-    tuning::{AnyTuningFile, StartupError},
+    paths,
+    tuning::{AnyTuningFile, StartupError, TuningError},
 };
 use jc3vr_gameplay::controllers::tuning::GAMEPLAY;
 use jc3vr_grapple::{controllers::snatch::config::SNATCH, grapple::tuning::GRAPPLE};
@@ -47,9 +48,13 @@ use jc3vr_weapons::controllers::weapons::{
     inventory::tuning::INVENTORY, reload::tuning::RELOAD,
 };
 
-/// Loads every tuning file from `source` and starts watching them.
-pub(crate) fn init(source: Source) -> Result<(), StartupError> {
-    jc3vr_core::tuning::init(FILES, source)
+/// Loads every tuning file from the data directory under the install root and starts watching
+/// them.
+pub(crate) fn init() -> Result<(), StartupError> {
+    let data_dir = paths::data_dir().ok_or_else(|| StartupError {
+        errors: vec![TuningError::NoRoot],
+    })?;
+    jc3vr_core::tuning::init(FILES, &data_dir)
 }
 
 /// The tuning files, in no particular order: each loads on its own.
@@ -106,19 +111,16 @@ mod tests {
 
     use super::*;
 
-    /// The build stages each crate's files under the crate's directory name, and the payload reads
-    /// them under the crate's package name, so the two must agree.
+    /// The files sit under the data root in a directory named for the crate without its `jc3vr-`
+    /// prefix, which is how the payload resolves each listed file.
     #[test]
     fn every_shipped_file_is_listed_under_its_crates_directory() {
-        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates");
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
         let mut on_disk = BTreeSet::new();
-        for entry in fs::read_dir(&crates).unwrap() {
+        for entry in fs::read_dir(&data).unwrap() {
             let dir = entry.unwrap().path();
-            let Ok(files) = fs::read_dir(dir.join("tuning")) else {
-                continue;
-            };
             let name = dir.file_name().unwrap().to_string_lossy().into_owned();
-            for file in files {
+            for file in fs::read_dir(&dir).unwrap() {
                 let file = file.unwrap().path();
                 if file
                     .extension()
@@ -132,12 +134,7 @@ mod tests {
 
         let listed: BTreeSet<_> = FILES
             .iter()
-            .map(|file| {
-                let location = file.location();
-                let dir = Path::new(location.manifest_dir).file_name().unwrap();
-                assert_eq!(dir.to_string_lossy(), location.crate_name);
-                location.to_string()
-            })
+            .map(|file| file.location().to_string())
             .collect();
         assert_eq!(listed.len(), FILES.len(), "a file is listed twice");
         assert_eq!(listed, on_disk);

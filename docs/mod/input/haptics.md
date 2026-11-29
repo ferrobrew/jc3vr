@@ -2,7 +2,7 @@
 
 Every vibration the mod sends is one of a few named primitives, played at a strength within that primitive's range, and every source goes through one mixer. A tick always feels like a tick and a thud like a thud, and a hand that several sources reach at once feels the strongest clearly rather than a saturated buzz.
 
-The vocabulary and the mixer are pure and live in `crates/jc3vr-input/src/haptics/` (`vocabulary.rs`, `cues.rs`, `mixer.rs`, `output.rs`, `tuning.rs`), tuned by `crates/jc3vr-view/tuning/haptics.toml` ([tuning.md](../tuning.md)). The game-facing entry points are in `crates/jc3vr-body/src/controllers/haptics/`.
+The vocabulary and the mixer are pure and live in `crates/jc3vr-input/src/haptics/` (`vocabulary.rs`, `cues.rs`, `mixer.rs`, `output.rs`, `tuning.rs`), tuned by `data/view/haptics.toml` ([tuning.md](../tuning.md)). The game-facing entry points are in `crates/jc3vr-body/src/controllers/haptics/`.
 
 ## Vocabulary and sources
 

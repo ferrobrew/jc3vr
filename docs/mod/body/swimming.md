@@ -32,7 +32,7 @@ While swimming the head is composed onto the body's yaw only (`level_while_swimm
 
 ## Arm strokes
 
-The strokes act under the controller scheme with tracked hands, run from the bindings' finish stage while the gate reads swimming (`hooks::input::swim::swimming`); their tuning is the `strokes` section of `crates/jc3vr-body/tuning/locomotion.toml`. A hand sweeping back, palm first, swims forward, a breaststroke's outward sweep adds to it, and a stroke on one side alone turns the swimmer away from that side.
+The strokes act under the controller scheme with tracked hands, run from the bindings' finish stage while the gate reads swimming (`hooks::input::swim::swimming`); their tuning is the `strokes` section of `data/body/locomotion.toml`. A hand sweeping back, palm first, swims forward, a breaststroke's outward sweep adds to it, and a stroke on one side alone turns the swimmer away from that side.
 
 The game moves a swimmer only the way it faces, at the speed of the animation's root motion ([swim-locomotion.md](../../engine/gameplay/swim-locomotion.md#swim-speed)), and the stick's magnitude only picks between the crawl and its start, so the strokes cannot drive the stick. They keep a swim speed of their own instead. Each hand is a paddle at the controller's position in the cockpit frame (`hands::controller_grips`), not the drawn hand, which the reach limit stops short exactly where a stroke catches. Its velocity relative to the head is its motion through the water, read against the estimated torso's flat forward. A hand is in the water below a fixed depth under the eyes at the surface, and always underwater; a hand holding a gun strokes nothing.
 

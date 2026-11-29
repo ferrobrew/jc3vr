@@ -1,4 +1,4 @@
-//! The true reload's tuning, read from the shipped `tuning/reload.toml` ([`RELOAD`]), and the
+//! The true reload's tuning, read from the shipped `data/weapons/reload.toml` ([`RELOAD`]), and the
 //! switch it takes from the configuration ([`ReloadConfig`]).
 
 use glam::Vec3;

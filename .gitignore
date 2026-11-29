@@ -9,8 +9,9 @@
 # cargo-xwin cross-compilation cache (Windows SDK + CRT)
 .xwin
 
-# Pinned Khronos OpenXR loader, fetched + cached by scripts/fetch_openxr_loader.sh
+# Pinned Khronos OpenXR loader, fetched + cached by scripts/fetch_openxr_loader.sh, and its staged copy
 .openxr
+/openxr_loader.dll
 
 # Pinned LGPL ffmpeg build for the injector's capture host, fetched + cached by
 # scripts/fetch_ffmpeg.sh

@@ -42,6 +42,7 @@ pub mod hooks;
 pub mod lifecycle;
 pub mod logging;
 pub mod module;
+pub mod paths;
 #[cfg(feature = "profiler")]
 pub mod profiler;
 pub mod published;

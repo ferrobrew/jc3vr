@@ -34,9 +34,10 @@
 # `--release` builds and injects the release profile (e.g. for representative
 # profiler captures); any other args are forwarded to the injector.
 #
-# The payload is started reading its tuning from this checkout's crates
-# (`--source-tuning`), so editing a crate's tuning/*.toml applies live; see
-# docs/mod/tuning.md.
+# The payload loads its shipped files (data/, the OpenXR loader, the estimator's
+# weights) from this checkout, passed to the injector as its install root; see
+# docs/mod/tuning.md, "Install layout". Editing a data/<crate>/*.toml file applies
+# live.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -56,6 +57,11 @@ for arg in "$@"; do
     ARGS+=("$arg")
   fi
 done
+# The injector runs under wine, which opens the path the payload is handed, so the
+# root goes in as a Windows path (wine's Z: drive is the host's root) whatever the
+# container's working directory is. A `--root DIR` in the arguments after this one
+# overrides it.
+ROOT_WINDOWS="Z:${DIR//\//\\}"
 INJECTOR="$DIR/target/x86_64-pc-windows-msvc/$PROFILE/jc3vr_injector.exe"
 
 # Build with the cross toolchain (cargo-xwin lives in the nix shell, not under
@@ -67,4 +73,4 @@ nix-shell "$DIR/shell.nix" --run \
 # container's environment (STEAM_COMPAT_DATA_PATH etc.), so `proton runinprefix`
 # targets the right prefix and connects to the running game's wineserver.
 exec steam-run "$LAUNCH_CLIENT" --bus-name="$BUS" -- \
-  "$PROTON/proton" runinprefix "$INJECTOR" --source-tuning ${ARGS[@]+"${ARGS[@]}"}
+  "$PROTON/proton" runinprefix "$INJECTOR" --root "$ROOT_WINDOWS" ${ARGS[@]+"${ARGS[@]}"}

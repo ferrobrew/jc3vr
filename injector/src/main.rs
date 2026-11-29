@@ -1,10 +1,12 @@
 //! The injector: loads the payload into a running Just Cause 3 and then, unless told not to, stays
 //! running as the capture host that encodes the payload's recordings ([`capture`]).
 //!
-//! Usage: `jc3vr_injector [--eject | --reload] [--source-tuning] [--no-capture-host]
-//! [--capture-port PORT]`.
+//! Usage: `jc3vr_injector [--eject | --reload] [--root DIR] [--no-capture-host]
+//! [--capture-port PORT]`. The payload loads what it ships (its `data/` among it) from `DIR`, the
+//! install root, which defaults to the current directory (`docs/mod/tuning.md`, "Install layout").
 
 mod capture;
+mod remote_run;
 
 use std::{
     io::{Read, Seek, SeekFrom},
@@ -34,13 +36,6 @@ use windows::{
 
 /// The export the injector calls to ask a loaded payload to shut itself down.
 const EJECT_EXPORT: &str = "eject";
-
-/// The export the injector calls to start a freshly injected payload.
-const RUN_EXPORT: &str = "run";
-
-/// The export that starts the payload reading its tuning from the source tree it was built from
-/// rather than from beside the DLL (`docs/mod/tuning.md`).
-const RUN_SOURCE_TUNING_EXPORT: &str = "run_source_tuning";
 
 /// How long the injector waits for a requested ejection to unmap the payload.
 const UNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
@@ -93,6 +88,7 @@ fn main() -> anyhow::Result<()> {
         .init();
     let options = Options::parse(std::env::args().skip(1))?;
 
+    let install_root = resolve_install_root(options.root.as_deref())?;
     let payload_name = "jc3vr_payload.dll".to_string();
     let file_name = "JustCause3.exe".to_string();
 
@@ -139,18 +135,13 @@ fn main() -> anyhow::Result<()> {
     let payload_base = injector::get_remote_module_base(pid, &payload_path)
         .context("injector: could not find the payload's base")?
         .context("injector: the payload's base is null")?;
-    let run_export = if options.source_tuning {
-        RUN_SOURCE_TUNING_EXPORT
-    } else {
-        RUN_EXPORT
-    };
-    injector::call_remote_export(
+    remote_run::run_payload(
         *handle,
         payload_base,
-        run_export,
-        Some(REMOTE_EXPORT_TIMEOUT),
-    )
-    .context("injector: could not run the payload")?;
+        &payload_path,
+        &install_root,
+        REMOTE_EXPORT_TIMEOUT,
+    )?;
     drop(handle);
     // A payload that cannot start (a tuning file missing or invalid) unloads itself before the
     // call returns.
@@ -551,8 +542,8 @@ fn wait_until_unloaded(
 struct Options {
     /// What to do with the payload.
     action: Action,
-    /// Start the payload reading its tuning from the source tree it was built from.
-    source_tuning: bool,
+    /// The install root to hand the payload, instead of the current directory.
+    root: Option<PathBuf>,
     /// Stay running as the capture host after the injection.
     capture_host: bool,
     capture_port: u16,
@@ -562,7 +553,7 @@ impl Options {
     fn parse(mut args: impl Iterator<Item = String>) -> anyhow::Result<Self> {
         let mut options = Self {
             action: Action::Inject,
-            source_tuning: false,
+            root: None,
             capture_host: true,
             capture_port: capture::DEFAULT_PORT,
         };
@@ -570,7 +561,10 @@ impl Options {
             match arg.as_str() {
                 "--eject" => options.action = choose_action(options.action, Action::Eject)?,
                 "--reload" => options.action = choose_action(options.action, Action::Reload)?,
-                "--source-tuning" => options.source_tuning = true,
+                "--root" => {
+                    let dir = args.next().context("injector: --root needs a directory")?;
+                    options.root = Some(PathBuf::from(dir));
+                }
                 "--no-capture-host" => options.capture_host = false,
                 "--capture-port" => {
                     let port = args
@@ -582,13 +576,36 @@ impl Options {
                 }
                 other => anyhow::bail!(
                     "injector: unknown argument {other:?}; usage: jc3vr_injector \
-                     [--eject | --reload] [--source-tuning] [--no-capture-host] \
+                     [--eject | --reload] [--root DIR] [--no-capture-host] \
                      [--capture-port PORT]"
                 ),
             }
         }
         Ok(options)
     }
+}
+
+/// The absolute install root the payload loads its shipped files from: `--root`'s directory, or the
+/// current directory, which is the workspace under `cargo run` and the folder holding the injector
+/// and its `data/` in a shipped package. A relative `--root` is taken from the current directory
+/// too. Under wine the current directory is already a Windows path, which the game process opens
+/// as it is.
+fn resolve_install_root(requested: Option<&Path>) -> anyhow::Result<PathBuf> {
+    let requested = requested.unwrap_or(Path::new("."));
+    let root = std::path::absolute(requested).with_context(|| {
+        format!(
+            "injector: could not resolve the install root {}",
+            requested.display()
+        )
+    })?;
+    if !root.is_dir() {
+        anyhow::bail!(
+            "injector: {}: the install root is missing; run the injector from the folder that \
+             holds `data`, or pass --root",
+            root.display()
+        );
+    }
+    Ok(root)
 }
 
 /// The action an `--eject` or `--reload` flag asks for, rejecting a conflicting one.
@@ -654,7 +671,7 @@ mod tests {
             parse(&[]).unwrap(),
             Options {
                 action: Action::Inject,
-                source_tuning: false,
+                root: None,
                 capture_host: true,
                 capture_port: 47172
             }
@@ -663,7 +680,7 @@ mod tests {
             parse(&["--no-capture-host", "--capture-port", "5000"]).unwrap(),
             Options {
                 action: Action::Inject,
-                source_tuning: false,
+                root: None,
                 capture_host: false,
                 capture_port: 5000
             }
@@ -674,13 +691,30 @@ mod tests {
     }
 
     #[test]
-    fn the_tuning_is_read_beside_the_payload_unless_the_source_tree_is_asked_for() {
-        assert!(!parse(&[]).unwrap().source_tuning);
-        assert!(
-            parse(&["--reload", "--source-tuning"])
-                .unwrap()
-                .source_tuning
+    fn the_install_root_defaults_to_the_current_directory_and_can_be_named() {
+        assert_eq!(parse(&[]).unwrap().root, None);
+        assert_eq!(
+            parse(&["--reload", "--root", "D:\\mod"]).unwrap().root,
+            Some(PathBuf::from("D:\\mod"))
         );
+        assert!(parse(&["--root"]).is_err());
+    }
+
+    #[test]
+    fn a_missing_install_root_is_named_in_the_error() {
+        let missing = std::env::temp_dir().join(format!("jc3vr-no-root-{}", std::process::id()));
+        let error = resolve_install_root(Some(&missing))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.starts_with(&format!(
+                "injector: {}: the install root is missing",
+                missing.display()
+            )),
+            "{error}"
+        );
+        let present = std::env::temp_dir();
+        assert_eq!(resolve_install_root(Some(&present)).unwrap(), present);
     }
 
     #[test]

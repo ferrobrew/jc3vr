@@ -1,4 +1,4 @@
-//! The two in-world diagnostic views' tuning, read from the shipped `tuning/views.toml`
+//! The two in-world diagnostic views' tuning, read from the shipped `data/physical/views.toml`
 //! ([`VIEWS`]): the collider view's reach, budgets, and geometry
 //! ([`crate::controllers::physical_hands::collider_view`]), and the grab view's
 //! ([`crate::controllers::physical_hands::grab_view`]). Their colours are their identity, not

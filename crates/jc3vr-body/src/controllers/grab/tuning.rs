@@ -1,4 +1,4 @@
-//! The grip model's tuning, read from the shipped `tuning/grab.toml` ([`GRAB`]): the fist's take
+//! The grip model's tuning, read from the shipped `data/body/grab.toml` ([`GRAB`]): the fist's take
 //! window and speed, the body slots' recall, the low reach, and the markers' sizes, opacities, and
 //! colours.
 

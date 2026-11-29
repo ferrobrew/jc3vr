@@ -1,6 +1,6 @@
 # Tuning
 
-The tuning is the numbers that decide how the mod feels and behaves: gains, thresholds, timings, distances, masses, and budgets. They live in TOML files beside the code that reads them and ship with the mod. The loader is `jc3vr_core::tuning`.
+The tuning is the numbers that decide how the mod feels and behaves: gains, thresholds, timings, distances, masses, and budgets. They live in TOML files in the top-level `data/` directory and ship with the mod. The loader is `jc3vr_core::tuning`.
 
 Unlike the player's settings ([settings.md](settings.md)), tuning is versioned with the code, loaded strictly, never written back, and changed only by editing the file.
 
@@ -10,7 +10,7 @@ A number is tuning when changing it changes how something feels or behaves and n
 
 ## Where the files live
 
-Each layer crate owns its files in a `tuning/` directory beside its `src/` (`crates/jc3vr-vehicles/tuning/vehicles.toml`), and reads only its own and those of crates below it. A file is declared once with `jc3vr_core::tuning_file!`, which makes a static `TuningFile<T>`:
+Each layer crate owns its files in a directory of `data/` named for the crate without its `jc3vr-` prefix (`data/vehicles/vehicles.toml` for `jc3vr-vehicles`), so the layout mirrors the crate hierarchy without living inside it, and the crate reads only its own files and those of crates below it. A file is declared once with `jc3vr_core::tuning_file!`, which makes a static `TuningFile<T>`:
 
 ```rust
 jc3vr_core::tuning_file! {
@@ -23,13 +23,9 @@ Every struct in the file derives `Deserialize` with `deny_unknown_fields` and no
 
 A pure crate shared with the offline tools (`body-rig`) takes its values as parameters, and the layer crate that runs it live owns the file; offline tools parse the repository's file at run time. Recordings do not carry tuning, so `tracking-synth` replays a recording against the tuning as the repository has it now ([body/rig.md](body/rig.md#offline-evaluation)).
 
-## Packaging
+## Packaging and startup
 
-The payload's build script copies every `crates/<crate>/tuning/*.toml` to `tuning/<crate>/` beside the built DLL. The payload lists every file in `payload/src/tuning.rs` and loads exactly that list; a test fails when a file on disk is unlisted.
-
-## Startup
-
-The injector's export picks the source (`jc3vr_core::tuning::Source`). `run` reads the packaged files beside the DLL, as a player's install does. `run_source_tuning`, which the injector calls under `--source-tuning` (the scripts in `scripts/` pass it), reads each crate's `tuning/` directory in the checkout the payload was built from, so edits apply live and a worktree build reads its own worktree.
+`data/` is the tuning's whole package: it sits in the install root beside the injector, and each file is `data/<crate>/<file>.toml`. The root, how the injector hands it to the payload, and the module that derives the paths from it are described once in [the architecture's install layout](../architecture.md#install-layout). The payload lists every file in `payload/src/tuning.rs` and loads exactly that list; a test fails when a file on disk is unlisted. The scripts in `scripts/` pass the checkout as the root, so the files are read in place, edits apply live, and a worktree reads its own worktree.
 
 The payload loads the tuning before the crash handler, the settings, and the hooks ([lifecycle.md](lifecycle.md#startup)). Each failure is logged as `tuning: <path>: <cause>`. Any failure stops startup and unloads the payload; there is no fallback to compiled-in values.
 
@@ -41,4 +37,4 @@ A watcher thread polls the files (`jc3vr_core::tuning::runtime`), parses and val
 
 ## Tests
 
-With `jc3vr-core`'s `test-support` feature, which every layer crate's tests enable, the first `get` loads the file from the source tree. A test that needs a variant overrides fields of the shipped root with struct update syntax.
+With `jc3vr-core`'s `test-support` feature, which every layer crate's tests enable, the first `get` loads the file from the repository's `data/`. A test that needs a variant overrides fields of the shipped root with struct update syntax.

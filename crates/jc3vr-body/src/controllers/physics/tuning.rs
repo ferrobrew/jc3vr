@@ -1,4 +1,4 @@
-//! The physics substrate's tuning, read from the shipped `tuning/physics.toml` ([`PHYSICS`]).
+//! The physics substrate's tuning, read from the shipped `data/body/physics.toml` ([`PHYSICS`]).
 
 use std::f32::consts::PI;
 

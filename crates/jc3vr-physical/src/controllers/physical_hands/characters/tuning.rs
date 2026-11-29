@@ -1,5 +1,5 @@
 //! The tuning of what the hands do to characters and with the vehicles they ride, read from the
-//! shipped `tuning/characters.toml` ([`CHARACTERS`]): the grips on characters
+//! shipped `data/physical/characters.toml` ([`CHARACTERS`]): the grips on characters
 //! ([`crate::controllers::physical_hands::characters`]), the stunt positions
 //! ([`crate::controllers::physical_hands::stunt`]), and the held objects' impacts
 //! ([`crate::controllers::physical_hands::impacts`]).

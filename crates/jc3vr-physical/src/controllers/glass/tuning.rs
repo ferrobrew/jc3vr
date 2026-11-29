@@ -1,4 +1,4 @@
-//! Breaking glass's tuning, read from the shipped `tuning/glass.toml` ([`GLASS`]): how strikes on
+//! Breaking glass's tuning, read from the shipped `data/physical/glass.toml` ([`GLASS`]): how strikes on
 //! glass are measured and what they do, and how long a pane's strikes are remembered.
 
 use jc3vr_core::{

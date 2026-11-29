@@ -1,4 +1,4 @@
-//! The hand bodies' tuning, read from the shipped `tuning/physics.toml` ([`PHYSICS`]): the bodies
+//! The hand bodies' tuning, read from the shipped `data/physical/physics.toml` ([`PHYSICS`]): the bodies
 //! and their drive, their hits, the held guns' bodies, the readers' staleness and the drawn
 //! offset, the rig's carry, the bodies' remaking, and the drawn torso's capsules.
 

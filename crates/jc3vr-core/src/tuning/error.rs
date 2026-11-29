@@ -2,18 +2,15 @@
 
 use std::{fmt, io, path::Path};
 
-use crate::{config::Invalid, session::wine::ConversionError};
+use crate::config::Invalid;
 
 /// Why one tuning file, or the directory the files are read from, could not be used.
 #[derive(Debug)]
 pub enum TuningError {
-    /// The payload could not name its own DLL, beside which the packaged files sit.
-    NoPayloadPath,
-    /// A source-tree path could not be converted to the Windows path the payload opens.
-    Conversion {
-        path: String,
-        source: ConversionError,
-    },
+    /// The injector did not hand the payload an install root.
+    NoRoot,
+    /// The data directory under the install root is not a directory.
+    MissingRoot { path: String },
     /// A file could not be read or did not hold valid tuning.
     File { path: String, cause: FileCause },
     /// The watcher thread could not be started.
@@ -24,11 +21,8 @@ impl fmt::Display for TuningError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "tuning: ")?;
         match self {
-            Self::NoPayloadPath => write!(
-                f,
-                "could not name the payload's DLL, beside which the tuning files sit"
-            ),
-            Self::Conversion { path, source } => write!(f, "{path}: {source}"),
+            Self::NoRoot => write!(f, "the injector did not pass an install root"),
+            Self::MissingRoot { path } => write!(f, "{path}: the data directory is missing"),
             Self::File { path, cause } => write!(f, "{path}: {cause}"),
             Self::Watcher(error) => write!(f, "could not start the file watcher: {error}"),
         }
@@ -38,8 +32,7 @@ impl fmt::Display for TuningError {
 impl std::error::Error for TuningError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::NoPayloadPath => None,
-            Self::Conversion { source, .. } => Some(source),
+            Self::NoRoot | Self::MissingRoot { .. } => None,
             Self::File { cause, .. } => Some(cause),
             Self::Watcher(error) => Some(error),
         }

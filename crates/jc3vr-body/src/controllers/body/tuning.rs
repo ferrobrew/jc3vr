@@ -1,4 +1,4 @@
-//! The body's tuning, read from the shipped `tuning/body.toml` ([`BODY`]): the calibration flow's
+//! The body's tuning, read from the shipped `data/body/body.toml` ([`BODY`]): the calibration flow's
 //! capture, the firm ragdoll's blends, and the learned estimator's submission rate. The procedural
 //! body and the IK body keep their own files, beside their code.
 

@@ -1,6 +1,6 @@
 # Grab and collider views
 
-Two overlay diagnostics show, in the headset, what the hands reach and what the physics world holds near the player. Both draw through the world-space overlay, so they need `controllers.overlay.enabled`, are switched in the debug UI's visualization drawer and at the top of their readouts under the Physical hands page's Diagnostics, have no pause menu entry ([settings.md](../settings.md)), and take their reach and budgets from `crates/jc3vr-physical/tuning/views.toml`. The overlay has no text, so every state is a colour or a shape, and the readouts name what the overlay cannot.
+Two overlay diagnostics show, in the headset, what the hands reach and what the physics world holds near the player. Both draw through the world-space overlay, so they need `controllers.overlay.enabled`, are switched in the debug UI's visualization drawer and at the top of their readouts under the Physical hands page's Diagnostics, have no pause menu entry ([settings.md](../settings.md)), and take their reach and budgets from `data/physical/views.toml`. The overlay has no text, so every state is a colour or a shape, and the readouts name what the overlay cannot.
 
 ## The grab view
 

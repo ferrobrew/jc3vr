@@ -1,4 +1,4 @@
-//! The aim's tuning, read from the shipped `tuning/aim.toml` ([`AIM`]): how far the hand rays reach
+//! The aim's tuning, read from the shipped `data/body/aim.toml` ([`AIM`]): how far the hand rays reach
 //! and where the grapple's starts, the aim assist's reach and cone, the grapple's weapon cast, the
 //! world markers' raycast budget, the neutral aim point, and the sight tuning tool's marker. The
 //! player's aim settings stay in [`AimConfig`](crate::controllers::aim::config::AimConfig).

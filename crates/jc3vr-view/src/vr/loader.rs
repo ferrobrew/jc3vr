@@ -8,8 +8,8 @@ use openxr as xr;
 use crate::vr::VrConfig;
 
 /// Load the OpenXR loader (dynamic route). Uses [`VrConfig::loader_path`] if set, else
-/// `openxr_loader.dll` next to the payload DLL, falling back to the platform default search
-/// (`xr::Entry::load`) when no explicit path is configured and the payload-adjacent DLL is
+/// the install root's `openxr_loader.dll` ([`jc3vr_core::paths::openxr_loader`]), falling back to the platform default search
+/// (`xr::Entry::load`) when no explicit path is configured and the shipped DLL is
 /// missing or fails to load — a system-wide loader then still works. An explicit
 /// `loader_path` does not fall back: the user asked for that loader specifically.
 ///
@@ -22,16 +22,14 @@ pub(super) fn load_entry(cfg: &VrConfig) -> anyhow::Result<xr::Entry> {
             .context(LoaderUnavailable);
     }
 
-    if let Some(path) =
-        jc3vr_core::module::get_path().and_then(|p| p.parent().map(|d| d.join("openxr_loader.dll")))
-    {
-        tracing::info!(target: "vr", loader = %path.display(), "loading the payload-adjacent OpenXR loader");
+    if let Some(path) = jc3vr_core::paths::openxr_loader() {
+        tracing::info!(target: "vr", loader = %path.display(), "loading the shipped OpenXR loader");
         match unsafe { xr::Entry::load_from(&path) } {
             Ok(entry) => return Ok(entry),
             Err(e) => {
                 tracing::info!(
                     target: "vr",
-                    "payload-adjacent loader unavailable ({e}); trying the default search path",
+                    "shipped loader unavailable ({e}); trying the default search path",
                 );
             }
         }
@@ -49,8 +47,8 @@ pub(super) fn load_entry(cfg: &VrConfig) -> anyhow::Result<xr::Entry> {
 /// The distinction matters because the two want opposite responses. A runtime that is not running,
 /// a headset that is unplugged, a system that is not yet ready — those are transient, and retrying
 /// on a cadence is right. A loader that will not load is a build or deployment fault: the DLL is
-/// staged beside the payload by `scripts/fetch_openxr_loader.sh`, and a fresh `target/` directory
-/// does not have it. No retry can fix that, so `VrState::try_bring_up` makes it fatal.
+/// staged in the install root by `scripts/fetch_openxr_loader.sh`, and a fresh checkout does not
+/// have it. No retry can fix that, so `VrState::try_bring_up` makes it fatal.
 #[derive(Debug)]
 pub(super) struct LoaderUnavailable;
 

@@ -1,14 +1,14 @@
-//! The payload's own module handle, recorded at `DllMain`: the DLL's path ([`get_path`]), the
+//! The payload's own module handle, recorded at `DllMain`: the
 //! unload at the end of the eject ([`exit`]), and the pin that keeps the image mapped when the
 //! teardown cannot prove it clear ([`pin`]).
 
-use std::{ffi::OsString, os::windows::ffi::OsStringExt as _, path::PathBuf, sync::OnceLock};
+use std::sync::OnceLock;
 
 use windows::Win32::{
-    Foundation::{HMODULE, MAX_PATH},
+    Foundation::HMODULE,
     System::LibraryLoader::{
         FreeLibraryAndExitThread, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-        GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleFileNameW, GetModuleHandleExW,
+        GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW,
     },
 };
 
@@ -65,17 +65,3 @@ pub fn pin() {
 
 /// Whether [`pin`] was called; [`exit`] becomes a no-op so nothing frees a pinned image.
 static PINNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn get_path() -> Option<PathBuf> {
-    unsafe {
-        if let Some(module) = MODULE.get() {
-            let mut buffer = [0u16; MAX_PATH as usize];
-            let result = GetModuleFileNameW(Some(module.0), &mut buffer);
-            if result > 0 {
-                let path_os_string = OsString::from_wide(&buffer[..result as usize]);
-                return Some(PathBuf::from(path_os_string));
-            }
-        }
-    }
-    None
-}

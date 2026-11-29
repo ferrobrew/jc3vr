@@ -3,7 +3,7 @@
 
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         OnceLock,
         mpsc::{self, RecvTimeoutError, Sender},
@@ -17,34 +17,30 @@ use parking_lot::Mutex;
 use crate::tuning::{
     error::{FileCause, StartupError, TuningError},
     file::AnyTuningFile,
-    source::{Source, packaged_root},
 };
 
-/// Loads every file in `files` from `source`, publishes them, and starts the watcher.
+/// Loads every file in `files` from the data directory `root`, publishes them, and starts the
+/// watcher.
 ///
 /// Every file is read before any is published, and the error lists every file that failed, so a
 /// startup that stops says everything that stopped it. Called once, before anything reads the
 /// tuning.
-pub fn init(
-    files: &'static [&'static dyn AnyTuningFile],
-    source: Source,
-) -> Result<(), StartupError> {
+pub fn init(files: &'static [&'static dyn AnyTuningFile], root: &Path) -> Result<(), StartupError> {
     let fail = |error| StartupError {
         errors: vec![error],
     };
-    let root = match source {
-        Source::Packaged => packaged_root().map_err(fail)?,
-        Source::SourceTree => PathBuf::new(),
-    };
+    if !root.is_dir() {
+        return Err(fail(TuningError::MissingRoot {
+            path: root.display().to_string(),
+        }));
+    }
 
     let mut watched = Vec::with_capacity(files.len());
     let mut errors = Vec::new();
     for &file in files {
-        match source.path(file.location(), &root) {
-            Ok(path) => match load(file, &path) {
-                Ok(seen) => watched.push(Watched { file, path, seen }),
-                Err(error) => errors.push(error),
-            },
+        let path = file.location().path(root);
+        match load(file, &path) {
+            Ok(seen) => watched.push(Watched { file, path, seen }),
             Err(error) => errors.push(error),
         }
     }

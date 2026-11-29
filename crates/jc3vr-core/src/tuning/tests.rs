@@ -26,9 +26,8 @@ impl Tuning for Sample {
 }
 
 const LOCATION: Location = Location {
-    crate_name: "sample-crate",
+    crate_name: "jc3vr-sample",
     file_name: "sample.toml",
-    manifest_dir: "/repo/crates/sample-crate",
 };
 
 const VALID: &str = "radius_m = 0.5\n[inner]\ngain = 2.0\n";
@@ -93,12 +92,10 @@ fn a_file_must_name_every_key_and_nothing_else() {
 fn a_value_out_of_range_fails_validation_and_names_the_value() {
     let cause = stage_error("radius_m = -1.0\n[inner]\ngain = 2.0\n");
     let message = cause
-        .at(Path::new("C:\\mod\\tuning\\sample-crate\\sample.toml"))
+        .at(Path::new("C:\\mod\\data\\sample\\sample.toml"))
         .to_string();
     assert!(
-        message.starts_with(
-            "tuning: C:\\mod\\tuning\\sample-crate\\sample.toml: invalid value: radius_m"
-        ),
+        message.starts_with("tuning: C:\\mod\\data\\sample\\sample.toml: invalid value: radius_m"),
         "{message}"
     );
 }
@@ -114,24 +111,27 @@ fn a_rejected_edit_leaves_the_published_values() {
 }
 
 #[test]
-fn the_packaged_and_source_tree_paths_follow_the_owning_crate() {
+fn a_file_sits_in_its_crates_directory_under_the_root() {
     assert_eq!(
-        LOCATION.packaged(Path::new("C:\\mod\\tuning")),
-        Path::new("C:\\mod\\tuning\\sample-crate\\sample.toml")
+        LOCATION.path(Path::new("C:\\mod\\data")),
+        Path::new("C:\\mod\\data\\sample\\sample.toml")
     );
-    assert_eq!(
-        LOCATION.source_tree(),
-        "/repo/crates/sample-crate/tuning/sample.toml"
-    );
-    let windows = Location {
-        manifest_dir: "D:\\src\\jc3vr\\crates\\sample-crate",
+    assert_eq!(LOCATION.to_string(), "sample/sample.toml");
+    let unprefixed = Location {
+        crate_name: "body-rig",
         ..LOCATION
     };
+    assert_eq!(unprefixed.directory(), "body-rig");
+}
+
+#[test]
+fn a_missing_data_root_stops_the_startup_and_names_the_path() {
+    let root = std::env::temp_dir().join(format!("jc3vr-tuning-no-root-{}", std::process::id()));
+    let error = init(&[], &root).unwrap_err();
     assert_eq!(
-        windows.source_tree(),
-        "D:\\src\\jc3vr\\crates\\sample-crate\\tuning\\sample.toml"
+        error.to_string(),
+        format!("tuning: {}: the data directory is missing", root.display())
     );
-    assert_eq!(LOCATION.to_string(), "sample-crate/sample.toml");
 }
 
 #[test]

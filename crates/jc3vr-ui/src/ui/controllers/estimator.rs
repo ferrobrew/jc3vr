@@ -4,9 +4,8 @@
 
 use body_rig::math::angle::{heading, wrap};
 use egui::Ui;
-use jc3vr_body::controllers::body::{
-    estimator, estimator::config::DEFAULT_WEIGHTS_FILE, rig::root::RootStatus,
-};
+use jc3vr_body::controllers::body::{estimator, rig::root::RootStatus};
+use jc3vr_core::paths::ESTIMATOR_WEIGHTS_FILE;
 use jc3vr_gameplay::controllers::config::ControllersConfig;
 use jc3vr_view::headpose;
 
@@ -84,7 +83,7 @@ pub(super) fn estimator_settings(ui: &mut Ui, controllers: &mut ControllersConfi
             if ui
                 .text_edit_singleline(&mut path)
                 .on_hover_text(format!(
-                    "The safetensors file. Empty: {DEFAULT_WEIGHTS_FILE} next to the payload DLL."
+                    "The safetensors file. Empty: {ESTIMATOR_WEIGHTS_FILE} in the install root."
                 ))
                 .changed()
             {

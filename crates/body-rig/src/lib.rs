@@ -18,7 +18,7 @@
 //! - [`ik_weight`]: the IK body's weight per state and channel, and its blend.
 //! - [`rig`]: all of them advanced together.
 //! - [`tuning`]: the tuning of all of them that the player's settings do not hold, which the body
-//!   crate's `tuning/rig.toml` gives.
+//!   crate's `data/body/rig.toml` gives.
 //!
 //! [`math`] holds the primitives the layer crates share: headings, rotations, geometry, smoothing, axis
 //! shaping, the two-bone solve, the shoulder model, the body's sides, and the rigid [`Pose`].

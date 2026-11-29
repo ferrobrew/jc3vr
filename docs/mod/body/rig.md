@@ -2,7 +2,7 @@
 
 The rig keeps Rico's body plausibly under the player's head. The real head is ground truth and the camera stays on it: the body follows the head, never the other way round. The rig moves Rico only by driving the game's own character movement, so collision, slopes, and support stay the game's. On the walk and wherever the learned estimate is missing, the legs and pelvis are the game's animation; standing on foot with a fresh estimate, the IK body poses them with HumanIK ([ik-body.md](ik-body.md)). The upper body follows the player's posture ([procedural-body.md](procedural-body.md)). When the rig and the player disagree, the result is an extra step, never a broken skeleton.
 
-The pure core (the pelvis solver, the step commit, the yaw follow, and the standing height) is the `body-rig` crate, run once per rendered frame by the payload and over recordings by the offline evaluator. The game-facing parts are in `crates/jc3vr-body/src/controllers/body/rig/`. The settings are `controllers.body.rig`, and the tuning is `crates/jc3vr-body/tuning/rig.toml`, whose `core` table is the pure core's.
+The pure core (the pelvis solver, the step commit, the yaw follow, and the standing height) is the `body-rig` crate, run once per rendered frame by the payload and over recordings by the offline evaluator. The game-facing parts are in `crates/jc3vr-body/src/controllers/body/rig/`. The settings are `controllers.body.rig`, and the tuning is `data/body/rig.toml`, whose `core` table is the pure core's.
 
 ## States
 

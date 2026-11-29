@@ -1,4 +1,4 @@
-//! The render layer's tuning, read from the shipped `tuning/render.toml` ([`RENDER`]): the scope
+//! The render layer's tuning, read from the shipped `data/render/render.toml` ([`RENDER`]): the scope
 //! lens's source staleness, the temporal resolve's clipping and rejection, the camera-cut test FSR
 //! and the temporal resolve reset on, the cull camera's size-cull field of view, the spawn and
 //! terrain detail budgets' scales, and the ambient occlusion's working scale.

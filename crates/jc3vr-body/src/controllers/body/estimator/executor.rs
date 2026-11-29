@@ -21,18 +21,17 @@ use body_estimator::{
     EgoPoser, WeightsError,
     egoposer::gpu::{GpuEgoPoser, GpuError, Readback, WeightPrecision},
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{
+    paths::{self, ESTIMATOR_WEIGHTS_FILE},
+    published::Stamp,
+};
 use parking_lot::Mutex;
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext};
 
 use crate::controllers::{
     body::{
         config::BODY_REMAP_CONFIG,
-        estimator::{
-            Reading,
-            config::{DEFAULT_WEIGHTS_FILE, WEIGHTS_SCRIPT},
-            producer, publish, withdraw,
-        },
+        estimator::{Reading, config::WEIGHTS_SCRIPT, producer, publish, withdraw},
     },
     roomscale::posture::EffectivePosture,
 };
@@ -61,7 +60,7 @@ impl fmt::Display for EstimatorError {
             EstimatorError::NoWeightsPath => write!(
                 f,
                 "no weights path: set `controllers.body.estimator.weights_path`, or put \
-                 {DEFAULT_WEIGHTS_FILE} next to the payload DLL ({WEIGHTS_SCRIPT} produces it)"
+                 {ESTIMATOR_WEIGHTS_FILE} in the install root ({WEIGHTS_SCRIPT} produces it)"
             ),
             EstimatorError::MissingWeights { path } => write!(
                 f,
@@ -128,7 +127,7 @@ pub fn render_tick(context: &ID3D11DeviceContext, device: &ID3D11Device) {
         }
         return;
     }
-    let path = config.weights(jc3vr_core::module::get_path());
+    let path = config.weights(paths::estimator_weights());
     let now = Stamp::now();
     if executor.path != path {
         executor.path = path.clone();
