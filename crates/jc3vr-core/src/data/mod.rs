@@ -8,7 +8,7 @@
 //! hands the list to [`init`] at startup, which reads them all and refuses to start when any is
 //! missing, does not parse, or is invalid, naming each one. A file is strict: it must name every
 //! key of its root and nothing else, since the files are versioned with the code that reads them.
-//! None of it is the player's settings: nothing here writes a file back.
+//! None of it is the player's settings. The one write path is [`save`], which edits a file's text in place and writes it back for the watcher to reload.
 //!
 //! The files are read from the data directory under the install root the injector hands the payload
 //! at startup ([`crate::paths`]), so a checkout and a shipped package read the same layout and an
@@ -25,11 +25,16 @@
 mod error;
 mod file;
 mod runtime;
+mod save;
+
+/// The document model the saved edits are made on, for an editor that shows a file's tree.
+pub use toml_edit;
 
 pub use crate::data::{
     error::{DataError, FileCause, StartupError},
     file::{AnyDataFile, Data, DataFile, Location},
-    runtime::{Loaded, init, loaded, shutdown, tick},
+    runtime::{Loaded, files, init, loaded, shutdown, tick},
+    save::{Edit, EditValue, SaveError, Step, preview, save},
 };
 
 /// Declares a static [`DataFile`] for a file under the data root, named by its

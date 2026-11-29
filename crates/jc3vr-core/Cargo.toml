@@ -25,6 +25,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1.1.6"
+# The data files' write path edits a file's text in place, keeping its comments and key order.
+toml_edit = "0.25"
 serde_path_to_error = "0.1.20"
 serde_ignored = "0.1.14"
 # The configuration engine serializes its type-erased root through whichever serializer a caller

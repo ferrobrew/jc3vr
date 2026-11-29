@@ -253,3 +253,136 @@ fn the_watcher_records_the_text_each_load_came_from() {
 
     fs::remove_dir_all(&dir).unwrap();
 }
+
+const COMMENTED: &str = "\
+# The sample's header.
+
+# How wide it is.
+radius_m = 0.5 # trailing note
+
+[inner]
+# How strongly it pulls.
+gain = 2.0
+";
+
+fn saved_in(dir_name: &str, edits: &[Edit]) -> (Result<String, SaveError>, String) {
+    let dir = std::env::temp_dir().join(format!("{dir_name}-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("sample.toml");
+    fs::write(&path, COMMENTED).unwrap();
+    let result = save::save_to(file(), &path, COMMENTED, edits);
+    let on_disk = fs::read_to_string(&path).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    (result, on_disk)
+}
+
+#[test]
+fn a_save_changes_only_the_edited_values() {
+    let edits = [
+        Edit::new([Step::from("radius_m")], EditValue::Float(1.25)),
+        Edit::new(
+            [Step::from("inner"), Step::from("gain")],
+            EditValue::Float(3.5),
+        ),
+    ];
+    let (result, on_disk) = saved_in("jc3vr-data-save", &edits);
+    let expected = COMMENTED.replace("0.5", "1.25").replace("2.0", "3.5");
+    assert_eq!(result.unwrap(), expected);
+    assert_eq!(on_disk, expected);
+}
+
+#[test]
+fn a_save_that_fails_validation_writes_nothing() {
+    let edits = [Edit::new([Step::from("radius_m")], EditValue::Float(-1.0))];
+    let (result, on_disk) = saved_in("jc3vr-data-save-invalid", &edits);
+    let error = result.unwrap_err();
+    assert!(
+        matches!(error, SaveError::Rejected { .. }) && error.to_string().contains("radius_m"),
+        "{error}"
+    );
+    assert_eq!(on_disk, COMMENTED);
+}
+
+#[test]
+fn a_value_of_the_wrong_type_is_refused() {
+    let edits = [Edit::new(
+        [Step::from("radius_m")],
+        EditValue::String("wide".into()),
+    )];
+    let (result, on_disk) = saved_in("jc3vr-data-save-type", &edits);
+    assert!(matches!(
+        result,
+        Err(SaveError::Rejected {
+            cause: FileCause::Syntax(_),
+            ..
+        })
+    ));
+    assert_eq!(on_disk, COMMENTED);
+}
+
+#[test]
+fn an_edit_of_a_place_with_no_value_is_refused() {
+    for path in [
+        vec![Step::from("missing")],
+        vec![Step::from("inner")],
+        vec![Step::from("radius_m"), Step::Index(0)],
+    ] {
+        let (result, _) = saved_in(
+            "jc3vr-data-save-place",
+            &[Edit::new(path, EditValue::Float(1.0))],
+        );
+        assert!(matches!(result, Err(SaveError::NoSuchValue { .. })));
+    }
+}
+
+#[test]
+fn a_file_that_changed_on_disk_is_not_overwritten() {
+    let dir = std::env::temp_dir().join(format!("jc3vr-data-save-stale-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("sample.toml");
+    let edited_by_hand = COMMENTED.replace("0.5", "0.75");
+    fs::write(&path, &edited_by_hand).unwrap();
+
+    let edits = [Edit::new([Step::from("radius_m")], EditValue::Float(1.0))];
+    let error = save::save_to(file(), &path, COMMENTED, &edits).unwrap_err();
+    assert!(matches!(error, SaveError::ChangedOnDisk { .. }));
+    assert!(error.to_string().contains("changed on disk"), "{error}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), edited_by_hand);
+
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_save_that_changes_nothing_leaves_the_file_alone() {
+    let edits = [Edit::new([Step::from("radius_m")], EditValue::Float(0.5))];
+    let (result, on_disk) = saved_in("jc3vr-data-save-same", &edits);
+    assert_eq!(result.unwrap(), COMMENTED);
+    assert_eq!(on_disk, COMMENTED);
+}
+
+#[test]
+fn records_and_array_elements_are_edited_by_index() {
+    let file: &'static DataFile<Rows> = Box::leak(Box::new(DataFile::new(LOCATION)));
+    let text = "[[row]]\nname = \"a\"\n\n[[row]]\nname = \"b\"\nnote = \"x\"\n";
+    let edited = preview(
+        file,
+        text,
+        &[Edit::new(
+            [Step::from("row"), Step::Index(1), Step::from("note")],
+            EditValue::String("y".into()),
+        )],
+    )
+    .unwrap();
+    assert_eq!(edited, text.replace("\"x\"", "\"y\""));
+
+    let error = preview(
+        file,
+        text,
+        &[Edit::new(
+            [Step::from("row"), Step::Index(0), Step::from("name")],
+            EditValue::String("b".into()),
+        )],
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("repeats"), "{error}");
+}

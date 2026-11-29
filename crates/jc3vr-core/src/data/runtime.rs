@@ -132,6 +132,23 @@ pub fn loaded(location: &Location) -> Option<Loaded> {
     LOADED.lock().as_ref()?.get(location.relative_path).cloned()
 }
 
+/// Records `text` as what `location`'s file holds after a save wrote it, so a second save before
+/// the watcher reloads the first compares against it and is not refused as a change on disk.
+pub(crate) fn record_saved(location: &Location, text: &str) {
+    if let Some(loaded) = LOADED
+        .lock()
+        .as_mut()
+        .and_then(|loaded| loaded.get_mut(location.relative_path))
+    {
+        loaded.text = Arc::from(text);
+    }
+}
+
+/// Every file the startup loaded, in the order it was given; none before the startup.
+pub fn files() -> &'static [&'static dyn AnyDataFile] {
+    FILES.get().copied().unwrap_or(&[])
+}
+
 /// A file the watcher looks at, and what it saw there last.
 pub(crate) struct Watched {
     file: &'static dyn AnyDataFile,

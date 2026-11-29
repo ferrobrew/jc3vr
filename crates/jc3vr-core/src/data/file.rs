@@ -146,6 +146,8 @@ pub trait AnyDataFile: Sync {
     /// Parses and validates `text` and holds the snapshot for the next [`AnyDataFile::commit`],
     /// replacing any snapshot still waiting.
     fn stage(&self, text: &str) -> Result<(), FileCause>;
+    /// Parses and validates `text` as a load would, and stages nothing.
+    fn check(&self, text: &str) -> Result<(), FileCause>;
     /// Publishes the staged snapshot, if any. Returns whether it published.
     fn commit(&self) -> bool;
 }
@@ -180,6 +182,10 @@ impl<T: Data> AnyDataFile for DataFile<T> {
     fn stage(&self, text: &str) -> Result<(), FileCause> {
         self.stage_value(parse::<T>(text)?);
         Ok(())
+    }
+
+    fn check(&self, text: &str) -> Result<(), FileCause> {
+        parse::<T>(text).map(drop)
     }
 
     fn commit(&self) -> bool {
