@@ -135,8 +135,8 @@ mod tests {
 
     use super::*;
 
-    /// Every `<directory>/<file>.toml` under the data root is listed once, which is how the payload
-    /// resolves each file.
+    /// Every `<directory>/<file>` under the data root is listed once, as a tuning file here or as a
+    /// data table in `crate::data`, which is how the payload resolves each file.
     #[test]
     fn every_shipped_file_is_listed() {
         let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
@@ -148,7 +148,7 @@ mod tests {
                 let file = file.unwrap().path();
                 if file
                     .extension()
-                    .is_some_and(|extension| extension == "toml")
+                    .is_some_and(|extension| extension == "toml" || extension == "json")
                 {
                     let file_name = file.file_name().unwrap().to_string_lossy().into_owned();
                     on_disk.insert(format!("{name}/{file_name}"));
@@ -156,11 +156,14 @@ mod tests {
             }
         }
 
-        let listed: BTreeSet<_> = FILES
+        let tables = crate::data::tables();
+        let listed: Vec<_> = FILES
             .iter()
             .map(|file| file.location().to_string())
+            .chain(tables.iter().map(|table| table.location().to_string()))
             .collect();
-        assert_eq!(listed.len(), FILES.len(), "a file is listed twice");
-        assert_eq!(listed, on_disk);
+        let unique: BTreeSet<_> = listed.iter().cloned().collect();
+        assert_eq!(unique.len(), listed.len(), "a file is listed twice");
+        assert_eq!(unique, on_disk);
     }
 }

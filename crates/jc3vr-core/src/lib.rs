@@ -11,6 +11,9 @@
 //! - [`tuning`]: the tuning loader, which reads each crate's shipped TOML files at startup,
 //!   publishes them for lock-free reads, and reloads an edited file live; [`core_tuning`] is this
 //!   crate's own file.
+//! - [`data`]: the data tables, the shipped files that are data rather than tuning (the tables
+//!   extracted from the game and the lists the directing tools offer), which are read once at
+//!   startup and refuse to start the payload when one is missing or does not parse.
 //! - [`hooks`]: the hook plumbing, which installs a composed hook library under thread suspension
 //!   and removes it, the shared `Patcher`, the installation and removal steps other layers
 //!   register, and the gameplay predicate.
@@ -35,6 +38,7 @@ pub mod clean_view;
 pub mod config;
 pub mod core_tuning;
 pub mod cpu_placement;
+pub mod data;
 pub mod frame_timing;
 pub mod game_tick;
 pub mod hash;

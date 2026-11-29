@@ -19,6 +19,7 @@ mod allocator;
 mod composition;
 mod config;
 mod crash;
+mod data;
 mod eject_gpu;
 mod hooks;
 mod native_callbacks;
@@ -123,6 +124,13 @@ fn initialize_startup() -> bool {
     if let Err(error) = tuning::init() {
         tracing::error!("{error}");
         tracing::error!("startup: stopped; the payload unloads itself");
+        return false;
+    }
+    // The data tables are read the same way: a payload without one stops here and unloads.
+    if let Err(error) = data::init() {
+        tracing::error!("{error}");
+        tracing::error!("startup: stopped; the payload unloads itself");
+        undo_startup_before_hooks();
         return false;
     }
     crash::install();

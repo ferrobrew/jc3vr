@@ -38,3 +38,9 @@ A watcher thread polls the files (`jc3vr_core::tuning::runtime`), parses and val
 ## Tests
 
 With `jc3vr-core`'s `test-support` feature, which every layer crate's tests enable, the first `get` loads the file from the repository's `data/`. A test that needs a variant overrides fields of the shipped root with struct update syntax.
+
+## Data tables
+
+Some shipped files are data rather than tuning: the tables extracted from the game's own files (the sight lines, the reload wells, the door handles, the spawn definitions) and the lists the directing tools offer (the spawn presets, the rule state names). They live in the same `data/<subject>/` directories, are declared with `jc3vr_core::data_table!`, which takes the path and the function that parses the file's text, and are listed per crate in its `data` module and gathered in `payload/src/data.rs`. The payload reads them right after the tuning, strictly: a missing or unparsable file stops the startup and unloads the payload, with `data: <path>: <cause>` in the log, and there is no compiled-in copy. Unlike the tuning they are read once and not watched, so an edit applies at the next start. The test that checks the tuning list also fails when a file under `data/` is in neither list.
+
+The extractors in `tools/` write their tables straight into `data/` (their READMEs say which). The player's own data is not under `data/`: the director's teleport bookmarks are the player's, saved by the director as `teleports.toml` in the per-user configuration directory, so a bookmark never writes into the install.
