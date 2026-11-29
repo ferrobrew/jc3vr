@@ -19,6 +19,7 @@ pub mod camera;
 pub(crate) mod catalog;
 mod checklist;
 pub mod controllers;
+mod data_files;
 pub(crate) mod diagnostics;
 pub mod director;
 mod dispatch;

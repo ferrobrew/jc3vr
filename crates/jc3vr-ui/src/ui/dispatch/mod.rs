@@ -7,9 +7,9 @@ mod tests;
 use egui::Ui;
 
 use crate::ui::{
-    camera, catalog::FeatureId, checklist, controllers, diagnostics, director, environment, game,
-    hud, navigation::NavigationState, overview, performance, previews, render, render_capture,
-    testing, vr,
+    camera, catalog::FeatureId, checklist, controllers, data_files, diagnostics, director,
+    environment, game, hud, navigation::NavigationState, overview, performance, previews, render,
+    render_capture, testing, vr,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +27,7 @@ pub(crate) enum FeatureRoute {
     Director,
     Environment,
     Checklist,
+    DataFiles,
 }
 
 /// A feature body that needs neither the renderer nor the navigation state. Controller, game,
@@ -50,6 +51,7 @@ pub(crate) fn route(id: FeatureId) -> FeatureRoute {
         FeatureId::Director | FeatureId::Video => FeatureRoute::Director,
         FeatureId::Environment => FeatureRoute::Environment,
         FeatureId::Checklist => FeatureRoute::Checklist,
+        FeatureId::DataFiles => FeatureRoute::DataFiles,
         FeatureId::Posture
         | FeatureId::BodyFit
         | FeatureId::AnimationIk
@@ -121,6 +123,7 @@ fn controls(
         FeatureRoute::Director => director::feature(ui, id),
         FeatureRoute::Environment => environment::render(ui),
         FeatureRoute::Checklist => checklist::feature(ui),
+        FeatureRoute::DataFiles => data_files::feature(ui),
     }
 }
 
@@ -129,6 +132,7 @@ fn readouts(id: FeatureId) -> impl Iterator<Item = FeatureBody> {
         FeatureRoute::Status
         | FeatureRoute::RenderRe
         | FeatureRoute::Checklist
+        | FeatureRoute::DataFiles
         | FeatureRoute::Render => None,
         FeatureRoute::HeadView => Some(|ui, _| camera::head_view_status(ui)),
         FeatureRoute::Controller => controllers::status(id),

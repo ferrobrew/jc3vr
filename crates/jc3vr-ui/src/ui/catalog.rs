@@ -110,6 +110,7 @@ features! {
         RenderCapture => ("tools.render", "Render capture"),
         Director => ("tools.director", "Director"),
         Environment => ("tools.environment", "Environment"),
+        DataFiles => ("tools.data-files", "Data files"),
         Video => ("tools.video", "Video"),
         Presets => ("tools.presets", "Presets"),
     },
