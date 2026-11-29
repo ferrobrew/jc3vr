@@ -60,7 +60,7 @@ use crate::controllers::{
             registered_hud,
         },
     },
-    tuning::GAMEPLAY,
+    tuning::POINTER,
 };
 
 /// One input tick of the controller pointer, as the egui pump consumes it.
@@ -123,7 +123,7 @@ pub fn update_egui_controller(
         return;
     };
     let slop = ClickSlop {
-        radius: GAMEPLAY.get().pointer.click_slop,
+        radius: POINTER.get().pointer.click_slop,
         aspect,
     };
     let dt = state.last_tick.map_or(0.0, |last| {
@@ -168,7 +168,7 @@ pub(crate) fn scroll_delta(stick: Vec2, dt: f32) -> Vec2 {
     if !dt.is_finite() || dt <= 0.0 {
         return Vec2::ZERO;
     }
-    let tuning = &GAMEPLAY.get().pointer.scroll;
+    let tuning = &POINTER.get().pointer.scroll;
     let dt = dt.min(tuning.max_dt_s);
     Vec2::new(-axis_rate(stick.x), axis_rate(stick.y)) * tuning.speed * dt
 }
@@ -310,7 +310,7 @@ fn axis_rate(value: f32) -> f32 {
     if !value.is_finite() {
         return 0.0;
     }
-    let deadzone = GAMEPLAY.get().pointer.scroll.deadzone;
+    let deadzone = POINTER.get().pointer.scroll.deadzone;
     let magnitude = value.abs().min(1.0);
     if magnitude <= deadzone {
         0.0
@@ -327,7 +327,7 @@ fn draw_laser(hand: Hand, distance: Option<f32>) {
         store::clear(Source::PanelPointer);
         return;
     };
-    let laser = &GAMEPLAY.get().pointer.laser;
+    let laser = &POINTER.get().pointer.laser;
     let mut prims = vec![Primitive::Line {
         from: Anchor::hand(hand, HandPose::Aim),
         to: Anchor::Hand {
@@ -776,7 +776,7 @@ mod tests {
         let half = scroll_delta(Vec2::new(0.0, 0.6), 0.1);
         let full = scroll_delta(Vec2::new(0.0, 1.0), 0.1);
         assert!(half.y > 0.0 && full.y > half.y);
-        assert!((full.y - GAMEPLAY.get().pointer.scroll.speed * 0.1).abs() < 1e-3);
+        assert!((full.y - POINTER.get().pointer.scroll.speed * 0.1).abs() < 1e-3);
         assert!((half.y - full.y * 0.5).abs() < 1e-3);
         assert!(scroll_delta(Vec2::new(1.0, 0.0), 0.1).x < 0.0);
     }
@@ -788,7 +788,7 @@ mod tests {
         assert_eq!(scroll_delta(Vec2::new(f32::NAN, 0.0), 0.1), Vec2::ZERO);
         assert_eq!(
             scroll_delta(Vec2::new(0.0, 1.0), 5.0),
-            scroll_delta(Vec2::new(0.0, 1.0), GAMEPLAY.get().pointer.scroll.max_dt_s)
+            scroll_delta(Vec2::new(0.0, 1.0), POINTER.get().pointer.scroll.max_dt_s)
         );
     }
 

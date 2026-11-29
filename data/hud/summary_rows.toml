@@ -1,0 +1,8 @@
+[summary]
+min_row_px = 20.0
+max_row_px = 64.0
+margin_rows = 0.4
+heading_rows = 1.5
+group_rows = 0.75
+glyph_rows = 0.85
+font_rows = 0.5

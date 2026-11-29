@@ -1,6 +1,8 @@
-//! The gameplay layer's tuning, read from the shipped `data/gameplay/bindings.toml` ([`GAMEPLAY`]): the
-//! bindings' press thresholds, hysteresis, and holds, the controller pointer's aim hold, scroll,
-//! click slop, and laser, the controls summary's layout, and the online hooks' stall threshold.
+//! The gameplay layer's tuning, read from the shipped `data/gameplay/bindings.toml` ([`GAMEPLAY`]):
+//! the bindings' press thresholds, hysteresis, and holds, and the online hooks' stall threshold;
+//! from `data/hud/pointer.toml` ([`POINTER`]), the controller pointer's aim hold, scroll, click
+//! slop, and laser; and from `data/hud/summary_rows.toml` ([`SUMMARY_ROWS`]), the controls
+//! summary's layout.
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
@@ -14,21 +16,53 @@ jc3vr_core::tuning_file! {
     pub static GAMEPLAY: GameplayTuning = "gameplay/bindings.toml";
 }
 
+jc3vr_core::tuning_file! {
+    /// The controller pointer's tuning file.
+    pub static POINTER: PointerFile = "hud/pointer.toml";
+}
+
+jc3vr_core::tuning_file! {
+    /// The controls summary's layout tuning file.
+    pub static SUMMARY_ROWS: SummaryFile = "hud/summary_rows.toml";
+}
+
+/// The pointer tuning file's root.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PointerFile {
+    pub pointer: PointerTuning,
+}
+
+impl Tuning for PointerFile {
+    fn validate(&self) -> Result<(), Invalid> {
+        self.pointer.validate()
+    }
+}
+
+/// The controls summary's layout tuning file's root.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SummaryFile {
+    pub summary: SummaryTuning,
+}
+
+impl Tuning for SummaryFile {
+    fn validate(&self) -> Result<(), Invalid> {
+        self.summary.validate()
+    }
+}
+
 /// The gameplay layer's tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GameplayTuning {
     pub bindings: BindingsTuning,
-    pub pointer: PointerTuning,
-    pub summary: SummaryTuning,
     pub online: OnlineTuning,
 }
 
 impl Tuning for GameplayTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.bindings.validate()?;
-        self.pointer.validate()?;
-        self.summary.validate()?;
         self.online.validate()
     }
 }
@@ -333,5 +367,7 @@ mod tests {
     #[test]
     fn the_shipped_file_loads_and_validates() {
         assert_eq!(GAMEPLAY.get().validate(), Ok(()));
+        assert_eq!(POINTER.get().validate(), Ok(()));
+        assert_eq!(SUMMARY_ROWS.get().validate(), Ok(()));
     }
 }

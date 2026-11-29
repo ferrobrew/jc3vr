@@ -32,7 +32,7 @@ use jc3vr_core::{
     paths,
     tuning::{AnyTuningFile, StartupError, TuningError},
 };
-use jc3vr_gameplay::controllers::tuning::GAMEPLAY;
+use jc3vr_gameplay::controllers::tuning::{GAMEPLAY, POINTER, SUMMARY_ROWS};
 use jc3vr_grapple::{controllers::snatch::config::SNATCH, grapple::tuning::GRAPPLE};
 use jc3vr_hud::hud::tuning::HUD;
 use jc3vr_physical::controllers::{
@@ -73,6 +73,8 @@ static FILES: &[&dyn AnyTuningFile] = &[
     &PARACHUTE,
     &MOUNTED,
     &GAMEPLAY,
+    &POINTER,
+    &SUMMARY_ROWS,
     &UI,
     &TOOLING,
     &FRESHNESS,

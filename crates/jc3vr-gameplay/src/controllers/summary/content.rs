@@ -12,7 +12,7 @@ use crate::controllers::{
     summary::labels::{
         ActionLabel, HOLD_KEY, ModText, Text, action_label, gesture_prefix, heading, mod_action,
     },
-    tuning::GAMEPLAY,
+    tuning::SUMMARY_ROWS,
 };
 
 /// The labelled summary of one mode.
@@ -173,7 +173,7 @@ pub struct Metrics {
 
 /// The sizes for rows `row_px` tall, within readable bounds.
 pub fn metrics(row_px: f32) -> Metrics {
-    let tuning = &GAMEPLAY.get().summary;
+    let tuning = &SUMMARY_ROWS.get().summary;
     let row_px = if row_px.is_finite() {
         row_px.clamp(tuning.min_row_px, tuning.max_row_px)
     } else {
@@ -375,7 +375,7 @@ mod tests {
 
     #[test]
     fn metrics_scale_with_the_row_within_readable_bounds() {
-        let tuning = &GAMEPLAY.get().summary;
+        let tuning = &SUMMARY_ROWS.get().summary;
         let row = (tuning.min_row_px + tuning.max_row_px) * 0.5;
         let m = metrics(row);
         assert_eq!(

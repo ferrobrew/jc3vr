@@ -1,0 +1,19 @@
+[pointer]
+click_slop = 0.03
+
+[pointer.aim_hold]
+pin_press = 0.1
+pin_release = 0.05
+click_press = 0.95
+click_release = 0.8
+
+[pointer.scroll]
+deadzone = 0.2
+speed = 1200.0
+max_dt_s = 0.1
+
+[pointer.laser]
+width_m = 0.004
+color = [1.0, 1.0, 1.0, 0.6]
+occluded_alpha = 0.25
+ttl_ms = 150

@@ -10,7 +10,7 @@
 
 use jc3vr_view::hud::panel::PanelHit;
 
-use crate::controllers::tuning::GAMEPLAY;
+use crate::controllers::tuning::POINTER;
 
 /// One pointing hand's aim hold.
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
@@ -46,7 +46,7 @@ impl AimHold {
         down: bool,
         value: f32,
     ) -> (Option<PanelHit>, bool) {
-        let tuning = &GAMEPLAY.get().pointer.aim_hold;
+        let tuning = &POINTER.get().pointer.aim_hold;
         let value = if value.is_finite() { value } else { 0.0 };
         self.full = if self.full {
             value >= tuning.click_release
