@@ -1,0 +1,6 @@
+[press]
+trackpad_half_margin = 0.2
+trigger = { press = 0.7, release = 0.55 }
+squeeze = { press = 0.75, release = 0.5 }
+squeeze_force = { press = 0.3, release = 0.1 }
+trackpad = { press = 0.4, release = 0.2 }

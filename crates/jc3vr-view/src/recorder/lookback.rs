@@ -21,11 +21,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::tuning::VIEW;
+use crate::tuning::RECORDER_TUNING;
 
 /// How far back the lookback reaches.
 pub fn window() -> Duration {
-    Duration::from_secs(VIEW.get().recorder.lookback_window_s)
+    Duration::from_secs(RECORDER_TUNING.get().recorder.lookback_window_s)
 }
 
 /// Whether the lookback is collecting. Any thread.

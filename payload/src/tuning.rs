@@ -44,7 +44,7 @@ use jc3vr_render::tuning::RENDER;
 use jc3vr_tooling::tuning::TOOLING;
 use jc3vr_ui::tuning::UI;
 use jc3vr_vehicles::vehicles::tuning::VEHICLES;
-use jc3vr_view::tuning::{HAPTICS, VIEW};
+use jc3vr_view::tuning::{DISPLAY, HAPTICS, PRESS, RECORDER_TUNING, VIEW};
 use jc3vr_weapons::controllers::weapons::{
     c4::tuning::C4, grenade::tuning::GRENADE, handling_tuning::HANDLING, hold::tuning::HOLD,
     inventory::tuning::INVENTORY, reload::tuning::RELOAD,
@@ -78,6 +78,9 @@ static FILES: &[&dyn AnyTuningFile] = &[
     &AIM,
     &PROCEDURAL,
     &VIEW,
+    &RECORDER_TUNING,
+    &DISPLAY,
+    &PRESS,
     &LOCOMOTION,
     &ROOMSCALE,
     &CONTROLS,

@@ -1,0 +1,7 @@
+[foveation]
+inner_fraction = 0.35
+outer_fraction = 0.55
+max_drop = 0.8
+
+[mirror]
+zoom = 1.0

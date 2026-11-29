@@ -37,7 +37,7 @@ use jc3vr_physical::controllers::{
     physical_hands, physical_hands::pickup::diagnostics::scan::Scan,
 };
 use jc3vr_vehicles::vehicles;
-use jc3vr_view::{headpose, tuning::VIEW, vr::input::config::grip_press};
+use jc3vr_view::{headpose, tuning::PRESS, vr::input::config::grip_press};
 use jc3vr_weapons::controllers::{weapons, weapons::StandDown};
 
 use crate::controllers::{
@@ -203,7 +203,7 @@ pub(super) fn controls(live: &mut Live<'_, '_>, filtered: &Filtered, offers: &Of
         controls.hands[i].hold = live.state.closed[i].step(
             controls.hands[i].grip,
             (force && source.active).then_some(source.inputs.squeeze),
-            VIEW.get().press.squeeze.release,
+            PRESS.get().press.squeeze.release,
         );
         intent::record_hand_closed(hand, controls.hands[i].hold.down);
     }

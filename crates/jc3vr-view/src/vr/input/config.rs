@@ -11,7 +11,7 @@ use jc3vr_input::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    tuning::VIEW,
+    tuning::PRESS,
     vr::input::layout::{FloatInput, Input, provides},
 };
 
@@ -100,7 +100,7 @@ pub(crate) struct HapticOutput {
 /// How `hand`'s grip presses on `profile`: by its force where the profile provides one, and
 /// otherwise by its value.
 pub fn grip_press(profile: InteractionProfile, hand: Hand) -> GripPress {
-    let press = &VIEW.get().press;
+    let press = &PRESS.get().press;
     if provides(profile, hand, Input::Float(FloatInput::SqueezeForce)) {
         GripPress::Force(press.squeeze_force)
     } else {
@@ -110,7 +110,7 @@ pub fn grip_press(profile: InteractionProfile, hand: Hand) -> GripPress {
 
 /// The press rules of `hand` on `profile`.
 pub fn press_rules(profile: InteractionProfile, hand: Hand) -> PressRules {
-    let press = &VIEW.get().press;
+    let press = &PRESS.get().press;
     PressRules {
         trigger: press.trigger,
         grip: grip_press(profile, hand),

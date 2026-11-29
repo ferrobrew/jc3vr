@@ -1,7 +1,7 @@
 //! The mirror's layout math: where each eye lands in the back buffer for a [`MirrorView`],
 //! compensated for the buffer→window stretch (see the parent module's framing note).
 
-use crate::{tuning::VIEW, vr::MirrorView};
+use crate::{tuning::DISPLAY, vr::MirrorView};
 
 /// A width/height pair whose aspect (`width / height`) is preserved by the letterbox fit.
 #[derive(Copy, Clone)]
@@ -75,7 +75,7 @@ pub(super) fn mirror_layout(
                 buffer,
                 window,
                 MirrorFraming::Fill,
-                VIEW.get().mirror.zoom,
+                DISPLAY.get().mirror.zoom,
             ),
         })
     };
@@ -486,7 +486,7 @@ mod tests {
             buffer,
             window,
             MirrorFraming::Fill,
-            VIEW.get().mirror.zoom,
+            DISPLAY.get().mirror.zoom,
         );
         for (view, want_eye) in [(MirrorView::Left, 0), (MirrorView::Right, 1)] {
             assert_eq!(

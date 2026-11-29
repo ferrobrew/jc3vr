@@ -16,7 +16,7 @@ use jc3vr_body::controllers::intent::config::{BindingsConfig, trigger_deadzone};
 use jc3vr_input::frame::{Button, ButtonSet, ControllerFrame, Edges, Hand, HandFrame};
 use jc3vr_view::{
     headpose::config::{VrTurnConfig, VrTurnMode},
-    tuning::VIEW,
+    tuning::PRESS,
     vr::input::{config::grip_press, semantic::admission::hand_usable},
 };
 
@@ -218,7 +218,7 @@ fn blocker(hand: &HandFrame, config: &NeutralPolicy, index: usize) -> Option<Blo
     // Both digital release and analog deadzones matter: a released trigger can still accelerate.
     if !(input.trigger.is_finite()
         && input.trigger >= 0.0
-        && input.trigger < VIEW.get().press.trigger.release
+        && input.trigger < PRESS.get().press.trigger.release
         && input.trigger <= trigger_deadzone())
     {
         return Some(Blocker::Trigger(input.trigger));
@@ -522,10 +522,10 @@ mod tests {
         hand.inputs.trackpad = Vec2::ONE;
         hand.buttons.set(Button::TrackpadTouch, true);
         assert!(neutral(hand, &config, Hand::Left));
-        hand.inputs.squeeze = VIEW.get().press.squeeze.release;
+        hand.inputs.squeeze = PRESS.get().press.squeeze.release;
         assert!(!neutral(hand, &config, Hand::Left));
         hand.inputs.squeeze = 0.4;
-        hand.inputs.trigger = VIEW.get().press.trigger.release;
+        hand.inputs.trigger = PRESS.get().press.trigger.release;
         assert!(!neutral(hand, &config, Hand::Left));
         hand.inputs.trigger = 0.04;
         hand.inputs.thumbstick = Vec2::X;
@@ -543,12 +543,12 @@ mod tests {
         hand.profile = InteractionProfile::ValveIndex;
         // The hand closed round the capacitive grip reads a full squeeze value, and is at rest.
         hand.inputs.squeeze = 1.0;
-        hand.inputs.squeeze_force = VIEW.get().press.squeeze_force.release * 0.5;
+        hand.inputs.squeeze_force = PRESS.get().press.squeeze_force.release * 0.5;
         assert!(neutral(&hand, &config, Hand::Left));
-        hand.inputs.squeeze_force = VIEW.get().press.squeeze_force.release;
+        hand.inputs.squeeze_force = PRESS.get().press.squeeze_force.release;
         assert_eq!(
             blocker(&hand, &config, Hand::Left.index()),
-            Some(Blocker::Squeeze(VIEW.get().press.squeeze_force.release))
+            Some(Blocker::Squeeze(PRESS.get().press.squeeze_force.release))
         );
         // The same reading on a value grip is a held squeeze.
         hand.profile = InteractionProfile::OculusTouch;

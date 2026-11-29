@@ -19,7 +19,7 @@ use jc3vr_view::{
         ShadowAnchor, config::SinglePassSwitch, is_second_eye, record_shadow_fit_position,
         shadow_anchor,
     },
-    tuning::VIEW,
+    tuning::DISPLAY,
     vr::{
         FOVEATION_CONFIG,
         foveation::{
@@ -289,7 +289,7 @@ fn foveation_params(
     layout: EyeLayout,
     quads: bool,
 ) -> FoveationParams {
-    let tuning = &VIEW.get().foveation;
+    let tuning = &DISPLAY.get().foveation;
     FoveationParams {
         layout,
         inner_fraction: tuning.inner_fraction,

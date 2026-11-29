@@ -17,7 +17,7 @@ pub mod tuning;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use jc3vr_input::frame::{self, Button, GripPress, Hand};
-use jc3vr_view::{tuning::VIEW, vr::input::config::grip_press};
+use jc3vr_view::{tuning::PRESS, vr::input::config::grip_press};
 
 use crate::controllers::intent::controls::holds_unseen;
 
@@ -55,7 +55,7 @@ pub fn grip_holds_now(hand: Hand) -> Option<bool> {
             holds_unseen(
                 source.buttons.contains(Button::SqueezePress),
                 force.then_some(source.inputs.squeeze),
-                VIEW.get().press.squeeze.release,
+                PRESS.get().press.squeeze.release,
             )
         })
     })

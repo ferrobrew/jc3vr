@@ -64,7 +64,7 @@ use crate::{
         lookback::{Entry, Lookback, LookbackStatus},
         writer::{CaptureBatch, SendOutcome, Writer},
     },
-    tuning::VIEW,
+    tuning::RECORDER_TUNING,
     vr::{
         VR_CONFIG,
         input::{
@@ -659,7 +659,7 @@ fn header_at(transform: [f32; 16], stamp: String) -> Header {
             let distance = (glam::Vec3::from(place.position) - marker.position()).length();
             (place.name, distance)
         })
-        .filter(|(_, distance)| *distance <= VIEW.get().recorder.bookmark_radius_m)
+        .filter(|(_, distance)| *distance <= RECORDER_TUNING.get().recorder.bookmark_radius_m)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(name, _)| name);
     let dominant_hand = *DOMINANT_HAND.lock();

@@ -32,15 +32,6 @@ max_root_step_m = 10.0
 flatscreen_ipd_m = 0.068
 context_fov_deg = 90.0
 
-[recorder]
-lookback_window_s = 10
-bookmark_radius_m = 2.0
-
-[foveation]
-inner_fraction = 0.35
-outer_fraction = 0.55
-max_drop = 0.8
-
 [frame]
 cull_fov_padding = 0.4
 
@@ -60,16 +51,6 @@ max_head_step_m = 0.08
 retry_interval_s = 10
 diagnostic_max_age_ms = 500
 resize_service_timeout_frames = 240
-
-[press]
-trackpad_half_margin = 0.2
-trigger = { press = 0.7, release = 0.55 }
-squeeze = { press = 0.75, release = 0.5 }
-squeeze_force = { press = 0.3, release = 0.1 }
-trackpad = { press = 0.4, release = 0.2 }
-
-[mirror]
-zoom = 1.0
 
 [pointer]
 panel_max_age_ms = 500

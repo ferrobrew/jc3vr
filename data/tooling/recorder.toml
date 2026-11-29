@@ -1,0 +1,3 @@
+[recorder]
+lookback_window_s = 10
+bookmark_radius_m = 2.0

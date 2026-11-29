@@ -1,10 +1,12 @@
 //! The view crate's tuning files (`docs/mod/tuning.md`):
 //!
 //! - [`VIEW`]: the head pose's turning, follow steps, flatscreen look, synthetic-rotation filter,
-//!   and anchors, the camera's flatscreen stereo and context field of view, the tracking
-//!   recorder's lookback and start-marker bookmark radius, the VR runtime's foveation, cull
-//!   padding, recenter, floor watch, bring-up retry, press thresholds, and mirror zoom, and how
-//!   long a drawn panel stays a pointer target.
+//!   and anchors, the camera's flatscreen stereo and context field of view, the VR runtime's cull
+//!   padding, recenter, floor watch, and bring-up retry, and how long a drawn panel stays a
+//!   pointer target.
+//! - [`RECORDER_TUNING`]: the tracking recorder's lookback and start-marker bookmark radius.
+//! - [`DISPLAY`]: the fixed foveation's rings and the desktop mirror's zoom.
+//! - [`PRESS`]: the controller presses' analog thresholds.
 //! - [`HAPTICS`]: the haptic output's primitives, mix, and cues, whose types the input crate
 //!   declares ([`jc3vr_input::haptics::tuning`]) and which this crate loads because the input crate
 //!   depends on no layer crate.
@@ -35,6 +37,21 @@ jc3vr_core::tuning_file! {
     pub static HAPTICS: HapticsFile = "haptics/cues.toml";
 }
 
+jc3vr_core::tuning_file! {
+    /// The tracking recorder's tuning file.
+    pub static RECORDER_TUNING: RecorderFile = "tooling/recorder.toml";
+}
+
+jc3vr_core::tuning_file! {
+    /// The foveation's and the desktop mirror's tuning file.
+    pub static DISPLAY: DisplayFile = "render/display.toml";
+}
+
+jc3vr_core::tuning_file! {
+    /// The presses' tuning file.
+    pub static PRESS: PressFile = "input/press.toml";
+}
+
 /// The view crate's tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -45,14 +62,10 @@ pub struct ViewTuning {
     pub(crate) head_animation: HeadAnimationTuning,
     pub anchors: AnchorsTuning,
     pub camera: CameraTuning,
-    pub recorder: RecorderTuning,
-    pub foveation: FoveationTuning,
     pub frame: FrameTuning,
     pub recenter: RecenterTuning,
     pub stage: StageTuning,
     pub runtime: RuntimeTuning,
-    pub press: PressTuning,
-    pub mirror: MirrorTuning,
     pub pointer: PointerTuning,
 }
 
@@ -144,33 +157,6 @@ pub struct CameraTuning {
     pub(crate) context_fov_deg: f32,
 }
 
-/// The tracking recorder ([`crate::recorder`]).
-#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RecorderTuning {
-    /// How far back the lookback reaches, seconds.
-    pub(crate) lookback_window_s: u64,
-    /// How close to a named place the player must stand for a recording's start marker to name
-    /// it, metres.
-    pub(crate) bookmark_radius_m: f32,
-}
-
-/// The fixed foveation's rings ([`crate::vr::foveation`]).
-#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FoveationTuning {
-    /// The foveal radius as a fraction of an eye's half-diagonal from its foveal centre: inside it
-    /// the scene renders at full rate.
-    pub inner_fraction: f32,
-    /// The radius, in the units of [`FoveationTuning::inner_fraction`], at which the peripheral
-    /// drop reaches [`FoveationTuning::max_drop`]; the drop ramps from zero at the inner radius to
-    /// the maximum here.
-    pub outer_fraction: f32,
-    /// The fraction of peripheral pixels dropped (and reconstructed) at the outer radius and
-    /// beyond.
-    pub max_drop: f32,
-}
-
 /// The VR frame's culling ([`crate::vr::cull_projection_standard`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -234,6 +220,121 @@ pub struct RuntimeTuning {
     pub(crate) resize_service_timeout_frames: u32,
 }
 
+/// The panels as the controller pointers see them ([`crate::hud::panel`]).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PointerTuning {
+    /// How long a drawn panel, and the camera that placed it, stay a target for the pointer after
+    /// the frame that drew them, milliseconds: a panel no longer drawn stops taking hits.
+    pub(crate) panel_max_age_ms: u64,
+}
+
+/// The recorder tuning file's root.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecorderFile {
+    pub recorder: RecorderTuning,
+}
+
+impl Tuning for RecorderFile {
+    fn validate(&self) -> Result<(), Invalid> {
+        let recorder = &self.recorder;
+        positive(
+            "recorder.lookback_window_s",
+            recorder.lookback_window_s as f32,
+            600.0,
+        )?;
+        nonnegative(
+            "recorder.bookmark_radius_m",
+            recorder.bookmark_radius_m,
+            1000.0,
+        )
+    }
+}
+
+/// The tracking recorder ([`crate::recorder`]).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecorderTuning {
+    /// How far back the lookback reaches, seconds.
+    pub(crate) lookback_window_s: u64,
+    /// How close to a named place the player must stand for a recording's start marker to name
+    /// it, metres.
+    pub(crate) bookmark_radius_m: f32,
+}
+
+/// The display tuning file's root.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DisplayFile {
+    pub foveation: FoveationTuning,
+    pub mirror: MirrorTuning,
+}
+
+impl Tuning for DisplayFile {
+    fn validate(&self) -> Result<(), Invalid> {
+        let foveation = &self.foveation;
+        positive("foveation.inner_fraction", foveation.inner_fraction, 1.0)?;
+        range(
+            "foveation.outer_fraction",
+            foveation.outer_fraction,
+            foveation.inner_fraction,
+            2.0,
+        )?;
+        range("foveation.max_drop", foveation.max_drop, 0.0, 1.0)?;
+        range("mirror.zoom", self.mirror.zoom, 0.25, 4.0)
+    }
+}
+
+/// The fixed foveation's rings ([`crate::vr::foveation`]).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FoveationTuning {
+    /// The foveal radius as a fraction of an eye's half-diagonal from its foveal centre: inside it
+    /// the scene renders at full rate.
+    pub inner_fraction: f32,
+    /// The radius, in the units of [`FoveationTuning::inner_fraction`], at which the peripheral
+    /// drop reaches [`FoveationTuning::max_drop`]; the drop ramps from zero at the inner radius to
+    /// the maximum here.
+    pub outer_fraction: f32,
+    /// The fraction of peripheral pixels dropped (and reconstructed) at the outer radius and
+    /// beyond.
+    pub max_drop: f32,
+}
+
+/// The desktop mirror ([`crate::vr::present_mirror`]).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MirrorTuning {
+    /// The extra magnification applied to a single-eye mirror image on top of its fill, about the
+    /// centre. `1.0` is the plain fill; above that crops in further, tightening the desktop view
+    /// onto the middle of the eye render.
+    pub zoom: f32,
+}
+
+/// The press tuning file's root.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PressFile {
+    pub press: PressTuning,
+}
+
+impl Tuning for PressFile {
+    fn validate(&self) -> Result<(), Invalid> {
+        let press = &self.press;
+        thresholds("press.trigger", press.trigger)?;
+        thresholds("press.squeeze", press.squeeze)?;
+        thresholds("press.squeeze_force", press.squeeze_force)?;
+        thresholds("press.trackpad", press.trackpad)?;
+        range(
+            "press.trackpad_half_margin",
+            press.trackpad_half_margin,
+            0.0,
+            1.0,
+        )
+    }
+}
+
 /// The analog thresholds of the derived presses ([`crate::vr::input::config`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -259,25 +360,6 @@ pub struct PressTuning {
     pub trackpad: PressThresholds,
     /// [`PressRules::trackpad_half_margin`](jc3vr_input::frame::PressRules::trackpad_half_margin).
     pub trackpad_half_margin: f32,
-}
-
-/// The desktop mirror ([`crate::vr::present_mirror`]).
-#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MirrorTuning {
-    /// The extra magnification applied to a single-eye mirror image on top of its fill, about the
-    /// centre. `1.0` is the plain fill; above that crops in further, tightening the desktop view
-    /// onto the middle of the eye render.
-    pub zoom: f32,
-}
-
-/// The panels as the controller pointers see them ([`crate::hud::panel`]).
-#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PointerTuning {
-    /// How long a drawn panel, and the camera that placed it, stay a target for the pointer after
-    /// the frame that drew them, milliseconds: a panel no longer drawn stops taking hits.
-    pub(crate) panel_max_age_ms: u64,
 }
 
 impl Tuning for ViewTuning {
@@ -348,27 +430,6 @@ impl Tuning for ViewTuning {
         positive("camera.flatscreen_ipd_m", camera.flatscreen_ipd_m, 0.2)?;
         range("camera.context_fov_deg", camera.context_fov_deg, 1.0, 179.0)?;
 
-        let recorder = &self.recorder;
-        positive(
-            "recorder.lookback_window_s",
-            recorder.lookback_window_s as f32,
-            600.0,
-        )?;
-        nonnegative(
-            "recorder.bookmark_radius_m",
-            recorder.bookmark_radius_m,
-            1000.0,
-        )?;
-
-        let foveation = &self.foveation;
-        positive("foveation.inner_fraction", foveation.inner_fraction, 1.0)?;
-        range(
-            "foveation.outer_fraction",
-            foveation.outer_fraction,
-            foveation.inner_fraction,
-            2.0,
-        )?;
-        range("foveation.max_drop", foveation.max_drop, 0.0, 1.0)?;
         nonnegative("frame.cull_fov_padding", self.frame.cull_fov_padding, 4.0)?;
 
         let recenter = &self.recenter;
@@ -409,19 +470,6 @@ impl Tuning for ViewTuning {
             36_000.0,
         )?;
 
-        let press = &self.press;
-        thresholds("press.trigger", press.trigger)?;
-        thresholds("press.squeeze", press.squeeze)?;
-        thresholds("press.squeeze_force", press.squeeze_force)?;
-        thresholds("press.trackpad", press.trackpad)?;
-        range(
-            "press.trackpad_half_margin",
-            press.trackpad_half_margin,
-            0.0,
-            1.0,
-        )?;
-
-        range("mirror.zoom", self.mirror.zoom, 0.25, 4.0)?;
         millis("pointer.panel_max_age_ms", self.pointer.panel_max_age_ms)
     }
 }
@@ -524,6 +572,13 @@ mod tests {
     #[test]
     fn the_shipped_file_loads_and_validates() {
         assert_eq!(VIEW.get().validate(), Ok(()));
+    }
+
+    #[test]
+    fn the_shipped_split_files_load_and_validate() {
+        assert_eq!(RECORDER_TUNING.get().validate(), Ok(()));
+        assert_eq!(DISPLAY.get().validate(), Ok(()));
+        assert_eq!(PRESS.get().validate(), Ok(()));
     }
 
     #[test]
