@@ -1,6 +1,173 @@
 # How Rico's body stands and steps under the player, and how the view is held back at walls. Lengths
 # are metres, angles degrees, and shares run from 0 to 1.
 
+# How far the body may lean and bend over the pelvis before Rico steps.
+[pelvis]
+# How far the neck may lean out over the pelvis before the body considers a step. Raise it to step
+# less.
+lean_radius_m = 0.2
+
+# How far the neck may lean back over the pelvis before the body considers a step. Lower it to step
+# back sooner.
+back_radius_m = 0.12
+
+# The furthest the neck is counted out over the pelvis as a lean, however low it is.
+max_lean_m = 0.6
+
+# The furthest the spine bends forward from upright.
+forward_bend_deg = 70.0
+
+# The furthest the spine bends to either side.
+side_bend_deg = 30.0
+
+# The furthest the spine bends back.
+back_bend_deg = 10.0
+
+# How far ahead of the neck both hands must reach before they count toward deciding that the body is
+# leaning rather than stepping.
+hand_reach_m = 0.3
+
+# How much both hands reaching forward widen the lean the body tolerates before stepping.
+hand_lean_m = 0.08
+
+# How Rico steps to catch up with the player's neck, and shuffles when the player stands still.
+[step]
+# How far the neck must be out from the pelvis before Rico takes a step. Raise it to step less
+# often.
+commit_m = 0.05
+
+# How close the pelvis must come under the neck for a step to count as arrived.
+arrive_m = 0.06
+
+# How quickly the pelvis closes the gap to the neck during a step. Lower is snappier.
+response_s = 0.3
+
+# The fastest the pelvis moves during a step.
+max_speed_mps = 1.8
+
+# How fast the pelvis slides out what is left of the gap once a step has arrived.
+settle_speed_mps = 0.15
+
+# How close under the neck the pelvis must be for the settle to stop.
+settle_done_m = 0.02
+
+# The longest the settle slides for.
+settle_s = 0.6
+
+# How long a step may go without arriving before it is abandoned.
+give_up_s = 3.0
+
+# How far out the neck must be held, standing still, before the pelvis starts drifting under it.
+drift_min_m = 0.04
+
+# How long the neck must be held out, with the head steady, before the pelvis starts drifting under
+# it.
+drift_after_s = 1.0
+
+# The head counts as steady below this speed, which is what lets the drift start.
+drift_steady_mps = 0.06
+
+# How fast the idle drift shuffles the pelvis.
+drift_speed_mps = 0.12
+
+# How quickly the pelvis follows the floor point under the animated pelvis while the IK body places
+# the feet. Lower is snappier.
+follow_response_s = 0.12
+
+# How the body's legs and chest turn to follow the head.
+[yaw]
+# The furthest the chest turns from the legs.
+chest_clamp_deg = 45.0
+
+# How quickly the chest follows the head. Lower is snappier.
+chest_follow_s = 0.15
+
+# How far the head may turn from the legs before they turn at once.
+turn_deg = 60.0
+
+# How far the head may be held from the legs for the sustain time before they turn.
+sustain_deg = 40.0
+
+# How long the head must stay past the sustain angle before the legs turn.
+sustain_s = 1.0
+
+# How far the head may be held from the legs, while the body moves, before they turn: a walking body
+# faces where it looks sooner.
+moving_deadzone_deg = 25.0
+
+# How long the head must stay past the moving angle, while the body moves, before the legs turn.
+moving_sustain_s = 0.35
+
+# A turn of the legs stops once they are this close to the head.
+settle_deg = 5.0
+
+# The fastest the legs turn, in degrees per second.
+slew_deg_s = 200.0
+
+# The head counts as steady while it stays within this of where its steady spell began.
+steady_deg = 6.0
+
+# How long a steady head must stay put before the legs settle under it.
+steady_s = 2.0
+
+# How far from the legs a steady head must be for them to settle under it.
+steady_settle_deg = 8.0
+
+# How fast the settle turns the legs, in degrees per second: slow enough to read as shifting one's
+# weight rather than as a turn.
+steady_slew_deg_s = 40.0
+
+# How far down the head must pitch for only the large turn to start, and for the chest's follow to
+# fade.
+look_down_deg = 55.0
+
+# How far down the head must pitch for the chest to hold where it is.
+look_down_full_deg = 70.0
+
+# How far the hands, held out, pull the chest from the head toward their own heading, as a share of
+# the angle between them.
+hand_bias = 0.5
+
+# How far out from the neck a hand must be held to count at all.
+hand_min_m = 0.2
+
+# How the learned body estimate drives the legs and pulls the chest, where it runs.
+[yaw.estimate]
+# How long the estimate takes to ease in when it appears and out when it stops.
+blend_s = 0.5
+
+# How much the estimate is smoothed before it turns anything. Higher is steadier and slower.
+smooth_s = 0.15
+
+# How far the smoothed estimate may be from the legs before it carries them round.
+deadband_deg = 20.0
+
+# The fastest the estimate turns the legs, in degrees per second.
+slew_deg_s = 180.0
+
+# How fast the legs settle onto an estimate that has stopped turning, in degrees per second.
+centre_deg_s = 20.0
+
+# The estimate counts as still while it turns slower than this, in degrees per second.
+still_deg_s = 15.0
+
+# How long the estimate must stay still before the settle is at full rate.
+still_s = 0.6
+
+# How far the chest's target moves from the head's (and the hands') toward the estimate's chest, as
+# a share of the angle between them.
+chest_weight = 0.4
+
+# How long the stick's walk takes to hand the legs back to the head's turn, and to hand them to the
+# estimate once the stick stops.
+stick_blend_s = 0.3
+
+# An estimate younger than this counts fully.
+fresh_s = 0.15
+
+# An estimate older than this counts for nothing, with a linear fade from the fresh age.
+stale_s = 0.5
+
 # How the standing height is measured, how the hands turn the body, and how the feet keep contact
 # with the ground.
 [core]

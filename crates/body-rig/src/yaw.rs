@@ -26,56 +26,63 @@ use crate::{
     },
 };
 
+/// How the body's legs and chest turn to follow the head. Angles are degrees, times seconds.
+///
 /// The yaw's tuning.
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(default)
+    serde(deny_unknown_fields)
 )]
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct YawTuning {
-    /// The furthest the chest turns from the legs, degrees.
+    /// The furthest the chest turns from the legs.
     pub chest_clamp_deg: f32,
-    /// How quickly the chest follows the head, seconds: the smoothing time of a critically damped
-    /// spring.
+    /// How quickly the chest follows the head. Lower is snappier.
+    ///
+    /// The smoothing time of a critically damped spring.
     pub chest_follow_s: f32,
-    /// The head this far from the legs turns them at once, degrees.
+    /// How far the head may turn from the legs before they turn at once.
     pub turn_deg: f32,
-    /// The head held this far from the legs for [`sustain_s`](Self::sustain_s) turns them, degrees.
+    /// How far the head may be held from the legs for the sustain time before they turn.
     pub sustain_deg: f32,
-    /// How long the head must stay past [`sustain_deg`](Self::sustain_deg), seconds.
+    /// How long the head must stay past the sustain angle before the legs turn.
     pub sustain_s: f32,
-    /// The head held this far from the legs for [`moving_sustain_s`](Self::moving_sustain_s)
-    /// turns them while the body moves, degrees: a walking body faces where it looks sooner.
+    /// How far the head may be held from the legs, while the body moves, before they turn: a
+    /// walking body faces where it looks sooner.
+    ///
+    /// The head held this far from the legs for the moving sustain time turns them.
     pub moving_deadzone_deg: f32,
-    /// How long the head must stay past [`moving_deadzone_deg`](Self::moving_deadzone_deg) while
-    /// the body moves, seconds: the head's sway in a walk, and a look to one side and back, pass
-    /// the deadzone only briefly, and would otherwise turn the legs to and fro.
+    /// How long the head must stay past the moving angle, while the body moves, before the legs
+    /// turn.
+    ///
+    /// The head's sway in a walk, and a look to one side and back, pass the deadzone only
+    /// briefly, and would otherwise turn the legs to and fro.
     pub moving_sustain_s: f32,
-    /// A turn of the legs stops once they are this close to the head, degrees.
+    /// A turn of the legs stops once they are this close to the head.
     pub settle_deg: f32,
-    /// The fastest the legs turn, degrees per second.
+    /// The fastest the legs turn, in degrees per second.
     pub slew_deg_s: f32,
-    /// The head counts as steady while it stays within this of where its steady spell began,
-    /// degrees.
+    /// The head counts as steady while it stays within this of where its steady spell began.
     pub steady_deg: f32,
-    /// A head steady this long, seconds, settles the legs under it...
+    /// How long a steady head must stay put before the legs settle under it.
     pub steady_s: f32,
-    /// ...when it is further than this from them, degrees.
+    /// How far from the legs a steady head must be for them to settle under it.
     pub steady_settle_deg: f32,
-    /// How fast the settle turns the legs, degrees per second: slowly enough to read as shifting
+    /// How fast the settle turns the legs, in degrees per second: slow enough to read as shifting
     /// one's weight rather than as a turn.
     pub steady_slew_deg_s: f32,
-    /// The head pitched further down than this starts no turn but the large one, and fades the
-    /// chest's follow, degrees.
+    /// How far down the head must pitch for only the large turn to start, and for the chest's
+    /// follow to fade.
     pub look_down_deg: f32,
-    /// The head pitched further down than this holds the chest where it is, degrees.
+    /// How far down the head must pitch for the chest to hold where it is.
     pub look_down_full_deg: f32,
-    /// How far the hands, held out, pull the chest's target from the head toward their own heading,
-    /// as a share of the angle between them.
+    /// How far the hands, held out, pull the chest from the head toward their own heading, as a
+    /// share of the angle between them.
     pub hand_bias: f32,
-    /// How far out from the neck a hand must be held to count at all, metres; it counts fully a
-    /// further [`YawFileTuning::hand_full_m`] out.
+    /// How far out from the neck a hand must be held to count at all.
+    ///
+    /// It counts fully a further [`YawFileTuning::hand_full_m`] out.
     pub hand_min_m: f32,
     /// How the learned body estimate drives the legs and pulls the chest, where it runs.
     pub estimate: EstimateTuning,

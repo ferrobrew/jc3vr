@@ -71,9 +71,7 @@ use crate::{
     controllers::{
         aim::raycast::CastOptions,
         body::{
-            BodyDimensions,
-            config::BODY_REMAP_CONFIG,
-            estimator, ik_body,
+            BodyDimensions, estimator, ik_body,
             procedural::state::animation_moves_body,
             rig::{
                 collision::probe,
@@ -185,10 +183,10 @@ pub fn frame(inputs: &FrameInputs) -> FrameOutput {
         moving: inputs.moving,
         sample_height: inputs.posture == EffectivePosture::Standing,
         grounded: owner.is_some_and(RootOwner::drives),
-        estimate: estimator::for_rig(estimator::latest().as_ref(), &config.yaw.estimate),
+        estimate: estimator::for_rig(estimator::latest().as_ref(), &RIG.get().yaw.estimate),
         ik_pelvis: ik_body::root_target(),
         dimensions: inputs.dimensions,
-        tuning: config.tuning(),
+        tuning: RIG.get().tuning(),
         dt: inputs.dt,
         now,
     };
@@ -558,7 +556,6 @@ fn locomotion_task_update(ctx: *mut StateContext, properties: *mut c_void, state
 
 /// The simulation half, for the local player after the locomotion task.
 unsafe fn after_locomotion(character: &mut Character, dt: f32) {
-    let rig = BODY_REMAP_CONFIG.query(|c| c.rig);
     let now = Stamp::now();
     let shared = roomscale::frame_shared();
     let step_frame = published_step(now);
@@ -647,7 +644,7 @@ unsafe fn after_locomotion(character: &mut Character, dt: f32) {
                 step: || {
                     drive_frame.map(|frame| {
                         // SAFETY: the locomotion task runs while the game runs.
-                        let (frame_gap, step) = unsafe { step_velocity(&sim, &frame, dt, &rig) };
+                        let (frame_gap, step) = unsafe { step_velocity(&sim, &frame, dt) };
                         gap = frame_gap;
                         step
                     })
@@ -869,11 +866,11 @@ fn step_drive(wanted: Vec3, step: Vec2, dt: f32) -> (DriveTick, Option<Vec3>) {
 /// # Safety
 ///
 /// The game runs (the time scale is read).
-unsafe fn step_velocity(sim: &Sim, frame: &StepFrame, dt: f32, config: &RigConfig) -> (Vec2, Vec2) {
+unsafe fn step_velocity(sim: &Sim, frame: &StepFrame, dt: f32) -> (Vec2, Vec2) {
     let completed = sim.movement.completed();
     let gap = frame.effective_gap(completed.current);
     let time_scale = unsafe { TimeScale::current() };
-    let real = body_rig::drive_velocity(frame.phase, gap, time_scale.real_dt(dt), &config.step);
+    let real = body_rig::drive_velocity(frame.phase, gap, time_scale.real_dt(dt), &RIG.get().step);
     let step = (real / time_scale.get()).clamp_length_max(MAX_WANTED_MPS);
     let step = if step.is_finite() { step } else { Vec2::ZERO };
     (gap, step)

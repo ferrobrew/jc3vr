@@ -39,39 +39,47 @@ pub struct BodyEstimate {
     pub confidence: f32,
 }
 
+/// How the learned body estimate turns the legs and pulls the chest where it runs. Times are
+/// seconds, angles degrees.
+///
 /// How the estimate drives the yaw.
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(default)
+    serde(deny_unknown_fields)
 )]
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct EstimateTuning {
-    /// How long the estimate takes to ease in when it appears and out when it stops, seconds.
+    /// How long the estimate takes to ease in when it appears and out when it stops.
     pub blend_s: f32,
+    /// How much the estimate is smoothed before it turns anything. Higher is steadier and slower.
+    ///
     /// The smoothing time of the critically damped spring that follows the estimate's pelvis and
-    /// chest, seconds.
+    /// chest.
     pub smooth_s: f32,
-    /// How far the smoothed estimate may be from the legs before it carries them, degrees.
+    /// How far the smoothed estimate may be from the legs before it carries them round.
     pub deadband_deg: f32,
-    /// The fastest the estimate turns the legs, degrees per second.
+    /// The fastest the estimate turns the legs, in degrees per second.
     pub slew_deg_s: f32,
-    /// How fast the legs settle onto a still estimate, degrees per second.
+    /// How fast the legs settle onto an estimate that has stopped turning, in degrees per second.
     pub centre_deg_s: f32,
-    /// The smoothed estimate counts as still while it turns slower than this, degrees per second.
+    /// The estimate counts as still while it turns slower than this, in degrees per second.
     pub still_deg_s: f32,
-    /// How long the estimate must stay still before the settle is at full rate, seconds; it eases
-    /// in over this time.
+    /// How long the estimate must stay still before the settle is at full rate.
+    ///
+    /// The settle eases in over this time.
     pub still_s: f32,
     /// How far the chest's target moves from the head's (and the hands') toward the estimate's
     /// chest, as a share of the angle between them.
     pub chest_weight: f32,
-    /// How long the stick's walk takes to hand the legs back to the head's moving turn, seconds,
-    /// and the estimate back once it stops.
+    /// How long the stick's walk takes to hand the legs back to the head's turn, and to hand them
+    /// to the estimate once the stick stops.
     pub stick_blend_s: f32,
-    /// An estimate younger than this counts fully, seconds...
+    /// An estimate younger than this counts fully.
     pub fresh_s: f32,
-    /// ...and one older than this not at all, with a linear fade between ([`Self::confidence`]).
+    /// An estimate older than this counts for nothing, with a linear fade from the fresh age.
+    ///
+    /// See [`EstimateTuning::confidence`].
     pub stale_s: f32,
 }
 

@@ -202,19 +202,10 @@ const NO_ANTIALIASING: &str = "None";
 /// their exact old values never had it chosen, as far as can be told, so [`migrate`] removes it. A
 /// switch or a mode has too few values for that to hold (a player may have set it back to its old
 /// default on purpose), so it is kept as written. A default changed after the current format was
-/// introduced needs no entry here, since the current format does not write defaults.
-const SUPERSEDED: &str = r#"
-[controllers.body.rig.pelvis]
-back_bend_deg = [20.0]
-
-[controllers.body.rig.step]
-settle_speed_mps = [0.12]
-settle_done_m = [0.015]
-settle_s = [1.0]
-
-[controllers.body.rig.yaw]
-moving_deadzone_deg = [15.0]
-"#;
+/// introduced needs no entry here, since the current format does not write defaults. Empty now:
+/// the settings that had an entry became data ([`docs/mod/tuning.md`]), so a file that still holds
+/// one loses it as an unknown key.
+const SUPERSEDED: &str = "";
 
 /// The superseded defaults, by path: [`SUPERSEDED`], and the director's key bindings as they stood
 /// before the collider view moved to its own key.
@@ -299,7 +290,7 @@ mod tests {
     #[test]
     fn a_save_writes_only_the_changed_settings() {
         let mut config = Config::new();
-        config.controllers.body.rig.yaw.moving_deadzone_deg = 30.0;
+        config.hud.distance = 1.37;
         config.body.height = 1.9;
         config.vr.loader_path = Some("C:/openxr/openxr_loader.dll".to_owned());
         let text = to_text(&config).unwrap();
@@ -311,10 +302,10 @@ mod tests {
         let file: Table = toml::from_str(&text).unwrap();
         let mut keys: Vec<&str> = file.keys().map(String::as_str).collect();
         keys.sort_unstable();
-        assert_eq!(keys, ["body", "controllers", VERSION_KEY, "vr"]);
+        assert_eq!(keys, ["body", "hud", VERSION_KEY, "vr"]);
         let file = Value::Table(file);
         assert_eq!(
-            lookup(&file, "controllers.body.rig.yaw")
+            lookup(&file, "hud")
                 .and_then(Value::as_table)
                 .map(Table::len),
             Some(1)
@@ -328,42 +319,9 @@ mod tests {
     }
 
     #[test]
-    fn a_format_zero_file_drops_its_superseded_defaults_and_keeps_chosen_values() {
-        let mut file: Table = toml::from_str(
-            r#"
-[controllers.body.rig.yaw]
-moving_deadzone_deg = 15.0
-turn_deg = 75.0
-[controllers.body.rig.pelvis]
-back_bend_deg = 12.0
-"#,
-        )
-        .unwrap();
-        let upgrade = upgrade(&mut file);
-        assert_eq!(upgrade.format, Format::Zero);
-        assert_eq!(
-            upgrade.migrated,
-            [Migrated {
-                path: "controllers.body.rig.yaw.moving_deadzone_deg".to_owned(),
-                removed: "15.0".to_owned(),
-            }]
-        );
-        let file = Value::Table(file);
-        assert!(lookup(&file, "controllers.body.rig.yaw.moving_deadzone_deg").is_none());
-        assert_eq!(
-            lookup(&file, "controllers.body.rig.yaw.turn_deg"),
-            Some(&Value::Float(75.0))
-        );
-        assert_eq!(
-            lookup(&file, "controllers.body.rig.pelvis.back_bend_deg"),
-            Some(&Value::Float(12.0))
-        );
-    }
-
-    #[test]
     fn a_sparse_file_loads_as_the_settings_it_was_written_from() {
         let mut config = Config::new();
-        config.controllers.body.rig.yaw.moving_deadzone_deg = 15.0;
+        config.hud.distance = 1.37;
         config.controllers.weapons.wheel.enabled = true;
         config.body.height = 1.9;
         let text = to_text(&config).unwrap();
@@ -372,19 +330,6 @@ back_bend_deg = 12.0
         assert_eq!(
             toml::to_string(&loaded.config).unwrap(),
             toml::to_string(&config).unwrap()
-        );
-    }
-
-    #[test]
-    fn a_stale_default_in_an_old_file_loads_as_the_new_default() {
-        let loaded = parse("[controllers.body.rig.yaw]\nmoving_deadzone_deg = 15.0\n").unwrap();
-        assert_eq!(
-            loaded.config.controllers.body.rig.yaw.moving_deadzone_deg,
-            Config::new().controllers.body.rig.yaw.moving_deadzone_deg
-        );
-        assert_eq!(
-            paths(&loaded.report.migrated),
-            ["controllers.body.rig.yaw.moving_deadzone_deg"]
         );
     }
 
@@ -454,19 +399,13 @@ enabled = false
 
     #[test]
     fn a_versioned_file_keeps_every_value() {
-        let text = "version = 1\n[controllers.body.rig.yaw]\nmoving_deadzone_deg = 15.0\n";
+        let text = "version = 1\n[hud]\ndistance = 1.37\n";
         let mut file: Table = toml::from_str(text).unwrap();
         let upgrade = upgrade(&mut file);
         assert_eq!(upgrade.format, Format::Current);
         assert!(upgrade.migrated.is_empty());
         assert!(!file.contains_key(VERSION_KEY));
-        assert!(
-            lookup(
-                &Value::Table(file),
-                "controllers.body.rig.yaw.moving_deadzone_deg"
-            )
-            .is_some()
-        );
+        assert!(lookup(&Value::Table(file), "hud.distance").is_some());
 
         let mut newer: Table = toml::from_str("version = 99\n").unwrap();
         assert_eq!(upgrade_format(&mut newer), Format::Newer(99));
@@ -594,7 +533,7 @@ chord = { key = 120 }
     fn every_superseded_default_names_a_numeric_setting_whose_default_changed() {
         let defaults = defaults();
         let entries = superseded();
-        assert!(entries.len() > 5, "{}", entries.len());
+        assert!(!entries.is_empty());
         for (path, values) in entries {
             let current =
                 lookup(&defaults, &path).unwrap_or_else(|| panic!("{path} is not a setting"));

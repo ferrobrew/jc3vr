@@ -448,3 +448,20 @@ fn an_estimate_turns_the_legs_and_without_one_nothing_changes() {
             .ends_with("estimate_smoothed_chest_deg")
     );
 }
+
+#[test]
+fn a_tuning_in_json_overlays_the_base_and_drops_what_the_rig_lacks() {
+    let mut base = RigTuning::new();
+    base.step.commit_m = 0.11;
+    let json = serde_json::json!({
+        "pelvis": { "lean_radius_m": 0.31, "retired_key": 1 },
+        "unknown_table": {},
+    });
+    let tuning = super::overlay_tuning(base, json).unwrap();
+    assert_eq!(tuning.pelvis.lean_radius_m, 0.31);
+    assert_eq!(tuning.pelvis.max_lean_m, base.pelvis.max_lean_m);
+    assert_eq!(tuning.step.commit_m, 0.11);
+
+    let wrong = serde_json::json!({ "pelvis": { "lean_radius_m": "wide" } });
+    assert!(super::overlay_tuning(base, wrong).is_err());
+}

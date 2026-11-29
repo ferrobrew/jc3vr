@@ -31,32 +31,44 @@ use crate::{
     math::angle::{forward, right},
 };
 
+/// How far the body leans and bends over the pelvis before it steps. Lengths are metres, angles
+/// degrees.
+///
 /// The pelvis solver's tuning.
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(default)
+    serde(deny_unknown_fields)
 )]
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct PelvisTuning {
-    /// How far the neck may be out over the pelvis before a step is considered at all, metres:
-    /// the floor under the reach a bend explains.
+    /// How far the neck may lean out over the pelvis before the body considers a step. Raise it to
+    /// step less.
+    ///
+    /// The floor under the reach a bend explains.
     pub lean_radius_m: f32,
-    /// The floor under the reach a bend explains straight back, metres: the lean radius's
-    /// counterpart behind the pelvis, between them toward the back quarters.
+    /// How far the neck may lean back over the pelvis before the body considers a step. Lower it
+    /// to step back sooner.
+    ///
+    /// The floor under the reach a bend explains straight back: the lean radius's counterpart
+    /// behind the pelvis, with the radius between them toward the back quarters.
     pub back_radius_m: f32,
-    /// The furthest the neck is ever out over the pelvis as a lean, metres, however low it is.
+    /// The furthest the neck is counted out over the pelvis as a lean, however low it is.
     pub max_lean_m: f32,
-    /// The furthest the spine bends forward from vertical, degrees.
+    /// The furthest the spine bends forward from upright.
     pub forward_bend_deg: f32,
-    /// The furthest it bends to either side, degrees.
+    /// The furthest the spine bends to either side.
     pub side_bend_deg: f32,
-    /// The furthest it bends back, degrees.
+    /// The furthest the spine bends back.
     pub back_bend_deg: f32,
-    /// How far ahead of the neck, along the offset, a hand reaches before it counts toward the
-    /// tie-breaker, metres.
+    /// How far ahead of the neck both hands must reach before they count toward deciding that the
+    /// body is leaning rather than stepping.
+    ///
+    /// The distance along the offset at which a hand counts toward the tie-breaker.
     pub hand_reach_m: f32,
-    /// How much both hands reaching along the offset widen the reach a lean explains, metres.
+    /// How much both hands reaching forward widen the lean the body tolerates before stepping.
+    ///
+    /// The widening of the reach a lean explains while both hands reach along the offset.
     pub hand_lean_m: f32,
 }
 

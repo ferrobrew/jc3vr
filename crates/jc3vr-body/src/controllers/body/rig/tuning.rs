@@ -1,14 +1,14 @@
-//! The body rig's tuning, read from the shipped `data/body/rig.toml` ([`RIG`]): the pure core's
-//! ([`CoreTuning`]), the step's walk, the torso readout, the head probe, the root's warp test and
-//! jump trace, the ledger's obstruction, and the push-back.
+//! The body rig's tuning, read from the shipped `data/body/rig.toml` ([`RIG`]): the pelvis solver's,
+//! the step commit's, and the yaw's, the pure core's ([`CoreTuning`]), the step's walk, the torso
+//! readout, the head probe, the root's warp test and jump trace, the ledger's obstruction, and the
+//! push-back.
 //!
-//! The pelvis solver's, the step commit's, and the yaw's tuning are the player's settings
-//! ([`crate::controllers::body::rig::RigConfig`]), as is the feet's contact tuning
-//! (`controllers.body.ik.contact`), not the file's.
-//! A tracking recording carries those settings, so `tools/tracking-synth` replays them as
-//! recorded; this file is not recorded, and a replay reads the repository's current `core` table.
+//! The feet's contact tuning is a setting (`controllers.body.ik.contact`), not the file's.
+//! A tracking recording notes the pelvis, step, and yaw tuning in effect, so `tools/tracking-synth`
+//! replays them as recorded; the rest of this file is not recorded, and a replay reads the
+//! repository's current values.
 
-use body_rig::{CoreTuning, height::WINDOW};
+use body_rig::{CoreTuning, PelvisTuning, RigTuning, StepTuning, YawTuning, height::WINDOW};
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
     data::Data,
@@ -25,12 +25,18 @@ jc3vr_core::data_file! {
 /// How Rico's body stands and steps under the player, and how the view is held back at walls.
 /// Lengths are metres, angles degrees, and shares run from 0 to 1.
 ///
-/// The body rig's tuning file's root. Every key is required and no other is accepted. The pelvis,
-/// step, and yaw tuning and the feet's contact tuning are the player's settings
-/// (`controllers.body.rig` and `controllers.body.ik`), not this file's.
+/// The body rig's tuning file's root. Every key is required and no other is accepted. The feet's
+/// contact tuning is a setting (`controllers.body.ik`), not this file's.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BodyRigTuning {
+    /// How far the body may lean and bend over the pelvis before Rico steps.
+    pub pelvis: PelvisTuning,
+    /// How Rico steps to catch up with the player's neck, and shuffles when the player stands
+    /// still.
+    pub step: StepTuning,
+    /// How the body's legs and chest turn to follow the head.
+    pub yaw: YawTuning,
     /// How the standing height is measured, how the hands turn the body, and how the feet keep
     /// contact with the ground.
     ///
@@ -46,8 +52,20 @@ pub struct BodyRigTuning {
     pub pushback: PushbackTuning,
 }
 
+impl BodyRigTuning {
+    /// The pelvis, step, and yaw tuning, as the pure core takes them.
+    pub fn tuning(&self) -> RigTuning {
+        RigTuning {
+            pelvis: self.pelvis,
+            step: self.step,
+            yaw: self.yaw,
+        }
+    }
+}
+
 impl Data for BodyRigTuning {
     fn validate(&self) -> Result<(), Invalid> {
+        validate_solver(self)?;
         validate_core(&self.core)?;
         self.grounded.validate()?;
         range(
@@ -246,6 +264,88 @@ impl PushbackTuning {
     }
 }
 
+/// Check the pelvis, step, and yaw tuning: every value finite and in range, and the pairs that
+/// must be ordered.
+fn validate_solver(file: &BodyRigTuning) -> Result<(), Invalid> {
+    let p = &file.pelvis;
+    let s = &file.step;
+    let y = &file.yaw;
+    let e = &y.estimate;
+    let checks = [
+        ("pelvis.lean_radius_m", p.lean_radius_m, 0.0, 1.0),
+        ("pelvis.back_radius_m", p.back_radius_m, 0.0, 1.0),
+        ("pelvis.max_lean_m", p.max_lean_m, 0.05, 1.5),
+        ("pelvis.forward_bend_deg", p.forward_bend_deg, 1.0, 89.0),
+        ("pelvis.side_bend_deg", p.side_bend_deg, 1.0, 89.0),
+        ("pelvis.back_bend_deg", p.back_bend_deg, 1.0, 89.0),
+        ("pelvis.hand_reach_m", p.hand_reach_m, 0.0, 1.5),
+        ("pelvis.hand_lean_m", p.hand_lean_m, 0.0, 0.5),
+        ("step.commit_m", s.commit_m, 0.0, 1.0),
+        ("step.arrive_m", s.arrive_m, 0.005, 0.5),
+        ("step.response_s", s.response_s, 0.02, 5.0),
+        ("step.max_speed_mps", s.max_speed_mps, 0.05, 6.0),
+        ("step.settle_speed_mps", s.settle_speed_mps, 0.0, 2.0),
+        ("step.settle_done_m", s.settle_done_m, 0.0, 0.5),
+        ("step.settle_s", s.settle_s, 0.0, 10.0),
+        ("step.give_up_s", s.give_up_s, 0.1, 30.0),
+        ("step.drift_min_m", s.drift_min_m, 0.0, 0.5),
+        ("step.drift_after_s", s.drift_after_s, 0.0, 30.0),
+        ("step.drift_steady_mps", s.drift_steady_mps, 0.0, 2.0),
+        ("step.drift_speed_mps", s.drift_speed_mps, 0.0, 2.0),
+        ("step.follow_response_s", s.follow_response_s, 0.02, 5.0),
+        ("yaw.chest_clamp_deg", y.chest_clamp_deg, 0.0, 120.0),
+        ("yaw.chest_follow_s", y.chest_follow_s, 0.0, 5.0),
+        ("yaw.turn_deg", y.turn_deg, 0.0, 180.0),
+        ("yaw.sustain_deg", y.sustain_deg, 0.0, 180.0),
+        ("yaw.sustain_s", y.sustain_s, 0.0, 30.0),
+        ("yaw.moving_deadzone_deg", y.moving_deadzone_deg, 0.0, 120.0),
+        ("yaw.moving_sustain_s", y.moving_sustain_s, 0.0, 10.0),
+        ("yaw.settle_deg", y.settle_deg, 0.0, 60.0),
+        ("yaw.slew_deg_s", y.slew_deg_s, 1.0, 2000.0),
+        ("yaw.steady_deg", y.steady_deg, 0.0, 90.0),
+        ("yaw.steady_s", y.steady_s, 0.0, 60.0),
+        ("yaw.steady_settle_deg", y.steady_settle_deg, 0.0, 180.0),
+        ("yaw.steady_slew_deg_s", y.steady_slew_deg_s, 1.0, 2000.0),
+        ("yaw.look_down_deg", y.look_down_deg, 0.0, 90.0),
+        ("yaw.look_down_full_deg", y.look_down_full_deg, 0.0, 90.0),
+        ("yaw.hand_bias", y.hand_bias, 0.0, 1.0),
+        ("yaw.hand_min_m", y.hand_min_m, 0.0, 1.5),
+        ("yaw.estimate.blend_s", e.blend_s, 0.0, 10.0),
+        ("yaw.estimate.smooth_s", e.smooth_s, 0.0, 5.0),
+        ("yaw.estimate.deadband_deg", e.deadband_deg, 0.0, 90.0),
+        ("yaw.estimate.slew_deg_s", e.slew_deg_s, 1.0, 2000.0),
+        ("yaw.estimate.centre_deg_s", e.centre_deg_s, 0.0, 360.0),
+        ("yaw.estimate.still_deg_s", e.still_deg_s, 0.0, 360.0),
+        ("yaw.estimate.still_s", e.still_s, 0.0, 30.0),
+        ("yaw.estimate.chest_weight", e.chest_weight, 0.0, 1.0),
+        ("yaw.estimate.stick_blend_s", e.stick_blend_s, 0.0, 10.0),
+        ("yaw.estimate.fresh_s", e.fresh_s, 0.0, 5.0),
+        ("yaw.estimate.stale_s", e.stale_s, 0.0, 10.0),
+    ];
+    for (name, value, min, max) in checks {
+        range(name, value, min, max)?;
+    }
+    if y.look_down_full_deg < y.look_down_deg {
+        return Err(Invalid(format!(
+            "yaw.look_down_full_deg ({}) is below look_down_deg ({})",
+            y.look_down_full_deg, y.look_down_deg
+        )));
+    }
+    if e.stale_s <= e.fresh_s {
+        return Err(Invalid(format!(
+            "yaw.estimate.stale_s ({}) is not above fresh_s ({})",
+            e.stale_s, e.fresh_s
+        )));
+    }
+    if s.settle_done_m > s.arrive_m {
+        return Err(Invalid(format!(
+            "step.settle_done_m ({}) is above arrive_m ({})",
+            s.settle_done_m, s.arrive_m
+        )));
+    }
+    Ok(())
+}
+
 /// Check the pure core's tuning: the divisors positive, the shares in range, and the samples the
 /// standing height needs within the ones it holds.
 fn validate_core(core: &CoreTuning) -> Result<(), Invalid> {
@@ -295,5 +395,31 @@ mod tests {
     #[test]
     fn the_shipped_file_loads_and_validates() {
         assert_eq!(RIG.get().validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_solver_value_out_of_range_or_out_of_order_is_named() {
+        let mut bad = *RIG.get();
+        bad.step.response_s = f32::NAN;
+        assert!(bad.validate().unwrap_err().0.contains("step.response_s"));
+        bad = *RIG.get();
+        bad.yaw.hand_bias = 2.0;
+        assert!(bad.validate().unwrap_err().0.contains("yaw.hand_bias"));
+        bad = *RIG.get();
+        bad.yaw.estimate.stale_s = bad.yaw.estimate.fresh_s;
+        assert!(bad.validate().unwrap_err().0.contains("stale_s"));
+        bad = *RIG.get();
+        bad.step.settle_done_m = bad.step.arrive_m + 0.01;
+        assert!(bad.validate().unwrap_err().0.contains("settle_done_m"));
+    }
+
+    #[test]
+    fn the_pure_core_takes_the_files_three_tables() {
+        let file = RIG.get();
+        let tuning = file.tuning();
+        assert_eq!(
+            (tuning.pelvis, tuning.step, tuning.yaw),
+            (file.pelvis, file.step, file.yaw)
+        );
     }
 }

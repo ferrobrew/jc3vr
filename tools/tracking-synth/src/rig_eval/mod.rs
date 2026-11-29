@@ -55,7 +55,7 @@ use tracking_format::{Recording, event::EventKind};
 pub use crate::rig_eval::{
     clock::VideoClock,
     compare::{Comparison, RecordedOutput},
-    config::{ConfigError, ConfigErrorKind, ConfigNote, RecordedConfig},
+    config::{ConfigError, ConfigErrorKind, ConfigNote, RecordedConfig, overlay_tuning},
     csv::{write_compared_csv, write_csv},
     estimate::{EstimateCadence, EstimateTrack},
     tuning_file::{RigFile, RigFileError, RigFileErrorKind, repository_path},
@@ -85,7 +85,7 @@ impl EvalOptions {
     pub fn new(height: f32, eye_height: f32, file: RigFile) -> Self {
         Self {
             body: PlayerBody::from_heights(height, eye_height),
-            tuning: RigTuning::new(),
+            tuning: file.tuning,
             file,
             accel_mps2: DEFAULT_ACCEL_MPS2,
         }

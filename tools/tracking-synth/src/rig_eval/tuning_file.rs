@@ -2,10 +2,10 @@
 //! `data/body/rig.toml`, read when a command runs rather than built in, so an edit to
 //! it applies to the next run without a rebuild.
 //!
-//! The evaluator takes the pure core's table (`core`, [`CoreTuning`]) and the grounded rig's
-//! restart after a spell off the ground. The file is not part of a recording: a replay runs the
-//! repository's current values, where the player's settings (the pelvis, step, and yaw tuning) come
-//! from the recording or `--tuning`. The payload validates the file at load, and the body crate's
+//! The evaluator takes the pelvis, step, and yaw tables, the pure core's table (`core`,
+//! [`CoreTuning`]), and the grounded rig's restart after a spell off the ground. The file is not
+//! part of a recording: a replay runs the repository's current values, except the pelvis, step, and
+//! yaw tuning, which come from the recording's notes or `--tuning` where it has them. The payload validates the file at load, and the body crate's
 //! tests validate the shipped one, so the evaluator only parses it.
 
 use std::{
@@ -13,13 +13,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use body_rig::CoreTuning;
+use body_rig::{CoreTuning, PelvisTuning, RigTuning, StepTuning, YawTuning};
 use serde::Deserialize;
 
 /// What the evaluator reads from the rig's tuning file.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct RigFile {
-    /// The pure core's tuning that the settings do not hold.
+    /// The pelvis, step, and yaw tuning, which a recording notes as it ran.
+    pub tuning: RigTuning,
+    /// The pure core's tuning, which a recording does not carry.
     pub core: CoreTuning,
     /// A spell off the ground longer than this starts the rig again, nanoseconds: the grounded
     /// rig's `grounded.resume_after_ms`.
@@ -42,6 +44,11 @@ impl RigFile {
         let file: FileForm =
             toml::from_str(&text).map_err(|e| error(RigFileErrorKind::Parse(Box::new(e))))?;
         Ok(Self {
+            tuning: RigTuning {
+                pelvis: file.pelvis,
+                step: file.step,
+                yaw: file.yaw,
+            },
             core: file.core,
             resume_after_ns: file.grounded.resume_after_ms.saturating_mul(1_000_000),
         })
@@ -92,6 +99,9 @@ impl std::error::Error for RigFileError {
 /// The part of the file the evaluator reads; the payload's other tables are left alone.
 #[derive(Deserialize)]
 struct FileForm {
+    pelvis: PelvisTuning,
+    step: StepTuning,
+    yaw: YawTuning,
     core: CoreTuning,
     grounded: GroundedForm,
 }

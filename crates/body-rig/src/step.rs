@@ -15,40 +15,56 @@
 
 use glam::Vec2;
 
+/// How Rico steps to catch up with the player's neck, and how he shuffles when the player stands
+/// still. Lengths are metres, speeds metres per second, and times seconds.
+///
 /// The step commit's tuning.
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(default)
+    serde(deny_unknown_fields)
 )]
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct StepTuning {
-    /// The step demand that commits a step, metres.
+    /// How far the neck must be out from the pelvis before Rico takes a step. Raise it to step
+    /// less often.
+    ///
+    /// The step demand that commits a step.
     pub commit_m: f32,
-    /// A step arrives once the pelvis is this close under the neck, metres.
+    /// How close the pelvis must come under the neck for a step to count as arrived.
     pub arrive_m: f32,
-    /// The drive closes the gap at the gap over this, seconds.
+    /// How quickly the pelvis closes the gap to the neck during a step. Lower is snappier.
+    ///
+    /// The drive closes the gap at the gap over this.
     pub response_s: f32,
-    /// The fastest the drive moves the pelvis, metres per second.
+    /// The fastest the pelvis moves during a step.
     pub max_speed_mps: f32,
-    /// The speed the remainder is slid out at after a step arrives, metres per second.
+    /// How fast the pelvis slides out what is left of the gap once a step has arrived.
     pub settle_speed_mps: f32,
-    /// The settle stops once the pelvis is this close under the neck, metres.
+    /// How close under the neck the pelvis must be for the settle to stop.
     pub settle_done_m: f32,
-    /// The longest a settle slides, seconds.
+    /// The longest the settle slides for.
     pub settle_s: f32,
-    /// A step that has not arrived after this long stops, seconds.
+    /// How long a step may go without arriving before it is abandoned.
     pub give_up_s: f32,
-    /// The idle drift starts once the drift has been longer than this, metres...
+    /// How far out the neck must be held, standing still, before the pelvis starts drifting under
+    /// it.
+    ///
+    /// The idle drift starts once the drift has been longer than this for [`drift_after_s`].
+    ///
+    /// [`drift_after_s`]: Self::drift_after_s
     pub drift_min_m: f32,
-    /// ...for this long, seconds, with the head steady.
+    /// How long the neck must be held out, with the head steady, before the pelvis starts
+    /// drifting under it.
     pub drift_after_s: f32,
-    /// The head is steady below this speed, metres per second.
+    /// The head counts as steady below this speed, which is what lets the drift start.
     pub drift_steady_mps: f32,
-    /// The speed the idle drift shuffles the pelvis at, metres per second.
+    /// How fast the idle drift shuffles the pelvis.
     pub drift_speed_mps: f32,
-    /// While the IK body owns the feet, the drive closes the gap to the floor point under the FK
-    /// pelvis at the gap over this, seconds.
+    /// How quickly the pelvis follows the floor point under the animated pelvis while the IK body
+    /// places the feet. Lower is snappier.
+    ///
+    /// The drive closes the gap to the floor point under the FK pelvis at the gap over this.
     pub follow_response_s: f32,
 }
 

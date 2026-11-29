@@ -177,6 +177,32 @@ impl ConfigResolver {
     }
 }
 
+/// `base` with the fields of `json`'s tuning laid over it: a field left out keeps its value in
+/// `base`, and a key the tuning does not have is dropped, so a note from another build still reads.
+/// The tuning's types refuse a missing or an unknown key themselves, since the data file that holds
+/// them must name every value.
+pub fn overlay_tuning(
+    base: RigTuning,
+    json: serde_json::Value,
+) -> Result<RigTuning, serde_json::Error> {
+    let mut merged = serde_json::to_value(base)?;
+    overlay(&mut merged, json);
+    serde_json::from_value(merged)
+}
+
+fn overlay(base: &mut serde_json::Value, over: serde_json::Value) {
+    match (base, over) {
+        (serde_json::Value::Object(base), serde_json::Value::Object(over)) => {
+            for (key, value) in over {
+                if let Some(slot) = base.get_mut(&key) {
+                    overlay(slot, value);
+                }
+            }
+        }
+        (base, over) => *base = over,
+    }
+}
+
 fn read_note(config: &RigConfig) -> Result<(f32, f32, PlayerBody, RigTuning), ConfigErrorKind> {
     let lengths = [
         config.height_m,
@@ -205,7 +231,7 @@ fn read_note(config: &RigConfig) -> Result<(f32, f32, PlayerBody, RigTuning), Co
                 .map_or_else(|| reason.to_string(), str::to_owned),
         ));
     }
-    let tuning: RigTuning = serde_json::from_value(value).map_err(ConfigErrorKind::Tuning)?;
+    let tuning = overlay_tuning(RigTuning::new(), value).map_err(ConfigErrorKind::Tuning)?;
     Ok((
         config.height_m,
         config.eye_height_m,

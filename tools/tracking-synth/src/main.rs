@@ -29,7 +29,7 @@
 //! (`rig_eval`). `--pelvis` picks the rig's inputs: the frames with a simulated pelvis, the rig
 //! inputs the payload recorded, or the frames with the pelvis under the game's pre-IK hips; a
 //! recording with rig frames defaults to its recorded inputs and compares every row with them.
-//! `--tuning` takes the rig's tuning as JSON, any field left out keeping its default, and it and
+//! `--tuning` takes the rig's tuning as JSON, any field left out keeping the repository's value, and it and
 //! `--height` and `--eye-height` override the calibration and tuning a recording notes. The rest of
 //! the rig's tuning, which a recording does not carry, is read from the repository's
 //! `data/body/rig.toml` each time `rig-eval` or `export-rerun` runs. `--weights`,
@@ -64,7 +64,7 @@ use tracking_synth::{
     estimate,
     rig_eval::{
         EstimateCadence, EstimateTrack, EvalOptions, RigEvalError, RigFile, RigFileError,
-        VideoClock,
+        VideoClock, overlay_tuning,
     },
     script::Script,
     scripts,
@@ -483,7 +483,10 @@ fn parse_export_rerun(mut args: impl Iterator<Item = String>) -> Result<Command,
             "--eye-height" => eye_height = Some(parse_length(args.next(), "--eye-height")?),
             "--tuning" => {
                 let json = args.next().ok_or(CliError::MissingValue("--tuning"))?;
-                tuning = Some(serde_json::from_str(&json).map_err(CliError::BadTuning)?);
+                tuning = Some(
+                    serde_json::from_str::<serde_json::Value>(&json)
+                        .map_err(CliError::BadTuning)?,
+                );
             }
             option if option.starts_with('-') => {
                 return Err(CliError::UnknownOption(option.to_owned()));
@@ -498,7 +501,7 @@ fn parse_export_rerun(mut args: impl Iterator<Item = String>) -> Result<Command,
         file,
     );
     if let Some(tuning) = tuning {
-        options.tuning = tuning;
+        options.tuning = overlay_tuning(options.tuning, tuning).map_err(CliError::BadTuning)?;
     }
     match (<[PathBuf; 1]>::try_from(paths), out) {
         (Ok([path]), Some(out)) => Ok(Command::ExportRerun {

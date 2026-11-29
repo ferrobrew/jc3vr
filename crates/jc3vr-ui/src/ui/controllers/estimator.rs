@@ -95,24 +95,5 @@ pub(super) fn estimator_settings(ui: &mut Ui, controllers: &mut ControllersConfi
                 "Arrows under the eyes for the estimate's pelvis and chest, and the rig's legs and \
                  chest beside them.",
             );
-        let e = &mut controllers.body.rig.yaw.estimate;
-        ui.add(egui::Slider::new(&mut e.blend_s, 0.0..=3.0).text("Blend in and out (s)"));
-        ui.add(egui::Slider::new(&mut e.smooth_s, 0.0..=1.5).text("Smoothing (s)"))
-            .on_hover_text("The smoothing time of the spring that follows the estimate.");
-        ui.add(egui::Slider::new(&mut e.deadband_deg, 0.0..=45.0).text("Deadband (°)"))
-            .on_hover_text(
-                "How far the smoothed estimate may be from the legs before it carries them.",
-            );
-        ui.add(egui::Slider::new(&mut e.slew_deg_s, 10.0..=720.0).text("Fastest turn (°/s)"));
-        ui.add(egui::Slider::new(&mut e.centre_deg_s, 0.0..=120.0).text("Settle rate (°/s)"))
-            .on_hover_text("How fast the legs settle onto a still estimate.");
-        ui.add(egui::Slider::new(&mut e.still_deg_s, 0.0..=90.0).text("Still below (°/s)"));
-        ui.add(egui::Slider::new(&mut e.still_s, 0.0..=5.0).text("Still for (s)"));
-        ui.add(egui::Slider::new(&mut e.chest_weight, 0.0..=1.0).text("Pull on the chest"));
-        ui.add(egui::Slider::new(&mut e.stick_blend_s, 0.0..=3.0).text("Stick hand-back (s)"))
-            .on_hover_text("How long the stick's walk takes to hand the legs back to the head.");
-        ui.add(egui::Slider::new(&mut e.fresh_s, 0.0..=2.0).text("Fresh for (s)"));
-        ui.add(egui::Slider::new(&mut e.stale_s, 0.0..=5.0).text("Stale after (s)"))
-            .on_hover_text("An estimate this old counts for nothing; it fades from the fresh age.");
     });
 }

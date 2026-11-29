@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use body_rig::contact::ContactTuning;
 use tracking_synth::rig_eval::{
     self, EvalOptions, Evaluation, PelvisSource, ReplayOptions, RigFile, ik::IkEvalOptions,
+    overlay_tuning,
 };
 
 use crate::{
@@ -53,7 +54,10 @@ pub(crate) fn parse(mut args: impl Iterator<Item = String>) -> Result<Command, C
             "--eye-height" => eye_height = Some(parse_length(args.next(), "--eye-height")?),
             "--tuning" => {
                 let json = args.next().ok_or(CliError::MissingValue("--tuning"))?;
-                tuning = Some(serde_json::from_str(&json).map_err(CliError::BadTuning)?);
+                tuning = Some(
+                    serde_json::from_str::<serde_json::Value>(&json)
+                        .map_err(CliError::BadTuning)?,
+                );
             }
             option if option.starts_with('-') => {
                 return Err(CliError::UnknownOption(option.to_owned()));
@@ -71,7 +75,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = String>) -> Result<Command, C
         file,
     );
     if let Some(tuning) = tuning {
-        eval.tuning = tuning;
+        eval.tuning = overlay_tuning(eval.tuning, tuning).map_err(CliError::BadTuning)?;
     }
     let options = ReplayOptions {
         eval,

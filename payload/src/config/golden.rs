@@ -36,7 +36,7 @@ fn non_default() -> Config {
     }]);
     config.controllers.hands.grip.position_m = Vec3::new(0.01, 0.07, 0.0);
     config.controllers.dominant_hand = Hand::Left;
-    config.controllers.body.rig.yaw.moving_deadzone_deg = 30.0;
+    config.controllers.body.rig.steps.enabled = false;
     config.fsr.sharpen = true;
     config.fsr.sharpness = 0.07;
     config.hud.distance = 1.37;
@@ -54,8 +54,8 @@ seated_eye_height = 1.21
 [controllers]
 dominant_hand = "Left"
 
-[controllers.body.rig.yaw]
-moving_deadzone_deg = 30.0
+[controllers.body.rig.steps]
+enabled = false
 
 [controllers.hands.grip]
 position_m = [0.01, 0.07, 0.0]

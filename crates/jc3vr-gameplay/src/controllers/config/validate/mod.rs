@@ -25,7 +25,6 @@ use crate::controllers::config::ControllersConfig;
 
 /// Check every controller setting, returning the first that is out of range or inconsistent. Paths are relative to `controllers`.
 pub fn controllers(c: &ControllersConfig) -> Result<(), Invalid> {
-    c.body.rig.validate()?;
     c.body.ik.validate()?;
     input::bindings(&c.bindings)?;
     aim::hands(&c.hands)?;
