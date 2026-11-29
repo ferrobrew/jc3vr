@@ -1,0 +1,13 @@
+[package]
+name = "tuning-docs"
+version = "0.1.0"
+edition = "2024"
+description = "Checks that the comments in the shipped TOML files in data/ match the Rust doc comments on the structs that read them, using rustdoc's JSON output, and writes the comments from the docs."
+publish = false
+
+[dependencies]
+serde_json = "1"
+toml_edit = "0.25"
+
+[dev-dependencies]
+pretty_assertions = "1.4.1"

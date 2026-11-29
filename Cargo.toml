@@ -29,6 +29,7 @@ members = [
     "tools/scaleform-gfx-examine",
     "tools/shadergen",
     "tools/tracking-synth",
+    "tools/tuning-docs",
     # Repository checks.
     "crates/layering-guard",
 ]
