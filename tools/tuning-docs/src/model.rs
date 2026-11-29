@@ -5,7 +5,7 @@ use std::{collections::HashSet, fs, path::Path};
 
 use crate::{
     report::{Problem, Run},
-    rustdoc::{Crates, Field, ItemRef, Shape},
+    rustdoc::{Bindings, Crates, Field, ItemRef, Shape},
 };
 
 /// Files that are not tuning but are TOML with a struct behind them: `data_table!` hides the root
@@ -127,11 +127,11 @@ impl Expected {
         let name = crates.name(root.item);
         let header = walker.struct_doc(root.item);
         let children = match crates.newtype_inner(root.item) {
-            Some(inner) => match crates.shape(root.item.krate(), &inner) {
-                Shape::Struct(item) => walker.children(item),
+            Some(inner) => match crates.shape(root.item.krate(), &inner, &Vec::new()) {
+                Shape::Struct(item, bound) => walker.children(item, &bound),
                 _ => return Err(format!("{name}: a root must be a struct of tables")),
             },
-            None => walker.children(root.item),
+            None => walker.children(root.item, &Vec::new()),
         };
         Ok(Self { header, children })
     }
@@ -175,40 +175,40 @@ impl Walker<'_> {
         }
     }
 
-    fn children(&mut self, item: ItemRef) -> Vec<Child> {
+    fn children(&mut self, item: ItemRef, bindings: &Bindings) -> Vec<Child> {
         let struct_name = self.crates.name(item);
         self.struct_doc(item);
         self.crates
             .fields(item)
             .into_iter()
             .filter(|field| !field.serde.skip && !field.serde.flatten)
-            .map(|field| self.child(&struct_name, field))
+            .map(|field| self.child(&struct_name, field, bindings))
             .collect()
     }
 
-    fn child(&mut self, struct_name: &str, field: Field) -> Child {
+    fn child(&mut self, struct_name: &str, field: Field, bindings: &Bindings) -> Child {
         let key = field
             .serde
             .rename
             .clone()
             .unwrap_or_else(|| field.name.clone());
         let at = format!("{struct_name}.{}", field.name);
-        let shape = self.crates.shape(field.krate, &field.ty);
+        let shape = self.crates.shape(field.krate, &field.ty, bindings);
         let required = !field.serde.default && !field.is_optional();
         let (own, shape) = match shape {
             Shape::Leaf => (field.doc.clone(), ChildShape::Leaf),
-            Shape::Struct(item) => {
+            Shape::Struct(item, bound) => {
                 let fallback = self.struct_doc(item);
                 (
                     field.doc.clone().or(fallback),
-                    ChildShape::Table(self.children(item)),
+                    ChildShape::Table(self.children(item, &bound)),
                 )
             }
-            Shape::List(item) => {
+            Shape::List(item, bound) => {
                 let fallback = self.struct_doc(item);
                 (
                     field.doc.clone().or(fallback),
-                    ChildShape::ArrayOfTables(self.children(item)),
+                    ChildShape::ArrayOfTables(self.children(item, &bound)),
                 )
             }
             Shape::Variants { variants, value } => {
@@ -260,7 +260,7 @@ impl Walker<'_> {
             self.lint(&at, doc);
         }
         let shape = match value {
-            Some(Shape::Struct(item)) => ChildShape::Table(self.children(*item)),
+            Some(Shape::Struct(item, bound)) => ChildShape::Table(self.children(*item, bound)),
             _ => ChildShape::Leaf,
         };
         Child {

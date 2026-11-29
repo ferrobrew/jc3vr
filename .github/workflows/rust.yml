@@ -51,5 +51,5 @@ jobs:
           rm -f target/x86_64-pc-windows-msvc/doc/*.json
           cargo doc --no-deps --quiet -p jc3vr-core -p jc3vr-input -p jc3vr-view -p jc3vr-render \
             -p jc3vr-body -p jc3vr-weapons -p jc3vr-physical -p jc3vr-vehicles -p jc3vr-grapple \
-            -p jc3vr-gameplay -p jc3vr-hud -p jc3vr-tooling -p jc3vr-ui
+            -p jc3vr-gameplay -p jc3vr-hud -p jc3vr-tooling -p jc3vr-ui -p body-rig
           RUSTDOCFLAGS= cargo run --quiet -p tuning-docs -- check

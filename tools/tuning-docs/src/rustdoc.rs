@@ -57,12 +57,16 @@ pub struct Serde {
     pub default: bool,
 }
 
+/// The types a struct's generic parameters stand for, by the parameter's name.
+pub type Bindings = Vec<(String, Value)>;
+
 /// What a type is, for the walk.
 pub enum Shape {
-    /// A struct with named fields, which is a TOML table.
-    Struct(ItemRef),
+    /// A struct with named fields, which is a TOML table, and the types its generic parameters
+    /// stand for.
+    Struct(ItemRef, Bindings),
     /// A `Vec` of a struct, which is an array of tables.
-    List(ItemRef),
+    List(ItemRef, Bindings),
     /// A table keyed by the variants of an enum, whose values are the second type.
     Variants {
         variants: Vec<(String, Option<String>)>,
@@ -307,43 +311,76 @@ impl Crates {
             .collect()
     }
 
-    /// What a field's type is.
-    pub fn shape(&self, krate: usize, ty: &Value) -> Shape {
-        if let Some(resolved) = ty.get("resolved_path") {
-            let name = resolved["path"].as_str().unwrap_or("");
-            let last = name.rsplit("::").next().unwrap_or(name);
-            let first_arg = &resolved["args"]["angle_bracketed"]["args"][0]["type"];
-            match last {
-                "Option" | "Box" | "Arc" => return self.shape(krate, first_arg),
-                "Vec" => {
-                    return match self.shape(krate, first_arg) {
-                        Shape::Struct(item) => Shape::List(item),
-                        _ => Shape::Leaf,
-                    };
-                }
-                _ => {}
-            }
-            let Some(item) = self.resolve_type(krate, ty) else {
-                return Shape::Leaf;
+    /// What a field's type is, with `bindings` the types of the enclosing struct's generics.
+    pub fn shape(&self, krate: usize, ty: &Value, bindings: &Bindings) -> Shape {
+        if let Some(name) = ty.get("generic").and_then(Value::as_str) {
+            return match bindings.iter().find(|(n, _)| n == name) {
+                Some((_, bound)) => self.shape(krate, bound, &Vec::new()),
+                None => Shape::Leaf,
             };
-            let Some(value) = self.item(item) else {
-                return Shape::Leaf;
-            };
-            if value["inner"].get("struct").is_none() {
-                return Shape::Leaf;
+        }
+        let Some(resolved) = ty.get("resolved_path") else {
+            return Shape::Leaf;
+        };
+        let name = resolved["path"].as_str().unwrap_or("");
+        let last = name.rsplit("::").next().unwrap_or(name);
+        let first_arg = &resolved["args"]["angle_bracketed"]["args"][0]["type"];
+        match last {
+            "Option" | "Box" | "Arc" => return self.shape(krate, first_arg, bindings),
+            "Vec" => {
+                return match self.shape(krate, first_arg, bindings) {
+                    Shape::Struct(item, bound) => Shape::List(item, bound),
+                    _ => Shape::Leaf,
+                };
             }
-            let serde = self.struct_serde(item);
-            if let Some(from) = &serde.try_from {
-                return self.variants_shape(item, from);
-            }
-            if let Some(inner) = self.newtype_inner(item) {
-                return self.shape(item.krate, &inner);
-            }
-            if value["inner"]["struct"]["kind"].get("plain").is_some() {
-                return Shape::Struct(item);
-            }
+            _ => {}
+        }
+        let Some(item) = self.resolve_type(krate, ty) else {
+            return Shape::Leaf;
+        };
+        let Some(value) = self.item(item) else {
+            return Shape::Leaf;
+        };
+        if let Some(alias) = value["inner"].get("type_alias") {
+            return self.shape(item.krate, &alias["type"], &Vec::new());
+        }
+        if value["inner"].get("struct").is_none() {
+            return Shape::Leaf;
+        }
+        let serde = self.struct_serde(item);
+        if let Some(from) = &serde.try_from {
+            return self.variants_shape(item, from);
+        }
+        if let Some(inner) = self.newtype_inner(item) {
+            return self.shape(item.krate, &inner, &Vec::new());
+        }
+        if value["inner"]["struct"]["kind"].get("plain").is_some() {
+            return Shape::Struct(item, self.bind(item, resolved));
         }
         Shape::Leaf
+    }
+
+    /// The generic arguments a path type gives its struct's type parameters.
+    fn bind(&self, item: ItemRef, resolved: &Value) -> Bindings {
+        let params = self.item(item).map_or(
+            &Value::Null,
+            |v| &v["inner"]["struct"]["generics"]["params"],
+        );
+        let names = params
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| p["kind"].get("type").is_some())
+            .filter_map(|p| p["name"].as_str());
+        let args = resolved["args"]["angle_bracketed"]["args"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| a.get("type"));
+        names
+            .zip(args)
+            .map(|(n, a)| (n.to_owned(), a.clone()))
+            .collect()
     }
 
     /// A struct that deserializes through `HashMap<Enum, Value>` is a table keyed by the variants.
@@ -361,7 +398,9 @@ impl Crates {
         };
         let value = self.find_named(&crate_name, value.trim()).map(|v| {
             Box::new(match self.item(v) {
-                Some(value) if value["inner"].get("struct").is_some() => Shape::Struct(v),
+                Some(value) if value["inner"].get("struct").is_some() => {
+                    Shape::Struct(v, Vec::new())
+                }
                 _ => Shape::Leaf,
             })
         });

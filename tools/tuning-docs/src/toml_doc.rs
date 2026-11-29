@@ -134,6 +134,12 @@ impl Sync<'_> {
                     }
                 }
                 (Item::Table(sub), _) => {
+                    // A table the struct side cannot walk: its type is missing from the rustdoc
+                    // JSON, or the field is not a struct, so its keys would go unchecked.
+                    self.run.problem(Problem::Unwalked {
+                        file: self.file.to_owned(),
+                        at: shown.clone(),
+                    });
                     self.apply(sub.decor_mut(), child.doc.as_deref(), Slot::Header, &shown);
                 }
                 _ => {}

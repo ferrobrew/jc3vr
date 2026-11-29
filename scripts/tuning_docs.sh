@@ -40,6 +40,6 @@ RUSTDOCFLAGS="-Z unstable-options --output-format json --document-private-items"
     cargo xwin doc --xwin-cache-dir .xwin --target "$target" --no-deps --quiet \
     -p jc3vr-core -p jc3vr-input -p jc3vr-view -p jc3vr-render -p jc3vr-body -p jc3vr-weapons \
     -p jc3vr-physical -p jc3vr-vehicles -p jc3vr-grapple -p jc3vr-gameplay -p jc3vr-hud \
-    -p jc3vr-tooling -p jc3vr-ui 2>/dev/null
+    -p jc3vr-tooling -p jc3vr-ui -p body-rig 2>/dev/null
 
 cargo run --quiet -p tuning-docs --target x86_64-unknown-linux-gnu -- "$mode" --json-dir "$json_dir"

@@ -31,6 +31,8 @@ pub enum Problem {
     UnknownKey { file: String, at: String },
     /// A TOML file under `data/` that no struct is tied to.
     NoRoot { file: String },
+    /// A table in the file that the walk could not match to a struct, so its keys are unchecked.
+    Unwalked { file: String, at: String },
 }
 
 impl Problem {
@@ -74,6 +76,10 @@ impl fmt::Display for Problem {
             }
             Self::UnknownKey { file, at } => write!(f, "{file}: {at}: a key no field reads"),
             Self::NoRoot { file } => write!(f, "{file}: no struct reads this file"),
+            Self::Unwalked { file, at } => write!(
+                f,
+                "{file}: {at}: a table whose struct is not in the rustdoc JSON (is its crate in scripts/tuning_docs.sh?)"
+            ),
         }
     }
 }
