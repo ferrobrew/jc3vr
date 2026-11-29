@@ -468,14 +468,7 @@ mod tests {
     }
 
     fn canopy() -> DoorRead {
-        let entry = table::parse(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../tools/door_handles/door_handles.json"
-        )))
-        .unwrap()
-        .into_iter()
-        .find(|entry| entry.part == "fighterjet_door_f")
-        .unwrap();
+        let entry = table::by_part("fighterjet_door_f").cloned().unwrap();
         DoorRead {
             slot: DoorSlot::FRONT_LEFT,
             part_index: 1,

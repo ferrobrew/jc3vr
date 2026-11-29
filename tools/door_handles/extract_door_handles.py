@@ -16,8 +16,8 @@ Usage::
     extract_door_handles.py [--game DIR] [--gibbed-tools DIR] [--output FILE] [--self-check]
 
 ``--game`` defaults to ``$JC3_GAME_DIR``, then to the default Steam library path. ``--gibbed-tools``
-defaults to ``$JC3_GIBBED_TOOLS``. ``--output`` defaults to ``door_handles.json`` beside this
-script. ``--self-check`` checks the geometry on made-up doors and needs no game data.
+defaults to ``$JC3_GIBBED_TOOLS``. ``--output`` defaults to ``data/vehicles/door_handles.json`` in the repository root, the file the
+payload loads at startup. ``--self-check`` checks the geometry on made-up doors and needs no game data.
 """
 
 import argparse
@@ -339,7 +339,7 @@ def _parse_args():
     env_tools = os.environ.get("JC3_GIBBED_TOOLS")
     parser.add_argument("--game", type=_path, default=_path(env_game) if env_game else DEFAULT_GAME_DIR, help="the game install directory")
     parser.add_argument("--gibbed-tools", type=_path, default=_path(env_tools) if env_tools else None, help="the Gibbed Just Cause 3 tools checkout")
-    parser.add_argument("--output", type=_path, default=Path(__file__).resolve().parent / "door_handles.json")
+    parser.add_argument("--output", type=_path, default=Path(__file__).resolve().parents[2] / "data" / "vehicles" / "door_handles.json")
     parser.add_argument("--self-check", action="store_true", help="check the geometry on made-up doors and exit")
     return parser.parse_args()
 

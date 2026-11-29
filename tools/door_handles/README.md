@@ -1,6 +1,6 @@
 # Vehicle door handles
 
-`extract_door_handles.py` places every vehicle door's handle from the game's own data and writes the table the payload embeds, `door_handles.json`. For the front doors that the player's entry animations open, the handle is where the animation's hand is at the moment the door opens, projected onto the door's outer surface. For every other door (rear doors, hoods, trunks, hatches, and the doors of vehicles whose entries open no door by hand) it is a box guess that takes the door's hinge from its constraint point. The engine facts the tool rests on are in [`docs/engine/gameplay/vehicle-doors.md`](../../docs/engine/gameplay/vehicle-doors.md), "Entering through a door"; how the payload uses the table is in [`docs/mod/input/vehicle-doors.md`](../../docs/mod/input/vehicle-doors.md).
+`extract_door_handles.py` places every vehicle door's handle from the game's own data and writes the table the payload loads at startup, `data/vehicles/door_handles.json`. For the front doors that the player's entry animations open, the handle is where the animation's hand is at the moment the door opens, projected onto the door's outer surface. For every other door (rear doors, hoods, trunks, hatches, and the doors of vehicles whose entries open no door by hand) it is a box guess that takes the door's hinge from its constraint point. The engine facts the tool rests on are in [`docs/engine/gameplay/vehicle-doors.md`](../../docs/engine/gameplay/vehicle-doors.md), "Entering through a door"; how the payload uses the table is in [`docs/mod/input/vehicle-doors.md`](../../docs/mod/input/vehicle-doors.md).
 
 The tool uses only the Python standard library, and borrows the archive, entity, and property container readers from [`tools/sights`](../sights).
 
@@ -11,7 +11,7 @@ The same as for the sight tool: Python 3.10 or newer, the game install (`archive
 ## Usage
 
 ```sh
-# Regenerate the table beside the script.
+# Regenerate the table in data/.
 python3 extract_door_handles.py
 
 # Explicit paths.
@@ -21,7 +21,7 @@ python3 extract_door_handles.py --game "$JC3_GAME_DIR" --gibbed-tools "$JC3_GIBB
 python3 extract_door_handles.py --self-check
 ```
 
-`--output` defaults to `door_handles.json` beside the script. A run takes about 20 seconds and logs one line per door of each vehicle model to stderr, saying how its handle was placed and any doubt about it. Like `sights.json`, the table is generated but kept in the repository, and the payload embeds it at build time (`crates/jc3vr-physical/src/controllers/physical_hands/doors/table.rs`).
+`--output` defaults to `data/vehicles/door_handles.json`. A run takes about 20 seconds and logs one line per door of each vehicle model to stderr, saying how its handle was placed and any doubt about it. Like `sights.json`, the table is generated but kept in the repository, and the payload loads it from `data/` at startup (`crates/jc3vr-physical/src/controllers/physical_hands/doors/table.rs`).
 
 ## Output
 

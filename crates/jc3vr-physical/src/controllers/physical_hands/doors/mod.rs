@@ -416,14 +416,9 @@ mod tests {
         assert!(panel_hit(&door, &hit, slack_m));
         hit.material = Some(GameMaterialId::EGameMaterialId_Glass as u32);
         assert!(!panel_hit(&door, &hit, slack_m));
-        door.part_hash = table::parse(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../tools/door_handles/door_handles.json"
-        )))
-        .unwrap()
-        .into_iter()
-        .find(|entry| entry.part == "fighterjet_door_f")
-        .map(|entry| entry.part_hash);
+        door.part_hash = table::by_part("fighterjet_door_f")
+            .cloned()
+            .map(|entry| entry.part_hash);
         assert!(panel_hit(&door, &hit, slack_m));
         hit.position = Vec3::splat(2.0);
         assert!(!panel_hit(&door, &hit, slack_m));

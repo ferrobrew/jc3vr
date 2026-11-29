@@ -268,13 +268,9 @@ fn ordinary_glass_is_excluded_and_known_canopy_glass_is_allowed() {
     let (reach, mut hit, mut door) = fixture();
     hit.material = Some(GameMaterialId::EGameMaterialId_Glass as u32);
     assert!(Sample::new(reach, hit, door, Mat4::IDENTITY, Vec3::X).is_none());
-    let entries = table::parse(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../tools/door_handles/door_handles.json"
-    )))
-    .unwrap();
+    let entries = table::DOOR_HANDLES.get().values();
+    let mut entries = entries;
     let canopy = entries
-        .iter()
         .find(|entry| table::is_canopy(Some(entry.part_hash)))
         .expect("the handle table contains a verified canopy");
     door.part_hash = Some(canopy.part_hash);
@@ -556,13 +552,8 @@ fn withdrawal_resets_progress_even_with_current_panel_contact() {
 fn hidden_canopy_panes_cannot_arm_or_bridge_pressure() {
     let (reach, mut hit, mut door) = fixture();
     hit.material = Some(GameMaterialId::EGameMaterialId_Glass as u32);
-    let entries = table::parse(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../tools/door_handles/door_handles.json"
-    )))
-    .unwrap();
+    let mut entries = table::DOOR_HANDLES.get().values();
     door.part_hash = entries
-        .iter()
         .find(|entry| table::is_canopy(Some(entry.part_hash)))
         .map(|entry| entry.part_hash);
     assert!(Sample::new(reach, hit, door, Mat4::IDENTITY, Vec3::X).is_some());
