@@ -1,0 +1,4 @@
+[parachute]
+align_hold_s = 0.6
+align_min_mps = 3.0
+align_reversed_rad = 1.75

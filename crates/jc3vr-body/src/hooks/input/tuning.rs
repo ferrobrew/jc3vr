@@ -1,6 +1,6 @@
-//! The input detours' tuning, read from the shipped `data/locomotion/input.toml` ([`INPUT_HOOKS`]): the
-//! carried air speed, the on-foot heading pin, the parachute's yaw alignment, and the swim heading
-//! and dive.
+//! The input detours' tuning, read from the shipped `data/locomotion/input.toml` ([`INPUT_HOOKS`]):
+//! the carried air speed, the on-foot heading pin, and the swim heading and dive; and from
+//! `data/parachute/alignment.toml` ([`PARACHUTE_ALIGNMENT`]), the parachute's yaw alignment.
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
@@ -13,13 +13,17 @@ jc3vr_core::tuning_file! {
     pub static INPUT_HOOKS: InputHooksTuning = "locomotion/input.toml";
 }
 
+jc3vr_core::tuning_file! {
+    /// The parachute alignment's tuning file.
+    pub static PARACHUTE_ALIGNMENT: ParachuteAlignmentFile = "parachute/alignment.toml";
+}
+
 /// The input detours' tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InputHooksTuning {
     pub air: AirTuning,
     pub locomotion: LocomotionTuning,
-    pub parachute: ParachuteTuning,
     pub swim: SwimTuning,
 }
 
@@ -35,6 +39,23 @@ impl Tuning for InputHooksTuning {
             1.0,
         )?;
         range("locomotion.input_deadzone", l.input_deadzone, 0.0, 1.0)?;
+        let s = &self.swim;
+        positive("swim.turn_rate_deg_s", s.turn_rate_deg_s, 3_600.0)?;
+        range("swim.pitch_deadzone_deg", s.pitch_deadzone_deg, 0.0, 90.0)?;
+        range("swim.pitch_limit_deg", s.pitch_limit_deg, 0.0, 89.0)?;
+        positive("swim.pitch_rate_deg_s", s.pitch_rate_deg_s, 3_600.0)
+    }
+}
+
+/// The parachute alignment tuning file's root.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParachuteAlignmentFile {
+    pub parachute: ParachuteTuning,
+}
+
+impl Tuning for ParachuteAlignmentFile {
+    fn validate(&self) -> Result<(), Invalid> {
         let p = &self.parachute;
         range("parachute.align_hold_s", p.align_hold_s, 0.0, 10.0)?;
         range("parachute.align_min_mps", p.align_min_mps, 0.0, 100.0)?;
@@ -43,12 +64,7 @@ impl Tuning for InputHooksTuning {
             p.align_reversed_rad,
             0.0,
             std::f32::consts::PI,
-        )?;
-        let s = &self.swim;
-        positive("swim.turn_rate_deg_s", s.turn_rate_deg_s, 3_600.0)?;
-        range("swim.pitch_deadzone_deg", s.pitch_deadzone_deg, 0.0, 90.0)?;
-        range("swim.pitch_limit_deg", s.pitch_limit_deg, 0.0, 89.0)?;
-        positive("swim.pitch_rate_deg_s", s.pitch_rate_deg_s, 3_600.0)
+        )
     }
 }
 
@@ -115,5 +131,6 @@ mod tests {
     #[test]
     fn the_shipped_file_loads_and_validates() {
         assert_eq!(INPUT_HOOKS.get().validate(), Ok(()));
+        assert_eq!(PARACHUTE_ALIGNMENT.get().validate(), Ok(()));
     }
 }

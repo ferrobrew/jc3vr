@@ -20,7 +20,10 @@ use jc3vr_body::{
         presentation::tuning::PRESENTATION,
         roomscale::tuning::ROOMSCALE,
     },
-    hooks::{character::tuning::CHARACTER, input::tuning::INPUT_HOOKS},
+    hooks::{
+        character::tuning::CHARACTER,
+        input::tuning::{INPUT_HOOKS, PARACHUTE_ALIGNMENT},
+    },
     tuning::FRESHNESS,
 };
 pub(crate) use jc3vr_core::tuning::{shutdown, tick};
@@ -88,6 +91,7 @@ static FILES: &[&dyn AnyTuningFile] = &[
     &OVERLAY,
     &CHARACTER,
     &INPUT_HOOKS,
+    &PARACHUTE_ALIGNMENT,
     &HANDS,
     &RIG,
     &BODY_PHYSICS,

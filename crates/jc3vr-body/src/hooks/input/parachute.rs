@@ -42,7 +42,7 @@ use re_utilities::hook_library::HookLibrary;
 
 use crate::{
     controllers::physics::grapple_hook,
-    hooks::input::{locomotion::head_decoupled, tuning::INPUT_HOOKS},
+    hooks::input::{locomotion::head_decoupled, tuning::PARACHUTE_ALIGNMENT},
     tuning::FRESHNESS,
 };
 
@@ -137,7 +137,7 @@ unsafe fn yaw_alignment_held(character: &Character) -> bool {
         state.last_call = Some(now);
         state.opened_at.unwrap_or(now)
     };
-    let tuning = &INPUT_HOOKS.get().parachute;
+    let tuning = &PARACHUTE_ALIGNMENT.get().parachute;
     if now.saturating_duration_since(opened).as_secs_f32() < tuning.align_hold_s {
         return true;
     }

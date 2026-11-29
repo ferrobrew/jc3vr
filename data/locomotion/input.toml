@@ -11,11 +11,6 @@ turn_step_deg = 10.0
 move_dir_idle_threshold = 0.1
 input_deadzone = 0.15
 
-[parachute]
-align_hold_s = 0.6
-align_min_mps = 3.0
-align_reversed_rad = 1.75
-
 [swim]
 turn_rate_deg_s = 360.0
 pitch_deadzone_deg = 12.0
