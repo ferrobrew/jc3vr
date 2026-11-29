@@ -12,7 +12,6 @@ use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
 use crate::controllers::weapons::{
-    config::WeaponSettings,
     context::TickContext,
     docks::attract::{Attractor, ZoneWatch},
     engine,
@@ -95,7 +94,6 @@ impl State {
         &mut self,
         holder: Hand,
         weapon: &HeldWeapon,
-        config: &WeaponSettings,
         world_scale: f32,
     ) -> Option<GripGeometry> {
         if weapon.holder != Some(holder) {
@@ -103,9 +101,8 @@ impl State {
         }
         let target = ik::tick_records().current[holder.index()];
         // SAFETY: the weapon was read this tick on the game thread before the world update.
-        let fresh = target.and_then(|target| unsafe {
-            engine::measure_geometry(weapon, target, &config.aim, world_scale)
-        });
+        let fresh = target
+            .and_then(|target| unsafe { engine::measure_geometry(weapon, target, world_scale) });
         match fresh {
             Some(geometry) => {
                 self.measured[holder.index()] = Some((weapon.address, geometry));

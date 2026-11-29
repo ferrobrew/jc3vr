@@ -58,8 +58,7 @@ pub(crate) fn preset_modified(config: &ControllersConfig, preset: Preset) -> boo
 
 #[cfg(test)]
 mod tests {
-    use glam::{Vec2, Vec3};
-    use jc3vr_body::controllers::aim::sights::config::SightOverride;
+    use glam::Vec3;
 
     use super::*;
 
@@ -67,16 +66,9 @@ mod tests {
     fn presets_preserve_tuning_and_calibration() {
         let mut c = ControllersConfig::new();
         c.hands.grip.position_m = Vec3::new(0.12, -0.08, 0.04);
-        c.aim.sights.set(SightOverride {
-            weapon_hash: 99,
-            offset_m: Vec3::new(0.0, 0.02, -0.01),
-            angles_deg: Vec2::new(2.0, 3.0),
-        });
         let grip = c.hands.grip;
-        let sight = c.aim.sights.get(99).copied();
         apply_preset(&mut c, Preset::Controllers);
         assert_eq!(c.hands.grip, grip);
-        assert_eq!(c.aim.sights.get(99).copied(), sight);
     }
 
     #[test]

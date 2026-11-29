@@ -200,8 +200,6 @@ static CONFIRMING_RESET: AtomicBool = AtomicBool::new(false);
 
 #[cfg(test)]
 mod tests {
-    use glam::{Vec2, Vec3};
-    use jc3vr_body::controllers::aim::sights::config::SightOverride;
     use jc3vr_core::config::{Parts, Snapshot};
     use jc3vr_hud::hud::config::HUD_CONFIG;
     use jc3vr_input::frame::Hand;
@@ -221,15 +219,9 @@ mod tests {
 
     #[test]
     fn the_reset_covers_the_pages_and_keeps_the_rest() {
-        let sight = SightOverride {
-            weapon_hash: 7,
-            offset_m: Vec3::new(0.0, 0.02, 0.0),
-            angles_deg: Vec2::new(0.5, 0.0),
-        };
         TEST_CONFIG.with_borrow_mut(|config| {
             *config = Snapshot::defaults();
             let controllers = config.part_mut(&CONTROLLERS_CONFIG);
-            controllers.aim.sights.set(sight);
             controllers.dominant_hand = Hand::Left;
             controllers.bindings.move_deadzone = 0.3;
             controllers.locomotion.stick.enabled = false;
@@ -265,7 +257,6 @@ mod tests {
             assert_eq!(controllers.dominant_hand, Hand::Left);
             assert!(!controllers.input.hand_tracking);
             assert_eq!(headpose.grapple.mode, default_headpose.grapple.mode);
-            assert_eq!(controllers.aim.sights.get(7), Some(&sight));
             assert!(!controllers.body.remap_head);
             assert!(!controllers.body.estimator.enabled);
             assert_eq!(config.part(&HUD_CONFIG).distance, 2.0);

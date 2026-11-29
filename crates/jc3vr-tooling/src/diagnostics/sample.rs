@@ -268,7 +268,6 @@ fn idle_label(idle: AimIdle) -> &'static str {
 
 fn sight_source_label(source: SightSource) -> &'static str {
     match source {
-        SightSource::Config => "config",
         SightSource::Table(grade) => grade.label(),
         SightSource::FirePoint => "fire_point",
     }

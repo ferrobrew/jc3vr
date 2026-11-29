@@ -32,10 +32,7 @@ use re_utilities::hook_library::HookLibrary;
 
 use crate::{
     controllers::{
-        aim::{
-            TickHands, config::AimConfig, hooks::hooks, ray, ray::Ray, sights,
-            sights::ResolvedSight,
-        },
+        aim::{TickHands, hooks::hooks, ray, ray::Ray, sights, sights::ResolvedSight},
         facts::mounted,
         hands::late,
         held::{
@@ -116,9 +113,8 @@ pub unsafe fn held_weapon(owner: &Character) -> Option<&WeaponBase> {
 pub(super) unsafe fn sight_rays(
     weapon: &WeaponBase,
     hands: &TickHands,
-    config: &AimConfig,
 ) -> (HeldWeapon, [Option<(usize, Ray)>; 2]) {
-    let sight = sights::resolve(&config.sights, weapon.m_WeaponNameHash);
+    let sight = sights::resolve(weapon.m_WeaponNameHash);
     let mut held = HeldWeapon {
         address: weapon as *const WeaponBase as usize,
         hash: weapon.m_WeaponNameHash,

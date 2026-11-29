@@ -1,16 +1,16 @@
-//! The in-headset sight tuning tool (`controllers.aim.sight_tuning`, off by default).
+//! The in-headset sight tuning tool (`controllers.aim.sight_tuning`).
 //!
 //! Lining up places a marker in the world, a fixed distance straight ahead of the head, which the
 //! overlay draws. The player holds the gun so that its sights sit on the marker and captures, from
 //! the debug UI's sight tool or with the capture chord (both grips held and the dominant A pressed,
 //! on foot, while the marker is placed). The capture solves the sight offset that makes the held
-//! weapon's sight line, at its current angles, pass through the marker, and stores it as the
-//! weapon's entry in the config's sight table, which takes precedence over the embedded table.
+//! weapon's sight line, at its current angles, pass through the marker, and saves it as the
+//! weapon's entry in the sight table ([`save_line`]).
 //!
 //! The solve keeps the angles, so an offset captured with a wrong pitch is right at the marker's
 //! distance only; the offset is the point on the line directly above or below the muzzle, the
-//! embedded table's convention. A tuned entry is saved with the settings, and [`toml_entry`] renders
-//! it as a table entry for pasting back into `data/weapons/sights.toml`.
+//! table's convention. The entry is written into `data/weapons/sights.toml` through the data write
+//! path, graded `tuned`, and takes effect when the watcher reloads the file.
 //!
 //! Requests from the UI and the chord are serviced on the next aim update ([`service`]), which has
 //! the gun's fire point and the head in the world; a request that waits longer than a few ticks
@@ -19,23 +19,28 @@
 use std::fmt;
 
 use glam::{Mat4, Vec2, Vec3};
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{
+    data::{Edit, EditValue, Pick, SaveError, Step, save},
+    published::Stamp,
+};
 use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 
 use crate::{
     controllers::aim::{
-        config::AIM_CONFIG,
         gun::HeldWeapon,
         ray, sights,
-        sights::config::{SightOverride, SightTuningConfig},
+        sights::{
+            config::{SightOverride, SightTuningConfig},
+            table::{SIGHTS, SightGrade},
+        },
         tuning_file::AIM,
     },
     tuning::FRESHNESS,
 };
 
 /// The tuning tool's readout.
-#[derive(Debug, Copy, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct TuningStatus {
     /// The line-up marker in the world, while lining up.
     pub marker: Option<Vec3>,
@@ -46,7 +51,7 @@ pub struct TuningStatus {
 }
 
 /// Why a capture stored nothing.
-#[derive(Debug, Copy, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum LineUpError {
     /// No marker is placed.
     NoMarker,
@@ -61,8 +66,8 @@ pub enum LineUpError {
     /// The solved origin is this far from the fire point, metres, more than any sight sits: the
     /// sights were not on the marker.
     Implausible { offset_m: f32 },
-    /// The config's sight table has no room for another weapon.
-    TableFull,
+    /// The sight table's file would not take the entry; the message is the write path's.
+    NotSaved(String),
 }
 
 impl fmt::Display for LineUpError {
@@ -81,7 +86,7 @@ impl fmt::Display for LineUpError {
                 "the solved sight is {offset_m:.2} m from the muzzle; the sights were not on the \
                  marker"
             ),
-            LineUpError::TableFull => write!(f, "the config's sight table is full"),
+            LineUpError::NotSaved(reason) => write!(f, "the sight table was not saved: {reason}"),
         }
     }
 }
@@ -113,22 +118,64 @@ pub fn lining_up() -> bool {
 
 /// The latest readout.
 pub fn status() -> TuningStatus {
-    STATE.lock().status
+    STATE.lock().status.clone()
 }
 
-/// The weapon's entry as the sight table spells it (`data/weapons/sights.toml`), graded `tuned`,
-/// named from the embedded table.
-pub fn toml_entry(sight: &SightOverride) -> String {
-    let hash = sight.weapon_hash;
-    let name = sights::table_entry(hash)
-        .map_or_else(|| format!("unknown_{hash:08x}"), |e| e.weapon.clone());
-    let name = serde_json::Value::String(name);
-    let [x, y, z] = sight.offset_m.to_array().map(|v| round(v, 4));
-    let [pitch, yaw] = sight.angles_deg.to_array().map(|v| round(v, 3));
-    format!(
-        "[[sight]]\nweapon = {name}\nweapon_hash = {hash}\noffset_m = [{x:?}, {y:?}, {z:?}]\n\
-         angles_deg = [{pitch:?}, {yaw:?}]\ngrade = \"tuned\"\n"
+/// Saves `sight` as its weapon's entry in the sight table, graded `tuned`: the existing entry's
+/// line is replaced, or a new entry is added, named from the weapon's hash, for a weapon the table
+/// lacks. Refused with the write path's reason when the file changed on disk since it was loaded or
+/// would no longer validate.
+pub fn save_line(sight: &SightOverride) -> Result<(), SaveError> {
+    save(
+        &SIGHTS,
+        &line_edits(sight, sights::table_entry(sight.weapon_hash).is_some()),
     )
+    .map(drop)
+}
+
+/// The edits that make `sight` its weapon's table entry, which `listed` says the table has.
+fn line_edits(sight: &SightOverride, listed: bool) -> Vec<Edit> {
+    let hash = sight.weapon_hash;
+    let offset = point(sight.offset_m.to_array().map(|v| round(v, 4)));
+    let angles = point(sight.angles_deg.to_array().map(|v| round(v, 3)));
+    let grade = EditValue::String(SightGrade::Tuned.label().to_owned());
+    if !listed {
+        return vec![Edit::new(
+            [Step::from("sight"), Step::Append],
+            EditValue::Record(vec![
+                (
+                    "weapon".to_owned(),
+                    EditValue::String(format!("unknown_{hash:08x}")),
+                ),
+                (
+                    "weapon_hash".to_owned(),
+                    EditValue::Integer(i64::from(hash)),
+                ),
+                ("offset_m".to_owned(), offset),
+                ("angles_deg".to_owned(), angles),
+                ("grade".to_owned(), grade),
+            ]),
+        )];
+    }
+    let entry = || {
+        vec![
+            Step::from("sight"),
+            Step::Match(vec![(
+                "weapon_hash".to_owned(),
+                Pick::Integer(i64::from(hash)),
+            )]),
+        ]
+    };
+    let at = |key: &str| entry().into_iter().chain([Step::from(key)]);
+    vec![
+        Edit::new(at("offset_m"), offset),
+        Edit::new(at("angles_deg"), angles),
+        Edit::new(at("grade"), grade),
+    ]
+}
+
+fn point<const N: usize>(values: [f64; N]) -> EditValue {
+    EditValue::Array(values.into_iter().map(EditValue::Float).collect())
 }
 
 /// Service the waiting requests from an aim update: place the marker from the head's world pose,
@@ -170,20 +217,13 @@ pub(crate) fn service(
     if !capture {
         return;
     }
-    // The config is locked with the tuning state released: the debug UI's sight tool reads the
-    // state while it holds the config. A capture is the player's own choice, so it is saved.
     let result = solve_capture(marker, held, dominant).and_then(|sight| {
-        AIM_CONFIG
-            .edit()
-            .sights
-            .set(sight)
-            .then_some(sight)
-            .ok_or(LineUpError::TableFull)
+        save_line(&sight)
+            .map(|()| sight)
+            .map_err(|error| LineUpError::NotSaved(error.to_string()))
     });
     match &result {
-        Ok(sight) => {
-            tracing::info!(target: "controllers", "sight tuning: captured {}", toml_entry(sight))
-        }
+        Ok(sight) => tracing::info!(target: "controllers", ?sight, "sight tuning: captured"),
         Err(e) => tracing::warn!(target: "controllers", "{e}"),
     }
     let mut state = STATE.lock();
@@ -281,6 +321,7 @@ const MIN_FORWARD: f32 = 0.2;
 #[cfg(test)]
 mod tests {
     use glam::Quat;
+    use jc3vr_core::data::preview;
 
     use super::*;
     use crate::controllers::aim::sights::table;
@@ -351,28 +392,49 @@ mod tests {
         assert!(marker.distance(Vec3::new(-9.0, 2.0, 3.0)) < 1e-4);
     }
 
-    #[test]
-    fn the_toml_entry_reads_back_as_a_tuned_entry() {
-        let sight = SightOverride {
+    fn line() -> SightOverride {
+        SightOverride {
             weapon_hash: 4_000_000_000,
             offset_m: Vec3::new(-0.00001, 0.08694, 0.0),
             angles_deg: Vec2::new(1.2345, 0.0),
-        };
-        let text = toml_entry(&sight);
-        let entries = toml::from_str::<table::SightFile>(&text).unwrap().sight;
-        let entry = &entries[0];
-        assert_eq!(entry.weapon, "unknown_ee6b2800");
-        assert_eq!(entry.weapon_hash, sight.weapon_hash);
-        assert_eq!(entry.grade, table::SightGrade::Tuned);
-        assert_eq!(entry.offset_m, Vec3::new(0.0, 0.0869, 0.0));
-        assert_eq!(entry.angles_deg, Vec2::new(1.235, 0.0));
-        assert!(text.contains("offset_m = [0.0, 0.0869, 0.0]"), "{text}");
+        }
     }
 
     #[test]
-    fn the_toml_entry_names_a_weapon_from_the_embedded_table() {
-        let entry = &table::entries()[0];
-        let text = toml_entry(&entry.sight());
-        assert!(text.contains(&format!("weapon = \"{}\"", entry.weapon)));
+    fn a_weapon_the_table_lacks_gains_a_tuned_entry() {
+        let text = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/weapons/sights.toml"),
+        )
+        .unwrap();
+        let edited = preview(&SIGHTS, &text, &line_edits(&line(), false)).unwrap();
+        let entries = toml::from_str::<table::SightFile>(&edited).unwrap().sight;
+        let entry = entries.last().unwrap();
+        assert_eq!(entry.weapon, "unknown_ee6b2800");
+        assert_eq!(entry.weapon_hash, line().weapon_hash);
+        assert_eq!(entry.grade, SightGrade::Tuned);
+        assert_eq!(entry.offset_m, Vec3::new(0.0, 0.0869, 0.0));
+        assert_eq!(entry.angles_deg, Vec2::new(1.235, 0.0));
+        assert!(edited.contains("offset_m = [0.0, 0.0869, 0.0]"), "{edited}");
+        assert_eq!(entries.len(), table::entries().len() + 1);
+    }
+
+    #[test]
+    fn a_listed_weapon_keeps_its_name_and_takes_the_new_line() {
+        let text = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/weapons/sights.toml"),
+        )
+        .unwrap();
+        let listed = table::entries().last().unwrap();
+        let sight = SightOverride {
+            weapon_hash: listed.weapon_hash,
+            ..line()
+        };
+        let edited = preview(&SIGHTS, &text, &line_edits(&sight, true)).unwrap();
+        let entries = toml::from_str::<table::SightFile>(&edited).unwrap().sight;
+        assert_eq!(entries.len(), table::entries().len());
+        let entry = entries.last().unwrap();
+        assert_eq!(entry.weapon, listed.weapon);
+        assert_eq!(entry.grade, SightGrade::Tuned);
+        assert_eq!(entry.angles_deg, Vec2::new(1.235, 0.0));
     }
 }

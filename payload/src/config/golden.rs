@@ -6,8 +6,7 @@ use std::{
     panic::{self, AssertUnwindSafe},
 };
 
-use glam::{Vec2, Vec3};
-use jc3vr_body::controllers::aim::sights::config::SightOverride;
+use glam::Vec3;
 use jc3vr_core::config::persist::edit_pending;
 use jc3vr_hud::hud::config::HUD_CONFIG;
 use jc3vr_input::frame::Hand;
@@ -35,11 +34,6 @@ fn non_default() -> Config {
             alt: false,
         },
     }]);
-    config.controllers.aim.sights.set(SightOverride {
-        weapon_hash: 42,
-        offset_m: Vec3::new(0.0, 0.03, 0.0),
-        angles_deg: Vec2::new(1.0, -2.0),
-    });
     config.controllers.hands.grip.position_m = Vec3::new(0.01, 0.07, 0.0);
     config.controllers.dominant_hand = Hand::Left;
     config.controllers.body.rig.yaw.moving_deadzone_deg = 30.0;
@@ -59,11 +53,6 @@ seated_eye_height = 1.21
 
 [controllers]
 dominant_hand = "Left"
-
-[[controllers.aim.sights]]
-angles_deg = [1.0, -2.0]
-offset_m = [0.0, 0.03, 0.0]
-weapon_hash = 42
 
 [controllers.body.rig.yaw]
 moving_deadzone_deg = 30.0

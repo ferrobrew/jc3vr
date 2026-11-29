@@ -379,7 +379,7 @@ unsafe fn finish(
     let weapon = unsafe { gun::held_weapon(owner) };
     let (held, mut gun_rays) = match weapon {
         Some(weapon) => {
-            let (held, rays) = unsafe { gun::sight_rays(weapon, tick, cfg) };
+            let (held, rays) = unsafe { gun::sight_rays(weapon, tick) };
             (Some(held), rays)
         }
         None => (None, [None; 2]),
@@ -394,7 +394,7 @@ unsafe fn finish(
         let Some(weapon) = (unsafe { armed_weapon(owner, hand) }) else {
             continue;
         };
-        let (armed, rays) = unsafe { gun::sight_rays(weapon, tick, cfg) };
+        let (armed, rays) = unsafe { gun::sight_rays(weapon, tick) };
         gun_rays[hand.index()] = rays[hand.index()];
         armed_weapons[hand.index()] = Some(armed);
     }

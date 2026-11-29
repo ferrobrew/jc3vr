@@ -50,7 +50,7 @@ ONE_HANDED = "01_one_handed"
 # - pistol: a one-handed weapon's iron sights, whose line passes the plausibility checks;
 # - iron_uncertain: an iron-sight line on a two-handed weapon, or one that fails the checks;
 # - failed: no line was derived, and the entry carries no correction.
-# A fifth grade, tuned, is never derived: it marks an entry tuned in the headset and pasted into the
+# A fifth grade, tuned, is never derived: it marks an entry the in-headset tuning tool saved into the
 # output, which a regeneration keeps (see ``_keep_tuned``).
 GRADES = ("tuned", "scoped", "pistol", "iron_uncertain", "failed")
 

@@ -2,10 +2,9 @@
 
 use std::borrow::Cow;
 
-use glam::{Vec2, Vec3};
+use glam::Vec3;
 use jc3vr_body::controllers::{
-    aim::sights::config::SightOverride, locomotion::config::LocomotionDirection,
-    roomscale::config::Posture,
+    locomotion::config::LocomotionDirection, roomscale::config::Posture,
 };
 use jc3vr_core::{
     clean_view::CleanViewScope,
@@ -49,11 +48,6 @@ fn changed_settings_round_trip() {
             alt: false,
         },
     }]);
-    original.controllers.aim.sights.set(SightOverride {
-        weapon_hash: 42,
-        offset_m: Vec3::new(0.0, 0.03, 0.0),
-        angles_deg: Vec2::new(1.0, -2.0),
-    });
     original.controllers.hands.grip.position_m = Vec3::new(0.01, 0.07, 0.0);
     // An enum, and a switch beside its value.
     original.controllers.dominant_hand = Hand::Left;
@@ -354,11 +348,6 @@ fn several_bad_settings_are_each_reset() {
 fn an_invalid_controller_setting_is_reset_alone() {
     let mut config = Config::new();
     config.controllers.dominant_hand = Hand::Left;
-    config.controllers.aim.sights.set(SightOverride {
-        weapon_hash: 7,
-        offset_m: Vec3::new(0.0, 0.01, 0.0),
-        angles_deg: Vec2::new(0.5, 0.0),
-    });
     config.controllers.aim.assist_strength = 5.0;
     config.controllers.overlay.markers = false;
     config.headpose.vr_turn.snap_angle_deg = 45.0;
@@ -369,7 +358,6 @@ fn an_invalid_controller_setting_is_reset_alone() {
         Config::new().controllers.aim.assist_strength
     );
     assert!(!config.controllers.overlay.markers);
-    assert!(config.controllers.aim.sights.get(7).is_some());
     assert_eq!(config.headpose.vr_turn.snap_angle_deg, 45.0);
     assert_eq!(reset_paths(&report), ["controllers.aim.assist_strength"]);
 }
@@ -411,34 +399,19 @@ fn several_invalid_controller_settings_are_each_reset() {
 }
 
 #[test]
-fn invalid_sights_turn_and_body_reset_alone() {
+fn invalid_turn_and_body_reset_alone() {
     let mut config = Config::new();
-    let sight = SightOverride {
-        weapon_hash: 7,
-        offset_m: Vec3::ZERO,
-        angles_deg: Vec2::ZERO,
-    };
-    config.controllers.aim.sights.entries[0] = Some(sight);
-    config.controllers.aim.sights.entries[1] = Some(sight);
     config.controllers.dominant_hand = Hand::Left;
     config.headpose.vr_turn.deadzone = 2.0;
     config.body.eye_height = 2.5;
     let Loaded { config, report, .. } = parse(&toml::to_string(&config).unwrap()).unwrap();
-    assert!(config.controllers.aim.sights.get(7).is_none());
     assert_eq!(config.controllers.dominant_hand, Hand::Left);
     assert_eq!(
         config.headpose.vr_turn.deadzone,
         Config::new().headpose.vr_turn.deadzone
     );
     assert_eq!(config.body, Config::new().body);
-    assert_eq!(
-        reset_paths(&report),
-        [
-            "controllers.aim.sights",
-            "headpose.vr_turn.deadzone",
-            "body"
-        ]
-    );
+    assert_eq!(reset_paths(&report), ["headpose.vr_turn.deadzone", "body"]);
 }
 
 #[test]

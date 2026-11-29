@@ -2,8 +2,13 @@
 //! `tools/sights/extract_sights.py` and loaded at startup ([`SIGHTS`]). Each entry carries the
 //! tool's confidence in it ([`SightGrade`]); only the trusted grades correct a sight line.
 
+use std::collections::HashSet;
+
 use glam::{Vec2, Vec3};
-use jc3vr_core::data::Data;
+use jc3vr_core::{
+    config::{Invalid, vec2, vec3},
+    data::Data,
+};
 use serde::Deserialize;
 
 use crate::controllers::aim::sights::config::SightOverride;
@@ -20,7 +25,7 @@ pub enum SightGrade {
     IronUncertain,
     /// No line was derived.
     Failed,
-    /// Tuned in the headset and pasted back into the table.
+    /// Set in the headset with the sight tuning tool, which saves it into the table.
     Tuned,
 }
 
@@ -82,7 +87,22 @@ pub struct SightFile {
     pub sight: Vec<TableEntry>,
 }
 
-impl Data for SightFile {}
+impl Data for SightFile {
+    fn validate(&self) -> Result<(), Invalid> {
+        let mut hashes = HashSet::new();
+        for entry in &self.sight {
+            vec3("sight.offset_m", entry.offset_m, 5.0)?;
+            vec2("sight.angles_deg", entry.angles_deg, 360.0)?;
+            if !hashes.insert(entry.weapon_hash) {
+                return Err(Invalid(format!(
+                    "sight.weapon_hash: {} ({}) repeats",
+                    entry.weapon_hash, entry.weapon
+                )));
+            }
+        }
+        Ok(())
+    }
+}
 
 jc3vr_core::data_file! {
     /// The sight table, of every grade.
@@ -153,6 +173,21 @@ grade = "iron_uncertain"
         assert!(SightGrade::Tuned.trusted());
         assert!(!SightGrade::IronUncertain.trusted());
         assert!(!SightGrade::Failed.trusted());
+    }
+
+    #[test]
+    fn a_weapon_repeated_or_a_line_out_of_range_is_invalid() {
+        let entry = |hash: u32, y: f32| {
+            format!(
+                "[[sight]]\nweapon = \"w\"\nweapon_hash = {hash}\noffset_m = [0.0, {y}, 0.0]\n\
+                 angles_deg = [0.0, 0.0]\ngrade = \"tuned\"\n\n"
+            )
+        };
+        let repeated = parse(&format!("{}{}", entry(1, 0.1), entry(1, 0.2))).unwrap();
+        assert!(repeated.validate().unwrap_err().0.contains("repeats"));
+        let far = parse(&entry(1, 9.0)).unwrap();
+        assert!(far.validate().is_err());
+        assert!(SIGHTS.get().validate().is_ok());
     }
 
     #[test]

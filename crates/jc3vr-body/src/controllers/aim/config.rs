@@ -3,7 +3,7 @@
 use jc3vr_core::config::ConfigSlot;
 use serde::{Deserialize, Serialize};
 
-use crate::controllers::aim::sights::config::{SightTable, SightTuningConfig};
+use crate::controllers::aim::sights::config::SightTuningConfig;
 
 /// The per-hand aiming settings, at `controllers.aim` in the settings file; the payload binds the
 /// slot at startup.
@@ -18,10 +18,6 @@ pub struct AimConfig {
     /// How strongly the written aim point is pulled toward the best candidate target along each
     /// hand ray, `0..=1`. Zero disables aim assist.
     pub assist_strength: f32,
-    /// Per-weapon corrections to the sight line derived from the fire point. An entry here takes
-    /// precedence over the embedded sight table
-    /// ([`crate::controllers::aim::sights`]); a weapon in neither aims from the fire point.
-    pub sights: SightTable,
     /// The in-headset sight tuning tool.
     pub sight_tuning: SightTuningConfig,
 }
@@ -30,7 +26,6 @@ impl AimConfig {
     pub const fn new() -> Self {
         Self {
             assist_strength: 0.0,
-            sights: SightTable::EMPTY,
             sight_tuning: SightTuningConfig::new(),
         }
     }

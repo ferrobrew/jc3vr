@@ -15,7 +15,7 @@ use jc3gi::{
     types::math::Matrix4,
 };
 use jc3vr_body::controllers::{
-    aim::{config::AimConfig, gun, ray, sights},
+    aim::{gun, ray, sights},
     hands::{ik::TickTarget, late},
     held::{
         guns::HeftClass,
@@ -389,7 +389,6 @@ pub unsafe fn held_weapon(owner: &Character) -> Option<HeldWeapon> {
 pub(crate) unsafe fn measure_geometry(
     weapon: &HeldWeapon,
     target: TickTarget,
-    aim: &AimConfig,
     world_scale: f32,
 ) -> Option<GripGeometry> {
     let holder = weapon.holder?;
@@ -398,7 +397,7 @@ pub(crate) unsafe fn measure_geometry(
     }
     let base = unsafe { (weapon.address as *const WeaponBase).as_ref() }?;
     let first = unsafe { gun::guns(base) }.next().flatten()?;
-    let sight = sights::resolve(&aim.sights, base.m_WeaponNameHash).sight;
+    let sight = sights::resolve(base.m_WeaponNameHash).sight;
     let fire_point = unsafe { gun::fire_point(first) };
     let barrel_world = ray::sight_ray(
         Mat4::from(first.m_WorldMatrixT1),

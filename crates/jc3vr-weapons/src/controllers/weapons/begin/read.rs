@@ -175,7 +175,7 @@ pub(super) fn geometry(_game: &GameTick<'_>, b: &mut Begin) {
     b.geometries = Hand::BOTH.map(|hand| {
         guns[hand.index()]
             .filter(|w| w.two_handed && capabilities.guns)
-            .and_then(|w| state.geometry_for(hand, &w, config, world_scale))
+            .and_then(|w| state.geometry_for(hand, &w, world_scale))
     });
     drop(state);
     b.geometry = weapon
