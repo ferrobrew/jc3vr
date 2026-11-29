@@ -1,65 +1,175 @@
-# The diagnostic views' tuning: `ViewsTuning` in
-# `src/controllers/physical_hands/views.rs`, whose fields say what each value does. Every key is
-# required and no other is accepted. Lengths are metres, times seconds, and a key ending in `_ms`
-# whole milliseconds; a share is a fraction in `0..1`, and a ring's thickness a share of its radius.
+# The sizes, reach, and limits of the two in-world debug views: the collider view and the grab view.
 
+# The collider view, which draws the physics shapes near the player and flashes their contacts.
 [collider_view]
+# How far from the player a body's box may be and still be drawn, metres.
 radius_m = 6.0
+
+# How far the view looks along the player's gaze for a body to highlight, as a multiple of the
+# drawing radius.
 gaze_reach_per_radius = 2.0
+
+# The most bodies drawn, the nearest first.
 max_bodies = 128
+
+# The most shapes and lines the view draws in a frame.
 max_primitives = 1536
+
+# How long the view's drawing stays up after it was last refreshed, milliseconds.
 ttl_ms = 100
+
+# The most contacts kept flashing at once.
 max_flashes = 32
 
+# The sizes and line widths of what the collider view draws.
 [collider_view.draw]
+# How long a contact flashes, seconds.
 flash_s = 0.4
+
+# A flash's ring diameter at no impulse, metres.
 flash_ring_m = 0.06
+
+# How much a flash's ring grows per newton second of the contact's impulse, metres.
 flash_ring_per_ns_m = 0.01
+
+# The impulse past which a flash's ring grows no more, newton seconds.
 flash_max_impulse_ns = 20.0
+
+# A flash's ring thickness, as a share of its radius.
 flash_ring_thickness = 0.25
+
+# A body's box's line width, metres.
 box_width_m = 0.003
+
+# The line width of the box of a body that flashes or is looked at, as a multiple of the normal box
+# line width.
 highlight_box_width = 2.0
+
+# The line width of the box of the ground the player stands on, as a multiple of the normal box line
+# width.
 ground_box_width = 1.5
+
+# A body's shape's line width, metres.
 shape_width_m = 0.005
+
+# A sphere's or a capsule end's ring thickness, as a share of its radius.
 shape_ring_thickness = 0.08
+
+# A joint's and the ground normal's line width, metres.
 joint_width_m = 0.008
+
+# A joint's end disc's diameter, metres.
 joint_end_m = 0.025
+
+# A face-less hull's vertex disc's diameter, metres.
 point_m = 0.02
+
+# The ground normal's length, metres.
 normal_m = 0.3
+
+# The most edges of one hull drawn.
 max_hull_edges = 96
+
+# The most vertices of one hull without faces drawn.
 max_points = 32
 
+# The grab view, which draws what each hand's reach sees, to show why a hand does or does not take
+# something.
 [grab_view]
+# How long the view's drawing stays up after it was last refreshed, milliseconds.
 ttl_ms = 150
+
+# How long the hands' latest state is drawn after it was recorded, milliseconds; an older record
+# means the hands have stopped acting.
 record_max_age_ms = 200
+
+# How old the hands' latest state may be and still describe them, milliseconds.
 palm_stale_ms = 200
+
+# How often the world is searched for objects near the hands, milliseconds.
 candidate_period_ms = 100
+
+# How long the objects found near the hands are drawn after the search, milliseconds.
 candidate_max_age_ms = 500
+
+# How far from a hand an object may be and still be drawn, metres.
 candidate_radius_m = 3.0
+
+# The most objects one search keeps, nearest the hands first, before they are sorted out.
 scan_max_bodies = 64
+
+# The most objects near the hands drawn, nearest first.
 max_candidates = 24
+
+# The most refused grabs flashing at once.
 max_flashes = 8
+
+# How long a refused grab flashes, seconds.
 refusal_flash_s = 0.5
 
+# The sizes and line widths of what the grab view draws.
 [grab_view.draw]
+# The most shapes and lines the view draws in a tick.
 primitive_budget = 1024
+
+# A refusal's flash at its largest, metres.
 refusal_mark_m = 0.16
+
+# How big a refused grab's flash starts, as a share of its largest size; it grows to full size as it
+# fades.
 refusal_start_share = 0.5
+
+# A refusal's ring thickness, as a share of its radius.
 refusal_ring_thickness = 0.35
+
+# A reach ray's line width, metres.
 ray_width_m = 0.002
+
+# A reach ray's hit disc's diameter, metres.
 hit_mark_m = 0.012
+
+# A door handle's ring diameter, metres.
 handle_mark_m = 0.04
+
+# A door handle's ring thickness, as a share of its radius.
 handle_ring_thickness = 0.3
+
+# The width of a line from a hand to a grip target, metres.
 target_line_width_m = 0.0025
+
+# The smallest a target's end marker is drawn, metres.
 min_target_mark_m = 0.015
+
+# The largest a target's end marker is drawn, metres.
 max_target_mark_m = 0.05
+
+# The ring thickness of the end marker of a target in reach or out of it, as a share of its radius.
 target_ring_thickness = 0.3
+
+# The most target lines per hand.
 max_target_lines = 24
+
+# How far from a hand a grip target out of its reach still gets a line, metres.
 target_radius_m = 2.0
+
+# The line width of a nearby object's box and of the line to it, metres.
 box_width_m = 0.002
+
+# The magazine zone's and the knock zone's axis width, metres.
 zone_line_width_m = 0.002
+
+# The magazine zone's end rings' thickness, as a share of their radius.
 zone_ring_thickness = 0.08
+
+# The handover reach's ring thickness, as a share of its radius.
 handover_ring_thickness = 0.05
+
+# The knock zone's top ring's thickness, as a share of its radius.
 knock_top_ring_thickness = 0.08
+
+# The knock zone's base ring's thickness, as a share of its radius.
 knock_base_ring_thickness = 0.2
+
+# The diameter of the marker on the tip of a held spare magazine that can knock a gun's magazine
+# out, metres at the player's scale.
 knock_tip_m = 0.014

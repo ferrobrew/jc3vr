@@ -1,56 +1,125 @@
-# The view crate's tuning: `ViewTuning` in `src/tuning.rs`, whose fields say what each value does.
-# Every key is required and no other is accepted. Lengths are metres, angles degrees unless the key
-# says radians, times seconds unless the key says milliseconds, and a fraction or a share is in
-# `0..1`.
+# How the view turns, follows, and recenters, how the headset is brought up, and how the camera is
+# set up for it. Lengths are metres, angles degrees unless the key says radians, times seconds
+# unless the key says milliseconds, and a fraction or a share is between 0 and 1.
 
+# How turning input turns Rico's body in VR.
 [turn]
+# How far a mouse movement turns the body in VR, degrees per unit of mouse input.
 mouse_turn_scale = 5.0
+
+# How far ahead of the body's facing a fast turn input may get, degrees. Lower stops the body from
+# turning on long after a mouse flick.
 max_body_lead_deg = 120.0
+
+# How fast turning input turns the body while swimming, as a factor of the usual rate.
 swim_turn_scale = 0.5
 
+# How the view steps around after a vehicle turns Rico's body.
 [follow]
+# How long the view holds its heading between steps, seconds.
 step_interval_s = 0.5
+
+# The largest step toward the body, radians.
 step_rad = 0.5235988
+
+# How close the view must face the body for the steps to end, radians.
 step_settled_rad = 0.05
 
+# How the mouse looks around when playing without a headset.
 [flatscreen_look]
+# How far a mouse movement turns the simulated head, degrees per unit of mouse input.
 mouse_sensitivity = 7.5
+
+# On foot, how far the head may turn from the body before the body starts turning with it, degrees.
 latch_threshold_deg = 75.0
+
+# On foot, how close the head must come back to the body before the body stops turning with it,
+# degrees. Keep it below the angle that starts the turn, so the body does not jitter at the edge.
 latch_disengage_threshold_deg = 65.0
+
+# Off foot, the furthest the head may turn left or right of the body, degrees.
 free_look_yaw_limit_deg = 135.0
+
+# The furthest the head may look up or down, degrees.
 free_look_pitch_limit_deg = 70.0
 
+# How the head turns the game animates are smoothed.
 [head_animation]
+# How long the smoothing takes to catch up, seconds. Higher is smoother but lags more.
 time_constant_s = 0.1
+
+# The longest pause between frames that is still smoothed, seconds. After a longer one the head
+# snaps straight to the animation.
 max_step_s = 0.25
 
+# Where the view sits on Rico's head as he moves.
 [anchors]
+# The oldest headset tracking that is still used to place the view, milliseconds.
 max_tracking_age_ms = 250
+
+# The largest move of Rico between two game updates that the view smooths across, metres. A larger
+# move is treated as a teleport and jumps.
 max_root_step_m = 10.0
 
+# The game camera's settings that the mod replaces.
 [camera]
+# The distance between the eyes when rendering stereo without a headset, metres.
 flatscreen_ipd_m = 0.068
+
+# The field of view the game is told the camera has, degrees.
 context_fov_deg = 90.0
 
+# How much beyond the headset's view the game draws, so objects do not pop in at the edges.
 [frame]
+# How much wider than the headset's view the game draws on every side, as a fraction. Higher stops
+# pop-in at the edges when moving fast, at some cost in speed.
 cull_fov_padding = 0.4
 
+# When and how the view recenters on Rico.
 [recenter]
+# How long after the body stops following the view a seat may still turn the view to face forward,
+# milliseconds.
 seat_yaw_bank_window_ms = 15000
+
+# The smallest turn that is worth turning the view for on taking a seat, radians.
 seat_yaw_min_rad = 0.017
+
+# How long the view takes to turn to face forward on taking a seat, seconds.
 seat_yaw_blend_s = 1.0
+
+# How long Rico's head must hold still before the view recenters on its own, milliseconds.
 anchor_settle_ms = 400
+
+# How little Rico's head may move in a frame and still count as still, metres. Above idle sway,
+# below any walking or scripted motion.
 anchor_settle_m = 0.01
+
+# The longest gap between two checks of the head that still counts as holding still, milliseconds.
 anchor_sample_gap_ms = 250
 
+# How the view handles a change of the play area's floor.
 [stage]
+# How long after the play area changes a jump in the head's height may be the floor moving,
+# milliseconds.
 floor_watch_ms = 5000
+
+# The largest change in head height between two frames that the player's own head can make, metres.
+# A larger jump is taken as the floor moving.
 max_head_step_m = 0.08
 
+# How the headset connection is brought up and checked.
 [runtime]
+# How often the mod tries again to connect to the headset after a failure, whole seconds.
 retry_interval_s = 10
+
+# How old the headset tracking may be and still show as live in the debug readouts, milliseconds.
 diagnostic_max_age_ms = 500
+
+# How many frames a change of render resolution may take before it counts as stuck.
 resize_service_timeout_frames = 240
 
+# How long a floating panel stays clickable with the controller pointers.
 [pointer]
+# How long a panel stays clickable after it was last drawn, milliseconds, so a panel no longer shown
+# stops taking clicks.
 panel_max_age_ms = 500

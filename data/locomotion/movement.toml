@@ -1,67 +1,185 @@
-# The locomotion's tuning: `LocomotionTuning` in
-# crates/jc3vr-body/src/controllers/locomotion/tuning.rs, where each value's meaning is documented.
-# Every key is required and no other is accepted. Units: metres (`_m`), seconds (`_s`), whole
-# milliseconds (`_ms`), metres per second (`_mps`) and per second squared (`_mps2`), degrees
-# (`_deg`); shares and stick lengths are in `0..1`.
+# How Rico moves on foot and swims under the player's control, and how the view stays steady while
+# he does. Shares and stick lengths run from 0 to 1.
 
+# How walking and running with the stick speeds up and slows down, and how small a stick push or a
+# speed counts as standing still.
 [stick]
+# How far the stick must be pushed, from 0 to 1, before it has a direction.
 direction_min = 0.05
+
+# How far the move stick must be pushed, from 0 to 1, to count as pushed at all rather than standing
+# still.
 still_stick = 0.05
+
+# The speed below which Rico counts as standing still.
 still_speed_mps = 0.05
+
+# How far from straight up or down the player must look, from 0 to 1, for the stick to move relative
+# to where they look. Looking further up or down moves relative to Rico's facing.
 min_forward = 0.1
 
+# How quickly Rico speeds up and slows down on foot. Slowing down is quicker than speeding up, so
+# stopping is crisp.
 [stick.rates]
+# How quickly Rico speeds up toward the speed the stick asks for.
 accelerate_mps2 = 10.0
+
+# How quickly Rico slows down or turns away from his current motion.
 decelerate_mps2 = 14.0
 
+# When the filter that keeps the game's turning animations off Rico gives way, in case it has left
+# the animation waiting.
 [acts]
+# How long the filter may keep blocking animations without a break before it is taken to be stalling
+# the animation, seconds.
 watchdog_s = 2.5
+
+# How long the filter then lets every animation through, seconds.
 release_s = 2.0
+
+# Blocked animations closer together than this count as one burst.
 burst_gap_ms = 400
 
+# When the view hangs from Rico's steady standing head instead of his animated one, so walking,
+# crouching, and landing animations do not move it.
 [anchor]
+# How far in front of the animated face the eyes are held while an animation poses the body, metres,
+# so the view never ends up inside Rico's own chest or shoulder.
 face_clearance_m = 0.06
+
+# How long Rico must have stood still for his neutral head to be measured, seconds.
 capture_s = 1.5
+
+# How long the view takes to hand over between the animated head and the steady one, seconds.
 blend_s = 0.25
+
+# How long after leaving the ground the view stays steady, seconds. A jump keeps the view steady,
+# while a longer fall hands it back to the animation.
 jump_grace_s = 1.0
 
+# How the steady view smooths height changes, such as stairs, while Rico is on the ground.
 [height]
+# How long the height the smoothing held back takes to catch up once Rico leaves the ground,
+# seconds.
 release_s = 0.1
+
+# How much the view's height is smoothed on the ground, seconds. It turns a staircase's steps into a
+# ramp.
 smoothing_s = 0.06
+
+# The furthest the smoothed view height may trail Rico's, metres.
 max_lag_m = 0.25
+
+# A height change beyond this in one frame counts as a teleport or a drop and is taken at once,
+# metres.
 snap_m = 0.75
 
+# When the view follows Rico's animated head away from where he stands, as in a ragdoll, a get-up,
+# or a rolling landing, and how smoothly.
 [follow]
+# How much the followed head is smoothed, seconds, so a get-up's rise is followed and a ragdoll's
+# flail is eased.
 smoothing_s = 0.12
+
+# The fastest the followed head moves about where Rico stands, so a ragdoll's first fall eases in
+# rather than dropping the view.
 max_speed_mps = 4.0
+
+# How smoothly the view returns to the steady head once following ends, seconds.
 return_smoothing_s = 0.12
+
+# How far the animated head must stray sideways from the steady head before the view starts
+# following it, metres. Keep it past a walk's lean and a crouch's forward reach.
 escape_m = 0.45
+
+# How far the animated head must drop below the steady head before the view starts following it,
+# metres. Keep it below a landing's crouch and above a body lying down.
 escape_drop_m = 0.8
+
+# How long the head must stay that far away for the view to follow it, seconds. Keep it longer than
+# a landing's dip.
 escape_s = 0.4
+
+# How close the head must come back for the view to return to the steady head, metres.
 escape_return_m = 0.2
 
+# How swimming strokes with the hands move and turn Rico in the water.
 [strokes]
+# How much swim speed each metre of palm-first stroke back through the water adds, metres per second
+# per metre.
 speed_per_metre = 4.5
+
+# How long Rico glides between strokes, seconds. Longer keeps the speed up for longer.
 decay_s = 2.0
+
+# The fastest the strokes swim, metres per second.
 max_speed_mps = 5.0
+
+# A hand slower than this through the water pushes nothing, metres per second, so a hand held still
+# or drifting does not swim.
 min_speed_mps = 0.3
+
+# How far the palm may face away from the stroke's direction and still push at full strength,
+# degrees. A hand closed round a controller rarely holds its palm square.
 palm_cone_deg = 75.0
+
+# The stroke speed at which the controller's buzz on catching the water is strongest.
 catch_mps = 0.6
+
+# How strongly an uneven stroke turns Rico. Higher turns more for the same push.
 turn_gain = 3.0
+
+# How long the turning push is averaged over, seconds, so a crawl's alternating arms cancel out and
+# only a stroke on one side alone turns.
 turn_smoothing_s = 0.5
+
+# The fastest the strokes turn the heading, degrees per second.
 max_turn_deg_s = 90.0
+
+# How far below the eyes a hand must be to count as in the water when swimming at the surface,
+# metres. Underwater every hand is.
 water_below_eyes_m = 0.2
+
+# How much the hands' speeds are smoothed, seconds: long enough to steady tracking jitter, short
+# enough to keep a stroke's catch crisp.
 velocity_smoothing_s = 0.04
+
+# How far ahead of the head a recovering hand must reach to be ready to catch, metres.
 catch_reach_m = 0.2
+
+# How far behind the head a hand finishes its stroke and recovers, metres.
 finish_behind_head_m = 0.15
+
+# How far a ready hand paddles before its stroke catches the water, metres.
 catch_travel_m = 0.045
+
+# How much of each hand's outward sweep in a breaststroke (both hands sweeping out ahead of the
+# head) drives Rico forward.
 breaststroke_sweep_share = 0.85
+
+# How far a hand must push, metres, to turn Rico all the way to the push's direction: about one
+# stroke's pull.
 steer_travel_m = 0.5
+
+# How far the palm may face against the stroke before it pushes nothing, as the cosine of its angle
+# to the stroke's direction.
 palm_against_cos = -0.1
+
+# How much a stroke still pushes, from 0 to 1, with the palm turned past the full-strength cone but
+# not against the motion.
 min_alignment = 0.35
+
+# The weakest the controller's buzz on catching the water plays, from 0 to 1 of its strength.
 catch_min_strength = 0.45
 
+# How the game's own walking and running speeds are measured for the log, a diagnostic.
 [speed_log]
+# How far the stick must be held, from 0 to 1, for a speed to be measured.
 min_stick = 0.2
+
+# How long a steady stick hold settles before its speed is measured, so the start of a walk or run
+# is left out.
 settle_ms = 1000
+
+# How long the speed is then measured for.
 measure_ms = 1500

@@ -1,136 +1,354 @@
-# The vehicles' tuning: `VehiclesTuning` in `src/vehicles/tuning/mod.rs` and the
-# structs under it, whose fields say what each value does. Every key is required and no other is
-# accepted. Lengths are metres, angles degrees, and times seconds, or milliseconds where the key
-# ends in `_ms`; a share is a fraction of a range, in `0..1`.
-#
-# The physical controls sit in the seated character's body frame (+X right, +Y up, +Z back) with
-# the eyes at the origin, given for a right-handed layout.
+# How the vehicles' hand controls sit, move, and steer, and how the driving view, the cockpit
+# calibration, and the helicopter skid behave. Lengths are metres, angles degrees, and times seconds
+# unless the key says otherwise; a share is a fraction from 0 to 1.
 
+# Where the hand controls of the driver's seat sit and how they move. Positions are metres from the
+# seated character's eyes (+X right, +Y up, +Z back), given for a right-handed layout.
 [physical]
+# How far from a control a hand's grip may be for a grip press to grab it, metres.
 grab_radius_m = 0.09
 
+# The car's and the boat's wheel.
 [physical.wheel]
+# The hub of the wheel used when the vehicle's own wheel is not found, metres from the eyes.
 centre_m = [0.0, -0.42, -0.40]
+
+# The radius of the wheel used when the vehicle's own wheel is not found, metres.
 radius_m = 0.19
+
+# How far the fallback wheel's face tilts up from vertical toward the driver, degrees.
 tilt_deg = 25.0
+
+# How steering builds up as the wheel turns: one is linear, above one steers more gently around
+# centre and as fully at the lock.
 response = 1.0
+
+# Wheel turns within this of centre steer nothing, degrees.
 deadzone_deg = 2.0
+
+# How fast a released wheel returns to centre, degrees per second.
 return_deg_per_s = 360.0
 
+# The handlebars of the motorcycles, the ATV, the jetski, and the duck.
 [physical.handlebars]
+# The middle of the handlebars used when the vehicle's own are not found, metres from the eyes.
 centre_m = [0.0, -0.50, -0.45]
+
+# From the middle of the fallback handlebars to each grip, metres.
 half_width_m = 0.34
+
+# The bars' turn that steers fully, degrees. The bars stop there.
 max_steer_deg = 30.0
+
+# Bar turns within this of centre steer nothing, degrees, so that a resting hand's tremor and the
+# small turns a wrist makes do not weave the bike.
 deadzone_deg = 3.0
+
+# How steering builds up as the bars turn past the deadzone: one is linear, above one steers more
+# gently around centre and as fully at the lock.
 response = 1.6
+
+# How far from the hand's half of the bars its grip may be for a grip press to take them, metres.
 grab_radius_m = 0.16
+
+# Where a hand's half of the bars starts, as a share of the half width out from the middle.
 grab_from_middle = 0.35
+
+# Where a hand's half of the bars ends, as a share of the half width out from the middle; above one
+# reaches past the grip.
 grab_past_end = 1.15
 
+# The helicopter's cyclic, by the dominant knee.
 [physical.cyclic]
+# The stick's top at rest, metres from the eyes, given on the dominant side and mirrored for a
+# left-handed layout.
 top_m = [0.12, -0.78, -0.30]
+
+# How far the top moves for a full deflection, metres.
 max_deflection_m = 0.12
+
+# The share of the full deflection around centre that does nothing, from 0 to 1, so that a resting
+# hand's tremor does not fly the vehicle.
 deadzone = 0.05
+
+# The released stick's centring spring: the time constant it returns to centre with, seconds. Zero
+# snaps it back.
 return_s = 0.12
 
+# The helicopter's collective, by the off-hand hip.
 [physical.collective]
+# The handle's neutral position, metres from the eyes, given on the off-hand side and mirrored for a
+# left-handed layout.
 rest_m = [-0.28, -0.80, -0.10]
+
+# Which way the handle slides for more: "Vertical" is up, "ForeAft" is forward.
 axis = "Vertical"
+
+# The handle's whole travel, from full negative to full positive, metres.
 travel_m = 0.30
+
+# The share of the travel around neutral that does nothing, from 0 to 1.
 detent = 0.1
+
+# Keep the lever where it was let go, as a throttle does, rather than returning it to neutral.
 hold_on_release = false
 
+# The plane's flight stick, by the dominant knee.
 [physical.flight_stick]
+# The stick's top at rest, metres from the eyes, given on the dominant side and mirrored for a
+# left-handed layout.
 top_m = [0.10, -0.75, -0.32]
+
+# How far the top moves for a full deflection, metres.
 max_deflection_m = 0.10
+
+# The share of the full deflection around centre that does nothing, from 0 to 1, so that a resting
+# hand's tremor does not fly the vehicle.
 deadzone = 0.05
+
+# The released stick's centring spring: the time constant it returns to centre with, seconds. Zero
+# snaps it back.
 return_s = 0.12
 
+# The plane's throttle, by the off-hand hip.
 [physical.throttle]
+# The handle's neutral position, metres from the eyes, given on the off-hand side and mirrored for a
+# left-handed layout.
 rest_m = [-0.28, -0.70, -0.20]
+
+# Which way the handle slides for more: "Vertical" is up, "ForeAft" is forward.
 axis = "ForeAft"
+
+# The handle's whole travel, from full negative to full positive, metres.
 travel_m = 0.24
+
+# The share of the travel around neutral that does nothing, from 0 to 1.
 detent = 0.1
+
+# Keep the lever where it was let go, as a throttle does, rather than returning it to neutral.
 hold_on_release = true
 
+# The control wheel of a plane whose cockpit models one in place of a stick.
 [physical.yoke]
+# The turn either way that rolls fully, degrees. The yoke stops there.
 max_roll_deg = 75.0
+
+# How far the yoke moves along its column either way for a full pitch, metres.
 travel_m = 0.08
+
+# The share of each axis's range around centre that does nothing, from 0 to 1.
 deadzone = 0.05
+
+# The released yoke's centring spring: the time constant it returns to centre with, seconds.
 return_s = 0.12
 
+# What the plane's flight stick and throttle add to a plain stick and lever: the stick's twist for
+# the plane's rudder and the helicopter's yaw, and the throttle's afterburner gate.
 [physical.flight]
+# Twists within this of where the hand took the stick do nothing, degrees.
 twist_deadzone_deg = 6.0
+
+# The stick twist that gives a full rudder (or full yaw in the helicopter), degrees.
 twist_full_deg = 35.0
+
+# Where the afterburner gate at the top of the throttle's travel starts, as a share of its forward
+# travel. Pushed through it, the throttle is full and the afterburner burns.
 gate_at = 0.85
+
+# How much of the throttle's travel, at its back, is reverse, as a share of the whole travel. The
+# rest, in front of the zero gate, is forward thrust.
 reverse_share = 0.33333334
+
+# How far past zero the hand pulls (or pushes) the throttle to take it through the zero gate into
+# the other section, as a share of the whole travel. Short of it, the throttle stays at zero.
 zero_pull = 0.12
+
+# The share of either section next to zero that gives nothing, and in which a released throttle
+# snaps to zero.
 zero_snap = 0.06
+
+# How often the held throttle ticks in the hand as it moves, as a share of the forward section
+# between ticks.
 thrust_step = 0.1
 
+# The horn and the nitrous worked by hand.
 [physical.buttons]
+# How much of the wheel's middle presses the horn, as a share of the wheel's radius.
 hub_share = 0.35
+
+# Where the nitrous button sits from the wheel's rim on its right: along the wheel's right, its up,
+# and its axis toward the driver, metres.
 nitrous_from_rim_m = [0.12, 0.02, 0.0]
+
+# The nitrous button's radius, metres.
 nitrous_radius_m = 0.045
+
+# How far past a button's face a hand pushes to press it, metres.
 press_depth_m = 0.02
+
+# The share of the press depth a pressed button gives before it lets go, so a hand resting on it
+# does not chatter.
 release_depth = 0.5
+
+# How far, as a multiple of its radius, a hand may slide across a pressed button and keep it
+# pressed.
 held_radius = 1.5
+
+# How far in front of a push button's face a hand may be to arm it, metres.
 arm_reach_m = 0.12
+
+# How far past a push button's face a hand may be and still press it, metres. Further is taken as a
+# hand through the dash.
 max_push_m = 0.12
+
+# How far the helicopter's collective grip is twisted from where the hand took it to burn the
+# nitrous, degrees.
 twist_deg = 40.0
+
+# How far a twist grip comes back from its engaging twist before it lets go, degrees.
 twist_hysteresis_deg = 8.0
 
+# How the steering wheel turns under the hands and returns to centre.
 [steering]
+# Over this last stretch of its return, the released wheel slows, degrees.
 return_ease_deg = 30.0
+
+# The slowest the easing lets the return go, as a share of the return rate.
 return_ease_floor = 0.2
+
+# A returning wheel this close to centre is at centre, degrees.
 settled_deg = 0.25
+
+# How far the wheel must leave its stop or centre before that haptic cue may fire again, degrees.
 cue_rearm_deg = 5.0
+
+# A hand closer to the hub than this share of the radius does not turn the wheel by moving; one past
+# twice it counts fully.
 hub_share = 0.25
 
+# How the sticks, the yoke, and the handlebars settle, let go, and turn.
 [controls]
+# How long the handlebars stay in a hand whose grip has opened, seconds. Long enough for fingers
+# lifted off the handle a moment to close again.
 bars_grip_grace_s = 0.25
+
+# A returning stick closer to centre than this, metres, is at centre.
 stick_settled_m = 0.002
+
+# A hand nearer the yoke's column than this, metres, has no angle about it to turn the yoke by.
 yoke_min_radius_m = 0.03
+
+# A returning yoke within this turn of centre, radians, is at centre (with its push or pull also
+# settled).
 yoke_settled_rad = 0.005
+
+# A returning yoke within this distance of centre along its column, metres, is at centre (with its
+# turn also settled).
 yoke_settled_m = 0.001
+
+# Where the collective is placed from the cyclic's grip in a helicopter whose cockpit has no
+# collective of its own, metres: by the pilot's left thigh.
 collective_from_cyclic_m = [-0.25, -0.35, 0.25]
 
+# When the haptic cues of the sticks and levers fire.
 [cues]
+# How far a control must leave a stop, a detent, or the gate, as a share of its travel, before the
+# cue may fire again.
 rearm = 0.1
+
+# The share of the travel that counts as at the stop.
 at_stop = 0.995
+
+# The share of the travel from centre that counts as at centre.
 at_centre = 0.03
 
+# How the vehicle's own steering wheel and handlebars are found, and where the grips go on them.
 [wheel_fit]
+# The steepest tilt a found wheel is given, degrees. A bus's wheel lies about this flat.
 max_tilt_deg = 60.0
+
+# The smallest radius a found wheel may have, metres.
 min_wheel_radius_m = 0.05
+
+# How far in from the bars' ends and rear the grips sit, metres.
 grip_inset_m = 0.04
+
+# The narrowest handlebars that may be found, metres from the middle to a grip.
 min_bars_half_width_m = 0.1
 
+# The sizes the vehicle control markers and the wingsuit's arm guide are drawn at.
 [guides]
+# The marker on a vehicle control's grab point, metres.
 control_mark_m = 0.05
+
+# How much of the yoke's column is drawn ahead of its hub, metres.
 yoke_column_m = 0.2
+
+# How far below a stick's top its shaft is drawn, metres.
 stick_shaft_m = 0.24
+
+# The wingsuit guide's rings' diameter, metres.
 wing_ring_m = 0.09
+
+# How wide the wingsuit guide's line between the hands is drawn, metres.
 wing_line_m = 0.006
 
+# How Rico walks along a helicopter's skid.
 [rail]
+# How far the skid's line reaches either way from where Rico lands on it, metres.
 half_length_m = 1.0
+
+# How far off the line, level, the feet go before Rico has stepped off, metres.
 step_off_m = 0.35
+
+# The sticky pull's time constant: the offset off the line closes at this rate, seconds. Longer is
+# less sticky.
 pull_s = 0.25
+
+# The time constant that holds the feet at the skid's height, seconds.
 height_s = 0.1
+
+# The fastest walk the rail passes on, metres per second.
 max_walk_mps = 3.0
+
+# How far below the skid's line the feet go before the rail lets them go, metres.
 max_drop_m = 0.5
+
+# How long after the grapple attaches to a helicopter its skid is still the one Rico is stood on
+# when he arrives at the door.
 airframe_fresh_ms = 30000
+
+# How long after the skid takes Rico it ignores that he is not on foot, so the fall he starts in
+# does not drop him off.
 mode_grace_ms = 500
 
-# The driving view's offsets are in the cockpit frame, as the physical controls'.
+# How the view is shifted to put the driver's hands on the controls. Its offsets are metres from the
+# eyes, as the controls' positions.
 [driving_view]
+# Where the steering wheel's hub sits from the eyes in the standard driving position (+X right, +Y
+# up, +Z back), metres.
 hub_from_eyes_m = [0.0, -0.30, -0.45]
+
+# Where the middle of a manned gun's handles sits from the eyes in the standard gunner position,
+# metres: ahead of the chest and below the eyes, as a two-handled gun is held.
 handles_from_eyes_m = [0.0, -0.30, -0.42]
+
+# The furthest the view is shifted, metres; a longer shift is shortened to this.
 max_correction_m = 0.25
+
+# How long after entering a vehicle the view starts measuring where the wheel is, so the driver has
+# settled into the seat first.
 settle_ms = 1500
+
+# How long the wheel's position is averaged over once the driver has settled.
 sample_window_ms = 500
 
+# The cockpit calibration's countdown and how long its result lasts.
 [calibration]
+# How long the player has to put the hands where the controls should be after asking for a
+# calibration.
 countdown_ms = 3000
+
+# How long a calibration request waits for the player to sit at a cockpit's controls before it is
+# dropped.
 expire_after_ms = 60000

@@ -1,11 +1,38 @@
+# How the in-world overlay draws its markers, rings, and lines, and where the body mirror stands.
+
+# How the in-world overlay is drawn: its depth test, the marker and ring sizes, and the body
+# mirror's distance.
 [overlay]
+# A line thinner than this fades instead, pixels.
 min_line_px = 1.5
+
+# How far behind a surface a drawing may be and still show, metres, so that a marker on a surface is
+# not hidden by that surface.
 depth_tolerance_m = 0.05
+
+# The same allowance as a share of the distance, which takes over far away, where the depth test is
+# less precise.
 depth_tolerance_rel = 0.01
+
+# How far ahead of Rico the body mirror stands, metres.
 body_mirror_distance_m = 1.2
+
+# A jump of the grapple's aim point further than this counts as a new target, metres, drawn there at
+# once rather than swept across.
 ticked_jump_m = 3.0
+
+# How close the off-hand's aim must land to the grapple's point for the highlight to lie flat on the
+# surface, metres.
 surface_match_m = 0.5
+
+# The grapple highlight's ring's size, radians seen from the head.
 grapple_ring_rad = 0.035
+
+# The aim assist's lock ring's size, as a multiple of the grapple's ring.
 assist_ring_scale = 1.6
+
+# The sight tuning marker's ring's size, radians seen from the head.
 marker_ring_rad = 0.02
+
+# The sight tuning marker's dots' size, radians seen from the head.
 marker_dot_rad = 0.003

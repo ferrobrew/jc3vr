@@ -1,64 +1,147 @@
-# The physical hands' tuning: `HandsTuning` in `src/controllers/physical_hands/tuning.rs`, whose
-# fields say what each value does (the shove's in `shove.rs`, the impact sounds' in `sounds.rs`).
-# Every key is required and no other is accepted. Lengths are metres, times seconds unless the key
-# names milliseconds, speeds metres per second, forces newtons, and masses kilograms; a share is a
-# fraction, in `0..1`.
+# How the physical hands touch, push, knock, and hold what they meet, and how that feels and sounds.
 
+# The palm's size, how pressing on a wall pushes the player, and how a fast hit knocks objects.
 [palms]
+# Half the palm box's size, metres of the player's hand: across the palm, through it, and along it.
 palm_half_extents_m = [0.045, 0.02, 0.05]
+
+# How deep a hand may press into a wall before it pushes the player away, metres, so that resting a
+# hand on a wall does not drift the player.
 push_deadband_m = 0.02
+
+# How fast pressing into a wall pushes the player, per metre pressed past the free depth, per
+# second.
 push_stiffness_per_s = 10.0
+
+# The fastest a hand pressing on a wall pushes the player, metres per second.
 max_push_speed_mps = 2.5
+
+# How upright a surface must be for pressing on it to push the player, `0..=1`, so that pressing
+# down on a table or the floor does not push.
 min_push_horizontal = 0.3
+
+# The hand speed of a full-strength hit, metres per second; lower makes slower hits buzz and knock
+# harder.
 full_hit_speed_mps = 7.0
+
+# The slowest hand speed that knocks a dynamic object (a prop, a vehicle, a ragdoll) with an extra
+# impulse on the first tick of contact, on top of the shove, metres per second.
 min_object_speed_mps = 1.0
+
+# The impulse a full-speed hit gives an object, as a share of the player's melee impulse.
 object_impulse = 1.0
+
+# The weakest knock a fast enough hit gives an object, `0..=1` of a full knock, so that a hit just
+# fast enough still moves it.
 min_object_strength = 0.1
+
+# How far a carried object may trail the hand before it starts pulling the player toward it, metres.
 carry_resist_deadband_m = 0.15
+
+# How hard a hand must strain on something it cannot move before the player is pulled toward it,
+# `0..1` of the hand's strength.
 resist_onset_load = 0.85
 
+# How long the hands' latest results stay usable, and how their speed is smoothed.
 [state]
+# How long the hands' latest results stay current, milliseconds; an older result means the hands
+# have stopped acting.
 stale_after_ms = 200
+
+# How long the hands' speed is smoothed over, seconds. Short keeps the flick in a throw.
 velocity_smoothing_s = 0.03
 
+# How a hand pressed into a loose object pushes it along.
 [shove]
+# The speed into the body per metre of press past the deadband, per second.
 stiffness_per_s = 12.0
+
+# The press depth left alone, metres, so that a hand resting on a box does not creep it.
 deadband_m = 0.005
+
+# The fastest the contact asks the point to move into the body, metres per second.
 max_speed_mps = 4.0
+
+# The strongest push a hand makes, newtons.
 max_force_n = 600.0
+
+# The friction coefficient between the palm and the surface.
 friction = 0.6
+
+# How long the measure of how much a body gives is smoothed over, seconds.
 give_smoothing_s = 0.08
+
+# The slowest asked speed whose outcome measures the give, metres per second: below it, a body at
+# rest says nothing about how freely it moves.
 min_asked_mps = 0.05
 
+# When a hand meeting a surface makes a sound, and how often.
 [sounds]
+# The slowest a palm may meet a surface and still sound, metres per second.
 min_touch_speed_mps = 1.5
+
+# The least share of the strongest hit pulse a hand body's contact must carry to sound.
 min_strike_share = 0.35
+
+# How long a hand stays silent after it sounds, seconds.
 hand_cooldown_s = 0.25
+
+# The least time between two sounds of either hand, seconds.
 min_interval_s = 0.06
 
+# How firmly a two-handed or held object follows the hands.
 [hold]
+# How much of a held object's drift from the hands is corrected in one tick, `0..=1`. Below one lets
+# a stiff hold settle rather than overshoot at a slow tick.
 max_correction = 0.8
+
+# How many times per tick the hold is worked out over both hands; more is firmer and costs more.
 iterations = 8
 
+# How long a newly grabbed, still-moving object is given to stop before it counts as stuck.
 [grasp]
+# How long a new grip waits before judging the object stuck, as a multiple of the time the hand's
+# strength takes to stop it.
 acquisition_stopping_scale = 2.0
+
+# The longest a new grip waits before judging the object stuck, seconds.
 max_acquisition_s = 0.12
 
+# How the controller buzzes when a hand touches, presses, or pulls.
 [haptics]
+# The least a hand must press or pull before the controller buzzes, `0..=1` of its strength.
 min_pressure_load = 0.1
+
+# How much a pushed object's resistance adds to the buzz of the hand pushing it, `0..=1`.
 pressure_resistance_share = 0.5
+
+# The strength of the buzz for the gentlest palm touch, `0..=1`; a full-speed hit buzzes at full
+# strength.
 min_touch_scale = 0.25
 
+# How a let-go object stops passing through the player and starts colliding again.
 [carry_collision]
+# The gap a let-go object must have from the player to count as clear of them, metres.
 release_margin_m = 0.01
+
+# The longest a let-go object still overlapping the player keeps passing through them, seconds.
 release_grace_s = 1.0
 
+# How the grapple's snatch pulls a ragdoll and searches for objects near the aim.
 [remote]
+# How much of the grapple's pull on a limp character goes to the hooked body part, `0..=1`; the rest
+# is spread over the body.
 ragdoll_lead_share = 0.3
+
+# The most objects near the aim the snatch considers at once.
 max_near_bodies = 48
 
+# A limit for holding hinged or jointed objects.
 [articulated]
+# The most parts of one hinged or jointed object that are steadied while it is held.
 max_assembly_bodies = 32
 
+# The marker shown on what a hand holds.
 [targets]
+# The size of the ring marking where a hand holds an object, metres.
 held_mark_m = 0.03

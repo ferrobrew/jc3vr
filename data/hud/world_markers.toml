@@ -1,39 +1,115 @@
+# The markers drawn in the world: the game's markers for objectives, waypoints, and the like, the
+# grip markers' labels, the lost weapons' markers, and the grab hints.
+
+# How the game's markers for objectives, waypoints, and the like are placed in the world.
 [world_markers]
+# The nearest a marker is drawn, metres.
 min_distance_m = 0.5
+
+# Surfaces nearer the eye than this are ignored when placing a marker, metres.
 surface_min_m = 1.2
+
+# How far a surface-placed marker is pulled toward the eye from the surface, metres, so it is not
+# coplanar with it.
 surface_pull_m = 0.3
+
+# A surface in front of a marker nearer than this share of the marker's distance moves the marker
+# onto it.
 surface_engage = 0.9
+
+# A marker on a surface leaves it once the surface is further than this share of the marker's
+# distance.
 surface_release = 0.97
+
+# How smoothly a marker's distance changes, as a half-life in seconds, so something flickering in
+# front of it does not make it pop.
 depth_halflife_s = 0.15
+
+# The farthest a marker is placed, metres. A farther marker is drawn at this distance in its
+# direction, where it already looks infinitely far.
 max_distance_m = 300.0
+
+# How long a marker's placement is remembered after it was last seen, seconds.
 forget_s = 2.0
+
+# How long a depth reading from the rendered image stays usable, seconds, after which the marker
+# falls back to a ray test.
 probe_ttl_s = 0.25
+
+# How long a ray test's result is kept, seconds.
 raycast_ttl_s = 1.0
+
+# How far apart the depth samples around a marker are taken, in pixels.
 probe_spread_px = 2.0
+
+# A surface counts as hiding a marker only when nearer than this share of the marker's distance, so
+# the object the marker is on does not move it.
 block_fraction = 0.97
+
+# Half the field of view used to tell whether a marker is on screen when there is no headset,
+# degrees.
 fallback_half_fov_deg = 50.0
+
+# How far inside the headset's view a marker must be to count as on screen, degrees, so a marker at
+# the very edge of the lenses keeps its arrow.
 fov_inset_deg = 2.0
 
+# The labels beside the markers on things a hand can grab.
 [mark_labels]
+# A label's height, metres.
 height_m = 0.03
+
+# The gap between the marker's edge and the label's lower edge, metres.
 gap_m = 0.01
+
+# How long the labels stay up without an update before they are hidden.
 stale_ms = 250
 
+# The markers over the weapons the player let go of.
 [lost_weapons]
+# A marker is not drawn this near the eye, metres: within reach the grip's own markers show the
+# weapon.
 near_m = 1.5
+
+# How far beyond the near distance a marker takes to fade in, metres.
 fade_m = 1.0
+
+# The most markers drawn, the nearest first.
 max_drawn = 8
+
+# How tall a marker looks, as an angle in radians, so it keeps its size at any distance.
 angular_height = 0.03
+
+# How far above the weapon a marker's lower edge sits, metres.
 raise_m = 0.3
+
+# How long the markers stay up without an update before they are hidden.
 stale_ms = 500
 
-# The grab hints' lengths are shares of the panel's height.
+# The hints below the view's centre that say what a grip does. Their lengths are shares of the
+# panel's height.
 [grab_hint]
+# The height of a hint's icons' row.
 height = 0.11
+
+# How far below the panel's centre the icons' row sits, clear of the reticle.
 drop = 0.2
+
+# The least gap between two hints.
 gap = 0.03
+
+# How far from the panel's middle each of two hints is centred.
 spread = 0.45
+
+# How long a hint stays up without an update before it is hidden.
 stale_ms = 250
+
+# The hint's fade in and out, seconds.
 fade_s = 0.1
+
+# How dark and dense the halo behind a hint's icons and labels is. Higher keeps it solid further out
+# from the marks.
 halo_gain = 2.5
+
+# The opacity of the weapon coming out in a swap hint, against the weapon going in at full.
 outgoing_opacity = 0.5

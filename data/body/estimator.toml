@@ -1,17 +1,41 @@
-# The body's tuning: `BodyTuning` in crates/jc3vr-body/src/controllers/body/tuning.rs, where each
-# value's meaning is documented. Units: seconds (`_s`), whole milliseconds (`_ms`), and hertz
-# (`_hz`).
+# How the body calibration measures the player, and how often the body estimate is updated.
 
+# How the body calibration measures the player, and which measurements it accepts.
 [calibration]
+# How long the flow waits after MEASURE is selected, so that the player can take the pose.
 countdown_ms = 3000
+
+# How long the flow samples once the countdown ends.
 sample_window_ms = 1000
+
+# The fewest samples a capture needs to count.
 min_samples = 5
+
+# The standing eye heights a calibration accepts, metres, lowest first. Outside this, the player is
+# most likely seated or the floor height is wrong.
 eye_height_m = [1.0, 2.3]
+
+# The seated eye heights a calibration accepts, metres, lowest first: from a low sofa to a tall
+# stool. Above this, the player is most likely standing.
 seated_eye_height_m = [0.7, 1.5]
+
+# The arm spans a calibration accepts, metres, lowest first, whatever the height.
 arm_span_m = [1.2, 2.4]
+
+# The shortest arm span a calibration accepts, as a fraction of the height. An adult's span is close
+# to their height, so a shorter one means the arms were not spread.
 arm_span_min_ratio = 0.85
+
+# The arm span, as a fraction of the height, above which the review flags the two as out of
+# proportion.
 arm_span_flag_ratio = 1.15
 
+# How often the body estimate, which guesses the player's whole body from the head and hands, is
+# updated.
 [estimator]
+# How many times a second the body estimate is updated. Higher follows the player more closely at a
+# cost in frame time.
 submit_hz = 30.0
+
+# How early an update may run before it is due: a frame's jitter.
 submit_early_ms = 2

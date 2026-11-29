@@ -1,65 +1,144 @@
-# The body rig's tuning: `BodyRigTuning` in `src/controllers/body/rig/tuning.rs` and the structs
-# under it, whose fields say what each value does. Every key is required and no other is accepted.
-# Lengths are metres, angles degrees, speeds per second, and times seconds, or milliseconds where
-# the key ends in `_ms`; a share is a fraction of a range, in `0..1`.
-#
-# `core` is the pure core's (`body-rig`'s `CoreTuning`), which `tools/tracking-synth` also reads
-# from this file when it replays a recording. The pelvis, step, and yaw tuning and the feet's
-# contact tuning are the player's settings (`controllers.body.rig` and `controllers.body.ik`), not
-# this file's.
+# How Rico's body stands and steps under the player, and how the view is held back at walls. Lengths
+# are metres, angles degrees, and shares run from 0 to 1.
 
+# How the standing height is measured, how the hands turn the body, and how the feet keep contact
+# with the ground.
+[core]
+
+# When the player's standing height may be sampled, and how the head's speed is smoothed.
 [core.grounded]
+# How close to level the gaze must be for the standing height to be sampled, degrees. A player
+# looking down tends to bow.
 level_gaze_deg = 20.0
+
+# How much the head's speed is smoothed before it decides whether the body drifts back under a
+# player standing still, seconds.
 head_speed_smoothing_s = 0.2
 
+# How the standing height is sampled.
 [core.height]
+# How often a sample is taken, seconds.
 sample_s = 0.125
+
+# How many samples are needed before the measured height replaces the calibrated one.
 min_samples = 16
+
+# The furthest the measured height may stray from the calibrated one, metres. Keeps a long crouch
+# from becoming the standing height.
 max_drift_m = 0.15
+
+# The share of the recent samples the standing height sits above, from 0 to 1.
 percentile = 0.9
 
+# How the held-out hands and the body estimate turn the body.
 [core.yaw]
+# How much further out than the least reach the hands must be held to pull the chest fully, metres.
 hand_full_m = 0.25
+
+# How fast the legs must turn under the body estimate to count as turning, degrees per second.
 turning_deg_s = 20.0
 
+# How the feet keep contact with the ground and when the second foot follows the first.
 [core.contact]
+# The smoothing time of the pelvis's velocity, seconds.
 velocity_smoothing_s = 0.1
+
+# How far behind the ankle the heel reaches, for the support polygon, metres: a generic
+# anthropometric figure.
 heel_m = 0.05
+
+# How far out of place the other foot must be, as a share of the tidy-up step's distance or angle,
+# to step at once after one foot lands.
 follow_up_share = 0.5
 
+# How Rico walks to catch up with the player, and when the body starts over after leaving the
+# ground.
 [grounded]
+# How far a step pushes the move stick for the game's animation, from 0 to 1. It picks the walk
+# animation only, not the speed.
 walk_stick = 0.45
+
+# A step closer than this to arriving shuffles rather than walks, metres.
 walk_gap_m = 0.08
+
+# How long Rico can be off the ground before the body starts over, facing the head.
 resume_after_ms = 1000
 
+# The proportions and turn limit of the torso the body is built around.
 [torso]
+# The distance between the hip joints as a share of the distance between the shoulder joints: a
+# generic anthropometric figure.
 hip_spacing_share = 0.45
+
+# The furthest the chest is turned from the character's facing, degrees.
 chest_limit_deg = 45.0
 
+# How the view darkens when the player's head goes into a wall or the ground.
 [probe]
+# How far above the eyes the terrain check starts, metres: deeper than the full fade, and short
+# enough that the heightfield over a tunnel or a bunker is never in reach.
 terrain_reach_m = 1.0
+
+# How deep past the obstruction the head may go before the view starts to darken, metres.
 head_fade_start_m = 0.05
+
+# How deep past the obstruction the view is fully dark, metres.
 head_fade_full_m = 0.25
+
+# How far to either side of the eyes the head is checked, metres: about the head's half-width.
 fan_half_width_m = 0.08
 
+# How the body settles after leaving a seat, checks its headroom, and spots a teleport.
 [root]
+# On leaving a seat, the gap past which the head is put back over the body instead of the body
+# stepping to it, metres.
 exit_rebase_m = 1.0
+
+# Where the headroom ray starts above the feet, metres: above a step the character stands on.
 headroom_ray_start_m = 0.5
+
+# The shortest single-tick jump of the body, metres, that counts as a teleport the game made without
+# announcing it.
 warp_min_m = 8.0
+
+# How many times what the body's speed covers in the tick a jump must also exceed to count as a
+# teleport, so that fast vehicles and dives never trip it.
 warp_speed_factor = 3.0
 
+# How a sudden jump of the body's position is spotted.
 [trace]
+# How far Rico may move in a moment beyond what his walk explains before it counts as a jump,
+# metres. Above a stair's pop and the body's own settling.
 jump_m = 0.04
 
+# How a step blocked by an obstacle is spotted.
 [ledger]
+# The share of a step's intended movement below which the step counts as blocked.
 obstructed_share = 0.5
 
+# How the view is held back when the player walks into a wall Rico cannot pass.
 [pushback]
+# How far the view may go past Rico while a step is blocked, metres.
 obstructed_m = 0.10
+
+# How far the view may go past Rico while the game's animation carries him, metres: only a runaway
+# gap.
 authored_m = 0.30
+
+# How far the view may go past Rico while climbing, metres: about an arm's-length lean.
 reach_m = 0.45
+
+# The smallest gap that counts as obstructed, metres.
 min_gap_m = 0.05
+
+# The most the view is slid back in one push, metres; past it the view fades.
 debt_cap_m = 0.30
+
+# How far past the threshold, with the cap spent, the fade reaches black, metres.
 fade_span_m = 0.15
+
+# How long the gap must stay calm for the push to end, seconds.
 reset_s = 0.2
+
+# The share of the allowed gap the view must stay under to count as calm.
 calm_share = 0.5

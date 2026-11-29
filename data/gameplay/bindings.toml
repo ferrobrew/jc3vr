@@ -1,26 +1,55 @@
-# The gameplay layer's tuning: `GameplayTuning` in `src/controllers/tuning.rs`, whose fields say
-# what each value does. Every key is required and no other is accepted. Lengths are metres, speeds
-# metres per second, and times seconds unless a key says otherwise; a share is a fraction of a
-# range, in `0..1`, and a stick, pad, or trigger value is in the control's `-1..=1` or `0..=1`.
+# How the controller's buttons, sticks, and pads turn into the game's actions. Stick, pad, and
+# trigger values run from -1 or 0 to 1, and a share is a fraction from 0 to 1.
 
+# The controller bindings' thresholds, hysteresis, and holds.
 [bindings]
+# How far from the line between two zones of a touchpad a press must land to count for a zone, in
+# the pad's axes from -1 to 1.
 pad_zone_margin = 0.2
+
+# How far a menu-navigating stick may ease off its push, as a share of the push that selected a
+# direction, and still hold that direction.
 menu_stick_hold_share = 0.5
+
+# A stick pushed less than this always counts as back at rest, from 0 to 1. Worn sticks rest this
+# far off centre.
 stick_neutral_floor = 0.1
+
+# How far from a locked grapple line's hook the aim must be for a tap to fire the hook again,
+# metres.
 grapple_retarget_m = 2.0
 
+# When moving sideways lets go of a hang under a helicopter.
 [bindings.rail]
+# How far the head must move sideways from where the hang began to let go, metres.
 step_m = 0.2
+
+# How far the move stick must be pushed sideways to let go, from 0 to 1.
 stick_push = 0.35
 
+# When a held trigger pulls Rico into a helicopter from a hang.
 [bindings.heli_hang]
+# How far the control must be pressed to count, from 0 to 1.
 press = 0.5
 
+# Bailing out of a fast vehicle straight into the parachute.
 [bindings.bail]
+# How far above the game's slowest bail speed the vehicle must go before it counts as fast enough to
+# bail, metres per second.
 enter_margin_mps = 1.0
+
+# How far above the game's slowest bail speed the vehicle may slow before it stops counting as fast
+# enough, metres per second. Smaller than the enter margin.
 leave_margin_mps = 0.5
+
+# The shortest the parachute button is held for a bail once it begins, seconds, even when the press
+# is let go sooner.
 hold_min_s = 0.4
+
+# The longest the parachute button is held for a bail, seconds, however long the press lasts.
 hold_max_s = 2.0
 
+# When a slow online update is logged.
 [online]
+# How long the game's Steam update may take before it is logged as a stall.
 slow_steam_callbacks_ms = 50

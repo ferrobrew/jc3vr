@@ -1,6 +1,24 @@
+# How far the controllers' triggers, grips, and trackpads must be pressed to count as a button
+# press, and how far they must ease off to release. Values run from 0 to 1.
+
+# The press and release points of the controllers' analog inputs.
 [press]
+# How far left or right of the trackpad's centre line a press must land to count for that half, from
+# 0 (the centre) to 1 (the edge). A press on the centre line waits for the thumb to move off it.
 trackpad_half_margin = 0.2
+
+# How far the trigger must be pulled to press, and let back to release.
 trigger = { press = 0.7, release = 0.55 }
+
+# How far the grip must be squeezed to press, and let go to release, on a controller without a
+# force-sensing grip (such as Touch). The press sits high enough that a hand resting on the grip
+# does not press it.
 squeeze = { press = 0.75, release = 0.5 }
+
+# How hard the grip must be squeezed to press, and eased off to release, on a controller that senses
+# grip force (the Index). The release sits low, so a held grab does not need a hard squeeze to keep.
 squeeze_force = { press = 0.3, release = 0.1 }
+
+# How hard the trackpad must be pressed to press either half, and eased off to release. A resting
+# thumb reads no force, so a light press is enough.
 trackpad = { press = 0.4, release = 0.2 }

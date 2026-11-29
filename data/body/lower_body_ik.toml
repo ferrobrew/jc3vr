@@ -1,55 +1,130 @@
-# The IK body's tuning: `IkBodyTuning` in
-# crates/jc3vr-body/src/controllers/body/ik_body/tuning.rs, where each value is described.
-# Metres, seconds, and shares in 0..1.
+# How Rico's legs and pelvis follow the player's body while standing, climbing, and in the air.
+# Lengths are metres, and shares run from 0 to 1.
 
+# When the legs take over from the game's animation and how they hand back.
 [gate]
+# How much of the pelvis's turn and the spine the player's pose takes while walking, from 0 to 1.
 walk_weight = 0.2
+
+# How long a hand-over between the IK pose and a clip takes, seconds.
 blend_s = 0.25
+
+# How long after a hand-over to the walk the IK waits before it takes the standing body back,
+# seconds, once Rico stands still again.
 resume_s = 0.4
+
+# The furthest the pelvis is lowered so that the planted feet stay within the legs' reach, metres.
 max_pelvis_drop_m = 0.2
+
+# In the air, how far the legs move from the player's estimated legs toward a light, relaxed pose,
+# from 0 to 1.
 air_relax = 0.5
+
+# The toe joint's height over the ground, metres: a generic anthropometric figure.
 toe_height_m = 0.025
+
+# How far into the hand-over to standing the body's position starts to follow the pelvis, from 0 to
+# 1.
 root_follow_weight = 0.5
 
-# `body_rig::fk::FkTuning`.
+# How smoothly Rico's pelvis and legs follow the body estimate.
 [fk]
+# How smoothly the legs follow the body estimate, seconds. Longer is smoother but lags more.
 smooth_s = 0.12
+
+# How long the legs take to ease over to a fallback pose when the body estimate stops updating, and
+# back when it returns, seconds.
 fallback_blend_s = 0.3
 
+# How far the legs stretch to keep the feet planted, and the legs' relaxed pose in the air.
 [seed]
+# The share of the leg's straight length the pelvis's drop keeps the planted feet within, so the
+# knee keeps a little bend to solve with.
 reach_share = 0.995
+
+# In the relaxed air pose, how far the knee hangs below the hip, as a share of the leg's length.
 air_knee_down = 0.45
+
+# In the relaxed air pose, how far the knee sits ahead of the hip, as a share of the leg's length.
 air_knee_ahead = 0.18
+
+# In the relaxed air pose, how far the ankle hangs below the hip, as a share of the leg's length.
 air_ankle_down = 0.85
+
+# In the relaxed air pose, how far the ankle sits ahead of the hip, as a share of the leg's length.
 air_ankle_ahead = 0.05
 
+# How far the climbing feet look for a surface to brace on.
 [climb]
+# How far ahead of the hip a foot looks for a surface, as a share of the leg's length.
 hip_cast_share = 1.0
+
+# How far forward and down from the ankle a foot looks for a surface, as a share of the leg's
+# length.
 ankle_cast_share = 0.6
 
-# `body_rig::brace::BraceTuning`.
+# How the feet brace against a wall while climbing.
 [brace]
+# How far a braced foot may be from the hip before it lets go, as a share of the leg's length.
 reach_share = 0.98
+
+# How close to the hip a surface must be for a foot to brace on it, as a share of the leg's length.
+# Keep it under the let-go reach, so a fresh brace is not let go at once.
 acquire_share = 0.9
+
+# How close to the hip a surface may be before it is too close to brace on, as a share of the leg's
+# length: a knee folded to the chest.
 min_share = 0.35
+
+# How squarely a surface must face the hip for a foot to brace on it, as a cosine: 1 is square on, 0
+# side on.
 min_facing = 0.2
+
+# How far the braced leg's knee bends toward the wall, metres.
 knee_m = 0.15
+
+# How long a foot takes to move to a new brace, and to fade in or out of one, seconds.
 move_s = 0.3
+
+# How far off the face the foot lifts on its way to a new brace, metres.
 arc_m = 0.08
 
+# How the feet find the ground under them.
 [probe]
+# How far above the height asked about a probe starts, metres: a step up.
 above_m = 0.6
+
+# How far below it a probe reaches, metres: a step down; past it, the foot is unsupported.
 below_m = 0.9
+
+# A new ground check this close to an earlier one reuses its answer, metres.
 same_point_m = 0.01
+
+# A new ground check this close in height to an earlier one reuses its answer, metres.
 same_height_m = 0.3
 
+# How the feet keep up with moving ground, such as a vehicle's deck.
 [support]
+# The furthest ahead a moving surface's position is predicted from its speed, seconds: a few frames.
 max_predict_s = 0.1
 
+# How strongly the legs reach for each target and drag the body along.
 [effectors]
+# How the hips reach for their position.
 hips = { reach = 1.0, pull = 0.0 }
+
+# How firmly the hips hold their orientation through the solve, from 0 to 1.
 hips_rotation_reach = 1.0
+
+# How firmly the hips resist being displaced by other effectors' pull.
 hips_resist = 1.0
+
+# How the feet reach for where they are planted or braced. The pull is how much a foot drags the
+# rest of the body after it.
 foot = { reach = 1.0, pull = 0.0 }
+
+# How the knees lean toward their hinted direction: weak, a direction rather than a place.
 knee_hint = { reach = 0.2, pull = 0.0 }
+
+# How the feet reach for their pose in the air.
 air_foot = { reach = 0.6, pull = 0.0 }

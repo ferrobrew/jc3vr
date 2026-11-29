@@ -1,3 +1,7 @@
+# Names of Rico's animation states, so a recording shows a state by its name rather than by a
+# number.
+
+# The animation state names, sorted and without repeats.
 names = [
     "S_AIM_FOCUS_ROTATE_90L",
     "S_COMBAT_IDLE_TO_UNARMED_IDLE",

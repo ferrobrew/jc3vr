@@ -1,24 +1,53 @@
-# The tooling's tuning: `ToolingTuning` in `src/tuning.rs`, whose fields say what each value does.
-# Every key is required and no other is accepted. Lengths are metres and times seconds, or milliseconds where the key ends in `_ms`.
+# How the directing tools, the recordings, and the visual stage behave. Lengths are metres and times
+# seconds, or milliseconds where the key ends in _ms.
 
+# The directing tools' teleports and time-scale keys.
 [director]
+# The farthest a teleport jumps instantly, metres. A longer one waits for the world to load at the
+# destination first.
 instant_teleport_range_m = 400.0
+
+# How much one press of the time-scale keys speeds up or slows down time, as a factor.
 time_scale_step = 2.0
 
+# Which physics objects near Rico a tracking recording notes.
 [bodies]
+# How close to Rico a moving object must be to be noted, metres.
 rico_radius_m = 8.0
+
+# How close to either hand a moving object must be to be noted, metres.
 hand_radius_m = 3.0
+
+# The most objects noted at once, held ones first and then the nearest.
 max_bodies = 32
+
+# How many frames the search for nearby objects takes to cover the whole world. Higher spreads the
+# cost thinner but finds a newly near object later.
 walk_steps = 8
+
+# The fewest object slots the search covers each frame.
 min_slice = 256
+
+# How often a noted object is described again in full, seconds, so any stretch of a recording names
+# its objects.
 intro_repeat_s = 5.0
+
+# Below this squared speed, moving or spinning, an object counts as at rest.
 rest_speed_sq = 1.0e-6
 
+# How a tracking recording notes Rico's animation state.
 [body_state]
+# How long an unchanged animation state goes before the recording notes it again, seconds.
 repeat_after_s = 5.0
 
+# The session recording.
 [recording]
+# How long a session recording waits for the capture host to connect before it records tracking
+# only, milliseconds.
 capture_host_grace_ms = 1500
 
+# The visual stage's wait after the player arrives.
 [stage]
+# How many frames the player must stand in the game after a teleport before the stage spawns its
+# objects. Long enough for the landing to settle.
 arrived_frames = 60

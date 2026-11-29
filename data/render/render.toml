@@ -1,27 +1,54 @@
-# The render layer's tuning: `RenderTuning` in `src/tuning.rs`, whose fields say what each value
-# does. Every key is required and no other is accepted. Lengths are metres, angles degrees, and
-# times milliseconds where the key says so.
+# How the stereo rendering resolves, culls, and scales the game's effects for the headset. Lengths
+# are metres, angles degrees, and times milliseconds where the key says so.
 
+# The image seen through a weapon's scope.
 [scope_lens]
+# How old an eye's copy of the view may be and still be shown in the scope, milliseconds. A frame or
+# two at any usable frame rate.
 max_copy_age_ms = 100
 
+# How the anti-aliasing blends each frame with the frames before it.
 [taa]
+# How far a moving pixel's past colour may stray from its neighbours' colours before it is pulled
+# back. Lower reduces ghosting; higher keeps more smoothing.
 clip_gamma = 1.0
+
+# How much a pixel's depth may change before its past colour is thrown away, as a fraction. Lower
+# drops the past more readily where objects uncover what was behind them.
 depth_tolerance = 0.1
 
+# When a jump of the camera counts as a cut, so the anti-aliasing and upscaling start afresh.
 [camera_cut]
+# How far the view's centre may move across the screen between frames before it is a cut, in screen
+# half-widths. Lower calls more frames cuts.
 ndc = 0.5
+
+# How far in front of the camera the point tracked for cuts sits, metres.
 probe_depth_m = 2.0
 
+# Which objects are drawn and spawned for the headset's wider view.
 [culling]
+# The field of view used to decide when an object is too small to draw, degrees. Lower keeps more
+# small and distant objects.
 size_cull_fov_deg = 50.0
+
+# How many more vehicles and characters may be spawned, as a factor, so the wider view does not
+# despawn the ones in front of the player.
 spawn_budget_scale = 2.0
 
+# How much terrain detail the headset's view can hold.
 [terrain]
+# How much more terrain detail may be kept than the game allows, as a factor, enough for the
+# headset's field of view.
 detail_budget_scale = 4
 
+# The ambient occlusion, the soft shadowing in corners and creases.
 [ssao]
+# The ambient occlusion's resolution as a fraction of the render size on each axis. Lower is faster
+# and blurrier.
 resolution = 0.5
 
+# The volumetric fog.
 [fog_volume]
+# The fog's resolution as a fraction of the render size on each axis. Lower is faster and blurrier.
 resolution = 0.5

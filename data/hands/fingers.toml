@@ -1,11 +1,11 @@
-# The finger curls' tuning: `FingersTuning` in `src/controllers/fingers/tuning.rs` and the structs
-# under it, whose fields say what each value does. Every key is required and no other is accepted,
-# except a pose's `thumb_spread_deg`, which a pose that keeps the configured spread leaves out.
-# Angles are degrees, lengths metres, and times seconds, or milliseconds where the key ends in
-# `_ms`. Curls are on the finger curls' scale (0 straight, 1 a fist), and a splay is radians toward
-# the thumb side. Per-finger arrays run thumb, index, middle, ring, little.
+# How the fingers curl and close round what the hands hold. Curls run from 0 (straight) to 1 (a
+# fist), and per-finger lists run thumb, index, middle, ring, little.
 
+# How a finger's curl turns into joint bends, how far the fingers spread, and how quickly they
+# follow.
 [curls]
+# How far each finger bends when fully open and fully closed, as a share of its full bend. Narrow a
+# finger's range to keep it from opening or closing all the way.
 curl_ranges = [
     { open = 0.0, closed = 1.0 },
     { open = 0.0, closed = 1.0 },
@@ -13,8 +13,17 @@ curl_ranges = [
     { open = 0.0, closed = 1.0 },
     { open = 0.0, closed = 1.0 },
 ]
+
+# The full bend of a finger's proximal, middle, and distal joints from straight, degrees: the bend
+# at a range share of one.
 finger_bend_deg = [85.0, 100.0, 70.0]
+
+# The full bend of the thumb's base, middle, and distal joints across the palm, degrees.
 thumb_bend_deg = [25.0, 45.0, 60.0]
+
+# Each joint's bend at a share of zero, degrees, indexed by finger and then from the root joint
+# outward: a correction to the straight finger built from the animated hand, positive toward the
+# palm.
 rest_offset_deg = [
     [0.0, 0.0, 0.0],
     [0.0, 0.0, 0.0],
@@ -22,112 +31,327 @@ rest_offset_deg = [
     [0.0, 0.0, 0.0],
     [0.0, 0.0, 0.0],
 ]
+
+# How a full hook scales each joint's share of the bend, root outward: the knuckle nearly straight
+# and the outer joints bent about half again as far.
 hook_shift = [-0.9, 0.45, 0.55]
+
+# The open thumb's turn from the fingers' direction toward the thumb side, in the palm's plane,
+# degrees.
 thumb_spread_deg = 40.0
+
+# How much of the tracked finger spread the hand shows, with hand tracking only. One copies the real
+# hand's spread; less keeps the fingers closer together.
 splay_scale = 1.0
+
+# The furthest a finger spreads sideways either way, degrees.
 max_splay_deg = 20.0
+
+# How quickly the fingers follow the controller or the tracked hand, seconds. Longer is smoother but
+# lags more.
 smoothing_s = 0.04
 
+# How the fingers blend into the pose for what the hand holds as the grip tightens.
 [curls.grip]
+# How much of the hold's pose the fingers take at the lightest grip that still holds, from 0 to 1.
+# It rises to the full pose at the firm squeeze.
 light_share = 0.6
+
+# The grip squeeze, from 0 to 1, at which the fingers take the hold's full pose.
 firm_squeeze = 0.85
+
+# How quickly the fingers close on taking hold and open on letting go, seconds.
 blend_s = 0.06
+
+# The thumb's largest turn out of the palm's plane toward the palm side, at full opposition,
+# degrees.
 max_opposition_deg = 55.0
 
+# How bent a tracked real finger must be to count as a full fist, with hand tracking.
 [tracked]
+# How far a real finger's knuckle, middle, and last joint bend in a full fist, degrees. Lower makes
+# a tracked finger reach a full fist sooner.
 finger_full_flex_deg = [90.0, 105.0, 75.0]
+
+# How far a real thumb's two outer joints bend when fully bent, degrees.
 thumb_full_flex_deg = [55.0, 80.0]
 
+# How curled each finger looks when the controller only tells which buttons it rests on or presses,
+# from 0 (straight) to 1 (a fist).
 [estimate]
+# The thumb's curl resting on the thumbstick.
 thumb_on_stick = 0.45
+
+# The thumb's curl resting on the trackpad.
 thumb_on_trackpad = 0.5
+
+# The thumb's curl resting on the A button. The face buttons sit nearer the palm than the
+# thumbstick, so the thumb bends further to reach them.
 thumb_on_a = 0.6
+
+# The thumb's curl resting on the B button.
 thumb_on_b = 0.55
+
+# How much further the thumb curls when it presses a button or the stick down.
 thumb_press_extra = 0.15
+
+# How hard the thumb must push the trackpad, from 0 to 1, to count as pressing it.
 trackpad_pressed_force = 0.2
+
+# The index finger's curl resting on the trigger.
 trigger_rest = 0.35
+
+# The curl of fingers resting on a Touch controller's grip without pulling it.
 touch_grip_rest = 0.4
 
+# The finger pose for each kind of thing a hand holds. The values are judged by eye against a real
+# hand holding the thing, not measured.
+[poses]
+
+# A pistol grip: the fingers round the grip, the thumb over them, and the trigger finger on the
+# trigger, following its pull.
 [poses.pistol_grip]
+# How far each finger curls, from 0 (straight) to 1 (a fist).
 curl = [0.7, 0.45, 0.85, 0.88, 0.9]
+
+# How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is unused.
 splay = [0.0, 0.0, 0.0, -0.03, -0.06]
+
+# Where each finger bends, from -1 to 1: positive straightens the knuckle and bends the outer
+# joints, as over a ledge; negative bends the knuckle and keeps the outer joints straight.
 hook = [0.0, 0.0, -0.1, -0.1, 0.0]
+
+# How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+# opposed).
 opposition = 0.55
+
+# How far the open thumb turns out from the fingers, degrees. Leave the key out to use the curls'
+# thumb spread.
 thumb_spread_deg = 30.0
+
+# The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and closes with
+# its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
 roles = ["Posed", { Trigger = { rest = 0.45, pulled = 0.62 } }, "Posed", "Posed", "Posed"]
 
+# A rifle's foregrip or handguard: a wider wrap, the thumb along the side.
 [poses.foregrip]
+# How far each finger curls, from 0 (straight) to 1 (a fist).
 curl = [0.5, 0.72, 0.75, 0.78, 0.8]
+
+# How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is unused.
 splay = [0.0, 0.04, 0.0, -0.03, -0.06]
+
+# Where each finger bends, from -1 to 1: positive straightens the knuckle and bends the outer
+# joints, as over a ledge; negative bends the knuckle and keeps the outer joints straight.
 hook = [0.0, 0.1, 0.1, 0.1, 0.1]
+
+# How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+# opposed).
 opposition = 0.7
+
+# How far the open thumb turns out from the fingers, degrees. Leave the key out to use the curls'
+# thumb spread.
 thumb_spread_deg = 45.0
+
+# The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and closes with
+# its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
 roles = ["Posed", "Posed", "Posed", "Posed", "Posed"]
 
+# A magazine or a round held between the thumb and the first fingers.
 [poses.magazine_pinch]
+# How far each finger curls, from 0 (straight) to 1 (a fist).
 curl = [0.4, 0.42, 0.5, 0.62, 0.68]
+
+# How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is unused.
 splay = [0.0, 0.0, 0.0, -0.04, -0.08]
+
+# Where each finger bends, from -1 to 1: positive straightens the knuckle and bends the outer
+# joints, as over a ledge; negative bends the knuckle and keeps the outer joints straight.
 hook = [0.0, -0.4, -0.3, 0.0, 0.0]
+
+# How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+# opposed).
 opposition = 1.0
+
+# How far the open thumb turns out from the fingers, degrees. Leave the key out to use the curls'
+# thumb spread.
 thumb_spread_deg = 35.0
+
+# The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and closes with
+# its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
 roles = ["Posed", "Posed", "Posed", "Posed", "Posed"]
 
+# A gun held by the magazine in its well: the palm under it and the fingers cupped round it.
 [poses.magazine_cup]
+# How far each finger curls, from 0 (straight) to 1 (a fist).
 curl = [0.45, 0.55, 0.6, 0.62, 0.65]
+
+# How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is unused.
 splay = [0.0, 0.04, 0.0, -0.04, -0.08]
+
+# Where each finger bends, from -1 to 1: positive straightens the knuckle and bends the outer
+# joints, as over a ledge; negative bends the knuckle and keeps the outer joints straight.
 hook = [0.0, 0.25, 0.25, 0.25, 0.25]
+
+# How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+# opposed).
 opposition = 0.6
+
+# How far the open thumb turns out from the fingers, degrees. Leave the key out to use the curls'
+# thumb spread.
 thumb_spread_deg = 40.0
+
+# The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and closes with
+# its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
 roles = ["Posed", "Posed", "Posed", "Posed", "Posed"]
 
+# A gun held by its slide or charging handle: pinched between the thumb and the bent index and
+# middle fingers, the others tucked.
 [poses.slide_pinch]
+# How far each finger curls, from 0 (straight) to 1 (a fist).
 curl = [0.45, 0.55, 0.6, 0.85, 0.9]
+
+# How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is unused.
 splay = [0.0, 0.0, 0.0, -0.03, -0.06]
+
+# Where each finger bends, from -1 to 1: positive straightens the knuckle and bends the outer
+# joints, as over a ledge; negative bends the knuckle and keeps the outer joints straight.
 hook = [0.0, -0.5, -0.4, 0.0, 0.0]
+
+# How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+# opposed).
 opposition = 1.0
+
+# How far the open thumb turns out from the fingers, degrees. Leave the key out to use the curls'
+# thumb spread.
 thumb_spread_deg = 30.0
+
+# The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and closes with
+# its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
 roles = ["Posed", "Posed", "Posed", "Posed", "Posed"]
 
+# A grenade in the palm: every finger round a ball, spread a little.
 [poses.grenade_palm]
+# How far each finger curls, from 0 (straight) to 1 (a fist).
 curl = [0.45, 0.55, 0.55, 0.57, 0.6]
+
+# How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is unused.
 splay = [0.0, 0.12, 0.0, -0.1, -0.2]
+
+# Where each finger bends, from -1 to 1: positive straightens the knuckle and bends the outer
+# joints, as over a ledge; negative bends the knuckle and keeps the outer joints straight.
 hook = [0.0, 0.2, 0.2, 0.2, 0.2]
+
+# How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+# opposed).
 opposition = 0.85
+
+# How far the open thumb turns out from the fingers, degrees. Leave the key out to use the curls'
+# thumb spread.
 thumb_spread_deg = 50.0
+
+# The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and closes with
+# its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
 roles = ["Posed", "Posed", "Posed", "Posed", "Posed"]
 
+# A C4 charge lying on the palm, the fingers bent over its far edge and the thumb along its side.
 [poses.charge_palm]
+# How far each finger curls, from 0 (straight) to 1 (a fist).
 curl = [0.35, 0.62, 0.64, 0.66, 0.68]
+
+# How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is unused.
 splay = [0.0, 0.0, 0.0, 0.0, 0.0]
+
+# Where each finger bends, from -1 to 1: positive straightens the knuckle and bends the outer
+# joints, as over a ledge; negative bends the knuckle and keeps the outer joints straight.
 hook = [0.0, -0.2, -0.2, -0.2, -0.2]
+
+# How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+# opposed).
 opposition = 0.3
+
+# How far the open thumb turns out from the fingers, degrees. Leave the key out to use the curls'
+# thumb spread.
 thumb_spread_deg = 20.0
+
+# The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and closes with
+# its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
 roles = ["Posed", "Posed", "Posed", "Posed", "Posed"]
 
+# Fingers hooked over an edge to climb: the knuckles straight, the outer joints bent, and the thumb
+# alongside.
 [poses.ledge_hook]
+# How far each finger curls, from 0 (straight) to 1 (a fist).
 curl = [0.25, 0.6, 0.62, 0.64, 0.66]
+
+# How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is unused.
 splay = [0.0, 0.0, 0.0, 0.0, 0.0]
+
+# Where each finger bends, from -1 to 1: positive straightens the knuckle and bends the outer
+# joints, as over a ledge; negative bends the knuckle and keeps the outer joints straight.
 hook = [0.0, 0.85, 0.85, 0.85, 0.85]
+
+# How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+# opposed).
 opposition = 0.0
+
+# How far the open thumb turns out from the fingers, degrees. Leave the key out to use the curls'
+# thumb spread.
 thumb_spread_deg = 15.0
+
+# The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and closes with
+# its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
 roles = ["Posed", "Posed", "Posed", "Posed", "Posed"]
 
+# A flat palm pressed on a wall, a box, or a panel: the fingers nearly straight.
 [poses.flat_palm]
+# How far each finger curls, from 0 (straight) to 1 (a fist).
 curl = [0.12, 0.12, 0.12, 0.14, 0.16]
+
+# How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is unused.
 splay = [0.0, 0.06, 0.0, -0.05, -0.1]
+
+# Where each finger bends, from -1 to 1: positive straightens the knuckle and bends the outer
+# joints, as over a ledge; negative bends the knuckle and keeps the outer joints straight.
 hook = [0.0, 0.0, 0.0, 0.0, 0.0]
+
+# How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+# opposed).
 opposition = 0.2
+
+# The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and closes with
+# its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
 roles = ["LiveWhenTracked", "Posed", "Posed", "Posed", "Posed"]
 
+# A loose object of unknown shape: a loose wrap that closes onto the object's surface.
 [poses.wrap]
+# How far each finger curls, from 0 (straight) to 1 (a fist).
 curl = [0.5, 0.6, 0.62, 0.64, 0.66]
+
+# How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is unused.
 splay = [0.0, 0.06, 0.0, -0.05, -0.1]
+
+# Where each finger bends, from -1 to 1: positive straightens the knuckle and bends the outer
+# joints, as over a ledge; negative bends the knuckle and keeps the outer joints straight.
 hook = [0.0, 0.0, 0.0, 0.0, 0.0]
+
+# How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+# opposed).
 opposition = 0.6
+
+# How far the open thumb turns out from the fingers, degrees. Leave the key out to use the curls'
+# thumb spread.
 thumb_spread_deg = 45.0
+
+# The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and closes with
+# its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
 roles = ["Posed", "Posed", "Posed", "Posed", "Posed"]
 
+# The pose round a bar, rope, wheel rim, or handle, whose curl follows the bar's thickness: a
+# thinner bar closes the fingers further.
 [poses.cylinder]
+# The fingers' curl at chosen bar thicknesses, as pairs of diameter in metres and curl, thinnest
+# first. Each thicker bar must curl no further than the one before.
 curls = [
     [0.015, 0.97],
     [0.025, 0.88],
@@ -136,44 +360,125 @@ curls = [
     [0.08, 0.48],
     [0.15, 0.28],
 ]
+
+# How much less the thumb curls than the fingers.
 thumb_less = 0.15
+
+# The least the thumb curls.
 thumb_min = 0.3
+
+# How much more the ring finger curls than the index and middle fingers.
 ring_more = 0.02
+
+# How much more the little finger curls than the index and middle fingers.
 little_more = 0.04
+
+# How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is unused.
 splay = [0.0, 0.0, 0.0, -0.03, -0.06]
+
+# How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+# opposed).
 opposition = 0.5
+
+# How far the open thumb turns out from the fingers, degrees.
 thumb_spread_deg = 35.0
+
+# The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and closes with
+# its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
 roles = ["LiveWhenTracked", "Posed", "Posed", "Posed", "Posed"]
 
+# A door handle: the fingers round the handle and the thumb pressing on it.
 [poses.door_handle]
+# How far each finger curls, from 0 (straight) to 1 (a fist).
 curl = [0.35, 0.78, 0.8, 0.82, 0.84]
+
+# How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is unused.
 splay = [0.0, 0.0, 0.0, 0.0, 0.0]
+
+# Where each finger bends, from -1 to 1: positive straightens the knuckle and bends the outer
+# joints, as over a ledge; negative bends the knuckle and keeps the outer joints straight.
 hook = [0.0, 0.2, 0.2, 0.2, 0.2]
+
+# How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+# opposed).
 opposition = 0.3
+
+# How far the open thumb turns out from the fingers, degrees. Leave the key out to use the curls'
+# thumb spread.
 thumb_spread_deg = 25.0
+
+# The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and closes with
+# its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
 roles = ["Posed", "Posed", "Posed", "Posed", "Posed"]
 
+# A fistful of a character's clothing: the fingers closed, the thumb pinching against the index
+# finger.
 [poses.collar_grab]
+# How far each finger curls, from 0 (straight) to 1 (a fist).
 curl = [0.65, 0.85, 0.92, 0.94, 0.95]
+
+# How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is unused.
 splay = [0.0, 0.0, 0.0, 0.0, 0.0]
+
+# Where each finger bends, from -1 to 1: positive straightens the knuckle and bends the outer
+# joints, as over a ledge; negative bends the knuckle and keeps the outer joints straight.
 hook = [0.0, 0.3, 0.3, 0.3, 0.3]
+
+# How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+# opposed).
 opposition = 0.9
+
+# How far the open thumb turns out from the fingers, degrees. Leave the key out to use the curls'
+# thumb spread.
 thumb_spread_deg = 20.0
+
+# The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and closes with
+# its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
 roles = ["Posed", "Posed", "Posed", "Posed", "Posed"]
 
+# How the fingers close until they touch the surface of what the hand holds, and how much work that
+# does per frame.
 [contact]
+# The fingertip bone's length as a share of the middle bone's, used to reach the surface with the
+# fingertip.
 distal_share = 0.8
+
+# How many steps a finger's sweep takes from straight to a fist. More fits the surface more closely
+# but costs more.
 sweep_steps = 5
+
+# How many fingers of a hand are fitted per frame. More fits a fresh hold sooner but costs more per
+# frame.
 fingers_per_tick = 2
+
+# How long a fitted hold keeps its fit before the fingers are fitted again.
 refit_ms = 500
 
+# How thick each bar-like thing the hands hold is, which sets how far the fingers close round it.
 [diameters]
+# An object hinged to the world or to another body.
 articulated_m = 0.04
+
+# A stunt handhold, such as a helicopter's skid gripped to hang from it.
 stunt_m = 0.05
+
+# A steering wheel's rim or a yoke.
 wheel_m = 0.035
+
+# A bike's handlebars.
 handlebars_m = 0.032
+
+# A helicopter's cyclic or a plane's flight stick.
 stick_m = 0.038
+
+# A helicopter's collective or a plane's throttle.
 lever_m = 0.04
+
+# The parachute's handles.
 parachute_handle_m = 0.025
+
+# A mounted gun's handles.
 mounted_gun_m = 0.035
+
+# The grapple line, while the grapple carries the player.
 grapple_line_m = 0.015

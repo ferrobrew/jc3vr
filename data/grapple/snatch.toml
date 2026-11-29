@@ -1,92 +1,268 @@
-# The grapple snatch's tuning: `SnatchTuning` in `src/controllers/snatch/config.rs`, whose fields
-# say what each value does. Every key is required and no other is accepted. Lengths are metres,
-# angles degrees, times seconds (or milliseconds where the key ends in `_ms`), and masses
-# kilograms; a share is a fraction of a range, in `0..1`.
+# How the grapple snatches guns and objects to the hand, swings heavy ones on the line, and yanks
+# ragdolls and doors.
 
+# How near the grapple hand's wrist the other hand's wrist must be for its grip to brace it, metres.
 brace_take_m = 0.15
+
+# How far the bracing hand's wrist may drift from the grapple hand's before the brace breaks,
+# metres.
 brace_break_m = 0.3
+
+# The farthest a target may be, metres. The hook's line caps it.
 range_m = 20.0
+
+# How far off the grapple's ray a gun in a character's hands or holster, or a weapon lying in the
+# world, may be and still be chosen, degrees.
 cone_deg = 6.0
+
+# How much wider the aiming cone is for a weapon lying on the ground at the farthest range, degrees;
+# nearer weapons get a share of it by distance.
 floor_cone_widen_deg = 4.0
+
+# How fast the line pulls a snatched object toward the hand until its last stretch, metres per
+# second.
 line_speed_mps = 18.0
+
+# How fast a snatched object arrives at the hand, metres per second.
 arrival_speed_mps = 12.0
+
+# How hard the line accelerates a snatched object, metres per second squared, whatever its weight.
 line_accel_mps2 = 240.0
+
+# How near the hand the last stretch of a snatch starts, where the object slows to its arrival speed
+# and flies straight, metres.
 approach_m = 2.5
+
+# How high the line aims above the hand, as a share of the distance still to go, so a far target
+# clears the ground on its way. It fades to nothing over the final approach.
 arc = 0.08
+
+# How long before the object would reach the hand the line goes slack and lets it fly on, seconds.
 coast_s = 0.07
+
+# The nearest to the hand the line may go slack, metres.
 slack_min_m = 0.4
+
+# The farthest from the hand the line may go slack, metres.
 slack_max_m = 1.0
+
+# How near a hand's palm the target's centre must pass for the hand to catch it, metres: the hand's
+# own reach around the target, with no pull toward the hand.
 catch_zone_m = 0.4
+
+# How heavy an object must be to get the heavy catch zone and line speed, kilograms. One at half
+# this or lighter keeps the light values.
 heavy_mass_kg = 60.0
+
+# The catch zone for a heavy target, metres.
 heavy_catch_zone_m = 0.8
+
+# How fast the line pulls a heavy object, as a share of the normal line speed, `0..=1`.
 heavy_speed_share = 0.7
+
+# How long after the target was last within a hand's catch zone the hand's grip may still close on
+# it and catch it, seconds.
 catch_grace_s = 0.15
+
+# How long a slack target may fly before it counts as missed, seconds.
 max_slack_s = 0.5
+
+# The fastest the line's pull at the hook may spin the target, radians per second.
 max_spin_rps = 25.0
+
+# How little a snatched object may move over the stall time before the pull counts as snagged,
+# metres.
 stall_distance_m = 0.1
+
+# How long a snatched object's movement is measured over to tell whether it has snagged, seconds.
 stall_window_s = 0.5
+
+# How long the hook may fly before it counts as having missed, seconds.
 attach_timeout_s = 2.5
+
+# How long a gun a character lets go of may take to lie in the world before the snatch gives up on
+# it, seconds.
 free_timeout_s = 0.5
+
+# How near the grapple's aim must hit a door's handle area, metres.
 door_reach_m = 0.5
+
+# The fastest a vehicle may move for the line to pull its door open, metres per second.
 door_max_vehicle_speed_mps = 2.0
+
+# How hard the line swings a door outward once it comes open: the door's mass times this, metres per
+# second.
 door_swing_mps = 3.0
+
+# How long a target aimed at just before the grip closes is still offered to it, seconds.
 retain_s = 0.2
+
+# How much wider the aiming cone is for a target that was just aimed at when the grip closes,
+# degrees.
 retain_cone_deg = 4.0
+
+# How far short of a gun held or carried by a character the line of sight may be blocked, metres.
 sight_tolerance_m = 0.3
+
+# How near the aimed point the hook must land to count as on the chosen object, metres.
 attach_tolerance_m = 0.02
+
+# How far past the hook's end the check for what it hit reaches, metres.
 impact_overshoot_m = 0.5
+
+# How long a caught weapon is watched after the catch, milliseconds.
 watch_ms = 300
+
+# How many times longer a placed explosive charge may stall than other objects before it counts as
+# snagged.
 charge_stall_scale = 3.0
 
+# How a snatched gun is steered into the pose the catching hand will hold it in over its final
+# approach.
 [landing]
+# How far into the last stretch the steering takes to come to full strength, metres.
 ramp_m = 0.25
+
+# The most ticks the steering takes to come to full strength when the hook bites already close to
+# the hand.
 ramp_ticks = 1.0
+
+# The shortest time to the catch the steering plans for, seconds.
 min_t_go_s = 0.033333335
+
+# The longest time to the catch the steering plans for, seconds. Also used while the gun is not
+# closing on the hand.
 max_t_go_s = 0.5
+
+# The fastest the steering spins the gun, radians per second.
 max_spin_rps = 40.0
+
+# The hardest the steering turns the gun, radians per second squared.
 max_angular_accel = 1200.0
+
+# The farthest the line aims to one side of the palm, metres.
 lateral_window_m = 0.3
+
+# How much nearer the gun's incoming path the other hand must be to take over the catch, metres.
+# Higher stops the catching hand from flipping back and forth.
 hysteresis_m = 0.1
+
+# How far ahead the catching hand's movement is predicted, at most, seconds.
 max_extrapolate_s = 0.1
+
+# How close in angle an arriving gun must be to the hand's grip for it to be put in the hand at
+# once, degrees.
 settled_deg = 5.0
+
+# How close in position an arriving gun must be to the hand's grip for it to be put in the hand at
+# once, metres.
 settled_m = 0.02
+
+# How far off in angle an arriving gun must be for it to slide into the hand over the longest time,
+# degrees.
 full_slide_deg = 30.0
 
+# The pull back along the grapple hand's aim that fires the snatch.
 [yank]
+# The shortest pull back along the aim that counts, metres.
 min_distance_m = 0.1
+
+# The slowest average speed of the pull that counts, metres per second.
 min_speed_mps = 0.7
+
+# How far back the pull is measured from, seconds.
 window_s = 0.25
+
+# How long after a yank before another can count, seconds.
 cooldown_s = 0.5
 
+# The snatch line held on an object: swinging a heavy object, or a weapon or light object while B is
+# held.
 [swing]
+# The heaviest loose object the snatch offers, kilograms. One a hand can carry is pulled into the
+# hand; one heavier, up to this, is swung on the line and never comes to the hand.
 ceiling_kg = 300.0
+
+# How stiff the line is: how hard it pulls per metre it is stretched, per second squared.
 stiffness_per_s2 = 400.0
+
+# How strongly the line slows an object moving away from the hand, per second.
 damping_per_s = 30.0
+
+# How strong the line is on an object of the reference mass below, newtons.
 strength_n = 1500.0
+
+# How much stronger the line gets on heavier objects, `0..=1`. At 1 every mass swings alike; at 0
+# the line pulls every mass equally hard, so a heavy one barely moves.
 mass_scaling = 0.5
+
+# The line's strength while the other hand braces the grapple hand's wrist, as a multiple of one
+# hand's.
 brace_factor = 1.75
+
+# The length the line reels in to once the hook bites, metres: a target bitten farther off is drawn
+# in to it and then swung around the hand. A target bitten nearer keeps its length.
 swing_length_m = 3.0
+
+# How fast the line reels in to the swing length, metres per second; zero keeps the length the hook
+# bit at.
 reel_mps = 4.0
+
+# The object mass the line's strength above is given for, kilograms.
 reference_mass_kg = 10.0
+
+# How far past the object's current distance the reel may take the line in, metres.
 reel_lead_m = 0.3
+
+# How far the target may be stretched past the held length before the line breaks, metres.
 max_stretch_m = 3.0
+
+# The fastest the hand may move the line and still swing it, metres per second; faster is a tracking
+# glitch and is ignored.
 max_anchor_speed_mps = 30.0
 
+# The snatch line on a ragdoll: reeled in hard toward the grapple hand.
 [ragdoll]
+# The length the line reels in to, metres: about an arm's reach from the grapple hand.
 length_m = 1.2
+
+# How fast the line reels in, metres per second: a yank, not the swing's draw.
 mps = 9.0
+
+# How gently a ragdoll eases in toward the hand at the end of its reel, per second. Lower eases in
+# from further out.
 ease_per_s = 3.0
 
+# A gun tossed to the player's feet when no hand can catch it.
 [toss]
+# Where the gun lands, metres in front of the player toward where it came from.
 land_m = 1.2
+
+# The toss's speed over the ground, metres per second.
 speed_mps = 9.0
+
+# The toss's shortest flight, seconds.
 min_flight_s = 0.45
+
+# The toss's longest flight, seconds.
 max_flight_s = 1.2
 
+# How the snatch's target marker and the held line are drawn.
 [latch]
+# The line's width, metres.
 line_width_m = 0.004
+
+# How much wider the held line is at its strength, metres.
 strained_width_m = 0.008
+
+# The line's opacity, `0..=1`, fainter than the dot so that it does not hide the target.
 line_alpha = 0.6
+
+# The dot's apparent diameter, radians.
 dot_rad = 0.012
+
+# The ring's apparent diameter, radians.
 ring_rad = 0.04
+
+# The opacity of the marker where the scene hides it, `0..=1`.
 occluded_alpha = 0.5

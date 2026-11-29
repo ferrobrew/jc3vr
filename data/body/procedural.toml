@@ -1,97 +1,246 @@
-# The procedural body's tuning: `ProceduralTuning` in
-# crates/jc3vr-body/src/controllers/body/procedural/tuning.rs, which documents each value.
-# Metres, degrees (`_deg`), radians (`_rad`), seconds (`_s`), milliseconds (`_ms`), and shares in
-# `0..1`.
+# How Rico's arms, torso, and legs are posed to follow the player's body. Lengths are in metres, and
+# shares run from 0 to 1.
 
+# How a region of the body hands over between the animation and the procedural pose.
 [blend]
+# How long a region of the body takes to hand over from the animation to the procedural pose,
+# seconds: the smoothing time of its spring.
 in_s = 0.35
+
+# How long a region takes to hand back to the animation, seconds; shorter, since the game's authored
+# motion (a vehicle entry, a climb, a fall) is under way when it does.
 out_s = 0.2
+
+# The longest step the body takes, seconds: a hitch is not a long blend.
 max_step_s = 0.1
+
+# How long a flight keeps the torso procedural after a jump or the parachute, seconds of the
+# simulation's time.
 flight_hold_s = 1.5
 
+# The torso's limits and the shares the spine's bones and the neck take.
 [torso]
+# How far the chest turns toward the player's torso, at most, degrees.
 chest_turn_limit_deg = 70.0
+
+# How far the spine leans from upright, at most, degrees.
 lean_limit_deg = 60.0
+
+# The share of a gait clip's forward lean the torso takes out on the ground before following the
+# player's head.
 delean = 0.8
+
+# How long the de-lean takes to ease in or out across a change of case, seconds.
 delean_blend_s = 0.25
+
+# The spine's tilt from the vertical within which it takes the whole of the torso's turn and the
+# look down, radians.
 upright_full_rad = 0.5235988
+
+# The spine's tilt from the vertical past which it takes none of them, radians.
 upright_none_rad = 1.22
+
+# The share of the head's look down the chest pitches by.
 chest_pitch_share = 0.35
+
+# The furthest the chest pitches forward for a look down, radians.
 max_chest_pitch_rad = 0.44
+
+# The share of the head's turn against the chest the neck takes.
 neck_share = 0.3
+
+# Each spine bone's share of the chest's pitch, from the base: the upper back takes it.
 pitch_shares = [0.0, 0.2, 0.4, 0.4]
+
+# Each spine bone's share of the swing toward the neck target, from the base.
 swing_shares = [0.2, 0.25, 0.3, 0.25]
+
+# Each spine bone's share of the chest's twist, from the base: more of it higher up, as in a real
+# spine.
 twist_shares = [0.15, 0.2, 0.3, 0.35]
 
+# How the chest is kept out of the camera's near field.
 [chest_clearance]
+# A point of the chest higher than this below the camera's eyes is kept out of the near field,
+# metres.
 below_m = 0.25
+
+# How far behind the eyes, along the view's level forward, the chest is kept, metres.
 back_m = 0.08
+
+# The furthest the clearance swings the spine back in all, radians. A camera far inside the chest
+# would otherwise fold the spine over backwards to clear it.
 limit_rad = 0.7853982
 
+# How the hands and elbows are kept from passing through Rico's torso.
 [keep_out]
+# The chest capsule's radius, metres.
 chest_radius_m = 0.14
+
+# The abdomen capsule's radius, metres.
 abdomen_radius_m = 0.13
+
+# How far outside the torso a pushed wrist or elbow lands, metres: the hand's half-thickness.
 hand_margin_m = 0.03
 
+# Where Rico's elbows naturally sit for where the hands are.
 [elbow_hint]
+# The elbow hint's reach: how strongly the solve pulls the elbow toward the hint.
 reach = 0.3
+
+# How upright Rico's chest must be for the elbow hints to apply, from 0 to 1. The hints point the
+# elbows down and back from the chest, which only holds near upright.
 upright = 0.5
+
+# How strongly the elbow points down, weighed against the leans out and back.
 pole_down = 1.0
+
+# How strongly the elbow points out to the arm's side, weighed against the leans down and back.
 pole_out = 0.5
+
+# How strongly the elbow points back, weighed against the leans down and out.
 pole_back = 0.3
+
+# How much further out the elbow lifts when the hand reaches up or across.
 pole_reach_out = 1.5
+
+# When the hand reaches almost straight along the elbow's natural direction, the share of it left
+# below which the elbow points straight back instead, fully at none.
 pole_fallback_below = 0.6
 
+# How Rico's shoulders lift, drop, and swing forward as the hands reach.
 [clavicles]
+# How far a clavicle lifts for a hand overhead, at most, degrees.
 elevation_deg = 30.0
+
+# How far a clavicle drops for a hand reaching far down, at most, degrees.
 depression_deg = 10.0
+
+# How far a clavicle swings forward for a hand reaching far ahead or across, at most, degrees.
 protraction_deg = 25.0
+
+# The share of the arm's length at which a reach ahead or down starts to take the clavicle; it takes
+# it fully at the arm's full length.
 reach_start = 0.8
+
+# The share of the arm's length from which a hand overhead starts to lift the clavicle, by how
+# straight the arm is.
 lift_extension_start = 0.5
+
+# How steeply up the hand must be from the shoulder before it lifts it: the sine of the angle above
+# the horizontal.
 lift_start = 0.25
+
+# How steeply down the hand must be from the shoulder before it lowers it: the sine of the angle
+# below the horizontal.
 lower_start = 0.5
+
+# How much a reach across the body counts against a reach ahead: less, since the chest is in the
+# way.
 across_share = 0.5
+
+# How quickly the clavicles follow the hands, seconds: the time constant of their follower.
 follow_s = 0.1
 
+# How Rico's feet are placed under him while he stands idle on foot. The legs' steps land on the
+# same stance.
 [stance]
+# How far apart the ankles stand, metres.
 width_m = 0.29
+
+# How far each foot turns out from the facing, degrees.
 toe_out_deg = 10.0
+
+# How long the stance takes to blend in once Rico stands still, and out once he moves, seconds: the
+# time constant of its follower.
 blend_s = 0.25
 
+# How Rico's hips smooth out the animation's sway.
 [hips]
+# The follower's time constant, seconds: long against a stride, so the walk's swing of the hips
+# averages out, and short against standing still.
 smoothing_s = 0.8
 
+# When Rico counts as in the air rather than on the ground.
 [in_air]
+# How long Rico must be off the ground, with no jump or fall, before he counts as in the air,
+# seconds. A stair or a bump lifts him for a moment without a fall.
 debounce_s = 0.06
+
+# How long Rico must be off the ground while he is still walking or running before he counts as in
+# the air, seconds.
 debounce_on_foot_s = 0.15
 
+# How hit reactions take the body back to the game's animation.
 [hit_reaction]
+# How long a stumble or a knock-back keeps the body on the game's animation after the hit.
 hold_ms = 1200
 
+# How Rico's arms and torso follow the player's arms in the wingsuit.
 [wings]
+# The least the player's reach is scaled by onto Rico's arm.
 arm_scale_min = 0.5
+
+# The most the player's reach is scaled by onto Rico's arm.
 arm_scale_max = 2.0
+
+# How far apart across the ground the hands must be spread before they set the torso's heading,
+# metres.
 spread_m = 0.8
 
+# How the torso turns to follow the head in the wingsuit while the hands are not spread.
 [wings.follow]
+# How far the head must turn from the torso to turn it at once, degrees.
 turn_deg = 180.0
+
+# How far the head must stay turned from the torso, for the hold time, to turn it, degrees.
 sustain_deg = 35.0
+
+# How long the head must stay turned before the torso follows, seconds.
 sustain_s = 1.5
+
+# The fastest the torso turns to follow the head, degrees per second.
 slew_deg_s = 90.0
 
+# How a turn of the hand is shared between the forearm and the upper arm.
 [twist]
+# How far a hand turns from its forearm before the upper arm takes a share, radians: about the
+# forearm's own range of pronation from the reference.
 forearm_limit_rad = 1.5707964
+
+# The share of a hand's turn past the forearm's limit that the upper arm takes.
 upper_arm_share = 0.5
 
+# The relaxed legs' swing on the grapple's line: a damped pendulum hung from the root, which lags
+# the root's acceleration and settles back under it.
 [leg_swing]
+# The pendulum's length, metres: with gravity, its period.
 length_m = 0.8
+
+# The pendulum's damping, per second.
 damping = 2.2
+
+# The most of the root's horizontal acceleration the pendulum feels, metres per second squared.
 max_acceleration = 45.0
+
+# The fastest the pendulum swings, offset per second.
 max_rate = 6.0
+
+# The furthest the pendulum swings from straight down, as an offset across the unit down.
 max_offset = 1.4
+
+# The longest integration step, seconds: a tick is split into steps no longer than this.
 substep_s = 0.008333334
+
+# A root moved further than this in one tick has been carried, not swung, and the pendulum starts
+# again under it, metres.
 jump_m = 8.0
 
+# How quickly Rico's legs hand over to the physics while he swings or hangs on the grapple, and
+# back.
 [firm_ragdoll]
+# How long the physics takes to come in, seconds.
 blend_in_s = 0.15
+
+# How long the physics takes to go out, seconds.
 blend_out_s = 0.2

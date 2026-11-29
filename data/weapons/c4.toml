@@ -1,32 +1,66 @@
-# The C4's tuning: `C4Tuning` in `src/controllers/weapons/c4/tuning.rs`, whose fields say what each
-# value does. Every key is required and no other is accepted. Lengths are metres, speeds metres per
-# second, and times seconds.
-#
-# A hold places the model in the right hand's grip frame (OpenXR's: -Z up the finger tube toward
-# the thumb, +X out of the back of the right hand, +Y toward the wrist), mirrored for the left.
+# How C4 charges are held, stuck onto surfaces, taken back, and detonated.
 
+# Where a held charge sits in the hand: flat on the palm, its sticky face looking out.
 [hold]
+# Where the model's origin sits in the right hand, as x, y, and z in metres: -Z runs up the curled
+# fingers toward the thumb, +X out of the back of the hand, and +Y toward the wrist.
 offset_m = [-0.031999998, 0.01, 0.0]
+
+# Which way the model's own X, Y, and Z axes point in the right hand, in the same frame as the
+# offset.
 axes = [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]
 
+# Where the detonator sits in the hand: upright in the fist, like a pistol grip.
 [detonator_hold]
+# Where the model's origin sits in the right hand, as x, y, and z in metres: -Z runs up the curled
+# fingers toward the thumb, +X out of the back of the hand, and +Y toward the wrist.
 offset_m = [0.0, 0.0, 0.044]
+
+# Which way the model's own X, Y, and Z axes point in the right hand, in the same frame as the
+# offset.
 axes = [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]]
 
+# How a held charge sticks when pressed onto a surface.
 [stick]
+# How close a surface must be to the held charge's centre to count as touching it. About half the
+# charge's thickness.
 contact_m = 0.04
+
+# How far off the surface the charge is placed before it is pushed onto it, metres.
 standoff_m = 0.03
+
+# How fast the charge is pushed onto the surface to stick it.
 push_mps = 1.5
+
+# How long after a charge comes out of the pouch before it can stick, so it does not stick to the
+# player's own body on the way out.
 after_prime_s = 0.3
+
+# How close a surface must be for the held charge to preview where it would stick.
 preview_m = 0.3
 
+# How a hand takes a placed charge back.
 [placed]
+# How near a placed charge a hand must come to take it back. About the charge's size, with some
+# slack for the drawn hand.
 radius_m = 0.1
+
+# How near the player a placed charge must be to be considered for taking back. Kept beyond any
+# reach.
 offer_range_m = 3.0
 
+# How a trigger press sets off the placed charges.
 [detonation]
+# How long a trigger press waits for the detonation to start before giving up. Long enough for Rico
+# to finish whatever he is doing that blocks it.
 timeout_s = 0.5
+
+# How long charges count as already going off after a detonation starts. A charge still there
+# afterwards can be set off again with another press.
 in_flight_s = 3.0
 
+# How a charge chosen on the weapon wheel is handled.
 [wheel]
+# How long the game's planting mode has to end after the wheel is left before the chosen charge is
+# forgotten.
 leave_timeout_s = 1.0

@@ -1,64 +1,167 @@
-# The tuning of the hands' grips on characters, the stunt positions, and the held objects'
-# impacts: `CharactersTuning` in `src/controllers/physical_hands/characters/tuning.rs`, whose
-# fields say what each value does. Every key is required and no other is accepted. Lengths are
-# metres, masses kilograms, angles degrees, times seconds or, where the key says so,
-# milliseconds, and impulses newton seconds; a share is a fraction in `0..1`.
+# How the hands grab, yank, and throw characters, hold on to vehicles in stunt positions, and hit
+# things with held objects.
 
+# How a hand grabs, yanks, topples, and drags a character, and reaches into a vehicle to pull its
+# driver out.
 [characters]
+# How far a hand gripping a character must pull away from its grab point to yank, metres of the
+# player's hand.
 yank_m = 0.2
+
+# How hard a yank throws a hostile character, as a share of the punch that knocks a character down;
+# one and above knocks the character down.
 yank_strength = 1.3
+
+# How long after a yank the hand looks for the fallen character's body to hold, seconds of game
+# time, so slow motion gives it longer.
 regrip_s = 1.0
+
+# How long a hand waits for a toppled character to go limp before trying again, seconds of game
+# time.
 ragdoll_retry_after_s = 0.3
+
+# The slowest hand that shoves a character it lets go of, metres per second.
 shove_min_speed_mps = 1.5
+
+# How hard a grip throws a standing character off their feet, as a share of the punch that knocks a
+# character down. Just past one makes them fall where the hand holds them rather than fly off.
 topple_strength = 1.1
+
+# How much harder a hand pulls a limp character than a loose object, as a multiple of the hand's
+# strength.
 ragdoll_carry_strength = 4.0
+
+# How fast a held limp character's flailing dies down, per second. Higher makes the body hang
+# stiller.
 held_ragdoll_damping_per_s = 4.0
+
+# How far open a vehicle's door must stand for a hand to reach in for the driver, degrees.
 hijack_min_open_deg = 25.0
+
+# How far from the palm an open vehicle door may be for the hand to reach in through it, metres of
+# the player's hand.
 hijack_door_reach_m = 1.2
+
+# The shortest stretch of a hand's way in through a broken vehicle window that is checked for
+# obstacles, metres.
 min_pane_leg_m = 0.01
 
+# How the hands hold on while standing on a vehicle or hanging from a helicopter.
 [stunt]
+# How long the latest reading of the player's stunt position stays current, milliseconds.
 reading_stale_after_ms = 200
+
+# How long the latest check of whether the game is moving the player stays current, milliseconds.
 observation_stale_after_ms = 200
+
+# The longest frame counted toward a grip's timing, seconds, so that a hitch or a pause does not
+# count as a held grip or an open one.
 max_tick_s = 0.1
+
+# The weakest controller buzz a hand hanging from a helicopter feels, as a share of the strongest,
+# `0..=1`.
 min_strain = 0.1
+
+# The thickness of a helicopter's skid that the fingers close round, metres.
 skid_diameter_m = 0.05
+
+# The helicopter speed at which a hanging hand's controller buzz is strongest, metres per second.
 hold_full_speed_mps = 40.0
 
+# When a mantle onto a vehicle's roof puts the player in its stunt position, and when open hands let
+# go of a helicopter.
 [stunt.tracker]
+# How far from a vehicle's nearest stunt area a mantle may land on its roof to enter it, metres.
 roof_offer_m = 0.6
+
+# How long every grip must stay open in an armed hang before it lets go, seconds.
 release_grace_s = 0.2
+
+# How long after a refused entry another is tried, seconds.
 retry_s = 1.0
+
+# How long the hang may last after a let-go before the game is reported to have kept it, seconds.
 let_go_timeout_s = 1.0
 
+# What happens when a held object hits something: the strike, the damage, and the feedback.
 [impacts]
+# How long the record of what each hand holds, and a hit waiting to be handled, stay current,
+# milliseconds.
 stale_after_ms = 250
+
+# How long a held object's hit keeps holding it back from following the hand, milliseconds.
 contact_freshness_ms = 100
+
+# The most hits waiting to be handled at once; more are dropped.
 max_queued = 32
+
+# The most recent hits remembered for holding back a held object; the oldest goes first.
 max_recent_contacts = 32
+
+# The most hits remembered as handed to the game's own impact handling; the oldest goes first.
 max_native_hits = 64
+
+# The most recent pairs of struck objects remembered so that one hit does not strike twice; the
+# oldest goes first.
 max_struck_pairs = 64
+
+# The most hits whose objects are kept alive until they are handled; more are ignored.
 max_retained = 32
 
+# How hard a deliberate swing of a held object strikes what it hits.
 [impacts.strike]
+# The slowest a held object may hit something and still strike it, metres per second.
 min_speed_mps = 1.5
+
+# The lightest a held object counts as when it strikes, kilograms.
 min_mass_kg = 0.25
+
+# The heaviest a held object counts as when it strikes, kilograms.
 max_mass_kg = 20.0
+
+# The fastest a strike counts as, metres per second.
 max_speed_mps = 12.0
+
+# The strongest strike, newton seconds.
 max_impulse_ns = 120.0
+
+# The weakest strike dealt, newton seconds.
 min_impulse_ns = 3.0
+
+# How long the same two objects cannot strike each other again, seconds.
 repeat_s = 0.35
 
+# How much damage a held object's strike deals to what it hits.
 [impacts.object_damage]
+# The weakest strike that deals damage, newton seconds.
 min_impulse_ns = 3.0
+
+# The health points dealt per newton second.
 health_per_ns = 0.75
+
+# The most health points one strike deals.
 max_health = 90.0
 
+# How strongly the controller buzzes and the game sounds when a held object touches something.
 [impacts.feedback]
+# The slowest a held object may touch something and still give feedback, metres per second.
 min_speed_mps = 0.8
+
+# The fastest a touch counts as, metres per second.
 max_speed_mps = 12.0
+
+# The lightest a held object counts as for feedback, kilograms.
 min_mass_kg = 0.25
+
+# The heaviest a held object counts as for feedback, kilograms.
 max_mass_kg = 20.0
+
+# The momentum that gives the strongest feedback, newton seconds. Lower makes light touches
+# stronger.
 full_momentum_ns = 24.0
+
+# The weakest feedback given, as a share of the strongest, `0..=1`.
 min_share = 0.05
+
+# The shortest time between two feedbacks of one hand, seconds.
 repeat_s = 0.2

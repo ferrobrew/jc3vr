@@ -1,139 +1,394 @@
-# The haptics' tuning: `HapticsTuning` in `crates/jc3vr-input/src/haptics/tuning.rs`, whose fields
-# say what each value does, loaded by the view crate (`HAPTICS` in `src/tuning.rs`). Every key is
-# required and no other is accepted. Amplitudes, strengths, and shares are in `0..1`, durations
-# seconds, and frequencies hertz. A primitive is `Tick`, `Click`, `Bump`, `Thud`, `Buzz`, `Hum`, or
-# `Tension`; a one-off cue's length is `Normal` or `Long`.
+# What each haptic cue feels like: the basic pulses, how they mix, and which pulse each event in the
+# game plays.
 
+# How many times longer than its pulse a cue of Long length plays.
 long_factor = 3.5
 
+# The basic pulses every cue is built from: Tick, Click, Bump, Thud, and Buzz play once, Hum and
+# Tension last while their source does.
+[vocabulary]
+
+# The faintest, shortest pulse: a hand crossing into a holster, a detent, a selection moving.
 [vocabulary.tick]
+# How strong the pulse is at its softest, from 0 to 1. Must be zero for Hum and Tension, so a source
+# at rest is still.
 soft = 0.06
+
+# How strong the pulse is at its fullest, from 0 to 1.
 full = 0.25
+
+# How long the pulse plays, seconds. For Hum and Tension, how long a level holds when its source
+# stops updating it.
 duration_s = 0.008
+
+# The pulse's pitch, hertz. Zero leaves the headset's default, and some headsets ignore it.
 frequency_hz = 320.0
 
+# A crisp, light confirmation: a button, a catch, a round, a release.
 [vocabulary.click]
+# How strong the pulse is at its softest, from 0 to 1. Must be zero for Hum and Tension, so a source
+# at rest is still.
 soft = 0.15
+
+# How strong the pulse is at its fullest, from 0 to 1.
 full = 0.55
+
+# How long the pulse plays, seconds. For Hum and Tension, how long a level holds when its source
+# stops updating it.
 duration_s = 0.02
+
+# The pulse's pitch, hertz. Zero leaves the headset's default, and some headsets ignore it.
 frequency_hz = 250.0
 
+# A firmer, rounder knock: a grip taken, a hand meeting a surface, a stop reached.
 [vocabulary.bump]
+# How strong the pulse is at its softest, from 0 to 1. Must be zero for Hum and Tension, so a source
+# at rest is still.
 soft = 0.12
+
+# How strong the pulse is at its fullest, from 0 to 1.
 full = 0.75
+
+# How long the pulse plays, seconds. For Hum and Tension, how long a level holds when its source
+# stops updating it.
 duration_s = 0.04
+
+# The pulse's pitch, hertz. Zero leaves the headset's default, and some headsets ignore it.
 frequency_hz = 160.0
 
+# The heaviest pulse: a shot, a hook taking hold, a body caught, a detonation.
 [vocabulary.thud]
+# How strong the pulse is at its softest, from 0 to 1. Must be zero for Hum and Tension, so a source
+# at rest is still.
 soft = 0.4
+
+# How strong the pulse is at its fullest, from 0 to 1.
 full = 1.0
+
+# How long the pulse plays, seconds. For Hum and Tension, how long a level holds when its source
+# stops updating it.
 duration_s = 0.07
+
+# The pulse's pitch, hertz. Zero leaves the headset's default, and some headsets ignore it.
 frequency_hz = 90.0
 
+# A long, rough pulse that says no: a refused grab, a press that does nothing.
 [vocabulary.buzz]
+# How strong the pulse is at its softest, from 0 to 1. Must be zero for Hum and Tension, so a source
+# at rest is still.
 soft = 0.2
+
+# How strong the pulse is at its fullest, from 0 to 1.
 full = 0.6
+
+# How long the pulse plays, seconds. For Hum and Tension, how long a level holds when its source
+# stops updating it.
 duration_s = 0.14
+
+# The pulse's pitch, hertz. Zero leaves the headset's default, and some headsets ignore it.
 frequency_hz = 200.0
 
+# A lasting low vibration that follows a level: the game's rumble, the reel's speed.
 [vocabulary.hum]
+# How strong the pulse is at its softest, from 0 to 1. Must be zero for Hum and Tension, so a source
+# at rest is still.
 soft = 0.0
+
+# How strong the pulse is at its fullest, from 0 to 1.
 full = 0.7
+
+# How long the pulse plays, seconds. For Hum and Tension, how long a level holds when its source
+# stops updating it.
 duration_s = 0.1
+
+# The pulse's pitch, hertz. Zero leaves the headset's default, and some headsets ignore it.
 frequency_hz = 70.0
 
+# A lasting, tighter vibration that follows a load: a pull, a press, a hang.
 [vocabulary.tension]
+# How strong the pulse is at its softest, from 0 to 1. Must be zero for Hum and Tension, so a source
+# at rest is still.
 soft = 0.0
+
+# How strong the pulse is at its fullest, from 0 to 1.
 full = 0.6
+
+# How long the pulse plays, seconds. For Hum and Tension, how long a level holds when its source
+# stops updating it.
 duration_s = 0.06
+
+# The pulse's pitch, hertz. Zero leaves the headset's default, and some headsets ignore it.
 frequency_hz = 130.0
 
+# How cues that arrive together are combined.
 [mix]
+# The strength up to which the lasting vibrations add up unchanged, before they are softened toward
+# their ceiling.
 sustain_knee = 0.45
+
+# The most the lasting vibrations together reach.
 sustain_ceiling = 0.7
+
+# The strength up to which a one-off cue plays unchanged, before it is softened toward full
+# strength.
 knee = 0.85
+
+# How much of each other one-off cue playing at the same time is added to the strongest one.
 stack_share = 0.35
+
+# How much of the lasting vibrations is kept underneath a one-off cue as it starts.
 duck_share = 0.5
+
+# How long each lasting vibration plays before it is renewed, seconds. Long enough to bridge a
+# stutter, short enough to stop soon after its source does.
 refresh_s = 0.1
 
+# Which pulse each one-off event plays, how strongly, and for how long. The pulse is Tick, Click,
+# Bump, Thud, or Buzz, and the length Normal or Long.
 [events]
+# A palm touching a surface, stronger the faster it arrives.
 palm_touch = { primitive = "Bump", strength = 0.4, length = "Normal" }
+
+# A hand hitting something, or a blow landing on a character, stronger the harder the arm swings.
 hand_strike = { primitive = "Bump", strength = 0.4, length = "Normal" }
+
+# A hand taking hold of an object, a character, a door, or a weapon off the ground.
 take = { primitive = "Bump", strength = 0.6, length = "Normal" }
+
+# A hand letting go of what it held.
 let_go = { primitive = "Click", strength = 0.25, length = "Normal" }
+
+# A door's latch giving under the hand.
 unlatch = { primitive = "Bump", strength = 0.9, length = "Normal" }
+
+# A palm first pressing against a door to push it open: a faint tick, before the latch gives.
 door_pressure_contact = { primitive = "Tick", strength = 0.2, length = "Normal" }
+
+# A weapon's fire rumble, on the hand whose gun fired: the game sets the strength and length.
 shot = { primitive = "Thud", strength = 1.0, length = "Normal" }
+
+# A shot of a weapon with no fire rumble of its own: the recoil kick alone, scaled by it.
 kick = { primitive = "Bump", strength = 1.0, length = "Normal" }
+
+# A trigger pull of an empty gun that cannot reload.
 dry_fire = { primitive = "Click", strength = 0.4, length = "Normal" }
+
+# A hand entering a holster or a pouch.
 volume_enter = { primitive = "Tick", strength = 0.3, length = "Normal" }
+
+# A draw, a holster, or a foregrip grab or release.
 volume_grab = { primitive = "Click", strength = 0.5, length = "Normal" }
+
+# A hand holding a weapon coming into a free socket's attraction: letting go there docks it. Its cue
+# is firmer than a volume's tick, as it is felt with the hand out of sight behind the head, and
+# lighter than the dock's click that follows the release.
 dock_attraction = { primitive = "Tick", strength = 0.4, length = "Normal" }
+
+# A weapon let go of over a taken socket on the back swapped for the one docked there, which falls
+# clear. Its cue is a knock rather than the dock's click, so a swap is told from a dock by feel.
 socket_swap = { primitive = "Bump", strength = 0.7, length = "Normal" }
+
+# The magazine or the rounds ejected.
 eject = { primitive = "Click", strength = 0.6, length = "Normal" }
+
+# A round or a magazine taken from the pouch.
 pouch_take = { primitive = "Click", strength = 0.25, length = "Normal" }
+
+# A grab at an empty ammunition pouch.
 pouch_empty = { primitive = "Tick", strength = 0.75, length = "Normal" }
+
+# A round or a magazine caught by the well.
 well_catch = { primitive = "Click", strength = 0.4, length = "Normal" }
+
+# A magazine seated. The heaviest cue on the gun hand, as the magazine's seat is the knock the gun
+# takes.
 magazine_seat = { primitive = "Thud", strength = 1.0, length = "Normal" }
+
+# The inserted magazine knocked out of the well by a held one.
 magazine_knock = { primitive = "Thud", strength = 1.0, length = "Normal" }
+
+# A belt seated.
 belt_seat = { primitive = "Thud", strength = 1.0, length = "Normal" }
+
+# A full pull of the action.
 rack = { primitive = "Click", strength = 0.9, length = "Normal" }
+
+# The action's part meeting a stop of its travel: home, a bolt turned all the way up or down, or a
+# slide caught at the rear.
 action_detent = { primitive = "Click", strength = 0.35, length = "Normal" }
+
+# A round chambered.
 chambered = { primitive = "Click", strength = 0.5, length = "Normal" }
+
+# A seated round leaving the gun ready to fire: a double pulse, told apart from the seat's thud
+# before it.
 ready_to_fire = { primitive = "Bump", strength = 0.8, length = "Normal" }
+
+# A grenade drawn into the hand, its pin still in.
 grenade_prime = { primitive = "Click", strength = 0.4, length = "Normal" }
+
+# A held grenade's pin pulled: its fuse runs from now.
 grenade_pin = { primitive = "Bump", strength = 0.8, length = "Normal" }
+
+# A cooking grenade's fuse warning.
 grenade_warning = { primitive = "Click", strength = 0.75, length = "Normal" }
+
+# A live grenade caught.
 grenade_catch = { primitive = "Bump", strength = 0.75, length = "Normal" }
+
+# A grab at a pouch that the game refused: no grenade or charge to give.
 pouch_refused = { primitive = "Buzz", strength = 0.75, length = "Normal" }
+
+# A grenade pressed onto a full grenade pouch: a long, full buzz, apart from the brief refusal, so
+# the grenade staying in the hand (and falling once it opens) is noticed.
 pouch_full = { primitive = "Buzz", strength = 1.0, length = "Long" }
+
+# A held grenade or C4 charge pressed back into its pouch.
 pouch_return = { primitive = "Click", strength = 0.5, length = "Normal" }
+
+# A C4 charge primed in the hand.
 c4_prime = { primitive = "Click", strength = 0.4, length = "Normal" }
+
+# A C4 charge thrown.
 c4_throw = { primitive = "Click", strength = 0.6, length = "Normal" }
+
+# A C4 charge pressed onto a surface and stuck there.
 c4_stick = { primitive = "Bump", strength = 0.6, length = "Normal" }
+
+# The placed charges detonating, on both hands.
 c4_detonate = { primitive = "Thud", strength = 1.0, length = "Long" }
+
+# The detonator's trigger pressed with charges placed, on both hands.
 detonator_press = { primitive = "Click", strength = 1.0, length = "Normal" }
+
+# The detonator's trigger pressed with nothing to detonate.
 detonator_empty = { primitive = "Buzz", strength = 0.1, length = "Normal" }
+
+# The weapon wheel opening or its choice changing.
 wheel_tick = { primitive = "Tick", strength = 0.75, length = "Normal" }
+
+# The weapon wheel's release committing a weapon.
 wheel_commit = { primitive = "Click", strength = 0.75, length = "Normal" }
+
+# The held steering wheel reaching its lock.
 steering_stop = { primitive = "Bump", strength = 0.6, length = "Normal" }
+
+# A held stick or lever reaching a stop.
 control_stop = { primitive = "Bump", strength = 0.6, length = "Normal" }
+
+# The held steering wheel passing centre.
 steering_centre = { primitive = "Tick", strength = 0.5, length = "Normal" }
+
+# A held lever passing neutral.
 control_neutral = { primitive = "Tick", strength = 0.5, length = "Normal" }
+
+# A cockpit button or a twist grip let go.
 button_release = { primitive = "Tick", strength = 0.5, length = "Normal" }
+
+# The held throttle reaching its afterburner gate.
 throttle_gate = { primitive = "Bump", strength = 0.9, length = "Normal" }
+
+# The held throttle passing a step of its forward section. Its cue is light enough to count through
+# a push without drowning the stops.
 throttle_step = { primitive = "Tick", strength = 0.3, length = "Normal" }
+
+# The held throttle pulled back to zero, stopping at its reverse gate. The hardest cue on the
+# throttle, so zero is found without looking.
 throttle_zero = { primitive = "Thud", strength = 1.0, length = "Normal" }
+
+# The held throttle going through its zero gate into reverse or back out. A buzz rather than a
+# knock, so going into reverse is told from the zero stop.
 throttle_reverse = { primitive = "Buzz", strength = 0.8, length = "Normal" }
+
+# A cockpit button pressed, or a twist grip twisted far enough to act.
 button_press = { primitive = "Click", strength = 0.75, length = "Normal" }
+
+# A mounted gun's handle taken.
 handle_grab = { primitive = "Click", strength = 0.5, length = "Normal" }
+
+# A shot of the mounted gun the hands hold.
 mounted_kick = { primitive = "Bump", strength = 0.6, length = "Normal" }
+
+# The grapple firing.
 grapple_fire = { primitive = "Bump", strength = 0.4, length = "Normal" }
+
+# The grapple's hook taking hold.
 grapple_attach = { primitive = "Thud", strength = 0.5, length = "Normal" }
+
+# A yank of the grapple hand.
 yank = { primitive = "Bump", strength = 0.6, length = "Normal" }
+
+# The grapple hand's grip arming a snatch on a target out of reach: the hand has latched on.
 snatch_arm = { primitive = "Bump", strength = 0.6, length = "Normal" }
+
+# The yank that fires an armed snatch, stronger than the arming.
 snatch_fire = { primitive = "Thud", strength = 0.8, length = "Normal" }
+
+# The snatch's hook biting its target, as the line goes taut.
 snatch_hit = { primitive = "Thud", strength = 0.7, length = "Normal" }
+
+# The hand catching what the snatch's line yanked to it: the hardest knock the hand takes.
 snatch_catch = { primitive = "Thud", strength = 1.0, length = "Long" }
+
+# A snatch refused or failed.
 snatch_refused = { primitive = "Buzz", strength = 0.6, length = "Normal" }
+
+# The tethers starting to retract under the grapple hand's pull.
 tether_retract = { primitive = "Bump", strength = 0.75, length = "Normal" }
+
+# The grapple's line locked during the reel, to swing from.
 line_lock = { primitive = "Thud", strength = 0.7, length = "Normal" }
+
+# The locked line let go of: the button released or the character landed.
 line_release = { primitive = "Click", strength = 0.4, length = "Normal" }
+
+# The locked line breaking.
 line_snap = { primitive = "Buzz", strength = 0.8, length = "Normal" }
+
+# A hand gripping the world to climb.
 climb_grip = { primitive = "Bump", strength = 0.75, length = "Normal" }
+
+# A climbing hand letting go.
 climb_release = { primitive = "Click", strength = 0.25, length = "Normal" }
+
+# The body flung off a climbing grip, scaled by the throw.
 climb_fling = { primitive = "Thud", strength = 0.85, length = "Normal" }
+
+# A hand taking a stunt position.
 stunt_enter = { primitive = "Thud", strength = 0.65, length = "Normal" }
+
+# A hand letting go of a stunt position.
 stunt_release = { primitive = "Click", strength = 0.5, length = "Normal" }
+
+# A swimming hand's stroke catching the water, scaled by how hard it pulls.
 swim_stroke = { primitive = "Bump", strength = 0.45, length = "Normal" }
+
+# A controller chord the mod acts on: the recenter or the debug panel.
 chord = { primitive = "Bump", strength = 0.6, length = "Normal" }
 
+# Which pulse each lasting source plays, and how strongly at its fullest. The pulse is Hum or
+# Tension.
 [sustains]
+# A palm pressing into an object, by its shove's load.
 palm_pressure = { primitive = "Tension", strength = 0.5 }
+
+# A hand pulling or twisting what it holds, by the load.
 held_load = { primitive = "Tension", strength = 0.5 }
+
+# A hand held back by what it presses against, stronger the further it lags behind the controller.
 body_pressure = { primitive = "Tension", strength = 0.5 }
+
+# The climbing hands while they move the body, by its speed.
 climb_strain = { primitive = "Tension", strength = 0.5 }
+
+# A hand hanging from a stunt position, by the vehicle's speed.
 stunt_hang = { primitive = "Tension", strength = 0.35 }
+
+# The grapple hand while the tethers are squeezed, by their tension.
 grapple_tension = { primitive = "Tension", strength = 0.75 }
+
+# The grapple hand while the reel carries the character, by the reel's speed.
 grapple_reel = { primitive = "Hum", strength = 0.35 }
+
+# The game's own rumble, on each hand's side.
 game_rumble = { primitive = "Hum", strength = 1.0 }

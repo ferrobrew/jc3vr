@@ -1,70 +1,162 @@
-# The weapon handling's hold tuning: `HoldFileTuning` in
-# `src/controllers/weapons/hold/tuning.rs`, whose fields say what each value does. Every key is
-# required and no other is accepted. Lengths are metres (player-scale where the field says so),
-# speeds metres per second, and times seconds (`_s`) or whole milliseconds (`_ms`); a share or a
-# fraction is in `0..1`.
+# How a gun is held: picking it up, taking it from racks and characters, where the hands touch it,
+# and dual-wielded pistols.
 
+# How guns are picked up, handed between hands, and put away.
 [hold]
+# How long a gun takes to slide into the hand when drawn or picked up, or into a holster when put
+# away, seconds.
 snap_s = 0.12
+
+# How near the held gun's pistol grip the free hand must come to take the gun over, metres at the
+# player's scale.
 handle_radius_m = 0.14
+
+# The farthest a free hand may be from a gun's grip or handguard to take it, metres at the player's
+# scale.
 handover_max_m = 0.20
+
+# How near a gun on a rack or in a locker a hand must come to take it, metres at the player's scale.
 take_radius_m = 0.3
+
+# How near a gun in a character's hands a hand must come to take it, metres at the player's scale.
+# Wider than a rack's, since the character moves while the hand closes.
 steal_radius_m = 0.4
+
+# How long the hand must stay near a holster after letting a gun go beside it for the gun to still
+# go in, rather than fall.
 release_intent_s = 0.35
+
+# How long a grab that picks up a weapon lets the game's pick-up button through. Long enough to
+# reach the game, short enough that a later button press does not ride along.
 use_item_grant_ms = 500
+
+# How long a hand's aim target is used without an update.
 target_max_age_ms = 250
 
+# How guns are taken from characters' hands and holsters.
 [hold.steal]
+# How near the player a character must be for their gun to be taken by hand. The grapple's snatch
+# reaches further.
 notice_range_m = 3.0
+
+# How long a character stays a target after they were last seen in range.
 seen_for_ms = 500
+
+# How hard taking a gun staggers the character it was taken from, as a multiple of what makes them
+# stumble.
 over_stumble = 1.1
+
+# The most that stagger may be, as a share of what knocks the character down.
 under_ragdoll = 0.9
 
+# How a gun pushed out of a holster by a swap is thrown clear.
 [hold.swap]
+# How fast a pushed-out gun leaves its holster: enough to clear the body, slow enough to land at the
+# player's feet.
 eject_mps = 1.5
+
+# How much a pushed-out gun goes up for each part it goes out. Higher throws it in a steeper arc.
 eject_lift = 0.4
 
+# How guns are taken from weapon racks.
 [hold.rack]
+# How long a rack's gun stays hidden after one was taken from it, before it shows again.
 restock_after_ms = 800
+
+# How long the game is waited on to hand over a rack's gun.
 copy_wait_ms = 3000
+
+# How long a rack's gun stays hidden when the taken gun never arrived or was never picked up.
 uncollected_ms = 6000
 
+# How racks that hold a pair of pistols are handled.
 [hold.rack.paired]
+# How long a pistol rack is remembered after it was last seen.
 source_grace_ms = 3000
+
+# How long the game is waited on to hand over one pistol of the pair.
 copy_wait_ms = 3000
+
+# How far apart the two pistols on a rack are drawn: a little more than a pistol's thickness.
 stack_m = 0.045
 
+# The grab spots placed on a held gun and the marks that show them.
 [begin]
+# How far past the hand a grab spot on the held gun reaches, so the hand starts just inside it.
 gun_volume_margin_m = 0.01
+
+# How deep inside a grab spot on the held gun the hand starts, as a share of its radius. A grab spot
+# the hand is further inside wins over the gun's.
 gun_volume_depth = 0.95
 
+# How large the marks that show grab spots are drawn.
 [begin.marks]
+# The smallest a mark is drawn.
 min_m = 0.03
+
+# The largest a mark is drawn.
 max_m = 0.12
+
+# The size of the mark where a held C4 charge would stick.
 charge_m = 0.08
+
+# The size of the mark on a foregrip the other hand is bracing.
 foregrip_m = 0.03
 
+# Where a hand touching a gun holds it, and the shape of a gun's parts.
 [regions]
+# How far outside the gun's outline a hand still touches the gun.
 reach_m = 0.05
+
+# How far from the pistol grip a hand still holds the grip.
 grip_radius_m = 0.07
+
+# How long a bracing hand takes to slide onto the grip.
 grip_slide_ms = 250
 
-# In the gun's frame, from the grip's attach point: -Z along the bore, +Y up.
+# The parts of a gun a hand can hold, measured from the grip: -Z along the barrel and +Y up.
 [regions.shape]
+# Where the bottom of the pistol grip is: down and a little back.
 grip_bottom_m = [0.0, -0.1, 0.02]
+
+# How far along the barrel either side of the grip the grip hand covers.
 grip_reach_m = 0.06
+
+# How near the gun's action (the bolt or slide handle) a hand must be to touch it.
 action_radius_m = 0.045
+
+# How far a magazine hangs from the gun.
 magazine_length_m = 0.16
+
+# How thick a magazine is.
 magazine_radius_m = 0.05
+
+# How far past the foregrip the handguard reaches.
 past_foregrip_m = 0.12
+
+# How much of the way to the muzzle the handguard covers on a gun without a foregrip, from zero to
+# one.
 handguard_share = 0.6
+
+# How thick a barrel is for the fingers wrapping it.
 barrel_diameter_m = 0.03
+
+# How thick a stock is for the fingers wrapping it.
 stock_diameter_m = 0.045
 
+# How long the split of a dual-wielded pistol pair waits on the game.
 [dual_wield]
+# How long the second pistol of a pair is waited for once asked for. As long as a respawn's own
+# wait.
 twin_wait_s = 10.0
+
+# How long a pistol from a rack with unlimited stock is expected after the game picks it up.
 rack_copy_cover_s = 5.0
+
+# How long the pistols are waited for to come back after a reset.
 respawn_cover_s = 20.0
 
+# When a gun's own physics body counts as held.
 [gun_bodies]
+# How recently the hand must have gripped a gun for it to count as in the hand.
 pinned_lately_ms = 250

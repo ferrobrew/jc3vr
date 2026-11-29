@@ -1,33 +1,83 @@
-# The pickups' tuning: `PickupTuning` in `src/controllers/physical_hands/pickup/tuning.rs`, whose
-# fields say what each value does. Every key is required and no other is accepted. Lengths are
-# metres, masses kilograms, angles radians, and times seconds; a share is a fraction in `0..1`.
+# How the hands pick up, hold, and carry objects, and when a hold is torn away.
 
+# How far from the palm an object can be taken, metres of the player's hand.
 reach_m = 0.18
+
+# The heaviest object a hand takes hold of at all, kilograms. A hand holds what it cannot lift and
+# drags or pushes it within its strength.
 max_mass_kg = 1500.0
+
+# The grab point's speed toward the hand per metre it is off, per second.
 stiffness_per_s = 18.0
+
+# The fastest the grab point is driven, metres per second.
 max_speed_mps = 20.0
+
+# The held object's turn rate toward the hand's orientation per radian it is off, per second.
 angular_stiffness_per_s = 14.0
+
+# The fastest the held object is turned, radians per second.
 max_angular_speed_rps = 20.0
+
+# How much each hand's twist still turns an object held in both hands, `0..=1`.
 two_hand_angular_share = 0.25
+
+# The radius around the player's body a held object's centre is kept out of, metres; zero keeps
+# nothing out.
 keep_out_radius_m = 0.3
+
+# How far a held object can lag behind the hand before a hold that is stuck is let go, metres. A
+# heavy object that drags behind the hand while it still follows stays held past it.
 break_distance_m = 0.6
+
+# How far a held object can lag behind the hand before the hold is let go however it moves, metres.
 tear_distance_m = 1.0
+
+# The slowest a lagging held object can come toward the hand and still count as following it, metres
+# per second of real time.
 stuck_speed_mps = 0.1
+
+# How long a lagging held object can fail to follow the hand before the hold is let go, seconds of
+# real time.
 stuck_s = 0.4
+
+# How much a carried object moves along with the player's own jumps, landings, and launches,
+# `0..=1`.
 carrier_motion_share = 1.0
+
+# The heaviest hinged or jointed object a hand takes hold of, such as a gate or a hatch, kilograms.
 max_articulated_mass_kg = 20000.0
+
+# How fast the wobble of a held hinged or jointed object dies down, per second.
 assembly_damping_per_s = 4.0
+
+# How long a hand that undid a latch keeps its grip on the door while the door's body is not yet
+# free to move, seconds.
 unlatch_settle_s = 0.3
 
+# How a carried object follows the player's turns and movement.
 [transport]
+# The fastest turn of the character a carried object follows, radians per second.
 max_angular_speed_rps = 30.0
+
+# The fastest motion of the character a carried object follows, metres per second.
 max_linear_speed_mps = 150.0
 
+# How much one hand's grab check keeps each tick.
 [reach]
+# The most notes one hand's grab check keeps for the grip press's log.
 max_notes = 8
+
+# The most vehicles one hand's grab check passes on to the door scan.
 max_hit_vehicles = 4
 
+# The scan for dropped weapons and bodies near the hands.
 [floor_weapons]
+# How far past the hands' reach and spread a body is still remembered, metres.
 discovery_margin_m = 1.0
+
+# The most moving objects the scan looks at each tick.
 walk_budget = 2048
+
+# The most bodies the scan remembers.
 max_bodies = 256

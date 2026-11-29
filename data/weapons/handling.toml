@@ -1,124 +1,314 @@
-# The gun handling's tuning: `HandlingTuning` in `src/controllers/weapons/handling_tuning.rs`, whose
-# section types (each with the subsystem that reads it) say what each value does. Every key is
-# required and no other is accepted. Lengths are metres, angles degrees, times seconds (`_s`) or
-# whole milliseconds (`_ms`), stiffnesses per second squared; a share is a fraction in `0..1`.
+# How a gun handles in the hands: its weight, recoil, the foregrip, aiming down the sights, the
+# scope, and keeping out of walls.
 
+# How heavy guns feel in one hand and braced in both.
 [heft]
+# How far the hand must be from the head for the gun to start sagging more with reach.
 reach_near_m = 0.3
+
+# How far the hand must be from the head for the extra sag with reach to be full.
 reach_far_m = 0.65
+
+# How fast a one-handed gun sways, hertz.
 sway_hz = 0.35
+
+# How fast the side-to-side sway runs compared with the up-and-down sway.
 sway_yaw_ratio = 0.618
+
+# How far out of step the side-to-side sway is with the up-and-down sway, radians.
 sway_yaw_phase = 1.3
+
+# How much of the sway is side to side rather than up and down.
 sway_yaw_share = 0.8
+
+# How much of the sway shows with the hand close in. All of it shows at full reach.
 sway_near_share = 0.5
+
+# The furthest a one-handed gun may trail or sag away from the controller.
 max_angle_deg = 40.0
+
+# How long the weight keeps acting on a gun without an update.
 target_ms = 500
+
+# After a pause in updates longer than this, the gun snaps back to the hand rather than swinging.
 max_gap_ms = 250
 
+# How pistols, revolvers, and SMGs weigh in one hand.
 [heft.sidearm]
+# How far the barrel droops with the hand close to the body.
 sag_deg = 0.0
+
+# How much further the barrel droops with the arm extended.
 reach_sag_deg = 0.0
+
+# How tightly the gun follows the hand's turns, per second squared. Higher lags less; zero follows
+# rigidly.
 lag_stiffness = 0.0
+
+# How much the trailing gun settles without wobbling: one settles cleanly, and below one it
+# overshoots.
 lag_damping_ratio = 1.0
+
+# How far the gun sways.
 sway_deg = 0.0
+
+# How much harder the gun kicks in one hand, as a multiplier.
 kick_scale = 1.0
+
+# How much wider the gun's shots scatter in one hand, as a multiplier.
 spread_scale = 1.0
 
+# How assault rifles, shotguns, and sniper rifles weigh in one hand.
 [heft.rifle]
+# How far the barrel droops with the hand close to the body.
 sag_deg = 8.0
+
+# How much further the barrel droops with the arm extended.
 reach_sag_deg = 10.0
+
+# How tightly the gun follows the hand's turns, per second squared. Higher lags less; zero follows
+# rigidly.
 lag_stiffness = 90.0
+
+# How much the trailing gun settles without wobbling: one settles cleanly, and below one it
+# overshoots.
 lag_damping_ratio = 0.6
+
+# How far the gun sways.
 sway_deg = 0.9
+
+# How much harder the gun kicks in one hand, as a multiplier.
 kick_scale = 1.4
+
+# How much wider the gun's shots scatter in one hand, as a multiplier.
 spread_scale = 1.8
 
+# How rocket and grenade launchers, miniguns, and the other heavy and special weapons weigh in one
+# hand.
 [heft.heavy]
+# How far the barrel droops with the hand close to the body.
 sag_deg = 16.0
+
+# How much further the barrel droops with the arm extended.
 reach_sag_deg = 14.0
+
+# How tightly the gun follows the hand's turns, per second squared. Higher lags less; zero follows
+# rigidly.
 lag_stiffness = 30.0
+
+# How much the trailing gun settles without wobbling: one settles cleanly, and below one it
+# overshoots.
 lag_damping_ratio = 0.55
+
+# How far the gun sways.
 sway_deg = 1.8
+
+# How much harder the gun kicks in one hand, as a multiplier.
 kick_scale = 1.8
+
+# How much wider the gun's shots scatter in one hand, as a multiplier.
 spread_scale = 2.5
 
+# How heavy a gun braced in both hands feels.
 [heft.braced]
+# How heavy a braced gun feels: one is the classes' tuning, zero carries no weight, and two lags
+# twice as long and sags twice as far.
 strength = 1.0
+
+# The furthest a braced gun may lag or sag from where the hands point it, so the drawn hands never
+# stray far from the controllers.
 max_angle_deg = 8.0
 
+# How SMGs weigh when braced, the lightest.
 [heft.braced.smg]
+# How far the barrel droops.
 sag_deg = 0.5
+
+# How tightly the gun follows the hands, per second squared. Higher lags less; zero follows rigidly.
 stiffness = 5000.0
 
+# How assault rifles, shotguns, and sniper rifles weigh when braced.
 [heft.braced.rifle]
+# How far the barrel droops.
 sag_deg = 1.5
+
+# How tightly the gun follows the hands, per second squared. Higher lags less; zero follows rigidly.
 stiffness = 1600.0
 
+# How launchers, miniguns, and the other heavy and special weapons weigh when braced, the heaviest.
 [heft.braced.heavy]
+# How far the barrel droops.
 sag_deg = 3.0
+
+# How tightly the gun follows the hands, per second squared. Higher lags less; zero follows rigidly.
 stiffness = 500.0
 
+# How a gun kicks back and settles when it fires.
 [recoil]
+# How far the gun pushes back into the hand for each radian it kicks up, metres.
 kick_back_m_per_rad = 0.5
+
+# The furthest the kick can turn the gun, however fast the shots come.
 max_angle_deg = 25.0
+
+# How quickly the gun springs back after a kick, per second squared. Higher returns faster.
 spring_stiffness = 400.0
+
+# How cleanly the gun settles after a kick: one settles without wobbling, and below one it
+# overshoots.
 spring_damping_ratio = 0.8
+
+# How much faster the gun springs back while the other hand holds the foregrip, as a multiplier.
 two_hand_stiffness_scale = 2.0
+
+# How much the kick is scaled while the other hand holds the foregrip, as a multiplier.
 two_hand_kick_scale = 0.5
+
+# After a pause in updates longer than this, the kick settles at once rather than swinging.
 max_gap_ms = 250
 
+# How the other hand takes and holds a gun's foregrip.
 [foregrip]
+# How near the foregrip the other hand must close to take it.
 radius_m = 0.10
+
+# How far the other hand may move from the foregrip before it lets go.
 release_distance_m = 0.15
+
+# How long the gun takes to swing onto the line between the hands when the foregrip is taken, and
+# back when it is let go.
 blend_s = 0.12
+
+# Where the foregrip is taken to be, along the barrel from the holding wrist, on a gun with no
+# foregrip of its own.
 fallback_distance_m = 0.32
+
+# How far apart the hands must be for the gun to aim along the line between them. Closer, the gun
+# follows the holding hand alone.
 min_span_m = 0.08
+
+# The furthest the other hand may turn the gun away from where the holding hand points it.
 max_turn_deg = 70.0
 
+# How a gun brought up to the eye lines its sights up and seats in the shoulder.
 [ads]
+# How near the sight line the eye must be for the sights to start lining up with it.
 engage_m = 0.06
+
+# How near the sight line the eye must be for the sights to line up with it fully.
 lock_m = 0.02
+
+# How far behind the holding hand the eye may be and still aim down the sights.
 max_eye_behind_m = 0.4
+
+# How gradually the sights fade in and out at each end of the eye's range behind the hand.
 eye_behind_fade_m = 0.05
+
+# How far the head may look away from the sight line and still aim down the sights.
 max_view_angle_deg = 30.0
+
+# How far the head may look away from the sight line and still aim fully. Past it the sights fade
+# out.
 full_view_angle_deg = 20.0
+
+# Where the gun turns about to bring the sights to the eye, ahead of the holding hand: about where
+# the front sight is.
 pivot_ahead_m = 0.35
+
+# How far behind the holding hand a gun's butt is.
 butt_behind_grip_m = 0.22
+
+# How near the shoulder the butt must come to start seating.
 shoulder_engage_m = 0.12
+
+# How near the shoulder the butt must come to seat fully.
 shoulder_lock_m = 0.04
+
+# How near a scope's line the eye must be for the cheek to start settling onto the stock.
 weld_engage_m = 0.05
+
+# How near a scope's line the eye must be for the cheek to settle fully onto the stock.
 weld_lock_m = 0.015
+
+# How quickly the gun eases into its aimed pose. Longer is smoother but lags more.
 ease_s = 0.06
+
+# The longest frame the easing steps over, so a hitch does not replay the pause.
 max_ease_step_s = 0.1
+
+# How far each eye sits from the middle of the eyes: half the distance between the pupils.
 half_ipd_m = 0.032
+
+# How far lined up the eye, shoulder, or cheek must be to count as done, from zero to one.
 taken_share = 0.99
-# Given for the right shoulder in the torso's frame (+X right, +Y up, -Z forward).
+
+# Where the butt seats, from the shoulder joint: +X right, +Y up, and -Z forward, given for the
+# right shoulder and mirrored for the left.
 pocket_offset_m = [-0.06, -0.04, -0.04]
 
+# How a scope's lens shows its zoomed view.
 [scope]
+# How long the scoped gun is remembered without an update. Past it no lens is drawn.
 scoped_ms = 250
 
+# How large the scope's lens is, how much it zooms, and when it shows.
 [scope.lens]
+# How much the scope magnifies.
 zoom = 4.0
+
+# How large the lens is, as its radius.
 lens_radius_m = 0.02
+
+# Where the eyepiece sits, measured back from the muzzle end of the sight line: roughly from the
+# muzzle to the scope's rear lens.
 eyepiece_back_m = 0.8
+
+# How close an eye must be to the eyepiece for the zoomed view to show.
 max_eye_distance_m = 0.15
+
+# Where the dark rim of the lens starts, as a fraction of its radius.
 vignette_start = 0.7
+
+# The nearest the scope focuses. Nearer would make the view swing between the eyes.
 min_focus_m = 1.0
 
+# How a gun is kept from poking through walls.
 [collide]
+# How far past the muzzle a wall is felt, so the muzzle stops just short of it.
 tip_margin_m = 0.03
+
+# The furthest the gun turns away from a wall.
 max_turn_deg = 70.0
+
+# The furthest a wall pulls the gun back into the hands.
 max_retract_m = 0.35
+
+# How long a wall keeps pushing the gun after it was last felt.
 keep_s = 0.15
 
+# When a diagnostic warning is logged for a gun turning in the hand.
 [grip_watch]
+# How far a gun must turn in the hand from one tick to the next to be logged as a snap.
 flip_deg = 90.0
+
+# How far a gun must turn in the hand from how it was taken, for a while, to be logged as a sweep.
 sweep_deg = 60.0
+
+# How far back a swept gun must turn, as a share of the sweep angle, before another sweep can be
+# logged.
 sweep_rearm_share = 0.5
+
+# How long a gun must stay turned past the sweep angle to be logged as a sweep.
 sweep_hold_ms = 100
+
+# How long the hand's last grip reading is trusted without an update.
 record_ms = 250
 
+# When a hand holding a grenade or a C4 charge counts as opening to throw it.
 [opening]
+# How far the grip must read, from zero to one, for the fingers to count as closed round the handle.
 closed = 0.6
+
+# How low the grip must fall, from zero to one, for closed fingers to count as opened and let go.
+# Higher lets go earlier in a throw.
 open = 0.35

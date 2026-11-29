@@ -1,55 +1,130 @@
-# The inventory's, the loadout table's, and the weapon wheel's tuning: `InventoryTuning` in
-# `src/controllers/weapons/inventory/tuning.rs`, whose fields say what each value does. Every key is
-# required and no other is accepted. Lengths are metres, speeds metres per second, angles degrees,
-# and times seconds unless a key says otherwise; a colour is linear RGBA in `0..1`, and a stick
-# value is in the action's `0..=1`.
+# How the carried weapons are kept, worn, restored, and chosen on the weapon wheel.
 
+# How weapons the player drops nearby are kept from despawning, and when they are let go.
 [pins]
+# How near the player a dropped weapon must be to be kept from despawning.
 radius_m = 8.0
+
+# How far a kept weapon may get from the player before it is no longer kept. Not below the keep
+# distance.
 release_m = 12.0
+
+# The most dropped weapons kept at once, the nearest first.
 max_pinned = 6
+
+# How far away a weapon that is no longer kept is forgotten and left to the game.
 forget_m = 60.0
+
+# The most dropped weapons in the world that are remembered at all.
 max_tracked = 24
 
+# When a dropped weapon counts as lost and is brought back to the player.
 [lost]
+# How far below sea level a weapon must fall to count as lost.
 lost_depth_m = 10.0
+
+# How far behind a weapon dropped while moving fast must be to count as lost.
 left_behind_m = 30.0
+
+# How fast the player must be moving for a dropped weapon to count as dropped at speed.
 fast_speed_mps = 10.0
+
+# How long the player's speed is averaged over for that judgement.
 speed_time_s = 0.25
 
-# Each socket's weapon offset from its bone, in the character's frame (x across, y up, z backward).
+# Where each weapon worn on the back or the hips sits relative to its bone, metres: x across, y up,
+# and z backward.
 [sockets]
+# The offset of the gun on the right shoulder.
 back_first = [0.0, 0.0, 0.07]
+
+# The offset of the gun on the left shoulder.
 back_second = [0.0, 0.0, 0.07]
+
+# The offset of the gun on the left hip, used when both hips hold the pistol pair.
 hip_left = [0.0, 0.0, -0.09]
+
+# The offset of the gun on the right hip, used when both hips hold the pistol pair.
 hip_right = [0.0, 0.0, -0.09]
 
+# The rings and barrel lines that mark the worn guns in the world.
 [docked_view]
+# How long a mark stays drawn without an update.
 ttl_ms = 150
+
+# The ring's diameter, metres.
 ring_m = 0.04
+
+# The ring's thickness, as a share of its radius.
 ring_thickness = 0.3
+
+# The barrel line's length, metres.
 barrel_m = 0.15
+
+# The barrel line's width, metres.
 barrel_width_m = 0.004
+
+# The marks' colour while the gun is drawn on the body.
 shown = [0.3, 1.0, 0.4, 0.9]
+
+# The marks' colour while the gun is hidden.
 hidden = [1.0, 0.25, 0.2, 0.9]
+
+# The marks' opacity where the body hides them, as a gun turned into the thigh is.
 occluded_alpha = 0.5
 
+# How long restoring the carried weapons waits on the game.
 [restore]
+# How long a given weapon is waited for when the game already has it loaded.
 give_wait_s = 10.0
+
+# How long a given weapon is waited for at most while the game is still loading it. Not below the
+# loaded wait.
 give_wait_loading_s = 45.0
+
+# How long a restored weapon's spawn is waited for.
 spawn_wait_s = 10.0
+
+# How long the carried weapons are remembered across a reset, about a load screen's length. Older
+# than this counts as a quit to the menu, and a new game does not get them back.
 reset_record_s = 120.0
 
+# How long the hands' loadout waits on the game.
 [loadout]
+# The longest a reset waits for the carried weapons to spawn.
 settle_wait_s = 10.0
+
+# How long a hand waits for the game to put the grabbed weapon in it.
 expect_s = 3.0
 
+# How the weapon wheel opens and how the hand steers it.
 [wheel]
+# How far the weapon wheel stick must be pushed to open the wheel, from zero to one.
 stick_open = 0.7
+
+# How far the weapon wheel stick must stay pushed to keep the wheel open, from zero to one. Below
+# the opening push, so a push held near it does not flicker.
 stick_release = 0.4
+
+# How far the hand must turn from where the wheel opened to leave the centre and choose an arm,
+# degrees. The hand chooses an arm by pointing toward it.
 point_leave_deg = 12.0
+
+# How near where the wheel opened the hand must turn back to return to the centre, degrees. Below
+# the turn that leaves it.
 point_return_deg = 7.0
+
+# How far past the line between two arms the hand must go before the other arm is chosen, degrees
+# around the wheel.
 hysteresis_deg = 10.0
+
+# How many ticks a cancelled wheel keeps clearing the game's pending choice, so a held button is not
+# picked up late.
 cancel_ticks = 3
+
+# How long the wheel's cross keeps its last point without an update. A few ticks, so a stalled tick
+# stops moving the cross.
 open_ttl_ms = 250
+
+# How long the wheel's cross stays after the wheel closes: the length of its hide animation.
 linger_ms = 500

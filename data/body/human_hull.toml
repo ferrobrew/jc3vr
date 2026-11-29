@@ -1,25 +1,56 @@
-# The human hull's tuning: `HumanHullTuning` in
-# `src/controllers/physical_hands/human_hull/tuning.rs`, whose fields say what each value does.
-# Every key is required and no other is accepted. Lengths are metres, speeds metres per second, and
-# times seconds; passes are the hull's pre-simulation passes, and a share is a fraction of a range,
-# in `0..1`.
+# The slimmer collision shape every human character gets: how the player is lifted up kerbs and
+# stairs, and how the original shape comes back.
 
+# How the slimmer player is lifted up the steps the full-width shape would have climbed.
 [step_up]
+# The slowest the player must be trying to walk for a blocked step to count as walking into
+# something, metres per second.
 min_wanted_mps = 0.5
+
+# How much of the wanted speed the player may still make and count as stopped by a step, `0..=1`.
 blocked_share = 0.5
+
+# How far ahead of the player's slimmer body the top of a step is looked for, metres.
 probe_ahead_m = 0.15
+
+# How far above the tallest step the full-width shape could climb the search for a step starts,
+# metres; the way ahead must be clear up to there.
 probe_above_m = 0.1
+
+# How flat a step's top must be to be stepped onto, as the cosine of the steepest slope allowed.
 min_top_normal_y = 0.7
+
+# How far above the step's top the feet are lifted, metres.
 lift_margin_m = 0.03
+
+# The time a lift takes to raise the feet to the step's top, seconds.
 lift_time_s = 0.15
+
+# The fastest lift, metres per second.
 max_lift_mps = 3.0
+
+# The longest a lift lasts, seconds; a step the player has not cleared by then is given up on.
 lift_hold_s = 0.4
 
+# How the full-width shapes are put back when the mod turns the hull off or unloads.
 [restore]
+# How many times unloading the mod waits for every character's full-width shape to come back before
+# it leaves the slim ones in place.
 shutdown_attempts = 8
+
+# The longest wait between tries at putting back a shape that something is in the way of, in physics
+# passes.
 max_retry_wait_passes = 64
+
+# A work limit: how many nearby objects one physics pass may check while putting shapes back.
 max_candidates = 65_536
+
+# A work limit: how many pieces of nearby shapes one physics pass may check while putting shapes
+# back.
 max_leaf_work = 1_000_000
 
+# How often characters that streamed in are looked for.
 [discovery]
+# The longest newly streamed-in characters wait before they get the slimmer shape, in physics
+# passes.
 interval_passes = 60

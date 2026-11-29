@@ -1,18 +1,39 @@
-# The input detours' tuning: `InputHooksTuning` in `src/hooks/input/tuning.rs`, whose fields say
-# what each value does. Every key is required and no other is accepted. Times are seconds, speeds
-# metres per second, and angles degrees unless the key says radians; a threshold on an input's
-# magnitude is in `0..1`.
+# How the game's own movement controls are adjusted for VR: speed carried into a fall, Rico turning
+# with the view on foot, and steering and diving while swimming.
 
+# How the speed of a grapple reel carries into the fall or wingsuit flight that follows it.
 [air]
+# How long the speed carried from a grapple reel takes to ease back to the game's usual top falling
+# speed, seconds.
 carry_s = 1.5
 
+# How Rico turns with the view on foot, and how small a stick push counts as none.
 [locomotion]
+# The furthest Rico turns each frame to keep facing the way the view points, degrees. Must be above
+# zero.
 turn_step_deg = 10.0
+
+# How far the stick must be pushed, from 0 to 1, to count as moving. Below it Rico stands and always
+# turns with the view.
 move_dir_idle_threshold = 0.1
+
+# How far the movement stick must be pushed, from 0 to 1, before it counts as any input.
 input_deadzone = 0.15
 
+# How the swimming Rico turns toward the stick and the view, and how looking up or down dives and
+# surfaces underwater.
 [swim]
+# How fast the swimming Rico turns toward where he is steered, degrees per second. Keep it above the
+# look turn's speed, or the turn carries on after the stick is released.
 turn_rate_deg_s = 360.0
+
+# How far the player may look up or down underwater without diving or surfacing, degrees, so a
+# resting head does not slowly dive or surface.
 pitch_deadzone_deg = 12.0
+
+# The steepest Rico dives or climbs underwater, degrees.
 pitch_limit_deg = 55.0
+
+# How fast Rico's dive angle underwater follows the head, degrees per second. Keep it slower than
+# the turn: a dive as fast as a turn feels like the world tipping over.
 pitch_rate_deg_s = 60.0

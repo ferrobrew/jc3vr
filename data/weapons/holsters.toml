@@ -1,77 +1,209 @@
+# Where the holsters and pouches sit on the body, how a released gun is drawn into a holster, and
+# how an item is put back in its pouch.
+
+# How the holsters on the back and the hips take a gun the hand lets go of.
 [docks]
+# How long the holsters' last known places are used after updates stop.
 attachments_max_age_ms = 250
+
+# The farthest a holstered gun's grip may sit from the bone its holster rides.
 max_grip_offset_m = 0.6
 
+# How near, how fast, and where a let-go gun is drawn into a holster.
 [docks.attraction]
+# How near a shoulder holster a gun must be let go of to be drawn into it. Covers a hand opened over
+# the shoulder, beside the head, or behind it.
 shoulder_m = 0.675
+
+# How near a hip holster a pistol must be let go of to be drawn into it. Anywhere beside the thigh,
+# but short of the side of the chest, where letting go drops it.
 hip_m = 0.3
+
+# How far in front of the shoulders a hand may let go for a gun to go onto the back: about as far
+# forward as the ear.
 back_front_m = 0.08
+
+# How far below the shoulders a hand may let go for a gun to go onto the back. A hand down by the
+# thigh never puts a gun on the back.
 back_floor_m = 0.3
+
+# How far in front of the hips a hand may let go for a pistol to go into a hip holster: the front of
+# the thigh, short of a hand held out over the belly.
 hip_front_m = 0.25
+
+# The fastest the hand may move when letting go for a gun to go onto the back, at the player's
+# scale. A gun swung back over the shoulder leaves the hand at up to about 4 m/s.
 back_max_speed_mps = 5.0
+
+# The fastest the hand may move when letting go for a pistol to go into a hip holster, at the
+# player's scale. A hand bringing a pistol down onto the hip moves at up to about 3 m/s, and a throw
+# is faster.
 hip_max_speed_mps = 3.5
+
+# How far back before letting go the hand's speed is checked, seconds. The fastest moment counts, as
+# a throw slows before the fingers open.
 speed_window_s = 0.1
+
+# How fast a gun drawn to a holster travels into it on average.
 travel_mps = 1.5
+
+# The longest a gun's travel into a holster takes.
 max_travel_s = 0.35
+
+# How far a hand must go past a holster's reach to leave it before coming back counts again.
 exit_margin_m = 0.03
 
-# The volumes ride the character's skeleton. Offsets are in the body frame (+X right, +Y up, +Z
-# back), given for the right side and mirrored for the left; angles here are radians.
+# Where the holsters' and pouches' reach sits on the body, following Rico's skeleton. Offsets are +X
+# right, +Y up, and +Z back, given for the right side and mirrored for the left; angles are radians.
 [volumes]
+# How far the back holsters' reach is moved from where their guns sit: down by about a hand's width
+# and out from the spine.
 back_reach_offset_m = [0.05, -0.12, 0.0]
+
+# How far the player may look down before the chest pouches start to stay put rather than follow the
+# chest's bend: about ten degrees.
 look_down_start_rad = 0.17
+
+# How far down the player must look for the chest pouches to stay put entirely: about forty degrees.
 look_down_full_rad = 0.7
+
+# How far Rico's spine may tilt from upright and still have a look down's bend undone: about thirty
+# degrees.
 bend_full_rad = 0.52
+
+# How far Rico's spine must tilt from upright for the bend to no longer be undone at all: about
+# fifty degrees.
 bend_none_rad = 0.87
+
+# How high above the hips the magazine pouch hangs on the belt, as a fraction of the torso: the
+# waist.
 belt_rise_fraction = 0.17
+
+# How far to the side the magazine pouch sits on the belt, as a fraction of the shoulder width. Kept
+# well inside the hip holster, so a hand feeling for the pouch does not land in it.
 belt_out_fraction = 0.12
+
+# How far in front of the hips the front of the belly is, where the magazine pouch sits.
 belly_front_m = 0.03
+
+# How far below the shoulders the chest pouches sit, as a fraction of the torso: the upper chest.
 chest_pouch_drop_fraction = 0.22
+
+# How far to the side the chest pouches sit, as a fraction of the shoulder width: about under the
+# shoulder.
 chest_pouch_out_fraction = 0.52
+
+# How far in front of the shoulders the front of the chest is, where the chest pouches sit: a little
+# deeper than the belly.
 chest_front_m = 0.02
 
+# How near a hand must come to each holster to draw from it.
 [volumes.sockets]
+# How near a hip holster a hand must come to draw from it. Generous, since a hand reaching for the
+# pistol often closes on the front of the hip rather than the grip.
 hip_radius_m = 0.22
+
+# How near a shoulder holster a hand must come to draw from it.
 shoulder_radius_m = 0.255
 
+# Where the pouches on the chest and the belt sit and how near a hand must come to them.
 [volumes.pouches]
+# How far outside a pouch a grip press still takes from it, when the hand is near nothing else. A
+# hand feeling for a pouch lands a little off it, and must not fire the grapple instead.
 reach_margin_m = 0.05
 
+# The grenade pouch on the chest: where it sits from the front of the chest, and how near a hand
+# must come.
 [volumes.pouches.grenade]
+# Where the pouch's centre sits from its spot on the body: +X right, +Y up, and +Z back, given for
+# the right side and mirrored for the left.
 offset_m = [0.0, -0.02, 0.04]
+
+# How near the pouch's centre a hand must come to take from it.
 radius_m = 0.09
 
+# The C4 pouch on the chest: as the grenade pouch, but wider and nearer the middle of the chest.
 [volumes.pouches.c4]
+# Where the pouch's centre sits from its spot on the body: +X right, +Y up, and +Z back, given for
+# the right side and mirrored for the left.
 offset_m = [-0.10, -0.02, 0.04]
+
+# How near the pouch's centre a hand must come to take from it.
 radius_m = 0.1
 
+# The reload pouch on the belt, which hands out whatever the held weapon reloads with: where it sits
+# from the front of the belt, and how near a hand must come.
 [volumes.pouches.magazine]
+# Where the pouch's centre sits from its spot on the body: +X right, +Y up, and +Z back, given for
+# the right side and mirrored for the left.
 offset_m = [0.0, 0.0, -0.04]
+
+# How near the pouch's centre a hand must come to take from it.
 radius_m = 0.075
 
+# How the belt and its pouches are held steady while Rico runs.
 [volumes.stride]
+# How long the belt's movement is smoothed over while moving: about half a running stride. Longer
+# steadies it more but lets it lag.
 smoothing_s = 0.2
+
+# The furthest the steadied belt may lag behind Rico's hips: a stride's swing at the hip.
 max_lag_m = 0.12
+
+# The longest frame the smoothing steps over, so a stall does not throw it off.
 max_dt_s = 0.1
 
-# In the frame of the girdle the pouch rides (+X right, +Y up the spine, +Z back), given for the
-# right side and mirrored for the left; the turn is about X, then Y, then Z, in degrees.
+# Where the items drawn on the pouches sit: +X right, +Y up the spine, and +Z back, given for the
+# right side and mirrored for the left, the turn about X, then Y, then Z.
+[pouch_models]
+
+# Where the grenade, the magazine, and the detonator sit on their pouches: at the centre, square to
+# the body.
 [pouch_models.model]
+# How far the item sits from the pouch's centre.
 offset_m = [0.0, 0.0, 0.0]
+
+# How the item is turned on the pouch: about X, then Y, then Z.
 rotation_deg = [0.0, 0.0, 0.0]
 
+# Where the C4 charge sits on its pouch: at the centre, turned to lie flat on the chest.
 [pouch_models.charge]
+# How far the item sits from the pouch's centre.
 offset_m = [0.0, 0.0, 0.0]
+
+# How the item is turned on the pouch: about X, then Y, then Z.
 rotation_deg = [-90.0, 0.0, 0.0]
 
+# How pressing an item onto its chest pouch puts it back.
+[pouch_return]
+
+# How a grenade is put back in the grenade pouch. The reach rises above the pouch, since a hand
+# bringing a grenade back stops high.
 [pouch_return.grenade]
+# How far outside the pouch the hand must go before it can press again. Larger keeps a hand resting
+# near the pouch from pressing twice.
 leave_margin_m = 0.03
+
+# How far into the pouch the hand must go for a press.
 depth_m = 0.02
+
+# How far beyond the pouch's surface an item can still be put back. Does not widen taking one out.
 return_margin_m = 0.0
+
+# How far above the pouch an item can still be put back. Does not widen taking one out.
 rise_m = 0.08
 
+# How a C4 charge is put back in the C4 pouch: near its surface, without a deep push into the chest.
 [pouch_return.c4]
+# How far outside the pouch the hand must go before it can press again. Larger keeps a hand resting
+# near the pouch from pressing twice.
 leave_margin_m = 0.07
+
+# How far into the pouch the hand must go for a press.
 depth_m = 0.0
+
+# How far beyond the pouch's surface an item can still be put back. Does not widen taking one out.
 return_margin_m = 0.04
+
+# How far above the pouch an item can still be put back. Does not widen taking one out.
 rise_m = 0.0

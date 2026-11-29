@@ -1,38 +1,93 @@
-# The roomscale's tuning: `RoomscaleTuning` in
-# crates/jc3vr-body/src/controllers/roomscale/tuning.rs, where each value's meaning is documented.
-# Every key is required and no other is accepted. Units: metres (`_m`), seconds (`_s`), metres per
-# second (`_mps`); fractions, shares, and stick deflections are in `0..1`.
+# How the player's real height, posture, and movement about the room carry over to Rico, and how the
+# view fades and settles. Fractions, shares, and stick pushes run from 0 to 1.
 
+# How far the move stick must be pushed, from 0 to 1, for Rico to count as moving when the body
+# decides how to turn with the head.
 moving_stick = 0.2
 
+# How the game tells whether the player is sitting or standing from their head's height, and how
+# crouching works while seated.
 [posture]
+# How long a seated player's head must stay at standing height before they count as standing,
+# seconds.
 stand_after_s = 1.0
+
+# How long a standing player's head must stay at seated height before they count as seated, seconds.
+# Long, so a standing player crouching behind cover keeps the real crouch.
 sit_after_s = 20.0
+
+# How far the crouch button lowers the view while seated, metres at Rico's scale.
 seated_crouch_drop_m = 0.6
+
+# The guessed seated eye height, as a share of the standing eye height, used when the player has not
+# calibrated it: an adult on an ordinary chair.
 seated_eye_fraction = 0.72
+
+# The smallest gap between the calibrated seated and standing eye heights that is trusted, metres. A
+# smaller gap is replaced by the guess.
 min_eye_gap_m = 0.2
+
+# Where between the seated and standing eye heights the head counts as seated, from 0 (seated) to 1
+# (standing).
 sit_fraction = 0.4
+
+# Where between the seated and standing eye heights the head counts as standing, from 0 (seated) to
+# 1 (standing).
 stand_fraction = 0.6
+
+# How far below seated eye height a head counts as at floor level rather than seated, as a share of
+# the standing eye height.
 floor_margin_fraction = 0.12
+
+# How far the head may bob up and down at chair height and still count as sitting still, metres. A
+# seated head holds its height, while a crouch behind cover bobs.
 steady_band_m = 0.08
 
+# How the seated eye height slowly adapts to how the player actually sits.
 [seated]
+# How long a stretch of head heights the seated height adapts to, seconds. A lean, a duck, or a look
+# around held for less than half of it has no effect.
 window_s = 120.0
+
+# The fastest the seated height adapts. Keep it too slow to notice.
 rate_mps = 0.01
+
+# How far the player's usual head height must be from the seated height before it adapts, metres.
 deadband_m = 0.02
+
+# Once adapting, how close the seated height gets before it stops, as a share of the gap that starts
+# it.
 settle_fraction = 0.25
+
+# The longest frame the head-height timers count, seconds, so a stall counts neither as seated time
+# nor toward the sitting and standing waits.
 max_step_s = 0.25
 
+# How far the player's head must drop for Rico to crouch, and rise for him to stand again.
 [crouch]
+# How far the head must drop below standing eye height for Rico to crouch, metres at Rico's scale.
 enter_drop_m = 0.45
+
+# How far below standing eye height the head must come back up to for Rico to stand again, metres at
+# Rico's scale. Keep it at most the crouch's drop.
 exit_drop_m = 0.30
 
+# How quickly the view fades to dark and back, when the head goes into a wall or a seat change is
+# hidden.
 [fade]
+# How long a fade from clear to fully dark takes, seconds.
 out_s = 0.15
+
+# How long a fade from fully dark to clear takes, seconds.
 in_s = 0.3
 
+# How the view behaves while Rico gets into or out of a vehicle seat.
 [seat]
+# How long the view stays dark after Rico settles into a seat, when seat changes fade, so the view
+# settles before it clears, seconds.
 fade_hold_s = 0.3
 
+# How the driver's view eases to its standard place behind the wheel.
 [driving_view]
+# How long the driver's view takes to ease to a new place, seconds.
 blend_s = 1.0

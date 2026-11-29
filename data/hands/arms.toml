@@ -1,27 +1,73 @@
-# The presentation layer's tuning: `PresentationTuning` in `src/controllers/presentation/tuning.rs`
-# and the structs under it, whose fields say what each value does. Every key is required and no
-# other is accepted. Lengths are metres, angles degrees, and times seconds; a share is a fraction in
-# `0..1`. The elbow pole's pulls are weights against one another.
+# How Rico's drawn arms, torso, and head are posed each rendered frame to follow the headset and the
+# controllers: which way the elbows point and how the spine bends.
 
+# Which way a controller-driven arm's elbow points. The pulls are weights against one another, not
+# lengths: the elbow points down, out, and a little back by default.
 [elbow]
+# How much turning the wrist swings the elbow, against the downward pull: with the palm up the elbow
+# tucks in, and with the palm down it goes out.
 palm_weight = 0.7
+
+# How much the elbow's direction is smoothed, seconds. Longer is steadier but lags more.
 smoothing_s = 0.06
+
+# How strongly the elbow points down.
 pole_down = 1.0
+
+# How strongly the elbow points out to the arm's side.
 pole_out = 0.4
+
+# How strongly the elbow points back.
 pole_back = 0.3
+
+# How much further out a raised hand lifts the elbow.
 pole_raise_out = 1.0
+
+# How much further out a hand reaching across the body lifts the elbow.
 pole_across_out = 0.6
+
+# The hand's height above the shoulder (negative below it) at which a raised hand starts lifting the
+# elbow, metres.
 raise_from_m = -0.10
+
+# How much higher the hand must go for the raise to lift the elbow fully, metres.
 raise_span_m = 0.30
+
+# The shortest reach a hand's reach across the body is measured against, metres, so a hand near the
+# shoulder does not swing the elbow by moving a few centimetres.
 across_min_reach_m = 0.2
+
+# When the hand reaches along the elbow's usual direction (down, out, and back), how close to that
+# direction it must be before the elbow turns to point straight back instead.
 pole_fallback_below = 0.5
+
+# How straight the arm must be, as a share of its length, for the wrist to stop swinging the elbow.
+# A straight arm has no elbow to swing.
 palm_straight_extension = 0.995
+
+# How far below that straightness the wrist's swing of the elbow fades in, as a share of the arm's
+# length.
 palm_fade_span = 0.095
 
+# How the drawn torso bends after the headset, and how the arms reach the controllers, each rendered
+# frame.
 [solve]
+# How much of the torso's bend each spine joint takes, from the base up.
 spine_shares = [0.15, 0.25, 0.3, 0.3]
+
+# The furthest the drawn head moves off the end of the bent spine to follow the headset, metres.
 max_head_residual_m = 0.05
+
+# How many passes the torso's bend gets to settle each frame. More is more exact but costs more.
 chain_iterations = 6
+
+# The furthest a collarbone turns to bring its shoulder within the arm's reach of the hand, degrees.
 clavicle_max_turn_deg = 35.0
+
+# How bent an arm the game animates must be, as the sine of its bend, before its elbow's direction
+# is followed at all. A nearly straight arm's elbow direction is unreliable.
 min_drawn_bend_sin = 0.05
+
+# How bent an arm the game animates must be, as the sine of its bend, for its elbow's direction to
+# be followed fully.
 full_drawn_bend_sin = 0.2

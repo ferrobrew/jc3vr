@@ -1,16 +1,29 @@
-# The UI's tuning: `UiTuning` in `src/tuning.rs`, whose fields say what each value does. Every key
-# is required and no other is accepted. Angles are degrees and times seconds.
+# How the debug UI's banner, frame-time chart, and readouts behave, and how far the controls page
+# lets the wingsuit's neutral tilt be from flat. Angles are degrees and times seconds.
 
+# The banner shown when the mod starts.
 [banner]
+# How long the banner stays up after the first frame, seconds.
 startup_s = 15.0
 
+# The frame-time chart on the debug UI's performance tab.
 [performance]
+# The history the chart keeps and displays, seconds.
 chart_window_s = 20.0
+
+# How far above the slowest typical frame the chart's scale reaches, as a factor. Higher keeps the
+# steady trace lower in the chart.
 chart_scale_headroom = 1.3
 
+# How long a debug readout's last update counts as live.
 [readouts]
+# How long the unarmed body's readout stays live after its last update, seconds.
 unarmed_stale_s = 0.5
+
+# How long the body mirror's status row stays live after the mirror last drew, seconds.
 mirror_stale_s = 30.0
 
+# The pause menu's controls page.
 [controls]
+# The furthest from flat a captured neutral wrist tilt for the wingsuit may be, either way, degrees.
 neutral_tilt_limit_deg = 45.0

@@ -1,36 +1,91 @@
-# The grip model's tuning: `GrabTuning` in `src/controllers/grab/tuning.rs` and the structs under
-# it, whose fields say what each value does. Every key is required and no other is accepted.
-# Lengths are metres at the player's scale, times seconds, and speeds metres per second. Opacities,
-# ring thicknesses, and shares are fractions in `0..1`, and colours RGB in `0..1`.
+# How the hands pick out and take what they reach for, and how the grab markers look.
 
+# When a closing hand takes what it reaches, and how far it reaches.
 [reach]
+# How long after closing, seconds, a fist still takes what the hand comes to however fast it moves,
+# so a hand that closes a moment early still takes the handle.
 fist_window_s = 0.2
+
+# The fastest a closed fist may move and still take what it comes to. A hand laid on a handle is
+# slower, and a punch is far faster, so a punch does not grab.
 slow_hand_mps = 1.2
+
+# How long a hand that leaves a holster or pouch on the body can still take from it, seconds.
 recall_s = 0.3
+
+# How far below the drawn hand the real hand must be for it to pick things up off the floor from
+# where it really is, metres. Keep it above how far the drawn hand strays in ordinary reaches.
 low_reach_m = 0.1
 
+# How the markers on grabbable things look: their size, opacity, and ring thickness. Opacities and
+# thicknesses run from 0 to 1, and a ring's thickness is a share of its radius.
 [markers]
+# The size of the marker on something in the world, metres at the player's scale.
 world_size_m = 0.06
+
+# The smallest a marker is drawn, metres.
 min_size_m = 0.02
+
+# The opacity of a marker's part behind the world.
 occluded_alpha = 0.4
+
+# The opacity of a marker no hand is within reach of: faint, so that it shows where the target is
+# without drawing the eye.
 idle_alpha = 0.22
+
+# The opacity of a marker a hand is within reach of.
 reach_alpha = 0.55
+
+# The opacity of the marker a squeeze would take.
 chosen_alpha = 0.95
+
+# The opacity of a marker a hand holds.
 held_alpha = 0.8
+
+# How much larger the marker a squeeze would take is drawn.
 chosen_scale = 1.15
+
+# A ring marker's thickness.
 ring_thickness = 0.15
+
+# A ring marker's thickness while chosen or held.
 chosen_thickness = 0.3
+
+# The thickness of the ring round a handle's dot while a hand reaches or holds it.
 handle_ring_thickness = 0.12
+
+# The thickness of a button's ring while a hand reaches it.
 button_ring_thickness = 0.15
+
+# The share of a handle's marker its centre dot spans.
 handle_dot_share = 0.3
+
+# How much of its size the disc spans on a place that will not take what the hand holds.
 no_fit_share = 0.4
 
+# The markers' colour for each kind of thing.
 [markers.colours]
+# A place that will not take what the hand holds, such as a magazine well that still has a round in
+# it.
 no_fit = [1.0, 0.2, 0.2]
+
+# A loose or hinged object.
 prop = [1.0, 1.0, 1.0]
+
+# A weapon, or a part of the held one.
 weapon = [1.0, 0.8, 0.25]
+
+# A holster or a pouch on the body.
 body = [0.35, 0.6, 1.0]
+
+# A vehicle's control, button, door, or handle, or the parachute's handles.
 vehicle = [0.4, 1.0, 0.45]
+
+# A surface to climb.
 climb = [1.0, 0.55, 0.15]
+
+# A character.
 character = [0.75, 0.45, 1.0]
+
+# A live grenade or a held grenade's pin.
 explosive = [1.0, 0.3, 0.25]

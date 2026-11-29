@@ -1,4 +1,13 @@
+# When the open parachute is kept from turning Rico to face the way he is moving.
+
+# When the open parachute is kept from turning Rico to face the way he is moving.
 [parachute]
+# How long after the parachute opens it is kept from turning Rico, seconds.
 align_hold_s = 0.6
+
+# The horizontal speed below which the parachute is kept from turning Rico.
 align_min_mps = 3.0
+
+# How far from Rico's facing his movement may point before the parachute is kept from turning him,
+# radians.
 align_reversed_rad = 1.75

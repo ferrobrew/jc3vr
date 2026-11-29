@@ -1,8 +1,26 @@
+# Where the debug panel floats, how big it is, and how it is grabbed and clicked.
+
+# The debug panel floating in the world.
 [egui_panel]
+# How far in front of the head the panel is placed when it is summoned, metres.
 summon_distance_m = 2.5
+
+# How big the panel looks where it is summoned; one is the comfortable baseline.
 scale = 0.85
+
+# The nearest a summoned or grabbed panel is placed, metres.
 min_distance_m = 0.2
+
+# The farthest the thumbstick pushes a grabbed panel along the hand's aim ray, metres.
 max_push_depth_m = 10.0
+
+# How fast a full thumbstick push moves a grabbed panel nearer or further, as a share of its
+# distance per second, so it feels as quick at arm's length as across a room.
 push_rate_per_s = 1.5
+
+# How long a press on the panel may be held and still click, seconds.
 click_duration_s = 2.0
+
+# How far the controller's pointer must move, as a share of the panel's size, before it takes over
+# from the desktop mouse.
 controller_move_uv = 0.02

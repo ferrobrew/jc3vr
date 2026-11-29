@@ -1,19 +1,48 @@
+# How a controller points at, clicks, and scrolls the floating panels.
+
+# How a controller points at, clicks, and scrolls a panel.
 [pointer]
+# How far a held trigger press may wander from where it began and still click, as a share of the
+# panel's height. Further, the press becomes a drag.
 click_slop = 0.03
 
+# How far the trigger is pulled to hold the cursor still and to click.
 [pointer.aim_hold]
+# The trigger pull at or above which the cursor holds still.
 pin_press = 0.1
+
+# The trigger pull below which the cursor moves again.
 pin_release = 0.05
+
+# The trigger pull at or above which a click begins: a full pull.
 click_press = 0.95
+
+# The trigger pull below which a click ends, far enough below the press that a held click does not
+# chatter.
 click_release = 0.8
 
+# How the thumbstick scrolls a panel.
 [pointer.scroll]
+# The deadzone of each thumbstick axis before it scrolls, as a fraction of full deflection.
 deadzone = 0.2
+
+# The scroll speed at full deflection, in the panel's points per second.
 speed = 1200.0
+
+# The longest interval one tick's scroll covers, seconds, so a hitch does not jump the view.
 max_dt_s = 0.1
 
+# The laser drawn from the pointing hand to the panel.
 [pointer.laser]
+# The line's width, metres.
 width_m = 0.004
+
+# The line's colour, as linear red, green, blue, and alpha from 0 to 1.
 color = [1.0, 1.0, 1.0, 0.6]
+
+# The line's alpha where something in the world hides it.
 occluded_alpha = 0.25
+
+# How long the laser stays drawn after its last update, so it disappears on its own when the
+# controller stops pointing.
 ttl_ms = 150

@@ -1,68 +1,181 @@
-# The vehicle doors' tuning: `DoorsTuning` in `src/controllers/physical_hands/doors/tuning.rs`,
-# whose fields say what each value does. Every key is required and no other is accepted. Lengths
-# are metres of the player's hand, angles degrees or radians as the key's suffix says, speeds per
-# second, and times seconds; a share is a fraction of a range, in `0..1`.
+# How the hands open, push, close, and tear off vehicle doors, hatches, and canopies.
 
+# How a hand takes hold of a door and pulls it open past its latch.
 [grip]
+# How far outside a door's box a palm still reaches it, metres.
 box_reach_m = 0.06
+
+# How far from a door's handle a palm can be and still take the door, metres.
 handle_reach_m = 0.30
+
+# Where on a closed door the grabbable handle area starts, as a share of the way from the hinge to
+# the far edge, `0..=1`. Used where the door has no known handle.
 handle_share = 0.4
+
+# How far outside a door's box a ray hit still counts as on the door's panel, metres.
 panel_slack_m = 0.03
+
+# How far a hand gripping a closed door must pull it outward before the latch gives, metres. A palm
+# pressing a closed door from inside opens it after the same movement.
 unlatch_pull_m = 0.05
+
+# How long a hand holding an unlatched door waits for the game to free the door before it lets go,
+# seconds.
 body_wait_s = 0.3
 
+# Where a door's handle is guessed to be when the game's data has none.
 [handle]
+# How near one end of the door its origin must be for that end to count as the hinge, as a share of
+# the door's width, `0..0.5`.
 pivot_near_end = 0.25
+
+# How far in from the edge across from the hinge the handle sits, as a share of the door's width.
 inset = 0.1
 
+# How the doors near the hands are found.
 [scan]
+# How far from a palm vehicles are looked for whose doors it might reach, metres.
 near_m = 6.0
+
+# The most vehicles looked at each tick, a limit for a crowded street.
 max_vehicles = 8
+
+# How far from a palm a door out of reach is still noted, metres.
 noted_m = 1.0
+
+# The most door handles a hand records for the grab view per tick.
 max_handles_seen = 8
+
+# The most door notes a hand keeps per tick.
 max_notes = 12
+
+# How far past the handle the search for a latched door's vehicle reaches, metres.
 cast_past_m = 0.1
 
+# How an opened door swings, settles, and latches shut again.
 [hinge]
+# How fast a swinging door must be closing to latch shut once it is nearly closed, degrees per
+# second.
 latch_speed_deg_s = 60.0
+
+# How long a free door must rest within the latch angle before it latches, seconds.
 settle_s = 1.0
+
+# How quickly a swinging side door slows down, per second. Higher stops it sooner.
 damping_per_s = 1.5
+
+# How far open a lid, such as a boot or bonnet, must be to stay where it is left, as a share of its
+# travel, `0..=1`.
 strut_fraction = 0.3
+
+# The fastest a lid may open and still be held where it is, radians per second; faster, it was
+# thrown open and carries on.
 strut_rising_rad_s = 0.2
+
+# The fastest a nearly closed door may swing and still count as resting, radians per second. A
+# canopy counts as still below the same speed.
 resting_rad_s = 0.05
 
+# How an aircraft canopy stays open where it is left and gives way to a palm.
 [hinge.canopy]
+# The least time a canopy gives way after a palm pushes it, seconds.
 yield_s = 0.25
+
+# How long a canopy that gave way must be still before it is held again, seconds.
 quiet_s = 0.15
+
+# How strongly a drifting canopy is pulled back to where it was left, per second.
 restore_per_s = 4.0
+
+# The fastest the pull back moves the canopy, metres per second.
 restore_mps = 0.5
+
+# The fastest the pull back turns the canopy, radians per second.
 restore_rad_s = 1.0
 
+# How a palm pressing on a door, without gripping it, opens or pushes it.
 [pressure]
+# How far from the palm a door may be and still be pressed, metres.
 reach_m = 0.18
+
+# The longest frame a press is measured over, seconds; a longer one, such as a hitch, starts the
+# press again.
 max_dt_s = 0.25
+
+# How long a press keeps its progress when the palm briefly loses contact, seconds.
 contact_grace_s = 0.08
+
+# How far the palm may slide along the vehicle and still be at the same contact, metres.
 gap_drift_m = 0.025
+
+# How far either side of the door's panel the check that the palm is still touching it reaches,
+# metres.
 proof_depth_m = 0.04
+
+# The slowest opening a palm's pull gives the door, metres per second.
 min_open_mps = 0.2
+
+# The fastest opening a palm's pull gives the door, metres per second.
 max_open_mps = 1.0
+
+# The largest impulse an opening gives the door, newton seconds.
 max_impulse_ns = 80.0
+
+# How directly a pressed face must point into the vehicle to count as the door's inside, as a
+# cosine; a face turned further out is the outside.
 inner_face_max_cos = -0.25
+
+# How far the palm may draw back inward from the door between two ticks and keep its contact,
+# metres.
 retreat_m = 0.005
+
+# The fastest a palm's push swings an open door, metres per second.
 max_push_mps = 0.25
+
+# How far in front of an open door's face the palm may be and still push it, metres.
 push_depth_m = 0.06
 
+# How a door is torn off its hinge with a yank, a hard pull, or a push past its limit.
 [tearing]
+# How long a grip on a door must hold steady before a tearing gesture can start, seconds.
 settle_s = 0.2
+
+# The fastest the hand's distance from its grip point may change for the grip to count as steady,
+# metres per second.
 settle_speed_mps = 0.15
+
+# How far the pull may turn away from its settled direction and still count as the same gesture, as
+# a cosine; a sharper turn starts it again.
 direction_cos = 0.8660254
+
+# How far a yank must pull the hand away from the door's grip point, metres.
 yank_lag_m = 0.16
+
+# How fast the hand must pull away from the door for a yank, metres per second.
 yank_speed_mps = 0.6
+
+# How far a hard pull must hold the hand away from the door's grip point, however fast it got there,
+# metres.
 wrench_lag_m = 0.28
+
+# How long a hard pull must hold its lag, seconds.
 wrench_s = 0.18
+
+# How much of a pull may go along the door's free swing and still count toward tearing, `0..=1`.
 free_swing_share = 0.85
+
+# How far past the opening limit a push must carry the hand, metres.
 push_lag_m = 0.14
+
+# How long a push must last, seconds.
 push_hold_s = 0.35
+
+# How hard a push must strain the grip to count, `0..=1`.
 push_load = 0.65
+
+# How near its opening limit the door must be for a push to count, radians.
 limit_margin_rad = 0.08
+
+# The longest frame a gesture is measured over, seconds; a longer one, such as a hitch, starts it
+# again.
 max_dt_s = 0.1

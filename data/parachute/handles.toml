@@ -1,15 +1,42 @@
+# How the parachute's steering handles and the ripcord are reached and pulled.
+
+# The parachute's steering handles above the shoulders.
 [parachute_handles]
+# How far down from where it was taken a handle is pulled to act fully, metres.
 full_pull_m = 0.30
+
+# How far both handles must be pulled, as a share of a full pull, before they brake. Below it, both
+# pulled together only bank by their difference.
 brake_threshold = 0.2
+
+# How far from a handle's centre a hand's grip may be for a grip press to take it, metres.
 radius_m = 0.20
+
+# How far from a handle's centre a grip press that reaches nothing else still takes it rather than
+# firing the grapple, metres. At least the grab radius.
 reach_m = 0.43
+
+# Pulls shorter than this act on nothing, metres.
 deadzone_m = 0.03
 
+# How long the parachute's rig, as last seen, stays trusted.
 [parachute_rig]
+# How long the held handles and the game's canopy readings stay usable before they count as stale.
 stale_after_ms = 250
 
+# The ripcord at the hip that opens the parachute.
 [ripcord]
+# How far the holding hand must come from where it took the ripcord to pull it, metres.
 pull_m = 0.15
+
+# Where the ripcord sits from the hip joint (+X out, +Y up, +Z back), metres: at the back of the
+# hip, behind the holster.
 from_hip_m = [0.06, 0.06, 0.12]
+
+# How far from the ripcord's centre a hand's grip may be for a grip press to take it ahead of
+# anything else in reach, metres.
 radius_m = 0.12
+
+# How far from the ripcord's centre a grip press that reaches nothing else still takes it, metres.
+# At least the grab radius.
 reach_m = 0.22

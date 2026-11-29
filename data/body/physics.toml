@@ -1,11 +1,21 @@
-# The physics substrate's tuning: `PhysicsTuning` in `src/controllers/physics/tuning.rs` and the
-# structs under it, whose fields say what each value does. Every key is required and no other is
-# accepted. Angles are radians, speeds metres per second, and times seconds.
+# How the hands' physics follows the body, and how fast a thrown or dropped object may leave the
+# hand. Angles are radians, speeds metres per second, and times seconds.
 
+# How the body that carries the hands' physics tells a turn of its own from one the game made.
 [rig]
+# How far Rico's facing may turn in one update before it counts as the game turning or placing him
+# rather than a turn of his own, radians. Wider than any smooth turn makes in an update.
 unannounced_turn_rad = 1.5707964
 
+# How fast anything a hand lets go of, thrown or dropped, may leave the hand.
 [release]
+# The fastest a throw leaves the hand, not counting the player's own movement, metres per second.
+# Guards against tracking glitches.
 max_hand_mps = 15.0
+
+# The fastest of the player's own movement a throw or a drop carries, metres per second: past the
+# game's fastest jets, so only a bad reading is cut.
 max_carried_mps = 150.0
+
+# The oldest the body's and the hand's motion may be for a throw to use it, seconds.
 max_age_s = 0.15

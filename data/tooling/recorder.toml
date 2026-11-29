@@ -1,3 +1,10 @@
+# How the tracking recorder looks back and names where a recording starts.
+
+# The tracking recorder.
 [recorder]
+# How much of the recent past a saved lookback recording holds, seconds.
 lookback_window_s = 10
+
+# How close to a named place the player must stand for a recording's start marker to name it,
+# metres.
 bookmark_radius_m = 2.0

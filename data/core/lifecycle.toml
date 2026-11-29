@@ -1,13 +1,28 @@
-# The core crate's tuning: `CoreTuning` in `src/core_tuning.rs`, whose fields say what each value
-# does. Every key is required and no other is accepted. Times are whole milliseconds.
+# When the mod saves its settings after a change, and how long ejecting the mod waits between its
+# steps. Times are whole milliseconds.
 
+# When the settings file is saved after a change.
 [settings_save]
+# How long the changes must be quiet before a save.
 quiet_ms = 1000
+
+# The longest a change waits for the changes after it to settle.
 max_delay_ms = 5000
+
+# How long the first retry of a failed save waits. Each further failure doubles it, up to the
+# longest retry wait.
 retry_first_ms = 2000
+
+# The longest a retry of a failed save waits.
 retry_max_ms = 60000
+
+# How often a change that has not settled is compared with the file, for the save status.
 compare_interval_ms = 1000
 
+# How long ejecting the mod lets the game run between its steps.
 [teardown]
+# How many engine frames each wait lets run.
 settle_frames = 3
+
+# The longest each wait lasts when the frame loop does not advance, milliseconds.
 settle_budget_ms = 250

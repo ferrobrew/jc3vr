@@ -1,104 +1,262 @@
-# The grapple's tuning: `GrappleTuning` in `src/grapple/tuning.rs`, whose fields say what each value
-# does. Every key is required and no other is accepted. Lengths are metres, angles degrees, times
-# seconds (or milliseconds where the key ends in `_ms`), speeds metres per second, and
-# accelerations named `_g` multiples of gravity; a share or a retract is a fraction of a range, in
-# `0..1`.
+# How the grapple pulls, swings, and lets go, how the view is kept steady while it pulls, and how
+# the hands work the line.
 
+# How the view is kept steady while the grapple turns and pulls the body.
 [comfort]
+# How long the view takes to ease back to the body's turn when the grapple ends, seconds, instead of
+# snapping to it.
 release_s = 0.4
+
+# How long the steadying takes to come in when the grapple starts, seconds; zero is instant.
 engage_s = 0.0
+
+# How little of the steadying may be left before it switches off entirely, as a share.
 disarm_factor = 0.001
+
+# How long the view may wait after a reel for the body to turn to face it, seconds, before it eases
+# back instead.
 handoff_timeout_s = 1.5
+
+# How close the body's facing must come to the view's after a reel for the turn to finish, degrees.
 handoff_converged_deg = 3.0
+
+# How long the facing to turn the body to after a reel is kept while waiting for the player to be on
+# foot, seconds.
 retarget_fresh_s = 2.0
+
+# How far the head may jump against the body in one tick before the jump is taken as a landing or
+# attach snap and hidden from the view, metres.
 anchor_snap_m = 0.4
+
+# How long a hidden landing snap takes to ease back out of the view, seconds.
 anchor_snap_ease_s = 0.15
+
+# How far the head may jump against the body before it counts as a teleport and is shown as is
+# rather than hidden, metres.
 anchor_teleport_m = 5.0
+
+# The most head movement that is ever hidden from the view, metres.
 anchor_offset_max_m = 1.0
 
+# Where the free hand can take hold of the grapple line.
 [line]
+# The nearest to the grapple hand the free hand can take the line, metres.
 min_ahead_m = 0.15
+
+# The farthest from the grapple hand the free hand can take the line, metres.
 max_ahead_m = 1.0
+
+# How near the hooked end of the line the free hand may take it, metres.
 far_margin_m = 0.5
+
+# How near the line the palm must be to take it, metres.
 take_m = 0.12
+
+# Where the palm's centre sits relative to the wrist, the point a hand holds the line at, metres.
 palm_from_wrist_m = [0.0, 0.0, -0.07]
 
+# The shortest any grapple line can be pulled in to.
 [rope]
+# The shortest any line is held at by taking line in, metres, whatever its own least length is set
+# to.
 min_held_length_m = 0.5
 
+# Firing the grapple from a vehicle seat.
 [seat]
+# How long the hook may fly from the seat before it is called back, game seconds. The hook flies the
+# grapple's range in well under a second.
 flight_s = 2.0
+
+# How far past the aimed point the check for what a seated grapple hits reaches, metres.
 ray_past_m = 0.25
+
+# How near the aimed point a seated grapple's hit must be to count as that point, metres.
 hit_within_m = 0.5
 
+# How a held grapple line pulls, swings, hangs, and breaks.
 [lock]
+# How stiff the line is: how hard it pulls per metre it is stretched, per second squared.
 stiffness_per_s2 = 65.0
+
+# How strongly the line slows the player moving away from the hook, per second.
 damping_per_s = 11.0
+
+# How strong the line is: the most it accelerates the player, in multiples of gravity.
 max_accel_g = 4.0
+
+# How far past its held length the line stretches before it breaks, metres.
 break_stretch_m = 3.0
+
+# How fast the grapple hand pulling back takes line in, at most, metres per second.
 reel_in_mps = 3.0
+
+# The shortest the line is held at, metres: the hand takes no line in past it.
 min_length_m = 1.5
+
+# How much of the line's pull the hooked object feels back, `0..=1`.
 reaction = 1.0
+
+# How long the line is when the player hangs from it, from the hook down to the body, metres.
 hang_length_m = 3.5
+
+# How hard the player may be slowing toward the hook while coasting in before the line brakes them,
+# in multiples of gravity.
 coast_brake_g = 3.0
+
+# How much of the line's strength is kept for the swing when coasting in, `0..=1`.
 coast_strength_share = 0.8
+
+# How far the hand must pull the line in while a hang lets line out to stop it, metres.
 pay_out_take_in_m = 0.05
+
+# How fast a hang pays line out to its length, or takes it in, metres per second.
 pay_out_mps = 3.0
+
+# How long the sideways swing of a hang from a moving object takes to die away, seconds.
 hang_swing_damping_s = 1.0
+
+# How fast the hooked object must move for a hang to count as hanging from something moving, metres
+# per second.
 moving_hook_mps = 0.5
+
+# How long after letting go of the line the player's speed is restored if the game slowed them,
+# seconds.
 handback_for_s = 0.35
+
+# How long the player must keep their speed after letting go for it to count as kept, seconds.
 handback_settle_s = 0.15
+
+# How much of the speed at letting go the player must still have to count as keeping it, as a share.
 handback_carried = 0.8
+
+# How long the grapple's pull up into a helicopter's door lasts, milliseconds.
 entering_ms = 3000
+
+# How long a request to hang at the end of a reel stays valid, milliseconds.
 hang_wanted_ms = 250
+
+# How long the game handles the end of a reel after a hang could not start, milliseconds.
 hang_refused_ms = 2000
+
+# How level a reel must be for the player to turn to face along it, `0..=1`; a steeper reel keeps
+# the player's facing.
 level_min = 0.25
 
+# How moving the grapple hand pumps the swing on a held line.
 [lock.pump]
+# The pump's acceleration at full strength on a taut line, in multiples of gravity.
 accel_g = 0.35
+
+# How taut the line must be for the pump to work at full strength, metres of stretch; a slack line
+# pumps nothing.
 taut_m = 0.05
+
+# The longest hand movement in one tick that still counts as a pump, metres; a longer one is a
+# tracking glitch.
 max_step_m = 0.4
+
+# The fastest hand movement that still counts as a pump, metres per second; faster is a tracking
+# glitch.
 max_speed_mps = 8.0
+
+# How long the pump keeps going without a fresh hand reading, milliseconds.
 stale_ms = 100
+
+# How old the latest controller reading may be for the hand to pump, milliseconds.
 frame_stale_ms = 100
 
+# How pulling with the grapple hand reels, retracts tethers, and pumps a hang.
 [physical]
+# How long the grapple's debug readout counts as live after its last update, milliseconds.
 status_max_age_ms = 500
 
+# How the grapple hand's pull toward the body is measured, for reeling and retracting tethers.
 [physical.pull]
+# How long a pull's speed is remembered after the hand stops, seconds.
 speed_hold_s = 0.8
+
+# How fast a hand held still stops counting as pulling, metres per second.
 relax_mps = 0.25
 
+# How pulling speeds up the reel.
 [physical.reel]
+# How fast the reel goes with no pull, as a multiple of the game's own reel speed.
 min_scale = 1.0
+
+# How fast the reel goes at the fastest pull, as a multiple of the game's own reel speed.
 max_scale = 1.5
+
+# The hand's pull speed that gives the fastest reel, metres per second.
 full_speed_mps = 2.5
+
+# How long a yank during the reel boosts it, seconds. Applies only with the reel-in boost upgrade.
 boost_s = 0.6
+
+# How long the hand's latest pull keeps driving the reel, milliseconds.
 drive_max_age_ms = 250
 
+# How pulling retracts tethers.
 [physical.tether]
+# How far the hand must pull before tethers start to retract, metres.
 deadzone_m = 0.08
+
+# How far the hand must pull for tethers to retract at full strength, metres.
 full_m = 0.35
 
+# How moving the grapple hand pumps a hang's swing.
 [physical.swing]
+# The hand speed below which the hand does not pump, metres per second.
 deadzone_mps = 0.3
+
+# The hand speed that pumps at full strength, metres per second.
 full_mps = 1.5
+
+# How strong a full pump is, as a multiple of the swing from the stick held all the way. Negative
+# pumps the body the way the hand moves.
 scale = 1.5
+
+# The most the swing can be pushed in total, the pump included, as a multiple of the swing from the
+# stick held all the way.
 max_scale = 2.0
+
+# How much the hand's movement is smoothed before it pumps, seconds. Longer is steadier but slower
+# to respond.
 smoothing_s = 0.05
 
+# The grapple button's taps, double taps, and holds.
 [button]
+# How long a press may be held and still be a tap, seconds.
 tap_s = 0.25
+
+# How soon a second tap must follow a first for a double tap, seconds.
 double_tap_s = 0.3
+
+# How hard a hold of the button starts to tighten the line, `0..1`.
 tighten_start = 0.35
+
+# How hard a held button tightens the line on its own, `0..1`; pulling with the hand tightens it
+# further.
 tighten_held = 0.7
+
+# How long a held button takes to tighten the line fully, seconds.
 tighten_ramp_s = 1.0
 
+# What every yank gesture shares.
 [yank]
+# How far a yank may carry the hand outward from the head and still count, as a share of the pull.
 outward_share = 0.35
 
+# The yank that zips the player along an attached line: a sharp pull of the grapple hand toward the
+# body.
 [grapple_yank]
+# The shortest pull toward the body that counts, metres.
 min_distance_m = 0.15
+
+# The slowest average speed of the pull that counts, metres per second.
 min_speed_mps = 1.8
+
+# How far back the pull is measured from, seconds.
 window_s = 0.2
+
+# How long after a yank before another can count, seconds.
 cooldown_s = 0.6

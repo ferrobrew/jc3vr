@@ -1,113 +1,303 @@
-# The hand bodies' tuning: `PhysicsTuning` in `src/controllers/physical_hands/physics/tuning.rs`,
-# whose fields say what each value does. Every key is required and no other is accepted. Lengths
-# are metres, masses kilograms, forces newtons, impulses newton seconds, and times seconds, except
-# a key ending in `_ms`, which is milliseconds; angles are degrees where the key ends in `_deg` and
-# radians where it ends in `_rad`. A share is a fraction of a range, in `0..1`.
+# How the hands' physics bodies move, hit, hold guns, and push the player.
 
+# The hands' physics bodies: how strong, fast, and large they are, and how they push the player.
 [hand_bodies]
+# A hand body's mass, kilograms. A heavier hand makes a prop caught between it and the world jitter.
 mass_kg = 3.0
+
+# The strongest pull of one hand at a strength of one, newtons.
 max_force_n = 3333.0
+
+# The strongest twist of one hand at a strength of one, newton metres.
 max_torque_nm = 267.0
+
+# The share of a hand's position error the drive closes in one step, `0..=1`.
 linear_gain = 1.0
+
+# The share of a hand's rotation error the drive closes in one step, `0..=1`.
 angular_gain = 0.8
+
+# The share of the drive's gain a hand keeps while it presses as hard as it can into what holds it
+# back, `0..=1`; a lighter press keeps more. It rests on a wall rather than pounding it.
 contact_gain = 0.4
+
+# The share of the drive's gains a hand joined to a ragdoll or an articulated object pulls with,
+# `0..=1`.
 constrained_gain_share = 0.4
+
+# The fastest a hand body is driven, metres per second, so that a tracking glitch cannot fling what
+# it touches.
 max_speed_mps = 20.0
+
+# The fastest a hand body is turned, radians per second.
 max_angular_speed_rps = 30.0
+
+# The radius of the capsule a hand body is, metres of the player's hand.
 radius_m = 0.04
+
+# Half the length of the capsule's segment along the fingers, metres of the player's hand.
 half_length_m = 0.035
+
+# How far a hand body may fall behind its controller before it is put back on it, metres.
 break_distance_m = 0.6
+
+# The mass the hands' reaction moves, kilograms: the lighter, the further a push carries the player.
 body_mass_kg = 90.0
+
+# The stiffness of the spring between a held-back hand and its controller that pushes the player,
+# newtons per metre of lag past the deadband.
 push_stiffness_n_per_m = 9000.0
+
+# How far a hand body may lag behind its controller before the lag pushes the player, metres, so
+# that resting a hand on a wall does not drift the body.
 push_deadband_m = 0.02
+
+# The fastest push of both hands together, metres per second.
 max_push_speed_mps = 2.5
+
+# The least horizontal share of a hand's lag for it to push the player, `0..=1`: pressing down on a
+# table or the floor does not push.
 min_push_horizontal = 0.3
+
+# How long the push is smoothed over, seconds.
 push_smoothing_s = 0.1
+
+# How far past the push deadband a hand is held back for the strongest pressure pulse, metres.
 pressure_full_lag_m = 0.1
 
+# What a hand body's contacts do: the pulse of a hit, and a character's reaction to it.
 [hand_bodies.hits]
+# The weakest contact impulse a character reacts to, newton seconds.
 min_impulse_ns = 8.0
+
+# The contact impulse that staggers a character, newton seconds: a solid punch, which lands just
+# past the character's own stagger threshold.
 stagger_impulse_ns = 30.0
+
+# The contact impulse that knocks a character down, newton seconds: a hard swing, which reaches the
+# character's own knockdown threshold and ragdolls it.
 knockdown_impulse_ns = 55.0
+
+# How far past the stagger threshold a solid punch lands, as a factor of it.
 over_stagger = 1.1
+
+# How far short of the stagger threshold a blow just under a solid punch stays, as a factor.
 under_stagger = 0.9
+
+# How far short of the knockdown threshold a blow just under a hard swing stays, as a factor.
 under_knockdown = 0.95
+
+# The weakest contact impulse that deals damage, newton seconds.
 damage_impulse_ns = 25.0
+
+# The damage of a blow at the knockdown impulse, as a share of the player's melee damage; a weaker
+# or stronger blow deals in proportion.
 damage_scale = 1.0
+
+# The most damage a held prop's blow deals, in health points.
 max_held_damage = 90
+
+# How long a character struck by a hand ignores that hand's further contacts, seconds, so that one
+# blow is one hit.
 cooldown_s = 0.5
+
+# How long a character a blow damaged takes no further damage from either hand, seconds.
 damage_cooldown_s = 1.0
+
+# The slowest a hand must move toward a character before the contact for it to be a blow, metres per
+# second: a hand resting on a character or pushing it slowly strikes nothing.
 min_approach_speed_mps = 1.5
+
+# The mass of the arm a blow carries, kilograms: a blow's impulse is this at the hand's speed into
+# the character.
 blow_mass_kg = 10.0
+
+# How far above a character's root its chest is, metres: where a blow aims.
 chest_height_m = 1.2
+
+# The share of a knockdown from which a blow follows through.
 follow_through_strength = 0.5
+
+# How long a hand is held back less after a strong blow, seconds, so that it follows through rather
+# than stopping dead on the character.
 follow_through_s = 0.15
+
+# The share of the drive's gain a hand keeps while it follows through, `0..=1`.
 follow_through_gain = 0.3
+
+# The hit impulse that gives the strongest controller pulse, newton seconds. Lower makes lighter
+# hits buzz harder.
 full_pulse_impulse_ns = 50.0
+
+# The least share of the strongest hit pulse that pulses a hand, `0..=1`.
 min_pulse_share = 0.05
 
+# A held gun as a body of its own, joined to the hand bodies that hold it.
 [hand_bodies.guns]
+# The lightest a gun body is made, kilograms.
 min_mass_kg = 0.5
+
+# The share of a shot's impulse that also lifts the muzzle, `0..=1`.
 muzzle_rise = 0.4
+
+# How far a held gun may be pushed out of place in the hand before it snaps back at once, metres.
 stray_distance_m = 0.03
+
+# How far a held gun may be turned out of place in the hand before it snaps back at once, degrees.
 stray_turn_deg = 4.0
+
+# The furthest the drawn gun is carried off the hand's grip by its body's stray, metres. The body is
+# steered back within it on every step, so the body and the drawn gun agree.
 drawn_max_shift_m = 0.015
+
+# The furthest the drawn gun is turned off the hand's grip by its body's stray, degrees. The body is
+# steered back within it on every step, which bounds a shot's muzzle rise too.
 drawn_max_turn_deg = 2.0
+
+# The least time between two pulses of a gun body's contacts in one hand, seconds: a gun rubbing
+# along a wall touches it on every step.
 contact_pulse_interval_s = 0.2
+
+# How far a hand body may be off its palm for a gun to be seated on it, metres.
 settled_shift_m = 0.05
+
+# How far a hand body may be turned off its palm for a gun to be seated on it, radians.
 settled_turn_rad = 0.2
+
+# The furthest a gun held by its grip sits from the palm, metres: a seat further out is a gun still
+# on its way into the hand, or one the hand's pose put somewhere else.
 max_grip_seat_m = 0.15
+
+# The furthest from a gun's origin a hand may hold it, metres: past the longest gun's muzzle.
 max_carry_reach_m = 1.5
+
+# How far a remade brace may move the support palm without muting its contacts, metres: a palm
+# seated a little along the gun it already holds is no placement into the world.
 quiet_rebrace_m = 0.05
 
+# The heaviest a held gun of each weight class is made, kilograms.
 [hand_bodies.guns.max_mass_by_class_kg]
+# The value for pistols and revolvers.
 sidearm = 1.0
+
+# The value for submachine guns.
 smg = 2.5
+
+# The value for assault rifles, shotguns, and sniper rifles.
 rifle = 4.0
+
+# The value for launchers, miniguns, mortars, mounted guns, and the special weapons.
 heavy = 6.0
 
+# The mass of a held gun that has no mass of its own, by weight class, kilograms.
 [hand_bodies.guns.fallback_mass_kg]
+# The value for pistols and revolvers.
 sidearm = 1.0
+
+# The value for submachine guns.
 smg = 2.5
+
+# The value for assault rifles, shotguns, and sniper rifles.
 rifle = 4.0
+
+# The value for launchers, miniguns, mortars, mounted guns, and the special weapons.
 heavy = 6.0
 
+# How hard each shot kicks the gun back along its barrel, by weight class, newton seconds.
 [hand_bodies.guns.recoil_impulse_ns]
+# The value for pistols and revolvers.
 sidearm = 1.5
+
+# The value for submachine guns.
 smg = 1.5
+
+# The value for assault rifles, shotguns, and sniper rifles.
 rifle = 3.0
+
+# The value for launchers, miniguns, mortars, mounted guns, and the special weapons.
 heavy = 6.0
 
+# When the joint between a held gun and its bracing hand is remade, and when it breaks.
 [hand_bodies.guns.brace]
+# How far the bracing palm may slide along the gun before its hold is remade, metres.
 distance_m = 0.01
+
+# How far the bracing palm may turn on the gun before its hold is remade, radians.
 angle_rad = 0.08
+
+# The shortest time between two remakes of the bracing hand's hold, seconds.
 min_interval_s = 0.25
+
+# The furthest the tracked palm may be from its place on the gun before the brace breaks, metres.
 break_distance_m = 0.15
+
+# How many steps in a row the tracked support palm must be past the break distance before the brace
+# breaks: a single stray sample of the tracking breaks nothing.
 break_steps = 3
 
+# How long a hand's latest pose stays usable, and how soon an idle hand's body leaves the world.
 [step]
+# How long a hand's latest pose counts as current, milliseconds; an older one means the hands have
+# stopped acting.
 stale_after_ms = 200
+
+# How long a hand may stop acting before its body is removed from the world, milliseconds. Longer
+# rides out a moment's lost tracking.
 park_after_ms = 250
+
+# The longest a hand's latest pose is carried forward by its velocity, seconds.
 max_lead_s = 0.1
+
+# The least share of a hand's strength it must press with before the controller buzzes, `0..=1`.
 min_pressure_load = 0.1
+
+# How often the drive is written to the debug log while a hand acts, milliseconds.
 readout_period_ms = 1000
 
+# How far a free hand is drawn turned away from its controller when its body is held back.
 [render]
+# How far a hand's body may turn off the controller before the drawn hand follows it, radians; below
+# it, the hand keeps the controller's rotation.
 turn_deadband_rad = 0.05
+
+# The largest turn a hand is drawn at against its controller, radians.
 max_turn_rad = 1.5
 
+# A limit on how much of the player's own motion the hands are carried along with.
 [rig]
+# The fastest player motion the hands are carried along with, metres per second.
 max_carrier_speed_mps = 80.0
 
+# When the hand bodies ignore their contacts after a jump, and when one is remade.
 [lifecycle]
+# How many physics steps a hand body put somewhere, rather than moved there, ignores what it
+# touches.
 placed_mute_steps = 3
+
+# How many physics steps a hand body ignores what it touches after a jump of the player carried it.
 rig_mute_steps = 6
+
+# How much a hand body's size or mass must change, as a fraction, before the body is remade.
 spec_tolerance = 0.02
 
+# The invisible capsules on Rico's chest and belly that held objects rest against.
 [drawn_body]
+# How long a held object is remembered as resting on the capsules after it was last checked,
+# milliseconds.
 forget_after_ms = 500
+
+# How near a held object must come to a capsule to count as still resting on it, metres.
 reach_margin_m = 0.03
+
+# How thick the capsules are, as a share of Rico's drawn torso; slimmer leaves the holsters and
+# pouches easier to reach.
 radius_share = 0.8
+
+# The thinnest a capsule is made, metres.
 min_radius_m = 0.02
+
+# The capsules' mass, kilograms; they move as driven whatever it is.
 mass_kg = 40.0
+
+# How far a capsule may be from where it should be before it jumps there instead of moving, metres.
 snap_m = 1.0

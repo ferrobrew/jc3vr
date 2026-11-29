@@ -1,44 +1,137 @@
+# How the wingsuit is flown with the arms: steering, the poses that open and close it, the evade,
+# and the take-off.
+
+# How the spread arms steer the wingsuit.
 [arm_steering]
+# Height differences and offsets of the hands below this steer nothing, metres. The bank and the
+# height and sweep pitches share it.
 deadzone_m = 0.04
+
+# The height difference between the hands that banks fully, metres.
 full_bank_m = 0.45
+
+# How far apart the hands must be, as a share of the arm span, for the arms to count as spread.
+# Closer together, the arms steer nothing and the stick steers alone.
 min_spread = 0.5
+
+# How much narrower than the engaging spread the arms may come in, as a share of the arm span,
+# before they stop steering.
 spread_hysteresis = 0.1
+
+# How far both hands must be above or below the shoulders to pitch fully, metres, when the arms
+# pitch by the hands' height.
 full_pitch_m = 0.30
+
+# How far the wrists must tilt from neutral to pitch fully, degrees, when the arms pitch by the
+# wrists' tilt.
 full_tilt_deg = 30.0
+
+# Wrist tilts within this of the neutral pitch nothing, degrees.
 tilt_deadzone_deg = 5.0
+
+# How far both hands must be swept ahead of or behind the shoulders to pitch fully, metres, when the
+# arms pitch by their sweep.
 full_sweep_m = 0.35
 
-# Distances here are shares of the calibrated arm span.
+# The arm poses that open the wingsuit, close it, and brake. Distances are shares of the calibrated
+# arm span.
 [wingsuit_gestures]
+# How far out from its shoulder each wrist must be for the arms-spread pose, as a share of the arm
+# span.
 flight_lateral_span = 0.23
+
+# How far each arm may point away from straight out to the side for a fresh arms-spread pose,
+# degrees.
 flight_angle_deg = 45.0
+
+# How close in to its shoulder, sideways, each wrist must be for the arms-drawn-in pose, as a share
+# of the arm span.
 withdraw_lateral_span = 0.10
+
+# A wrist lowered this far below its shoulder counts as drawn in, as a share of the arm span.
 withdraw_lowered_span = 0.18
+
+# A wrist tucked within this distance of its shoulder also counts as drawn in without lowering the
+# arm, as a share of the arm span.
 withdraw_reach_span = 0.24
+
+# How far inside the arms-spread pose a braking player's arms may come before the brake lets go, as
+# a share of the arm span.
 pose_hysteresis_span = 0.03
+
+# Each wrist's largest roll from palm-flat, either way, for the arms-spread pose, degrees. Both
+# palms back within it release a held brake.
 flight_roll_deg = 40.0
+
+# How far each wrist must roll toward palm-forward to start braking, degrees.
 brake_roll_deg = 60.0
+
+# The furthest each wrist may roll toward palm-forward and still start braking, short of palm-up,
+# degrees. A held brake ignores it.
 brake_roll_max_deg = 150.0
+
+# How long the arms must be drawn in (under a canopy, out of the spread pose) before spreading them
+# can open the wingsuit, seconds.
 neutral_dwell_s = 0.12
+
+# How long the arms-spread pose must be held to open the wingsuit, seconds.
 flight_dwell_s = 0.20
+
+# How long the arms must stay drawn in to close the wingsuit, seconds.
 close_dwell_s = 0.30
+
+# How long the palms-forward pose must be held to start braking, seconds.
 brake_dwell_s = 0.12
+
+# A longer gap between tracking samples drops any half-made gesture, seconds.
 max_sample_gap_s = 0.20
+
+# How long after asking to open the wingsuit the request may be repeated in the same fall, seconds.
 deploy_retry_s = 0.5
+
+# How long a request to open the wingsuit stays wanted before it lapses, seconds.
 deploy_intent_s = 1.5
+
+# The smallest sideways gap between the wrists from which the body's facing is read, metres.
 min_arms_separation_m = 0.15
+
+# The largest angle between where the arms face and where the head faces that is still read as the
+# body's facing, degrees.
 max_arms_from_head_deg = 75.0
 
+# The wingsuit's evade, thrown with a quick bank of the arms.
 [wingsuit_evade]
+# The bank, either way, a throw must reach, degrees.
 throw_bank_deg = 50.0
+
+# How far the bank must swing toward the throw's side within the throw window, degrees.
 throw_sweep_deg = 45.0
+
+# The time the swing must happen in, seconds.
 throw_window_s = 0.3
+
+# The bank, either way, the arms must come back within before another throw counts, degrees.
 rearm_bank_deg = 25.0
+
+# The time after a throw before another is taken, seconds.
 cooldown_s = 1.5
+
+# How far the arms must pitch, as a share of a full pitch, to turn the evade's side roll into a
+# diagonal one. Below it the evade rolls straight to the side.
 diagonal_pitch = 0.6
+
+# How long a throw's direction is held on the move stick, seconds.
 direction_hold_s = 0.3
+
+# The hands' smallest separation, as a share of the arm span, at which their height difference reads
+# as a bank: the arms spread as wings, not drawn in.
 min_separation = 0.6
 
+# How the wingsuit's take-off from the ground is held.
 [take_off]
+# How long the use button must be held on the ground before the body turns for the take-off,
+# seconds.
 turn_after_s = 0.2
+
+# How far the take-off button must be pressed to count as down, from 0 to 1.
 held_value = 0.5

@@ -1,39 +1,89 @@
-# The HUD's tuning: `HudTuning` in `src/hud/tuning.rs`, whose fields say what each value does.
-# Every key is required and no other is accepted. Lengths are metres, angles degrees, and times
-# seconds, or milliseconds where a key ends in `_ms`; a share is a fraction of a range, in `0..1`.
+# The floating panel that carries the game's HUD and menus: its shape and follow, the cursor, the
+# aim depth, the map's controls, and the restart notice. A share is a fraction from 0 to 1.
 
+# The floating panel's shape, sharpness, and follow.
 [panel]
+# The gameplay HUD's width over its height; one is square.
 hud_aspect = 1.3
+
+# How sharp the HUD is drawn, relative to the headset's resolution. Higher is sharper and costs
+# more.
 render_scale = 1.5
+
+# How quickly the panel turns to follow the head, as a half-life in seconds. Lower is a snappier
+# follow.
 follow_rotation_halflife_s = 0.2
+
+# How long the game's last measured safe area for the HUD stays in use without a newer one.
 stage_safe_area_stale_ms = 1000
 
+# How the panel comes nearer while riding a vehicle.
 [panel.depth_shift]
+# How far away the panel floats while riding a vehicle, metres.
 near_distance_m = 1.1
+
+# How quickly the panel moves between its distances, as a half-life in seconds.
 halflife_s = 0.35
 
+# The mouse cursor drawn on the panel.
 [cursor]
+# The cursor's size, as a share of the panel's distance, so it looks the same size at any distance.
 size = 0.014
+
+# How far the cursor floats off the panel toward the eyes, metres, so it stands out from the menus
+# beneath it.
 lift_m = 0.03
 
+# How the depth of what is aimed at is tracked and smoothed.
 [aim]
+# The nearest aim depth taken, metres.
 min_depth_m = 0.5
+
+# The farthest aim depth taken, metres. Beyond it, depth cannot be told apart from infinity in the
+# headset.
 max_depth_m = 150.0
+
+# The distance the aim depth eases back to while nothing has been aimed at recently, metres.
 rest_distance_m = 3.0
+
+# How long an aimed point stays in use, seconds. After that the depth eases back to rest and nothing
+# counts as aimed at.
 stale_after_s = 0.5
+
+# How smoothly the aim depth follows, as a half-life in seconds.
 halflife_s = 0.15
 
+# Pointing at and zooming the map with a controller.
 [map]
+# How far the pointer may wander from a trigger press on the map, as a share of the panel's size,
+# before the map sees it move. Too small and a click becomes a drag.
 click_slop_uv = 0.025
+
+# How far the stick must be pushed to start zooming, from 0 to 1.
 zoom_engage = 0.6
+
+# How far back the stick must return before a new push counts, from 0 to 1. Keep it below the zoom
+# push so a stick resting near it does not chatter.
 zoom_release = 0.4
+
+# How long a held push waits before it repeats, milliseconds.
 zoom_repeat_delay_ms = 450
+
+# The interval between repeated steps while the push is held, milliseconds.
 zoom_repeat_interval_ms = 200
 
+# When the game's own reticles are hidden.
 [game_reticle]
+# How long after the hands last aimed a gun their aim still counts as recent, for hiding the reticle
+# in a passenger seat.
 aim_max_age_ms = 250
 
-# The restart notice's offset is in the head's frame (+X right, +Y up, -Z ahead).
+# The notice in front of the head that says the game must restart for a changed controller setting
+# to apply. Its offset is in the head's frame (+X right, +Y up, -Z ahead).
 [restart_notice]
+# The notice's width, metres.
 width_m = 0.8
+
+# Where the notice's centre sits from the head (+X right, +Y up, -Z ahead), metres: ahead, and low
+# enough to leave the centre of the view clear.
 offset_m = [0.0, -0.35, -1.4]

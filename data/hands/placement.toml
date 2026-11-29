@@ -1,39 +1,92 @@
-# The hands' tuning: `HandsTuning` in `src/controllers/hands/tuning.rs` and the structs under it
-# (`ReachTuning` in `src/controllers/hands/reach.rs`), whose fields say what each value does. Every
-# key is required and no other is accepted. Lengths are metres, angles degrees, and times seconds;
-# a share or a reach is a fraction in `0..1`. The palm's centre is in the wrist frame (-Z toward
-# the fingers, +Y out of the back of the hand).
+# How the hands blend between the controllers and the animation, hold the grapple line, reach, and
+# hold guns. Shares and reaches run from 0 to 1.
 
+# How quickly a hand hands over to the game's animation, for actions the game animates, and comes
+# back to the controller.
 [tiers]
+# How long a hand takes to blend from its controller to the game's animation, seconds.
 yield_blend_s = 0.25
+
+# How long a hand takes to blend from the animation back to its controller, seconds.
 return_blend_s = 0.35
 
+# How the grapple hand holds the line, and how moving it swings Rico while he hangs from the
+# grapple.
 [anchor]
+# How long the hand takes to turn onto the grapple line and back off it, seconds. Holding vehicle
+# controls and handles blends over the same time.
 blend_s = 0.15
+
+# How far the hand must move while hanging from the grapple before it swings Rico, metres.
 swing_deadzone_m = 0.05
+
+# How far the hand must move while hanging for the swing to reach full strength, metres.
 swing_full_m = 0.3
+
+# How hard a full hand movement swings a hanging Rico, as a multiple of the game's own swing with
+# the stick fully over.
 swing_scale = 1.0
 
+# The hand's own shape.
 [pose]
+# Where the centre of the palm sits from the wrist joint, metres: -Z toward the fingers and +Y out
+# of the back of the hand.
 palm_centre_m = [0.0, -0.01, -0.06]
 
+# How the arms reach for the controllers: when a long reach pulls the shoulders along, and how far
+# the drawn hand may leave the arm. It applies only when playing with motion controllers.
 [reach]
+# How much the measured shoulder positions are smoothed, seconds.
 shoulder_smoothing_s = 0.1
+
+# How much the shoulder's place on the chest is smoothed, seconds.
 chest_shoulder_smoothing_s = 0.5
+
+# How slowly the measured arm bone lengths settle, seconds.
 length_smoothing_s = 0.5
+
+# How far the arm must extend, as a fraction of its length, before a reach starts pulling the
+# shoulder and chest after the hand.
 pull_start = 0.9
+
+# How far the arm must extend, as a fraction of its length, for the pull on the shoulder and chest
+# to reach its most.
 pull_full = 1.0
+
+# How hard a fully extended arm pulls the shoulder and chest after the hand, from 0 to 1.
 pull_max = 0.4
+
+# How far the arm may fall short of the controller before the drawn hand leaves the arm to meet it,
+# metres.
 detach_threshold_m = 0.01
+
+# The furthest the drawn hand leaves the arm, metres.
 detach_cap_m = 0.1
+
+# How far the drawn forearm may stretch to stay attached to a hand that has left the arm, as a
+# multiple of its length.
 max_forearm_stretch = 1.5
 
+# How firmly the body's arm solver pulls Rico's wrists to the controllers, each from 0 to 1.
 [ik]
+# How firmly a controller-driven wrist is held in place while the other hand is placed on a
+# two-handed gun.
 secondary_hold_reach = 0.5
+
+# How firmly the wrists are pulled to the controllers' positions.
 wrist_reach_t = 1.0
+
+# How firmly the wrists are turned to the controllers' rotations.
 wrist_reach_r = 1.0
+
+# How much a hand out of reach drags the torso after it, before the arm nears full extension.
 wrist_pull = 0.0
+
+# How strongly a wrist resists being dragged by the pull on the rest of the body.
 wrist_resist = 0.0
 
+# How a gun sits fixed in the hand that holds it.
 [grip]
+# How far the right hand's own hold on a gun may be turned from a mirror of the left hand's before
+# the right hand takes the mirrored hold instead, degrees.
 auto_turn_deg = 45.0

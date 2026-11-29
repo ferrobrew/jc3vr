@@ -1,7 +1,21 @@
+# How the headset image is thinned out at its edges, and how the desktop window shows it.
+
+# Where the headset image renders fewer pixels toward its edges.
 [foveation]
+# The size of the sharp centre of each eye's image, as a fraction of the distance from the centre to
+# a corner. Inside it every pixel is rendered.
 inner_fraction = 0.35
+
+# Where the thinning reaches its fullest, in the same units as the sharp centre's size. The thinning
+# ramps up between the two.
 outer_fraction = 0.55
+
+# The share of pixels skipped at the edges of the image and filled in from their neighbours. Higher
+# is faster and blurrier at the edges.
 max_drop = 0.8
 
+# The view shown in the desktop window.
 [mirror]
+# How far the desktop window zooms into one eye's image. One fills the window; higher crops in on
+# the middle of the view.
 zoom = 1.0

@@ -1,47 +1,97 @@
-# The grenades' tuning: `GrenadeTuning` in `src/controllers/weapons/grenade/tuning.rs`, whose
-# fields say what each value does. Every key is required and no other is accepted. Lengths are
-# metres, speeds metres per second, and times seconds unless a key says otherwise; a share is a
-# fraction of a range, in `0..1`, and a colour is `[r, g, b, a]` in `0..1`.
-#
-# A hold places the model in the right hand's grip frame (OpenXR's: -Z up the finger tube toward
-# the thumb, +X out of the back of the right hand, +Y toward the wrist), mirrored for the left.
+# How grenades are held, primed, thrown, and caught.
 
+# Where a held grenade sits in the hand: upright in the fist, the lever against the palm.
 [hold]
+# Where the model's origin sits in the right hand, as x, y, and z in metres: -Z runs up the curled
+# fingers toward the thumb, +X out of the back of the hand, and +Y toward the wrist.
 offset_m = [-0.036000002, 0.01, 0.01]
+
+# Which way the model's own X, Y, and Z axes point in the right hand, in the same frame as the
+# offset.
 axes = [[0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]]
 
+# The ring and ticks that warn of a live grenade's fuse running down in the hand.
 [warning]
+# The gap between warning ticks when the fuse is lit and when it is about to run out, seconds.
 interval_s = [0.5, 0.08]
+
+# The ring's size in the world when the fuse is lit, metres.
 ring_size_m = 0.07
+
+# How much the ring grows by the time the fuse runs out, metres.
 ring_size_growth_m = 0.03
+
+# The ring's thickness when the fuse is lit, as a share of its radius.
 ring_thickness = 0.2
+
+# How much the ring thickens by the time the fuse runs out, as a share of its radius.
 ring_thickness_growth = 0.3
+
+# The ring's colour when the fuse is lit.
 calm_rgba = [0.4, 1.0, 0.4, 0.8]
+
+# The ring's colour when the fuse is about to run out.
 urgent_rgba = [1.0, 0.15, 0.1, 0.95]
+
+# The ring's opacity where something is in front of it, as a share of its colour's.
 occluded_alpha = 0.6
+
+# How long one tick's ring stays up when it is not drawn again.
 ttl_ms = 150
 
+# How live grenades thrown near the player are caught.
 [catch]
+# How near a live grenade a hand must come to catch it. Larger than a pouch's reach, because a
+# flying grenade moves several centimetres between ticks.
 radius_m = 0.18
+
+# How far from the player a live grenade may be and still be caught.
 range_m = 4.0
+
+# How long after the player throws a grenade before it can be caught, so the throwing hand does not
+# take it straight back.
 own_grace_s = 0.4
+
+# The fastest a caught grenade is pulled into the hand.
 max_carry_mps = 25.0
 
+# How the held grenade's pin is pulled, by the other hand or with the teeth.
 [pin]
+# How near the pin the other hand must come to pull it, metres at the player's scale. Larger than
+# the ring, so reaching for the top of the grenade is enough.
 radius_m = 0.05
+
+# How long the pin must stay at the mouth before the teeth pull it. Longer than a grenade passing
+# the face takes.
 teeth_dwell_s = 0.15
+
+# Where the mouth is relative to the eyes, metres: -Z forward and +Y up.
 mouth_in_head_m = [0.0, -0.08, -0.07]
+
+# How near the mouth the pin must come for the teeth to take it.
 mouth_radius_m = 0.08
 
+# How grenades are taken from a weapon locker.
 [locker]
+# How near a locker's grenade a hand must come to take it.
 reach_m = 0.18
 
+# How the grenades and C4 charges in the hands are drawn.
 [held]
+# How long a held explosive keeps being drawn in the hand without an update. A little longer than a
+# tick.
 registration_ms = 150
 
+# How long a grenade throw waits on the game before it is given up.
 [beacon]
+# How long a throw waits for the hand to close on the grenade before it is given up.
 grip_wait_ms = 5000
+
+# How long a throw waits for the thrown grenade to appear in the world before it is given up.
 body_wait_ms = 2000
 
+# How grenades lying in the world are replaced with ones a hand can pick up.
 [world]
+# How many ticks a failed replacement is retried before the grenade is left as the game's ordinary
+# pickup.
 max_retry_ticks = 30

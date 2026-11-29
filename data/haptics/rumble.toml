@@ -1,7 +1,20 @@
+# How the game's own rumble, such as a gun's fire, is played on the motion controllers.
+
+# How a gun's fire rumble is passed on to the controller.
 [rumble]
+# The weakest pulse that is played at all, from 0 to 1; a weaker one plays nothing.
 min_amplitude = 0.01
+
+# How much a shot's recoil adds to the strength of its pulse, per radian of kick. Higher makes
+# heavier guns buzz harder.
 kick_amplitude_per_rad = 6.0
+
+# The longest a weapon's fire rumble plays on a controller, seconds: the game's rumbles can last
+# long enough to blur into one another.
 max_shot_s = 0.4
 
+# The debug UI's test of each vibration pattern.
 [haptics_test]
+# How long a sustained vibration plays when tested, seconds: a little longer than its hold, so it is
+# felt alone.
 sustain_s = 0.4

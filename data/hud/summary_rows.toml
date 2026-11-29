@@ -1,8 +1,24 @@
+# How the controls summary, the list of what each button does, is laid out.
+
+# The controls summary's row sizes. Sizes other than pixels are multiples of a row's height.
 [summary]
+# The smallest row the panel stays readable at, pixels.
 min_row_px = 20.0
+
+# The largest row worth drawing, pixels.
 max_row_px = 64.0
+
+# The margin around the content, in rows.
 margin_rows = 0.4
+
+# The heading's height, in rows.
 heading_rows = 1.5
+
+# A group header's height (the controller glyph), in rows.
 group_rows = 0.75
+
+# A row's glyph size, in rows.
 glyph_rows = 0.85
+
+# The font's size, in rows.
 font_rows = 0.5

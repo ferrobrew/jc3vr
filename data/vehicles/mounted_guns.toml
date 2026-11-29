@@ -1,27 +1,79 @@
+# How the mounted guns are grabbed, aimed, kicked, and torn off, and how the gunner's seat is taken.
+
+# How the mounted guns are grabbed, aimed by hand, and torn off their mounts.
 [mounted]
+# How long the mounted gun last read from the game stays usable before it counts as gone.
 max_age_ms = 250
+
+# How far from a handle a hand's grip may be for a grip press to take it, metres.
 grab_radius_m = 0.12
+
+# How far a held part of the holder's vehicle may be from the gun's centre to count as its handle,
+# metres.
 handle_reach_m = 1.5
+
+# The shortest lever from the handles to the gun's pivot, metres. A gun whose handles the game does
+# not place, or places at the pivot, swings about a pivot this far ahead of them.
 min_lever_m = 0.4
+
+# How near a hand must be to a mounted gun's handles or pivot to pick that gun when Rico is not
+# manning one, metres.
 nearby_reach_m = 2.0
+
+# How far past the hand's target the gun must sit before a pull tears it from its mount, metres.
 tear_lag_m = 0.3
+
+# How hard the pull must be to tear the gun off, as a share of the hand's strongest pull.
 tear_load = 0.8
+
+# How long the tearing pull must be held, seconds.
 tear_hold_s = 0.4
+
+# How long a torn-off gun takes to slide into the hand, seconds.
 take_slide_s = 0.15
+
+# How long after Rico is asked to leave the gunner's seat for a tear the request is repeated if he
+# is still seated.
 seat_exit_retry_ms = 1500
+
+# How long a tear from the gunner's seat waits for Rico to leave it before giving up.
 seat_exit_timeout_ms = 4000
 
+# How a mounted gun's shots kick its handles in the hands.
 [mounted.recoil]
+# How far a shot kicks the handles back along the barrel, metres.
 kick_back_m = 0.02
+
+# How far a shot kicks the handles down as the muzzle climbs, metres.
 kick_dip_m = 0.008
+
+# How stiffly the handles spring back after a kick. Higher settles a shot faster.
 stiffness = 900.0
+
+# How much the handles' spring is damped: one settles without overshoot, lower bounces.
 damping_ratio = 0.6
+
+# How many shots' kick the handles can carry at once.
 max_shots = 3.0
+
+# The fastest the kick moves the handles, as how many times the full kick's distance they may cover
+# per second.
 max_speed_per_s = 40.0
 
+# How stepping onto a vehicle's gunner spot takes the gunner's seat.
 [gunner_seat]
+# How far behind the gun's handles, on the level, the gunner's spot is, metres.
 spot_behind_m = 0.35
+
+# How far from the gunner's spot, on the level, the head may be, metres.
 spot_radius_m = 0.4
+
+# How far below the handles the head may be and still stand at the spot, metres.
 spot_below_m = 0.3
+
+# How long the head stays at the spot before Rico takes the seat, so a player walking across a
+# vehicle's roof is not seated.
 dwell_ms = 400
+
+# The longest the seat's entry button is held for Rico.
 hold_timeout_ms = 1500

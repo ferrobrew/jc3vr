@@ -1,114 +1,308 @@
-# The true reload's tuning: `ReloadTuning` (`Reload<()>`) in
-# `src/controllers/weapons/reload/tuning.rs`, whose fields say what each value does. The switch
-# that turns the reload on is a setting, not tuning (`ReloadConfig`). Every key is required and no
-# other is accepted. Lengths are metres, speeds metres per second, angles degrees, and times seconds
-# unless a key says otherwise (`_ms` is milliseconds, `_radps` radians per second); a share is a
-# fraction of a range, in `0..1`. Lengths in `knock` and `zones` are the gun model's metres.
+# How guns are reloaded by hand: ejecting, taking a magazine from the belt, seating it, and working
+# the action.
 
+# The longest press of the reload button that counts as a tap. The game holsters on a longer hold of
+# the same button, so a hold never ejects.
 tap_s = 0.3
+
+# The longest gap between the two taps of a double tap on the reload button.
 double_tap_gap_s = 0.4
+
+# Where the magazine well is on a gun with no known well, from the right wrist: -Z toward the
+# fingers and +Y out of the back of the hand, mirrored for the left. Under the gun, just ahead of
+# the grip.
 well_offset_m = [0.0, -0.08, -0.06]
+
+# How far ahead of the closed hand the top of a held magazine sits, along where the hand points.
 held_top_m = 0.07
+
+# How far out of the palm a held magazine's centre line sits: about half a rifle magazine's depth,
+# so it rests on the palm rather than sinking into it.
 held_palm_gap_m = 0.03
+
+# How close the top of a held magazine must come to the well for the well to catch it. Larger is
+# more forgiving.
 capture_radius_m = 0.08
+
+# How far a held magazine may be turned from the well's axis and still catch, degrees.
 capture_angle_deg = 50.0
+
+# How far a caught magazine may stray from the well, sideways or back out, before the well lets it
+# go, as a multiple of the catch distance.
 retain_radius_scale = 1.5
+
+# How fast a new magazine must be pushed into the well to knock the old one out, at the player's
+# scale. A slower push is refused, since loading is gentler than a strike.
 push_knock_mps = 0.75
+
+# How close a held round must come to a launcher's well for it to catch. Farther than a gun's, since
+# a launcher's well is large and far from the grip hand.
 launcher_capture_radius_m = 0.16
+
+# How far a round held for a launcher may be turned from the well's axis and still catch, degrees.
 launcher_capture_angle_deg = 85.0
+
+# How far a caught magazine travels into the well to seat.
 seat_depth_m = 0.025
+
+# How deep a caught magazine must be, from the first to the second share of the seat depth, for
+# letting go to seat it where it is rather than float it in.
 release_seat_shares = [0.5, 1.5]
+
+# How long a magazine taken from the pouch stays in the hand before it is dropped, seconds.
 timeout_s = 8.0
+
+# How long after seating a magazine the gun hand buzzes that the gun is ready to fire.
 ready_cue_delay_s = 0.15
+
+# How many buzzes the ready cue plays, and the seconds between their starts. Keep the gap longer
+# than a buzz so they stay apart.
 ready_cue_pulses = [2, 0.1]
+
+# How long a gun's magazine stays empty before the game refills it, about as long as the game's own
+# reload takes.
 refill_delay_ms = 1500
 
+# The one-handed belt reload: pushing the gun's well down onto the belt pouch.
 [belt]
+# How far the gun may lean from upright for the belt reload: the magazine must point down at the
+# belt, give or take a gun held at an angle at the hip.
 max_tilt_deg = 60.0
+
+# How near the pouch the gun's well must come. Wider than the pouch's own reach, since the
+# magazine's base is out of sight beneath the gun.
 radius_m = 0.12
+
+# How far into that reach the well must be pushed to reload.
 depth_m = 0.02
+
+# How far outside that reach an upright gun shows the ring on the pouch that invites the push.
 approach_m = 0.25
+
+# How long after drawing a gun the belt reload waits, so drawing from the hip beside the pouch does
+# not reload.
 after_draw_s = 0.8
 
+# How the slide, charging handle, bolt, and pump are worked by hand.
 [action]
+# How near the handle the other hand must close to grab it. A hand feeling for it lands a few
+# centimetres off.
 grab_radius_m = 0.105
+
+# How far the action must be pulled back to count, as a share of its travel.
 pull_fraction = 0.8
+
+# How close to its rest a pulled action must come back to count as returned, as a share of its
+# travel.
 return_fraction = 0.3
+
+# How far the hand may stray from the gun's line before it lets go of the action.
 release_distance_m = 0.15
+
+# How far an action travels on a gun with no known travel.
 default_travel_m = 0.06
+
+# How long a released slide or charging handle takes to spring home from the rear.
 spring_s = 0.05
+
+# How far a bolt's handle turns up to unlock it.
 bolt_lift_deg = 60.0
+
+# How far a bolt's handle sticks out from the bolt.
 bolt_radius_m = 0.03
+
+# How much of the bolt's turn counts as turned all the way, from a half to one. The same share
+# counts for turning it back down.
 lift_fraction = 0.85
 
+# How ejected magazines lying in the world, rounds and all, are picked up.
 [loose]
+# How near a dropped magazine a hand must come to pick it up.
 radius_m = 0.1
+
+# How far from the player a dropped magazine may be and still be picked up.
 range_m = 2.0
+
+# How far below its top a picked-up magazine is held, so the hand carries it by its body.
 half_length_m = 0.06
+
+# The fastest a picked-up magazine is pulled into the hand.
 max_carry_mps = 20.0
+
+# The fastest a picked-up magazine is turned to match the hand, radians per second.
 max_carry_turn_radps = 30.0
+
+# How long a dropped magazine is remembered.
 keep_s = 300.0
 
+# How a magazine is pulled out of the gun by hand.
 [extraction]
+# How near the inserted magazine a hand must close to grab it, metres at the player's scale.
 grab_radius_m = 0.06
+
+# How far the hand must pull the magazine out to free it, metres at the player's scale.
 pull_m = 0.08
+
+# How far the hand may drift sideways while pulling, metres at the player's scale.
 lateral_tolerance_m = 0.06
 
+# How a magazine or round let go of near the well floats into it.
 [float]
+# How near the well a magazine let go of must be to float in: about a hand's breadth, so one
+# released on its way to the well goes in and one let go anywhere else drops.
 radius_m = 0.15
+
+# For wells with a large catch distance, how many times that distance a magazine floats in from
+# instead.
 capture_radius_scale = 2.0
+
+# How far a magazine let go of may be turned from the well and still float in. Wider than the catch
+# angle, as it turns straight on the way.
 angle_deg = 70.0
+
+# How fast a floating magazine travels in on average.
 speed_mps = 0.8
+
+# The shortest a float into the well takes.
 min_s = 0.08
+
+# The longest a float into the well takes.
 max_s = 0.3
+
+# How much of a float is spent lining the magazine up with the well before it slides in.
 approach_share = 0.6
 
+# How striking the inserted magazine with a new one knocks it out.
 [knock]
+# How fast the new magazine must strike the old one to knock it out, at the player's scale. A gentle
+# touch does nothing.
 min_speed_mps = 0.75
+
+# How near the inserted magazine the new one's tip must come to strike it: a magazine's width, plus
+# a little for tracking error.
 radius_m = 0.035
+
+# How far up into the well a strike still counts, so one at the joint of the magazine and the gun
+# knocks it out.
 lip_m = 0.015
+
+# How fast the knocked-out magazine flies off, as a share of the strike's speed. Higher flings it
+# out of sight; lower lets it be seen falling.
 share = 0.5
+
+# The most a knock adds to the magazine's speed.
 max_knock_mps = 2.5
+
+# The most a knock adds to the magazine's spin, radians per second.
 max_spin_radps = 25.0
+
+# How many ticks a knocked-out magazine waits to appear in the world before its push is given up.
 impulse_ticks = 10
+
+# How many ticks the magazine stays drawn in the gun after a knock, so it does not vanish before the
+# knocked-out one appears.
 linger_ticks = 4
+
+# How long the in-world marks show a knock.
 flash_ms = 400
+
+# How long the in-world knock marks stay drawn without an update.
 view_max_age_ms = 250
 
+# Where a hand can grab the magazine that is in the gun.
 [zones]
+# How far up into the well the grab zone reaches, so a hand pinching a pistol magazine's base at the
+# bottom of the grip counts.
 lip_m = 0.015
+
+# How far below the well the grab zone reaches: past the longest magazine, plus a hand's grip on its
+# end.
 length_m = 0.24
+
+# How wide the grab zone is around the magazine. Kept short of a long gun's pistol grip behind the
+# well.
 radius_m = 0.06
+
+# How long the in-world grab zone marks stay drawn without an update.
 view_max_age_ms = 250
 
+# How a revolver's cylinder is flicked open, dumped, and shut.
 [revolver]
+# How fast the gun hand must roll to flick the cylinder open or shut, degrees per second.
 flick_dps = 450.0
+
+# The shortest time between one flick and the next.
 flick_cooldown_s = 0.3
+
+# How long the cylinder takes to swing out, about as long as the animation's swing.
 open_s = 0.13
+
+# How long the cylinder takes to swing shut.
 close_s = 0.1
+
+# How far the muzzle must point up to dump the empty casings from the open cylinder.
 dump_elevation_deg = 45.0
+
+# How many turns the cylinder spins as it closes.
 spin_turns = 2.0
+
+# How long the cylinder's spin as it closes lasts.
 spin_s = 0.6
 
+# How the casings dumped from a revolver fall.
 [casings]
+# How long a dumped casing is drawn falling.
 fall_s = 1.2
+
+# How fast a casing leaves the back of the cylinder.
 eject_mps = 0.8
+
+# How fast a casing tumbles, radians per second.
 tumble_radps = 9.0
 
+# The outline at the well that shows where the magazine goes.
 [guide]
+# How long the outline stays drawn without an update.
 ttl_ms = 150
+
+# The outline's line width, metres at the player's scale.
 width_m = 0.0018
+
+# The outline's colour while a magazine is held toward the well.
 holding_rgb = [0.35, 0.85, 1.0]
+
+# The outline's colour once the well has caught the magazine.
 caught_rgb = [0.25, 1.0, 0.5]
+
+# The opacity of the outline's parts hidden behind the gun, as a share of its own.
 occluded_alpha = 0.3
+
+# The seated outline's opacity while a magazine is held toward the well.
 seat_holding_alpha = 0.18
+
+# The seated outline's opacity once the well has caught the magazine.
 seat_caught_alpha = 0.55
+
+# The sliding preview's opacity at its fullest.
 preview_alpha = 0.65
+
+# How long one slide of the preview takes.
 preview_period_s = 1.6
+
+# How much of a slide the preview spends fading in, before it moves.
 preview_fade_in_share = 0.12
+
+# How much of a slide the preview spends moving into the well, once faded in.
 preview_travel_share = 0.58
+
+# How far through a slide the preview has faded out, as a share of the slide.
 preview_fade_out_end_share = 0.88
+
+# How much of a slide the preview spends fading out, ending at the faded-out point.
 preview_fade_out_share = 0.18
 
+# How the game's own reloads are held off.
 [gate]
+# How long the game's reloads stay held off without an update. Past it the game reloads on its own
+# again.
 stale_ms = 500

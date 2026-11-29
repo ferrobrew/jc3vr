@@ -1,61 +1,151 @@
+# The readouts that ride on the hands, the guns, and the forearm: the ammunition counters, the
+# tether, the weapon cross, the wrist readouts, and the controls summary.
+
+# The readouts anchored to the hands, the guns, and the forearm.
 [anchored]
+# How far the forearm may jump in a frame before the tether readout snaps instead of easing, metres.
 snap_m = 0.5
+
+# How long an ammunition counter takes to fade out as the gun is raised to the eye, and back in,
+# seconds.
 sight_fade_s = 0.15
+
+# How near the eye the gun hand's grip is when the gun is raised to sight along it, metres.
 sight_reach_m = 0.4
+
+# How far off the gaze the gun may point and still be sighted along, degrees.
 sight_cone_deg = 15.0
+
+# Between which two steepnesses of looking down or up at an upright readout it turns from standing
+# straight to facing the head. Values near one are near straight down or up.
 upright_blend = [0.95, 0.995]
 
+# The ammunition counter above each gun.
 [anchored.ammo]
+# The gap between the top of the gun and the counter, metres.
 gun_clearance_m = 0.04
+
+# The gap above the gun's middle when the gun's size is unknown, metres.
 clearance_m = 0.10
+
+# The counter's width, metres; its height follows the texture's aspect.
 width_m = 0.08
 
+# The tether readout above the off-hand's forearm.
 [anchored.tether]
+# How far back along the forearm from the wrist the readout sits, metres.
 back_m = 0.12
+
+# How far above the forearm the readout's lower edge sits, metres, straight up in the world.
 clearance_m = 0.06
+
+# The readout's width, metres; its height follows the cell's aspect.
 width_m = 0.08
+
+# How smoothly the readout follows the forearm, as a half-life in seconds.
 follow_halflife_s = 0.05
 
+# The weapon selection cross.
 [anchored.cross]
+# The cross's width, metres; its height follows the cell's aspect.
 width_m = 0.18
+
+# How far the cross is pulled from the hand toward the head, metres, so the hand does not cover it.
 pull_m = 0.08
 
-# The wrist's offset is in the grip frame, +X out of the palm and +Z back along the forearm.
+# The readouts on the inside of the off-hand's wrist. Its offset is in the hand's grip frame: +X out
+# of the palm and +Z back along the forearm.
 [anchored.wrist]
+# Where the wrist panel's centre sits on the hand, metres: +X out of the palm, +Z back along the
+# forearm.
 offset_m = [0.04, 0.0, 0.16]
+
+# The wrist panel's width, metres.
 width_m = 0.08
+
+# The gap between the stacked readouts, metres.
 gap_m = 0.006
+
+# The grenade readout's height, metres; its width follows from it.
 grenades_height_m = 0.04
+
+# The wrist readout's fade in and out, seconds.
 fade_s = 0.15
+
+# How long the wrist readout shows on its own after damage, seconds.
 after_damage_s = 4.0
+
+# The share of health at and below which the wrist readout shows on its own and the bar reads as
+# low.
 low_health = 0.35
 
+# The glance at the inside of the wrist that shows the wrist readout.
 [anchored.wrist.glance]
+# The largest angle between the head's forward and the direction to the panel, degrees.
 view_cone_deg = 30.0
+
+# The largest angle between the panel's face and the direction back to the head, degrees.
 facing_deg = 45.0
+
+# How much both angles widen once the panel is shown, degrees, so that it does not flicker at the
+# edge.
 hysteresis_deg = 10.0
+
+# How long the look must hold before the panel shows, seconds, so that a hand sweeping past the view
+# during a fight does not show it.
 dwell_s = 0.15
+
+# How long the panel stays after the look ends, seconds.
 linger_s = 0.4
 
+# The health bar's trail.
 [anchored.health_trail]
+# How long the trail holds after a hit before draining, seconds.
 hold_s = 0.5
+
+# How fast the trail drains, as shares of full health per second.
 drain_per_s = 0.6
 
+# The controls summary shown on a glance at the back of the off-hand.
 [summary]
+# How long the summary shows on its own after Rico changes to a new way of moving, such as entering
+# a vehicle.
 show_on_mode_change_ms = 3000
+
+# How long the summary takes to fade in and out, seconds.
 fade_s = 0.15
+
+# How long each page stays while the summary is shown, seconds.
 page_dwell_s = 8.0
+
+# How long a trackpad touch must last before it pins the summary open, seconds.
 trackpad_pin_delay_s = 0.2
 
+# When a look at the back of the off-hand counts as a glance that shows the controls summary.
 [summary.glance]
+# The largest angle between the head's forward and the direction to the panel, degrees.
 view_cone_deg = 30.0
+
+# The largest angle between the panel's face and the direction back to the head, degrees.
 facing_deg = 45.0
+
+# How much both angles widen once the panel is shown, degrees, so that it does not flicker at the
+# edge.
 hysteresis_deg = 10.0
+
+# How long the look must hold before the panel shows, seconds, so that a hand sweeping past the view
+# during a fight does not show it.
 dwell_s = 0.15
+
+# How long the panel stays after the look ends, seconds.
 linger_s = 0.4
 
-# The summary panel's offset is in the grip frame, -X out of the back of the hand and +Z back
-# along the forearm.
+# Where the controls summary sits on the off-hand. Its offset is in the hand's grip frame: -X out of
+# the back of the hand and +Z back along the forearm.
 [summary.placement]
+# The panel's centre in the controller's grip frame, metres: -X out of the back of the hand, +Z back
+# along the forearm.
 offset_m = [-0.05, 0.0, 0.12]
+
+# The panel's width, metres.
 width_m = 0.12

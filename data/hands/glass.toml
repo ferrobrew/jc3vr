@@ -1,20 +1,47 @@
-# Breaking glass's tuning: `GlassTuning` in `src/controllers/glass/tuning.rs`, whose fields say
-# what each value does. Every key is required and no other is accepted. Lengths are metres, speeds
-# world metres per second, and times seconds; damage is in the game's damage-point strength.
+# How hands and guns swung into windows crack and shatter the glass.
 
+# How fast a swing must be to damage glass and how much damage it does.
 [strike]
+# The slowest strike that damages glass, metres per second. A hand resting against a window, or
+# pushed slowly through it, does nothing.
 min_speed_mps = 2.0
+
+# The strike speed that does the most damage, metres per second; faster strikes do no more.
 full_speed_mps = 7.0
+
+# The damage the slowest strike that counts does to the glass, on the same scale as the cracks a
+# bullet leaves.
 min_damage = 0.15
+
+# The damage the fastest strike does to the glass, on the same scale as the slowest.
 max_damage = 0.6
+
+# One strike at this speed or faster brings the whole pane down.
 shatter_speed_mps = 8.5
+
+# How much damage in total brings a window down.
 shatter_total = 2.5
+
+# How long a striker waits before it strikes again, seconds, so that one swing strikes once.
 cooldown_s = 0.2
+
+# How far past the palm its sweep reaches, metres.
 palm_lead_m = 0.05
+
+# How far past the muzzle a gun's sweep reaches, metres.
 tip_lead_m = 0.03
+
+# How far ahead of the hand a pistol's muzzle is taken to be for its sweep, metres.
 pistol_reach_m = 0.18
+
+# The longest gap between two readings of a swinging hand or gun that still counts as one swing,
+# seconds.
 max_gap_s = 0.1
 
+# How long a window remembers the strikes it has taken.
 [panes]
+# How long a pane's strikes are remembered after its last, seconds.
 memory_s = 120.0
+
+# The most panes whose strikes are remembered at once; the oldest is forgotten past it.
 max_records = 32

@@ -1,19 +1,41 @@
-# The controls' tuning: `ControlsTuning` in crates/jc3vr-body/src/controllers/intent/tuning.rs, where
-# each value's meaning is documented. Every key is required and no other is accepted. Units: metres
-# (`_m`), seconds (`_s`), radians (`_rad`), and pixels (`_px`); trigger pulls, stick pushes,
-# amplitudes, and shares are in `0..1`.
+# How the motion controllers' buttons, sticks, and triggers map onto the game's controls. Trigger
+# pulls and stick pushes run from 0 to 1.
 
+# The thresholds and timings of the controllers' bindings to the game's controls.
 [bindings]
+# The trigger pull below which an analog trigger action (throttle, collective, thrust) reads as
+# zero, from 0 to 1.
 trigger_deadzone = 0.05
+
+# How long the system button must be held to open the commlink rather than pause, seconds.
 long_press_s = 0.5
+
+# How far down the dominant stick must be flicked on foot to toggle the seated crouch, from 0 to 1.
+# The stick must come back above half of it before the next flick counts.
 crouch_flick = 0.8
+
+# How far either stick must be pushed along one axis to step a menu, from 0 to 1. The step holds,
+# and the game repeats it, until the push falls back below half of it.
 menu_stick_push = 0.5
+
+# How long a lone stick click waits for the other before it acts, seconds: both clicks pressed
+# within it are the recenter chord, and neither acts on its own.
 stick_chord_window_s = 0.1
+
+# How long both stick clicks must be held together to recenter the VR view, seconds.
 recenter_hold_s = 1.0
+
+# How soon after the left stick click a fresh right B press can show or hide the debug panel,
+# seconds. The left click waits for the longer of this and the recenter join window.
 panel_chord_window_s = 0.35
 
+# When a held analog control, such as a trigger, also counts as a button press.
 [hold]
+# How far an analog control must be pushed to also count as pressed, from 0 to 1.
 analog_press = 0.2
 
+# How quickly the controls switch between on foot, driving, flying, and the other modes.
 [mode]
+# How many game updates in a row a new mode must be seen before the controls switch to it. One
+# switches at once; two rides out a one-update flicker during an animation blend.
 debounce_ticks = 2
