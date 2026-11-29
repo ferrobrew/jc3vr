@@ -30,7 +30,7 @@ pub(super) fn resolve(_game: &GameTick<'_>, b: &mut Begin) {
     // The weapon handling's own view of where each hand is, for the release's docking, the heft,
     // and the cue on entering a socket.
     let grips = grab::tick::hand_grips(active);
-    let controller_grips = hands::controller_grips(active);
+    let controller_grips = hands::controller_grips();
     grab_resolve::reach_low(&mut b.targets, grips, controller_grips);
     let docking = hold::act::docking();
     let targets = &b.targets;

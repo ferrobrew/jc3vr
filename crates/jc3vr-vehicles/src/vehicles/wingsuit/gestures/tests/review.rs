@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use jc3vr_body::controllers::hands::pose::grip_to_wrist;
+use jc3vr_body::controllers::hands::{pose::grip_to_wrist, tuning::HANDS};
 
 use super::*;
 
@@ -598,7 +598,7 @@ impl TrackingFixture {
             sample: self.sample,
             head: self.head,
             controllers: &self.frame,
-            grip_offset: &self.offset,
+            grip_offset: &[self.offset; 2],
             dimensions: &self.dimensions,
             torso: None,
             now: self.frame.published_at,
@@ -636,7 +636,7 @@ fn explicit_pose_adapter_rejects_mixed_untracked_and_stale_head_observations() {
             sample: fixture.sample,
             head: fixture.head,
             controllers: &fixture.frame,
-            grip_offset: &fixture.offset,
+            grip_offset: &[fixture.offset; 2],
             dimensions: &fixture.dimensions,
             torso: None,
             now: fixture.frame.published_at + Duration::from_secs(10),
@@ -677,7 +677,7 @@ fn grip_palm_basis_has_independent_expected_rolls_for_both_hands_and_adjustments
     }
     // The fitted offset turns the hand about the back of the hand, which leaves the palm facing
     // forward.
-    fixture.offset = GripOffset::INDEX_BEST_GUESS;
+    fixture.offset = HANDS.get().wrist.valve_index;
     assert!(
         rolls(&fixture)
             .into_iter()

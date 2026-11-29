@@ -58,17 +58,15 @@ pub(crate) fn preset_modified(config: &ControllersConfig, preset: Preset) -> boo
 
 #[cfg(test)]
 mod tests {
-    use glam::Vec3;
-
     use super::*;
 
     #[test]
     fn presets_preserve_tuning_and_calibration() {
         let mut c = ControllersConfig::new();
-        c.hands.grip.position_m = Vec3::new(0.12, -0.08, 0.04);
-        let grip = c.hands.grip;
+        c.haptics.intensity = 0.4;
+        c.aim.assist_strength = 0.3;
         apply_preset(&mut c, Preset::Controllers);
-        assert_eq!(c.hands.grip, grip);
+        assert_eq!((c.haptics.intensity, c.aim.assist_strength), (0.4, 0.3));
     }
 
     #[test]
@@ -76,7 +74,7 @@ mod tests {
         let mut c = ControllersConfig::new();
         apply_preset(&mut c, Preset::Controllers);
         assert!(!preset_modified(&c, Preset::Controllers));
-        c.hands.grip.position_m.x += 0.1;
+        c.haptics.intensity += 0.1;
         assert!(!preset_modified(&c, Preset::Controllers));
         c.vehicles.driving_view.enabled = false;
         assert!(preset_modified(&c, Preset::Controllers));

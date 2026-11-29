@@ -13,10 +13,7 @@ use jc3vr_view::{
 };
 
 use super::*;
-use crate::controllers::{
-    body::config::BodyRemapConfig,
-    hands::{HandSettings, config::HandsConfig},
-};
+use crate::controllers::{body::config::BodyRemapConfig, hands::HandSettings};
 
 fn array<T>(values: &mut [T]) -> HkArray<T> {
     HkArray {
@@ -113,7 +110,6 @@ fn replacement_before_measure_cannot_seed_new_or_deferred_plans_with_old_arms() 
         };
         retained.active = Some(ActiveHands {
             config: HandSettings {
-                hands: HandsConfig::new(),
                 remap_hands: BodyRemapConfig::new().remap_hands,
             },
             head: Pose::IDENTITY,

@@ -44,7 +44,7 @@ use crate::{
                 tuning::{PROCEDURAL, ProceduralTuning},
             },
         },
-        hands::{config::HANDS_CONFIG, ik::queue_model_wrists, pose::cockpit_hand},
+        hands::{ik::queue_model_wrists, pose::cockpit_hand, tuning::HANDS},
         scheme,
     },
     tuning::FRESHNESS,
@@ -74,7 +74,6 @@ pub(super) fn clear() {
 /// controller frame slot, and the rig's torso estimate, one after the other, so the gate reads it
 /// before it takes its own state.
 pub(super) fn read_player_arms() -> Option<PlayerArms> {
-    let grip_offset = HANDS_CONFIG.query(|c| c.grip);
     if !scheme::enabled() || !scheme::is_controllers() || headpose::source() != Source::Vr {
         return None;
     }
@@ -93,7 +92,14 @@ pub(super) fn read_player_arms() -> Option<PlayerArms> {
                     h.grip.pose
                 };
                 // The player's own hand, not the remap's: the arm is scaled to Rico's below.
-                cockpit_hand(hand, h.grip.pose, aim, &grip_offset, None).wrist
+                cockpit_hand(
+                    hand,
+                    h.grip.pose,
+                    aim,
+                    &HANDS.get().wrist.for_profile(h.profile),
+                    None,
+                )
+                .wrist
             })
         })
     })

@@ -1,11 +1,9 @@
-//! Controller-owned hands: the render-rate body's row, the IK, tier, and late-update readouts, and
-//! the grip offset.
+//! Controller-owned hands: the render-rate body's row, and the IK, tier, and late-update readouts.
 
 use egui::Ui;
 use jc3vr_body::controllers::{
     body,
     hands::{
-        config::{GripOffset, HandsConfig},
         ik::HandIkStatus,
         late::{HandLateStatus, LateStatus},
         parts, rig,
@@ -17,10 +15,7 @@ use jc3vr_weapons::controllers::weapons::in_hand;
 
 use crate::{
     status::body::RENDER_RATE_BODY,
-    ui::{
-        controllers::{vec3_drag, yes_no},
-        status_row::headlines,
-    },
+    ui::{controllers::yes_no, status_row::headlines},
 };
 
 pub(super) fn hands_readout(
@@ -155,18 +150,4 @@ fn arm_readout(
 
 fn mm(metres: Option<f32>) -> String {
     metres.map_or("none".to_owned(), |m| format!("{:.0} mm", m * 1000.0))
-}
-
-pub(super) fn grip_settings(ui: &mut Ui, h: &mut HandsConfig) {
-    ui.label("Grip offset (right hand, grip frame; the left mirrors it)");
-    vec3_drag(ui, "Wrist position (m)", &mut h.grip.position_m, 0.005);
-    vec3_drag(
-        ui,
-        "Rotation (°, X then Y then Z)",
-        &mut h.grip.rotation_deg,
-        1.0,
-    );
-    if ui.button("Reset grip offset").clicked() {
-        h.grip = GripOffset::INDEX_BEST_GUESS;
-    }
 }

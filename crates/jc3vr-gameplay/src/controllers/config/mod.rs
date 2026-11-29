@@ -24,7 +24,6 @@ pub mod validate;
 use jc3vr_body::controllers::{
     aim::config::{AIM_CONFIG, AimConfig},
     body::config::{BODY_REMAP_CONFIG, BodyRemapConfig},
-    hands::config::{HANDS_CONFIG, HandsConfig},
     intent::config::{BINDINGS_CONFIG, BindingsConfig},
     locomotion::config::{LOCOMOTION_CONFIG, LocomotionConfig},
     overlay::config::{OVERLAY_CONFIG, OverlayConfig},
@@ -60,7 +59,6 @@ pub static CONTROLLERS_CONFIG: ConfigSlot<ControllersConfig> = ConfigSlot::with(
             INPUT_CONFIG => input,
             LOCOMOTION_CONFIG => locomotion,
             BINDINGS_CONFIG => bindings,
-            HANDS_CONFIG => hands,
             AIM_CONFIG => aim,
             OVERLAY_CONFIG => overlay,
             WEAPONS_CONFIG => weapons,
@@ -94,8 +92,6 @@ pub struct ControllersConfig {
     pub locomotion: LocomotionConfig,
     /// The controller-to-game bindings.
     pub bindings: BindingsConfig,
-    /// Controller-owned hands.
-    pub hands: HandsConfig,
     /// Per-hand aiming.
     pub aim: AimConfig,
     /// The world-space overlay layer's readouts.
@@ -136,7 +132,6 @@ impl ControllersConfig {
             input: InputConfig::new(),
             locomotion: LocomotionConfig::new(),
             bindings: BindingsConfig::new(),
-            hands: HandsConfig::new(),
             aim: AimConfig::new(),
             overlay: OverlayConfig::new(),
             weapons: WeaponsConfig::new(),

@@ -8,6 +8,7 @@ use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range, vec3},
     data::Data,
 };
+use jc3vr_input::frame::InteractionProfile;
 use serde::Deserialize;
 
 pub use crate::controllers::hands::reach::ReachTuning;
@@ -30,6 +31,8 @@ pub struct HandsTuning {
     pub reach: ReachTuning,
     pub ik: WristTargetTuning,
     pub grip: RigidGripTuning,
+    /// Where the character's wrist sits in each kind of controller's grip pose.
+    pub wrist: WristTuning,
 }
 
 impl Data for HandsTuning {
@@ -55,8 +58,79 @@ impl Data for HandsTuning {
         range("ik.wrist_reach_r", ik.wrist_reach_r, 0.0, 1.0)?;
         range("ik.wrist_pull", ik.wrist_pull, 0.0, 1.0)?;
         range("ik.wrist_resist", ik.wrist_resist, 0.0, 1.0)?;
-        range("grip.auto_turn_deg", self.grip.auto_turn_deg, 0.0, 180.0)
+        range("grip.auto_turn_deg", self.grip.auto_turn_deg, 0.0, 180.0)?;
+        self.wrist.validate()
     }
+}
+
+/// Where the character's wrist sits in each kind of controller's grip pose.
+///
+/// The offset from a controller's grip pose to the wrist depends on how the hand sits on the
+/// controller, so it is kept for each controller model the runtime can bind a hand to.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WristTuning {
+    /// The wrist on a Valve Index controller.
+    pub valve_index: GripOffset,
+    /// The wrist on a Touch controller.
+    pub oculus_touch: GripOffset,
+    /// The wrist on any other controller.
+    pub other: GripOffset,
+}
+
+impl WristTuning {
+    /// The wrist's offset for a hand bound to `profile`. A hand with no profile has no controller,
+    /// and takes the offset of an unknown one.
+    pub fn for_profile(&self, profile: InteractionProfile) -> GripOffset {
+        match profile {
+            InteractionProfile::ValveIndex => self.valve_index,
+            InteractionProfile::OculusTouch => self.oculus_touch,
+            InteractionProfile::Other | InteractionProfile::None => self.other,
+        }
+    }
+
+    /// The wrist's offset for each hand, by the profile it is bound to.
+    pub fn for_profiles(&self, profiles: [InteractionProfile; 2]) -> [GripOffset; 2] {
+        profiles.map(|profile| self.for_profile(profile))
+    }
+
+    fn validate(&self) -> Result<(), Invalid> {
+        for (name, offset) in [
+            ("valve_index", &self.valve_index),
+            ("oculus_touch", &self.oculus_touch),
+            ("other", &self.other),
+        ] {
+            vec3(&format!("wrist.{name}.position_m"), offset.position_m, 5.0)?;
+            vec3(
+                &format!("wrist.{name}.rotation_deg"),
+                offset.rotation_deg,
+                360.0,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// Where the wrist sits in a controller's grip pose, for the right hand; the left hand mirrors it.
+///
+/// The offset from a controller's OpenXR grip pose to the character's wrist, given for the right
+/// hand in the grip frame and mirrored for the left (see
+/// [`grip_to_wrist`](crate::controllers::hands::pose::grip_to_wrist)).
+///
+/// The wrist frame is the hand-tracking wrist convention: the origin at the wrist joint, -Z toward
+/// the fingers, and +Y out of the back of the hand. With no adjustment the fingers point along the
+/// grip's -Y, square to the handle, with the back of the right hand along the grip's +X; the
+/// adjustment rotates the hand about the grip axes. The grip frame is OpenXR's: -Z up the handle
+/// toward the thumb, +X into the right palm, and +Y back toward the wrist.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GripOffset {
+    /// Where the wrist joint sits in the right hand's grip frame, in metres; the left hand mirrors
+    /// it.
+    pub position_m: Vec3,
+    /// How the hand is turned in the grip frame, in degrees, about the grip's X axis, then Y, then
+    /// Z.
+    pub rotation_deg: Vec3,
 }
 
 /// How quickly a hand hands over to the game's animation, for actions the game animates, and

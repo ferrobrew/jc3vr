@@ -2,7 +2,6 @@
 
 use std::borrow::Cow;
 
-use glam::Vec3;
 use jc3vr_body::controllers::{
     locomotion::config::LocomotionDirection, roomscale::config::Posture,
 };
@@ -48,7 +47,6 @@ fn changed_settings_round_trip() {
             alt: false,
         },
     }]);
-    original.controllers.hands.grip.position_m = Vec3::new(0.01, 0.07, 0.0);
     // An enum, and a switch beside its value.
     original.controllers.dominant_hand = Hand::Left;
     original.fsr.sharpen = true;
@@ -299,24 +297,21 @@ fn a_list_of_the_wrong_length_is_reset_alone() {
     let mut table = defaults_table();
     set(
         &mut table,
-        &["controllers", "hands", "grip", "position_m"],
-        Value::Array(vec![0.01.into()]),
+        &["hud", "egui_panel", "resolution"],
+        Value::Array(vec![1600.into()]),
     );
     set(
         &mut table,
-        &["controllers", "hands", "grip", "rotation_deg"],
-        Value::Array(vec![5.0.into(), 0.0.into(), 0.0.into()]),
+        &["hud", "egui_panel", "show_on_mirror"],
+        true.into(),
     );
     let Loaded { config, report, .. } = load(table);
     assert_eq!(
-        config.controllers.hands.grip.position_m,
-        Config::new().controllers.hands.grip.position_m
+        config.hud.egui_panel.resolution,
+        Config::new().hud.egui_panel.resolution
     );
-    assert_eq!(
-        config.controllers.hands.grip.rotation_deg,
-        Vec3::new(5.0, 0.0, 0.0)
-    );
-    assert_eq!(reset_paths(&report), ["controllers.hands.grip.position_m"]);
+    assert!(config.hud.egui_panel.show_on_mirror);
+    assert_eq!(reset_paths(&report), ["hud.egui_panel.resolution"]);
 }
 
 #[test]
@@ -360,23 +355,6 @@ fn an_invalid_controller_setting_is_reset_alone() {
     assert!(!config.controllers.overlay.markers);
     assert_eq!(config.headpose.vr_turn.snap_angle_deg, 45.0);
     assert_eq!(reset_paths(&report), ["controllers.aim.assist_strength"]);
-}
-
-#[test]
-fn an_invalid_vector_component_resets_the_vector() {
-    let mut config = Config::new();
-    config.controllers.hands.grip.position_m = Vec3::new(0.0, 99.0, 0.0);
-    config.controllers.hands.grip.rotation_deg = Vec3::new(5.0, 0.0, 0.0);
-    let Loaded { config, report, .. } = parse(&toml::to_string(&config).unwrap()).unwrap();
-    assert_eq!(
-        config.controllers.hands.grip.position_m,
-        Config::new().controllers.hands.grip.position_m
-    );
-    assert_eq!(
-        config.controllers.hands.grip.rotation_deg,
-        Vec3::new(5.0, 0.0, 0.0)
-    );
-    assert_eq!(reset_paths(&report), ["controllers.hands.grip.position_m"]);
 }
 
 #[test]
@@ -471,7 +449,7 @@ fn a_snapshot_serializes_exactly_as_the_config_does() {
     config.vr.loader_path = Some("C:/openxr/openxr_loader.dll".to_owned());
     config.director.heat_cap = Some(3);
     config.body.height = 1.9;
-    config.controllers.hands.grip.position_m = Vec3::new(0.01, 0.07, 0.0);
+    config.hud.distance = 1.37;
     config.controllers.dominant_hand = Hand::Left;
     config.fsr.sharpen = true;
     config.vr.world_scale = f32::INFINITY;
@@ -596,4 +574,68 @@ fn set(table: &mut Table, path: &[&str], value: Value) {
 fn remove(table: &mut Table, path: &[&str]) {
     let (last, parents) = path.split_last().unwrap();
     parent_mut(table, parents).remove(*last);
+}
+
+/// A file from before the per-weapon sight lines, the TAA weights, the body rig's tuning, the hand
+/// strength, and the wrist offset became data: the load skips each as an unknown setting and
+/// reports it, and keeps every setting beside them.
+#[test]
+fn a_file_holding_the_settings_that_became_data_loads_without_them() {
+    let text = r#"version = 1
+
+[controllers]
+dominant_hand = "Left"
+
+[[controllers.aim.sights]]
+weapon_hash = 42
+offset_m = [0.0, 0.03, 0.0]
+angles_deg = [1.0, -2.0]
+
+[controllers.body.rig.steps]
+enabled = false
+
+[controllers.body.rig.pelvis]
+lean_radius_m = 0.25
+
+[controllers.body.rig.step]
+commit_m = 0.07
+
+[controllers.body.rig.yaw]
+turn_deg = 75.0
+
+[controllers.body.rig.yaw.estimate]
+blend_s = 0.8
+
+[controllers.hands.grip]
+position_m = [0.01, 0.07, 0.0]
+rotation_deg = [10.0, 0.0, 0.0]
+
+[controllers.physical_hands.bodies]
+strength = 0.7
+
+[fsr]
+sharpen = true
+
+[fsr.taa]
+history_weight = 0.8
+"#;
+    let Loaded { config, report, .. } = parse(text).unwrap();
+    let mut ignored = report.ignored.clone();
+    ignored.sort();
+    assert_eq!(
+        ignored,
+        [
+            "controllers.aim.sights",
+            "controllers.body.rig.pelvis",
+            "controllers.body.rig.step",
+            "controllers.body.rig.yaw",
+            "controllers.hands",
+            "controllers.physical_hands.bodies",
+            "fsr.taa",
+        ]
+    );
+    assert!(report.reset.is_empty() && report.migrated.is_empty());
+    assert_eq!(config.controllers.dominant_hand, Hand::Left);
+    assert!(!config.controllers.body.rig.steps.enabled);
+    assert!(config.fsr.sharpen);
 }

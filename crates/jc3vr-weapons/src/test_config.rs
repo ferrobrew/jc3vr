@@ -5,7 +5,6 @@ use jc3vr_body::{
     controllers::{
         aim::config::AIM_CONFIG,
         body::{BODY_CONFIG, config::BODY_REMAP_CONFIG},
-        hands::config::HANDS_CONFIG,
         intent::config::BINDINGS_CONFIG,
         locomotion::config::LOCOMOTION_CONFIG,
         overlay::config::OVERLAY_CONFIG,
@@ -47,7 +46,6 @@ jc3vr_core::test_root!(
     BODY_CONFIG,
     LOCOMOTION_CONFIG,
     BINDINGS_CONFIG,
-    HANDS_CONFIG,
     AIM_CONFIG,
     OVERLAY_CONFIG,
     BODY_REMAP_CONFIG,

@@ -8,7 +8,7 @@ use jc3vr_body::controllers::{
     body::{firm_ragdoll, rig::grounded::add_step_walk},
     body_frame, facts, grab,
     grab::{Consumer, GrabVolume, grabs_for, markers::MarkerFrame},
-    hands::ActiveHands,
+    hands::{ActiveHands, tuning::HANDS},
     intent::{
         controls::ButtonControl,
         finish::FinishInputs,
@@ -560,7 +560,10 @@ fn flight_tick<'a>(
 ) -> flight::Tick<'a> {
     flight::Tick {
         frame: &hands.filtered.original,
-        grip_offset: settings.grip_offset,
+        grip_offset: HANDS
+            .get()
+            .wrist
+            .for_profiles(Hand::BOTH.map(|hand| hands.filtered.original.hand(hand).profile)),
         gestures: &vehicles::tuning::WINGSUIT.get().wingsuit_gestures,
         dimensions: &settings.dimensions,
         detection,

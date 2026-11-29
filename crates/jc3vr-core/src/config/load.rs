@@ -447,7 +447,7 @@ fn lookup_mut<'a>(value: &'a mut Value, steps: &[Step]) -> Option<&'a mut Value>
         })
 }
 
-/// A path in `controllers.hands.grip.position_m[0]` form.
+/// A path in `aim.example.offset_m[0]` form.
 fn display(steps: &[Step]) -> String {
     let mut path = String::new();
     for step in steps {

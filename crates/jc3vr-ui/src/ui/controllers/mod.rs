@@ -36,7 +36,6 @@ mod unarmed;
 mod vehicles;
 mod weapons;
 
-use egui::Ui;
 use glam::{Quat, Vec3};
 use jc3vr_body::controllers::{
     aim as controller_aim, aim_state as controller_aim_state, body as controller_body,
@@ -69,10 +68,6 @@ use crate::{
 pub(crate) fn controls(id: FeatureId) -> Option<FeatureBody> {
     let body: FeatureBody = match id {
         FeatureId::Devices => |ui, _| settings::devices(ui, &mut CONTROLLERS_CONFIG.edit()),
-        FeatureId::GripFingers => |ui, _| {
-            let mut c = CONTROLLERS_CONFIG.edit();
-            hands::grip_settings(ui, &mut c.hands);
-        },
         FeatureId::PhysicalHands => |ui, _| {
             physical_hands::physical_hands_settings(ui);
             ui.separator();
@@ -256,15 +251,6 @@ pub(crate) fn status(id: FeatureId) -> Option<FeatureBody> {
         _ => return None,
     };
     Some(body)
-}
-
-fn vec3_drag(ui: &mut Ui, label: &str, v: &mut Vec3, speed: f64) {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        ui.add(egui::DragValue::new(&mut v.x).speed(speed).prefix("x "));
-        ui.add(egui::DragValue::new(&mut v.y).speed(speed).prefix("y "));
-        ui.add(egui::DragValue::new(&mut v.z).speed(speed).prefix("z "));
-    });
 }
 
 fn profile_label(profile: InteractionProfile) -> &'static str {

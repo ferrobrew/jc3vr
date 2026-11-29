@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 
 use jc3gi::input::input_action_map::Action::{CANCEL, OPEN_WINGSUIT, WINGSUIT_AIRBRAKE};
 use jc3vr_body::controllers::{
+    hands::tuning::HANDS,
     intent::hold::{Target, Want},
     mode::AirborneVariant,
 };
@@ -17,7 +18,7 @@ use jc3vr_view::vr::input::flight_pose::GestureSample;
 use jc3vr_weapons::controllers::loadout::Socket;
 
 use super::*;
-use crate::{controllers::config::ControllersConfig, test_support::flight_guard};
+use crate::test_support::flight_guard;
 
 const SUIT: Mode = Mode::Airborne(AirborneVariant::Wingsuit);
 static CONFIG: LazyLock<WingsuitGesturesTuning> = LazyLock::new(|| WingsuitGesturesTuning {
@@ -109,7 +110,7 @@ impl History {
 
 fn calibration() -> Calibration {
     Calibration {
-        grip_offset: GripOffset::INDEX_BEST_GUESS,
+        grip_offset: [HANDS.get().wrist.valve_index; 2],
         dimensions: BodyDimensions::default(),
     }
 }
@@ -119,25 +120,31 @@ fn next_bit(value: &mut f32) {
 }
 
 fn edits() -> Vec<Calibration> {
-    (0..15)
+    (0..21)
         .map(|field| {
             let mut changed = calibration();
             match field {
-                0 => next_bit(&mut changed.grip_offset.position_m.x),
-                1 => next_bit(&mut changed.grip_offset.position_m.y),
-                2 => next_bit(&mut changed.grip_offset.position_m.z),
-                3 => next_bit(&mut changed.grip_offset.rotation_deg.x),
-                4 => next_bit(&mut changed.grip_offset.rotation_deg.y),
-                5 => next_bit(&mut changed.grip_offset.rotation_deg.z),
-                6 => next_bit(&mut changed.dimensions.height),
-                7 => next_bit(&mut changed.dimensions.eye_height),
-                8 => next_bit(&mut changed.dimensions.shoulder_height),
-                9 => next_bit(&mut changed.dimensions.shoulder_width),
-                10 => next_bit(&mut changed.dimensions.arm_span),
-                11 => next_bit(&mut changed.dimensions.upper_arm),
-                12 => next_bit(&mut changed.dimensions.forearm),
-                13 => next_bit(&mut changed.dimensions.hand),
-                14 => changed.dimensions.seated_eye_height = Some(1.2),
+                0 => next_bit(&mut changed.grip_offset[0].position_m.x),
+                1 => next_bit(&mut changed.grip_offset[0].position_m.y),
+                2 => next_bit(&mut changed.grip_offset[0].position_m.z),
+                3 => next_bit(&mut changed.grip_offset[0].rotation_deg.x),
+                4 => next_bit(&mut changed.grip_offset[0].rotation_deg.y),
+                5 => next_bit(&mut changed.grip_offset[0].rotation_deg.z),
+                6 => next_bit(&mut changed.grip_offset[1].position_m.x),
+                7 => next_bit(&mut changed.grip_offset[1].position_m.y),
+                8 => next_bit(&mut changed.grip_offset[1].position_m.z),
+                9 => next_bit(&mut changed.grip_offset[1].rotation_deg.x),
+                10 => next_bit(&mut changed.grip_offset[1].rotation_deg.y),
+                11 => next_bit(&mut changed.grip_offset[1].rotation_deg.z),
+                12 => next_bit(&mut changed.dimensions.height),
+                13 => next_bit(&mut changed.dimensions.eye_height),
+                14 => next_bit(&mut changed.dimensions.shoulder_height),
+                15 => next_bit(&mut changed.dimensions.shoulder_width),
+                16 => next_bit(&mut changed.dimensions.arm_span),
+                17 => next_bit(&mut changed.dimensions.upper_arm),
+                18 => next_bit(&mut changed.dimensions.forearm),
+                19 => next_bit(&mut changed.dimensions.hand),
+                20 => changed.dimensions.seated_eye_height = Some(1.2),
                 _ => unreachable!(),
             }
             assert!(changed.dimensions.validate().is_ok());
@@ -164,7 +171,7 @@ fn every_calibration_component_compares_exact_bits() {
         assert!(changed.same_bits(changed));
     }
     let mut negative_zero = original;
-    negative_zero.grip_offset.position_m.z = -0.0;
+    negative_zero.grip_offset[1].position_m.z = -0.0;
     assert!(!original.same_bits(negative_zero));
     let mut seated = original;
     seated.dimensions.seated_eye_height = Some(1.2);
@@ -348,11 +355,10 @@ fn missing_packets_clear_pose_history_and_a_lowered_pose_does_not_deploy() {
         action_set: ActionSetKind::Wingsuit,
         hands: Default::default(),
     };
-    let config = ControllersConfig::default();
     let dimensions = BodyDimensions::default();
     let tick = Tick {
         frame: &frame,
-        grip_offset: config.hands.grip,
+        grip_offset: calibration().grip_offset,
         gestures: &WINGSUIT.get().wingsuit_gestures,
         dimensions: &dimensions,
         detection: Detection {
@@ -405,10 +411,8 @@ fn missing_packets_clear_pose_history_and_a_lowered_pose_does_not_deploy() {
                     (sequence == 5).then_some(SuitTransition::Deploy)
                 );
             }
-            let mut config = ControllersConfig::default();
-            config.hands.grip = calibration().grip_offset;
             let missing = Tick {
-                grip_offset: config.hands.grip,
+                grip_offset: calibration().grip_offset,
                 gestures: &CONFIG,
                 detection: Detection {
                     mode: falling,
@@ -484,7 +488,6 @@ fn missing_packets_clear_pose_history_and_a_lowered_pose_does_not_deploy() {
 #[test]
 fn a_body_slot_claims_the_hand_only_while_its_grip_is_squeezed() {
     let _guard = flight_guard();
-    let config = ControllersConfig::default();
     let dimensions = BodyDimensions::default();
     let hips = [
         GrabVolume::Socket(Socket::Hip(Hand::Left)),
@@ -504,7 +507,7 @@ fn a_body_slot_claims_the_hand_only_while_its_grip_is_squeezed() {
             .set(Button::SqueezePress, squeezed);
         let tick = Tick {
             frame: &frame,
-            grip_offset: config.hands.grip,
+            grip_offset: calibration().grip_offset,
             gestures: &WINGSUIT.get().wingsuit_gestures,
             dimensions: &dimensions,
             detection: Detection {

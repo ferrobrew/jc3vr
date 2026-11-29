@@ -3,7 +3,6 @@
 
 use jc3vr_body::controllers::{
     body::{BODY_CONFIG, BodyDimensions},
-    hands::config::GripOffset,
     intent::config::BindingsConfig,
     locomotion::config::LocomotionDirection,
     overlay::config::OverlayConfig,
@@ -26,8 +25,6 @@ pub(crate) struct Settings {
     /// The player's body, which the wingsuit gestures measure the arms against.
     pub(crate) dimensions: BodyDimensions,
     pub(crate) locomotion_direction: LocomotionDirection,
-    /// Where the grip sits in each hand, which the wingsuit gestures place the hands by.
-    pub(crate) grip_offset: GripOffset,
     pub(crate) overlay: OverlayConfig,
     /// A stick click cycles the weapons.
     pub(crate) stick_click_cycles: bool,
@@ -63,7 +60,6 @@ impl Settings {
             vr_turn: VrTurnConfig::new(),
             dimensions: BodyDimensions::default(),
             locomotion_direction: config.locomotion.direction,
-            grip_offset: config.hands.grip,
             overlay: config.overlay,
             stick_click_cycles: config.weapons.holsters.stick_click_cycles,
             sight_tuning: config.aim.sight_tuning.enabled,

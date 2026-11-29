@@ -326,7 +326,10 @@ fn grip_weight(grip: Option<foregrip::TwoHandGrip>, hand: Hand) -> f32 {
 #[cfg(test)]
 mod tests {
     use glam::Vec2;
-    use jc3vr_body::controllers::hands::{config::GripOffset, pose as hand_pose};
+    use jc3vr_body::controllers::hands::{
+        pose as hand_pose,
+        tuning::{GripOffset, HANDS},
+    };
 
     use super::*;
 
@@ -401,21 +404,23 @@ mod tests {
         assert_eq!(stiffness(0.0), t.spring_stiffness);
     }
 
-    const OFFSET: GripOffset = GripOffset::INDEX_BEST_GUESS;
+    fn offset() -> GripOffset {
+        HANDS.get().wrist.valve_index
+    }
 
     /// `hand` holding a pistol grip at `position`, the barrel pitched up by `pitch_up` and turned
     /// left by `yaw` (radians): an OpenXR grip with its -Z up the handle, tilted back from the level
     /// controller by the grip offset's pitch so that the fingers, and the barrel along them, point
     /// forward.
     fn pistol(hand: Hand, position: Vec3, pitch_up: f32, yaw: f32) -> CockpitHand {
-        let tilt = OFFSET.rotation_deg.x.to_radians();
+        let tilt = offset().rotation_deg.x.to_radians();
         let grip = Pose {
             position,
             orientation: Quat::from_rotation_y(yaw)
                 * Quat::from_rotation_x(pitch_up)
                 * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2 - tilt),
         };
-        hand_pose::cockpit_hand(hand, grip, grip, &OFFSET, None)
+        hand_pose::cockpit_hand(hand, grip, grip, &offset(), None)
     }
 
     /// The barrel of a held gun: the wrist frame's fingers axis.

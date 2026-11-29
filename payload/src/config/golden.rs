@@ -6,7 +6,6 @@ use std::{
     panic::{self, AssertUnwindSafe},
 };
 
-use glam::Vec3;
 use jc3vr_core::config::persist::edit_pending;
 use jc3vr_hud::hud::config::HUD_CONFIG;
 use jc3vr_input::frame::Hand;
@@ -34,7 +33,6 @@ fn non_default() -> Config {
             alt: false,
         },
     }]);
-    config.controllers.hands.grip.position_m = Vec3::new(0.01, 0.07, 0.0);
     config.controllers.dominant_hand = Hand::Left;
     config.controllers.body.rig.steps.enabled = false;
     config.fsr.sharpen = true;
@@ -56,9 +54,6 @@ dominant_hand = "Left"
 
 [controllers.body.rig.steps]
 enabled = false
-
-[controllers.hands.grip]
-position_m = [0.01, 0.07, 0.0]
 
 [director]
 heat_cap = 3
@@ -95,10 +90,10 @@ obsolete = true
 assist_strength = 5.0
 [controllers.locomotion]
 direction = "Telepathy"
-[controllers.hands.grip]
-position_m = [0.01]
 [hud]
 distance = "far"
+[hud.egui_panel]
+resolution = [1600]
 [headpose.vr_turn]
 deadzone = 2.0
 [body]
@@ -121,16 +116,16 @@ const MESSY_REPORT: &str = r#"LoadReport {
     ],
     reset: [
         Reset {
-            path: "controllers.hands.grip.position_m",
-            reason: "invalid length 1, expected a sequence of 3 f32 values",
-        },
-        Reset {
             path: "controllers.locomotion.direction",
             reason: "unknown variant `Telepathy`, expected `Head` or `OffHand`",
         },
         Reset {
             path: "hud.distance",
             reason: "invalid type: string \"far\", expected f32",
+        },
+        Reset {
+            path: "hud.egui_panel.resolution",
+            reason: "invalid length 1, expected a tuple of size 2",
         },
         Reset {
             path: "controllers.aim.assist_strength",

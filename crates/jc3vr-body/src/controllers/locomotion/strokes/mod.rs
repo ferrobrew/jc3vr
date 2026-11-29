@@ -119,7 +119,7 @@ pub fn tick(active: Option<&ActiveHands>, armed: [bool; 2], dt: f32) {
     let underwater = mode::last_snapshot()
         .and_then(|snapshot| snapshot.character)
         .is_some_and(|character| character.has(StateBitFlag::SB_IS_UW_SWIMMING));
-    let grips = controller_grips(active);
+    let grips = controller_grips();
     let hands = Hand::BOTH.map(|hand| {
         let i = hand.index();
         let (hand, grip) = (active.hands[i]?, grips[i]?);

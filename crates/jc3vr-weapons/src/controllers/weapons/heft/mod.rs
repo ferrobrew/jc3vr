@@ -375,7 +375,10 @@ mod tests {
     use body_rig::math::rotation::angle;
     use glam::{Quat, Vec2, Vec3};
     use jc3gi::equipment::weapon::WeaponClass;
-    use jc3vr_body::controllers::hands::{CockpitHand, config::GripOffset, pose as hand_pose};
+    use jc3vr_body::controllers::hands::{
+        CockpitHand, pose as hand_pose,
+        tuning::{GripOffset, HANDS},
+    };
     use jc3vr_core::published::Stamp;
     use jc3vr_input::frame::{Hand, Pose};
 
@@ -394,14 +397,16 @@ mod tests {
         HANDLING.get().heft
     }
 
-    const OFFSET: GripOffset = GripOffset::INDEX_BEST_GUESS;
+    fn offset() -> GripOffset {
+        HANDS.get().wrist.valve_index
+    }
 
     /// A right hand holding a pistol grip at `position`, the barrel pitched up by `pitch_up` and
     /// turned left by `yaw` (radians): an OpenXR grip with its -Z up the handle, tilted back from
     /// the level controller by the grip offset's pitch so that the fingers, and the barrel along
     /// them, point forward.
     fn pistol(position: Vec3, pitch_up: f32, yaw: f32) -> CockpitHand {
-        let tilt = OFFSET.rotation_deg.x.to_radians();
+        let tilt = offset().rotation_deg.x.to_radians();
         let orientation = Quat::from_rotation_y(yaw)
             * Quat::from_rotation_x(pitch_up)
             * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2 - tilt);
@@ -409,7 +414,7 @@ mod tests {
             position,
             orientation,
         };
-        hand_pose::cockpit_hand(Hand::Right, grip, grip, &OFFSET, None)
+        hand_pose::cockpit_hand(Hand::Right, grip, grip, &offset(), None)
     }
 
     fn level(position: Vec3) -> CockpitHand {
@@ -418,7 +423,7 @@ mod tests {
 
     /// The barrel of a gun held by a grip turned to `grip`: the wrist frame's fingers axis.
     fn barrel(grip: Quat) -> Vec3 {
-        grip * hand_pose::grip_to_wrist(Hand::Right, &OFFSET).orientation * Vec3::NEG_Z
+        grip * hand_pose::grip_to_wrist(Hand::Right, &offset()).orientation * Vec3::NEG_Z
     }
 
     /// The axis up the handle of a gun held by a grip turned to `grip`.

@@ -1,6 +1,8 @@
 //! Poses sampled from a seated player flying the suit on Index controllers, measured through the
 //! live adapter, so the thresholds are checked against arms that flew rather than ideal ones.
 
+use jc3vr_body::controllers::hands::tuning::HANDS;
+
 use super::*;
 
 /// A tracked pose from `position` and an `[x, y, z, w]` orientation.
@@ -50,7 +52,7 @@ fn measure((positions, orientations): Sample) -> FlightPose {
             published_at,
         },
         controllers: &frame,
-        grip_offset: &GripOffset::INDEX_BEST_GUESS,
+        grip_offset: &[HANDS.get().wrist.valve_index; 2],
         dimensions: &PLAYER,
         torso: None,
         now: published_at,

@@ -14,7 +14,7 @@ use jc3vr_body::controllers::{
     body::BodyDimensions,
     fingers::{grip, grip::GripSource},
     grab::GrabVolume,
-    hands::config::GripOffset,
+    hands::tuning::GripOffset,
     intent::hold::{Desired, MapKind, Target, Want},
     mode::{AirborneVariant, Detection, Mode, OnFootVariant, Traversal},
     physics::grapple_hook as hook,
@@ -77,8 +77,8 @@ impl FlightState {
 
 pub(super) struct Tick<'a> {
     pub frame: &'a ControllerFrame,
-    /// Where the grip sits in each hand.
-    pub grip_offset: GripOffset,
+    /// Where the grip sits in each hand, by [`Hand::index`].
+    pub grip_offset: [GripOffset; 2],
     /// The wingsuit gestures' tuning, the fixed one outside the tests.
     pub gestures: &'a WingsuitGesturesTuning,
     pub dimensions: &'a BodyDimensions,
@@ -295,7 +295,7 @@ impl fmt::Display for Measures {
 
 #[derive(Debug, Copy, Clone)]
 struct Calibration {
-    grip_offset: GripOffset,
+    grip_offset: [GripOffset; 2],
     dimensions: BodyDimensions,
 }
 
@@ -306,16 +306,22 @@ impl Calibration {
                 == other.dimensions.seated_eye_height.map(f32::to_bits)
     }
 
-    fn values(self) -> [f32; 14] {
-        let grip = self.grip_offset;
+    fn values(self) -> [f32; 20] {
+        let [left, right] = self.grip_offset;
         let body = self.dimensions;
         [
-            grip.position_m.x,
-            grip.position_m.y,
-            grip.position_m.z,
-            grip.rotation_deg.x,
-            grip.rotation_deg.y,
-            grip.rotation_deg.z,
+            left.position_m.x,
+            left.position_m.y,
+            left.position_m.z,
+            left.rotation_deg.x,
+            left.rotation_deg.y,
+            left.rotation_deg.z,
+            right.position_m.x,
+            right.position_m.y,
+            right.position_m.z,
+            right.rotation_deg.x,
+            right.rotation_deg.y,
+            right.rotation_deg.z,
             body.height,
             body.eye_height,
             body.shoulder_height,

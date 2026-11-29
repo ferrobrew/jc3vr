@@ -90,3 +90,30 @@ wrist_resist = 0.0
 # How far the right hand's own hold on a gun may be turned from a mirror of the left hand's before
 # the right hand takes the mirrored hold instead, degrees.
 auto_turn_deg = 45.0
+
+# Where the character's wrist sits in each kind of controller's grip pose.
+[wrist]
+
+# The wrist on a Valve Index controller.
+[wrist.valve_index]
+# Where the wrist joint sits in the right hand's grip frame, in metres; the left hand mirrors it.
+position_m = [0.02, 0.075, 0.0]
+
+# How the hand is turned in the grip frame, in degrees, about the grip's X axis, then Y, then Z.
+rotation_deg = [15.0, 0.0, 0.0]
+
+# The wrist on a Touch controller.
+[wrist.oculus_touch]
+# Where the wrist joint sits in the right hand's grip frame, in metres; the left hand mirrors it.
+position_m = [0.02, 0.075, 0.0]
+
+# How the hand is turned in the grip frame, in degrees, about the grip's X axis, then Y, then Z.
+rotation_deg = [15.0, 0.0, 0.0]
+
+# The wrist on any other controller.
+[wrist.other]
+# Where the wrist joint sits in the right hand's grip frame, in metres; the left hand mirrors it.
+position_m = [0.02, 0.075, 0.0]
+
+# How the hand is turned in the grip frame, in degrees, about the grip's X axis, then Y, then Z.
+rotation_deg = [15.0, 0.0, 0.0]

@@ -24,7 +24,7 @@ use glam::{Quat, Vec3};
 use jc3vr_body::controllers::{
     body,
     body::BodyDimensions,
-    hands::{config::GripOffset, pose::cockpit_hand},
+    hands::{pose::cockpit_hand, tuning::GripOffset},
     mode::{AirborneVariant, Mode, OnFootVariant},
 };
 use jc3vr_input::frame::{ControllerFrame, Hand, Pose};
@@ -187,7 +187,7 @@ pub(crate) struct GestureObservation<'a> {
     pub sample: GestureSample,
     pub head: GestureHead,
     pub controllers: &'a ControllerFrame,
-    pub grip_offset: &'a GripOffset,
+    pub grip_offset: &'a [GripOffset; 2],
     pub dimensions: &'a BodyDimensions,
     /// A torso estimate in the same cockpit baseline, or no estimate to use the supplied head yaw.
     pub torso: Option<Quat>,
@@ -197,7 +197,7 @@ pub(crate) struct GestureObservation<'a> {
 /// Physical player dimensions and the configured controller grip-to-wrist transform.
 /// `None` torso in the observation uses the packet's own head yaw rather than a global estimate.
 pub struct FlightCalibration<'a> {
-    pub grip_offset: &'a GripOffset,
+    pub grip_offset: &'a [GripOffset; 2],
     pub dimensions: &'a BodyDimensions,
 }
 
@@ -269,7 +269,16 @@ impl FlightPose {
             if !tracked.active || !tracked.grip.is_tracked() {
                 return None;
             }
-            Some(cockpit_hand(hand, tracked.grip.pose, tracked.aim.pose, grip_offset, None).wrist)
+            Some(
+                cockpit_hand(
+                    hand,
+                    tracked.grip.pose,
+                    tracked.aim.pose,
+                    &grip_offset[hand.index()],
+                    None,
+                )
+                .wrist,
+            )
         });
         let wrists = [wrists[0]?, wrists[1]?];
         let heading = torso.unwrap_or_else(|| flight_heading(wrists, head.pose.pose));

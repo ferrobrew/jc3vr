@@ -21,7 +21,6 @@
 //!   slide, or spinning barrel);
 //! - [`palette`]: the pure palette-entry math of the late update;
 //! - [`stages`]: the hand composition's stage table, filled by the systems that own its poses;
-//! - [`config`]: the hands' settings, the wrist-to-grip offset;
 //! - [`tuning`]: the tuning, read from the shipped `data/hands/placement.toml`.
 //!
 //! Everything here is inert unless the controller scheme is in effect and the hand's controller is
@@ -37,15 +36,14 @@ use crate::controllers::{
     body::{BodyDimensions, config::BODY_REMAP_CONFIG, rig as body_rig},
     body_frame,
     hands::{
-        config::{HANDS_CONFIG, HandsConfig},
         reach::{ArmRemap, ReachLimit, level_eyes},
         stages::HandComposition,
+        tuning::HANDS,
     },
     scheme,
 };
 
 pub mod anchor;
-pub mod config;
 pub mod grip;
 pub mod ik;
 pub mod late;
@@ -85,22 +83,19 @@ pub struct ActiveHands {
     pub torso: Quat,
 }
 
-/// The settings the hands are composed with: the hands' own group, and the body remap's switch
-/// for the arms.
+/// The settings the hands are composed with: the body remap's switch for the arms.
 #[derive(Copy, Clone)]
 pub struct HandSettings {
-    pub hands: HandsConfig,
     /// Scale the hands' offsets from the shoulders by the ratio of the arm spans
     /// ([`BodyRemapConfig::remap_hands`](crate::controllers::body::config::BodyRemapConfig::remap_hands)).
     pub remap_hands: bool,
 }
 
 impl HandSettings {
-    /// The settings as they are now, read one group at a time.
+    /// The settings as they are now.
     pub fn read() -> Self {
-        let hands = *HANDS_CONFIG.lock();
         let remap_hands = BODY_REMAP_CONFIG.query(|c| c.remap_hands);
-        Self { hands, remap_hands }
+        Self { remap_hands }
     }
 }
 
@@ -168,7 +163,7 @@ fn active_hands_raw_from_frame(frame: &ControllerFrame) -> Option<ActiveHands> {
     let wrists = Hand::BOTH.map(|hand| {
         frame
             .focused
-            .then(|| cockpit_hand(frame, hand, &config.hands, None))
+            .then(|| cockpit_hand(frame, hand, None))
             .flatten()
             .map(|h| h.wrist.position)
     });
@@ -179,7 +174,7 @@ fn active_hands_raw_from_frame(frame: &ControllerFrame) -> Option<ActiveHands> {
         let i = hand.index();
         let cockpit = frame
             .focused
-            .then(|| cockpit_hand(frame, hand, &config.hands, remaps[i]))
+            .then(|| cockpit_hand(frame, hand, remaps[i]))
             .flatten()?;
         Some(match &limits[i] {
             Some(limit) => pose::limit_reach(cockpit, limit),
@@ -195,18 +190,18 @@ fn active_hands_raw_from_frame(frame: &ControllerFrame) -> Option<ActiveHands> {
     })
 }
 
-/// Each hand's grip where its controller holds it in the cockpit frame of `active`, before the
+/// Each hand's grip where its controller holds it in the cockpit frame, before the
 /// remap onto the character's arms and every pose after it, by [`Hand::index`]: where the player's
 /// own hand is, which the drawn hand cannot follow where the character's body does not go as low
 /// as the player's (a deep crouch to the floor).
-pub fn controller_grips(active: &ActiveHands) -> [Option<Vec3>; 2] {
+pub fn controller_grips() -> [Option<Vec3>; 2] {
     let Some(frame) = frame::latest() else {
         return [None; 2];
     };
     Hand::BOTH.map(|hand| {
         frame
             .focused
-            .then(|| cockpit_hand(&frame, hand, &active.config.hands, None))
+            .then(|| cockpit_hand(&frame, hand, None))
             .flatten()
             .map(|h| h.grip.position)
     })
@@ -299,7 +294,6 @@ fn reach_limits(remaps: &[Option<ArmRemap>; 2], world_scale: f32) -> [Option<Rea
 fn cockpit_hand(
     frame: &ControllerFrame,
     hand: Hand,
-    config: &HandsConfig,
     remap: Option<ArmRemap>,
 ) -> Option<CockpitHand> {
     let h = frame.hand(hand);
@@ -317,7 +311,7 @@ fn cockpit_hand(
         hand,
         h.grip.pose,
         aim,
-        &config.grip,
+        &HANDS.get().wrist.for_profile(h.profile),
         remap,
     ))
 }

@@ -25,9 +25,8 @@ use glam::{EulerRot, Mat3, Quat, Vec3};
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::hands::{
-    config::GripOffset,
     reach::{ArmRemap, ReachLimit},
-    tuning::HANDS,
+    tuning::{GripOffset, HANDS},
 };
 
 /// The centre of the palm in the wrist frame, metres of the player's hand: the hands tuning's
@@ -236,14 +235,14 @@ mod tests {
         // A controller held level and pointing forward has the identity grip pose on both hands,
         // up to the handle's tilt; tilting the handle back by the best guess's pitch stands it
         // upright as a pistol grip would, and the fingers then point forward on both hands.
-        let pitch = GripOffset::INDEX_BEST_GUESS.rotation_deg.x.to_radians();
+        let pitch = HANDS.get().wrist.valve_index.rotation_deg.x.to_radians();
         let tilted = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2 - pitch);
         for (hand, outward) in [(Hand::Right, Vec3::X), (Hand::Left, Vec3::NEG_X)] {
             let level = wrist_at(hand, Quat::IDENTITY, &NO_OFFSET);
             assert!(close(level * Vec3::NEG_Z, Vec3::NEG_Y), "{hand:?} level");
             assert!(close(level * Vec3::Y, outward), "{hand:?} level back");
 
-            let wrist = wrist_at(hand, tilted, &GripOffset::INDEX_BEST_GUESS);
+            let wrist = wrist_at(hand, tilted, &HANDS.get().wrist.valve_index);
             assert!(
                 (wrist * Vec3::NEG_Z).dot(Vec3::NEG_Z) > 0.99,
                 "{hand:?} fingers point forward"
@@ -305,7 +304,7 @@ mod tests {
     #[test]
     fn the_grip_offsets_are_rotations() {
         for hand in Hand::BOTH {
-            let q = grip_to_wrist(hand, &GripOffset::INDEX_BEST_GUESS).orientation;
+            let q = grip_to_wrist(hand, &HANDS.get().wrist.valve_index).orientation;
             assert!((q.length() - 1.0).abs() < EPS);
             assert!((Mat3::from_quat(q).determinant() - 1.0).abs() < EPS);
         }

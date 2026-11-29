@@ -450,15 +450,14 @@ fn actual_packet_evaluate_and_commit_apply_late_canopy_staleness_and_claims() {
         frame.clone(),
         (frame.sequence, now)
     ));
-    let mut config = ControllersConfig::default();
-    config.hands.grip = GripOffset {
+    let grip_offset = [GripOffset {
         position_m: Vec3::ZERO,
         rotation_deg: Vec3::ZERO,
-    };
+    }; 2];
     let dimensions = BodyDimensions::default();
     let mut tick = Tick {
         frame: &frame,
-        grip_offset: config.hands.grip,
+        grip_offset,
         gestures: &jc3vr_vehicles::vehicles::tuning::WINGSUIT
             .get()
             .wingsuit_gestures,

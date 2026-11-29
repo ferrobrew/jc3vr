@@ -26,7 +26,6 @@ use crate::controllers::config::ControllersConfig;
 pub fn controllers(c: &ControllersConfig) -> Result<(), Invalid> {
     c.body.ik.validate()?;
     input::bindings(&c.bindings)?;
-    aim::hands(&c.hands)?;
     aim::aim(&c.aim)?;
     weapons::weapons(&c.weapons)?;
     c.vehicles.validate()?;
