@@ -272,8 +272,13 @@ fn start(state: &mut State, request: BenchmarkRequest, now: Instant) -> Result<R
             .get_or_insert_with(|| Snapshot::of(&config))
             .clone();
         let mut next = base;
-        // FSR and the foveation as a player runs them, whatever the session configured.
-        *next.part_mut(&FSR_CONFIG) = FsrConfig::new();
+        // The foveation as a player runs it and FSR at its shipped settings, whatever the session
+        // configured. FSR rather than the shipped choice of anti-aliasing is the baseline, so the
+        // suite's variants that turn FSR's parts off measure against FSR running.
+        *next.part_mut(&FSR_CONFIG) = FsrConfig {
+            antialiasing: AntiAliasing::Fsr,
+            ..FsrConfig::new()
+        };
         *next.part_mut(&FOVEATION_CONFIG) = FoveationConfig::new();
         set_single_pass_feature(&mut next, single_pass_on);
         request

@@ -65,7 +65,7 @@ pub struct BenchmarkTable {
     /// `vr.overlap_render_update` for the run; `None` keeps the configured one.
     overlap_render_update: Option<bool>,
     /// FSR for the run (`fsr.antialiasing` FSR, or the engine's anti-aliasing when false); `None`
-    /// runs it as shipped.
+    /// runs FSR, the benchmark's baseline.
     fsr: Option<bool>,
     /// The mod's own temporal resolve for the run, in place of FSR, when true (`fsr.antialiasing`
     /// TAA); `None` or false leaves the choice to `fsr`.

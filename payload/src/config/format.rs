@@ -48,18 +48,25 @@ pub(crate) fn migrate(file: &mut Table, format: Format) -> Vec<Migrated> {
 }
 
 /// Replace the older `fsr.enabled` switch, in a file of any format, with the anti-aliasing choice
-/// that superseded it: off becomes the engine's anti-aliasing, and on is the choice's default, FSR,
-/// so it is left out. A file that already names the choice keeps it, and the switch is dropped.
+/// that superseded it: off becomes the engine's anti-aliasing and on becomes FSR, since a switch is
+/// kept as written. A file that already names the choice keeps it, and the switch is dropped.
 fn migrate_antialiasing_switch(file: &mut Table) -> Option<Migrated> {
     let Some(Value::Table(fsr)) = file.get_mut(FSR_TABLE) else {
         return None;
     };
     let removed = fsr.remove(LEGACY_FSR_ENABLED)?;
-    if removed == Value::Boolean(false) && !fsr.contains_key(ANTIALIASING_KEY) {
-        fsr.insert(
-            ANTIALIASING_KEY.to_owned(),
-            Value::String(ENGINE_ANTIALIASING.to_owned()),
-        );
+    if !fsr.contains_key(ANTIALIASING_KEY) {
+        let choice = match removed {
+            Value::Boolean(false) => Some(ENGINE_ANTIALIASING),
+            Value::Boolean(true) => Some(FSR_ANTIALIASING),
+            _ => None,
+        };
+        if let Some(choice) = choice {
+            fsr.insert(
+                ANTIALIASING_KEY.to_owned(),
+                Value::String(choice.to_owned()),
+            );
+        }
     }
     Some(Migrated {
         path: format!("{FSR_TABLE}.{LEGACY_FSR_ENABLED}"),
@@ -187,6 +194,7 @@ const LEGACY_SKIP_ANTI_ALIASING: &str = "skip_anti_aliasing";
 /// The anti-aliasing choice's key in the `fsr` table, and its values as written.
 const ANTIALIASING_KEY: &str = "antialiasing";
 const ENGINE_ANTIALIASING: &str = "Engine";
+const FSR_ANTIALIASING: &str = "Fsr";
 const NO_ANTIALIASING: &str = "None";
 
 /// The defaults a later build replaced, by setting: each list holds the values the setting's
@@ -471,11 +479,22 @@ enabled = false
     }
 
     #[test]
+    fn a_fresh_install_runs_without_anti_aliasing() {
+        assert_eq!(Config::new().fsr.antialiasing, AntiAliasing::None);
+        let fresh = parse("version = 1\n").unwrap();
+        assert_eq!(fresh.config.fsr.antialiasing, AntiAliasing::None);
+        assert!(!to_text(&Config::new()).unwrap().contains("antialiasing"));
+    }
+
+    #[test]
     fn the_old_fsr_switch_becomes_the_antialiasing_choice() {
         let off = parse("version = 1\n[fsr]\nenabled = false\n").unwrap();
         assert_eq!(off.config.fsr.antialiasing, AntiAliasing::Engine);
         assert_eq!(paths(&off.report.migrated), ["fsr.enabled"]);
+        // A switch is kept as written, so a file that holds FSR on keeps FSR past the new default.
         let on = parse("[fsr]\nenabled = true\n").unwrap();
+        assert_eq!(on.config.fsr.antialiasing, AntiAliasing::Fsr);
+        let on = parse("version = 1\n[fsr]\nenabled = true\n").unwrap();
         assert_eq!(on.config.fsr.antialiasing, AntiAliasing::Fsr);
         let chosen =
             parse("version = 1\n[fsr]\nenabled = false\nantialiasing = \"Taa\"\n").unwrap();

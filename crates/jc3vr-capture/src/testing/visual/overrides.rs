@@ -357,11 +357,16 @@ impl VisualOverrides {
     /// Apply the overrides on top of a freshly applied capture profile.
     pub(crate) fn apply(&self, config: &mut impl Parts) {
         if let Some(ShippedOverride::Enabled) = self.fsr {
-            *config.part_mut(&FSR_CONFIG) = FsrConfig::new();
+            *config.part_mut(&FSR_CONFIG) = FsrConfig {
+                antialiasing: AntiAliasing::Fsr,
+                ..FsrConfig::new()
+            };
         }
         if let Some(ShippedOverride::Enabled) = self.taa {
-            *config.part_mut(&FSR_CONFIG) = FsrConfig::new();
-            config.part_mut(&FSR_CONFIG).antialiasing = AntiAliasing::Taa;
+            *config.part_mut(&FSR_CONFIG) = FsrConfig {
+                antialiasing: AntiAliasing::Taa,
+                ..FsrConfig::new()
+            };
         }
         if let Some(ShippedOverride::Enabled) = self.foveation {
             *config.part_mut(&FOVEATION_CONFIG) = FoveationConfig::new();

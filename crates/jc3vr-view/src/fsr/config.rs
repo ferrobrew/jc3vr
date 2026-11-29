@@ -74,7 +74,7 @@ pub struct FsrConfig {
 impl FsrConfig {
     pub const fn new() -> Self {
         Self {
-            antialiasing: AntiAliasing::Fsr,
+            antialiasing: AntiAliasing::None,
             sharpen: false,
             sharpness: 0.2,
             stereo_mv_correction: true,

@@ -70,7 +70,8 @@ class BenchmarkRequest:
     switches: tuple[tuple[str, bool], ...] = ()
     # `vr.overlap_render_update` for the run; None keeps the session's.
     overlap_render_update: bool | None = None
-    # FSR, its hybrid decode, and its sub-pixel jitter for the run; None runs them as shipped.
+    # FSR, its hybrid decode, and its sub-pixel jitter for the run; None runs FSR, the benchmark's
+    # baseline, and its parts as shipped.
     fsr: bool | None = None
     fsr_hybrid_velocity: bool | None = None
     fsr_jitter: bool | None = None
