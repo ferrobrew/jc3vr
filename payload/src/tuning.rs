@@ -34,7 +34,7 @@ use jc3vr_core::{
 };
 use jc3vr_gameplay::controllers::tuning::{GAMEPLAY, POINTER, SUMMARY_ROWS};
 use jc3vr_grapple::{controllers::snatch::config::SNATCH, grapple::tuning::GRAPPLE};
-use jc3vr_hud::hud::tuning::HUD;
+use jc3vr_hud::hud::tuning::{EGUI_PANEL_TUNING, HAND_ANCHORED, HUD, WORLD_MARKERS};
 use jc3vr_physical::controllers::{
     glass::tuning::GLASS,
     physical_hands::{
@@ -86,6 +86,9 @@ static FILES: &[&dyn AnyTuningFile] = &[
     &BODY,
     &IK_BODY,
     &HUD,
+    &HAND_ANCHORED,
+    &WORLD_MARKERS,
+    &EGUI_PANEL_TUNING,
     &FINGERS_TUNING,
     &AIM,
     &PROCEDURAL,

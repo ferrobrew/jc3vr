@@ -29,7 +29,7 @@ use crate::hud::{
     log_once::LogOnce,
     quad::HudQuad,
     target::{HudTarget, TextureCache},
-    tuning::HUD,
+    tuning::WORLD_MARKERS,
     world_quads_active,
 };
 
@@ -60,7 +60,7 @@ pub(crate) fn place(
         Anchor::Head(offset) => head + offset,
         anchor => anchor_position(anchor, hands)?,
     };
-    let tuning = &HUD.get().mark_labels;
+    let tuning = &WORLD_MARKERS.get().mark_labels;
     let width = tuning.height_m * TAG_TEXELS.0 as f32 / TAG_TEXELS.1 as f32;
     let centre = at + Vec3::Y * (label.clearance.max(0.0) + tuning.gap_m + tuning.height_m * 0.5);
     centre
@@ -101,7 +101,7 @@ impl State {
             return;
         };
         let now = Stamp::now();
-        let labels = published_labels(now, HUD.get().mark_labels.stale());
+        let labels = published_labels(now, WORLD_MARKERS.get().mark_labels.stale());
         if labels.is_empty() {
             return;
         }
@@ -199,7 +199,7 @@ mod tests {
         let head = Vec3::new(5.0, 1.7, 2.0);
         let offset = Vec3::new(0.3, -0.4, -0.5);
         let corners = place(&label(Anchor::Head(offset)), head, Vec3::Y, &[None; 2]).unwrap();
-        let tuning = &HUD.get().mark_labels;
+        let tuning = &WORLD_MARKERS.get().mark_labels;
         let expected = head + offset + Vec3::Y * (0.045 + tuning.gap_m + tuning.height_m * 0.5);
         assert!(centre(&corners).abs_diff_eq(expected, 1e-5));
         let [tl, tr, bl, _] = corners;

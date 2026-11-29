@@ -5,7 +5,7 @@ use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use jc3vr_input::frame::{Hand, Pose};
 use jc3vr_weapons::controllers::weapons::hud_feed::hand_ammo::ModelBox;
 
-use crate::{controllers::summary::glance::PanelPose, hud::tuning::HUD};
+use crate::{controllers::summary::glance::PanelPose, hud::tuning::HAND_ANCHORED};
 
 /// The ammunition quad's corners in the rendered gun's frame, with its lower edge `clearance`
 /// above the model's local top and centred along its length. Its text axes follow the gun's +X
@@ -63,7 +63,7 @@ pub(crate) fn sighting(grip: Vec3, aim_forward: Vec3, eye: Vec3, gaze: Vec3) -> 
     let (Some(aim), Some(gaze)) = (aim_forward.try_normalize(), gaze.try_normalize()) else {
         return false;
     };
-    let tuning = &HUD.get().anchored;
+    let tuning = &HAND_ANCHORED.get().anchored;
     grip.distance(eye) <= tuning.sight_reach_m
         && aim.dot(gaze) >= tuning.sight_cone_deg.to_radians().cos()
 }
@@ -127,7 +127,7 @@ pub(crate) fn upright_corners(
     height: f32,
 ) -> Option<[Vec3; 4]> {
     let back = (eye - center).try_normalize()?;
-    let (level, vertical) = HUD.get().anchored.upright_blend;
+    let (level, vertical) = HAND_ANCHORED.get().anchored.upright_blend;
     let steep = ((back.y.abs() - level) / (vertical - level)).clamp(0.0, 1.0);
     facing_corners(center, eye, WORLD_UP.lerp(head_up, steep), width, height)
 }

@@ -26,7 +26,7 @@ use windows::Win32::Graphics::{
     Dxgi::Common::DXGI_FORMAT_R32_FLOAT,
 };
 
-use crate::hud::tuning::HUD;
+use crate::hud::tuning::WORLD_MARKERS;
 
 /// One point to sample: a marker id and its world point.
 #[derive(Clone, Copy)]
@@ -215,7 +215,7 @@ impl DepthProbe {
                             proj_a,
                             proj_b,
                             count: queued.len() as u32,
-                            spread: HUD.get().world_markers.probe_spread_px,
+                            spread: WORLD_MARKERS.get().world_markers.probe_spread_px,
                             _pad: [0.0; 2],
                             points: pixels,
                         },
@@ -398,7 +398,8 @@ fn is_stale(dispatched: u64, now: u64) -> bool {
 /// depth.
 fn sight(depth: f32, clip_w: f32, true_distance: f32) -> Sight {
     let ratio = depth / clip_w;
-    if ratio.is_finite() && ratio > 0.0 && ratio < HUD.get().world_markers.block_fraction {
+    if ratio.is_finite() && ratio > 0.0 && ratio < WORLD_MARKERS.get().world_markers.block_fraction
+    {
         Sight::Surface(ratio * true_distance)
     } else {
         Sight::Clear

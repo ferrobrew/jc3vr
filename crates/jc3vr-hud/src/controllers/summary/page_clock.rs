@@ -2,7 +2,7 @@
 //! remains unchanged for a readable interval while the wrist is shown, the tuning's
 //! `summary.page_dwell_s`.
 
-use crate::hud::tuning::HUD;
+use crate::hud::tuning::HAND_ANCHORED;
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct PageTime {
@@ -44,7 +44,7 @@ impl PageClock {
         let reset = self.revision != Some(revision) || (glance && !self.looked);
         self.revision = Some(revision);
         self.looked = glance;
-        let dwell_s = HUD.get().summary.page_dwell_s;
+        let dwell_s = HAND_ANCHORED.get().summary.page_dwell_s;
         let count = count.max(1);
         if reset || count == 1 {
             self.elapsed_s = 0.0;
@@ -64,7 +64,7 @@ mod tests {
     use super::*;
 
     fn dwell_s() -> f32 {
-        HUD.get().summary.page_dwell_s
+        HAND_ANCHORED.get().summary.page_dwell_s
     }
 
     #[test]

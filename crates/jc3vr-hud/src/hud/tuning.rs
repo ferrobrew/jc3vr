@@ -1,8 +1,10 @@
-//! The HUD's tuning, read from the shipped `data/hud/hud.toml` ([`HUD`]): the floating panel's shape
-//! and follow, the cursor, the aim depth, the debug panel's placement and pointer, the controls
-//! map's pointer and zoom, the body-anchored readouts, the world markers, the grip markers' labels,
-//! the lost weapons' markers, the grab hints, the game's reticles, the controls summary's timing,
-//! and the restart notice (`docs/mod/tuning.md`).
+//! The HUD's tuning (`docs/mod/tuning.md`), read from four files: `data/hud/panel.toml` ([`HUD`]),
+//! the floating panel's shape and follow, the cursor, the aim depth, the controls map's pointer and
+//! zoom, the game's reticles, and the restart notice; `data/hud/hand_anchored.toml`
+//! ([`HAND_ANCHORED`]), the body-anchored readouts and the controls summary's timing;
+//! `data/hud/world_markers.toml` ([`WORLD_MARKERS`]), the world markers, the grip markers' labels,
+//! the lost weapons' markers, and the grab hints; and `data/ui/panel.toml` ([`EGUI_PANEL_TUNING`]), the
+//! debug panel's placement and pointer.
 
 use std::time::Duration;
 
@@ -19,7 +21,69 @@ use crate::hud::lost_weapons::MAX_TEXTURES;
 
 jc3vr_core::tuning_file! {
     /// The HUD's tuning file.
-    pub static HUD: HudTuning = "hud/hud.toml";
+    pub static HUD: HudTuning = "hud/panel.toml";
+}
+
+jc3vr_core::tuning_file! {
+    /// The hand-anchored widgets' tuning file.
+    pub static HAND_ANCHORED: HandAnchoredFile = "hud/hand_anchored.toml";
+}
+
+jc3vr_core::tuning_file! {
+    /// The world markers' tuning file.
+    pub static WORLD_MARKERS: WorldMarkersFile = "hud/world_markers.toml";
+}
+
+jc3vr_core::tuning_file! {
+    /// The debug panel's placement tuning file.
+    pub static EGUI_PANEL_TUNING: EguiPanelFile = "ui/panel.toml";
+}
+
+/// The hand-anchored tuning file's root.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HandAnchoredFile {
+    pub anchored: AnchoredTuning,
+    pub summary: SummaryTuning,
+}
+
+impl Tuning for HandAnchoredFile {
+    fn validate(&self) -> Result<(), Invalid> {
+        self.anchored.validate()?;
+        self.summary.validate()
+    }
+}
+
+/// The world markers tuning file's root.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorldMarkersFile {
+    pub world_markers: WorldMarkersTuning,
+    pub(crate) mark_labels: MarkLabelsTuning,
+    pub lost_weapons: LostWeaponsTuning,
+    pub grab_hint: GrabHintTuning,
+}
+
+impl Tuning for WorldMarkersFile {
+    fn validate(&self) -> Result<(), Invalid> {
+        self.world_markers.validate()?;
+        self.mark_labels.validate()?;
+        self.lost_weapons.validate()?;
+        self.grab_hint.validate()
+    }
+}
+
+/// The debug panel tuning file's root.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EguiPanelFile {
+    pub egui_panel: EguiPanelTuning,
+}
+
+impl Tuning for EguiPanelFile {
+    fn validate(&self) -> Result<(), Invalid> {
+        self.egui_panel.validate()
+    }
 }
 
 /// The HUD's tuning file's root.
@@ -29,15 +93,8 @@ pub struct HudTuning {
     pub panel: PanelTuning,
     pub cursor: CursorTuning,
     pub aim: AimTuning,
-    pub egui_panel: EguiPanelTuning,
     pub map: MapTuning,
-    pub anchored: AnchoredTuning,
-    pub world_markers: WorldMarkersTuning,
-    pub(crate) mark_labels: MarkLabelsTuning,
-    pub lost_weapons: LostWeaponsTuning,
-    pub grab_hint: GrabHintTuning,
     pub(crate) game_reticle: GameReticleTuning,
-    pub summary: SummaryTuning,
     pub(crate) restart_notice: RestartNoticeTuning,
 }
 
@@ -47,18 +104,11 @@ impl Tuning for HudTuning {
         positive("cursor.size", self.cursor.size, 1.0)?;
         nonnegative("cursor.lift_m", self.cursor.lift_m, 1.0)?;
         self.aim.validate()?;
-        self.egui_panel.validate()?;
         self.map.validate()?;
-        self.anchored.validate()?;
-        self.world_markers.validate()?;
-        self.mark_labels.validate()?;
-        self.lost_weapons.validate()?;
-        self.grab_hint.validate()?;
         millis(
             "game_reticle.aim_max_age_ms",
             self.game_reticle.aim_max_age_ms,
         )?;
-        self.summary.validate()?;
         self.restart_notice.validate()
     }
 }
@@ -768,5 +818,8 @@ mod tests {
     #[test]
     fn the_shipped_file_loads_and_validates() {
         assert_eq!(HUD.get().validate(), Ok(()));
+        assert_eq!(HAND_ANCHORED.get().validate(), Ok(()));
+        assert_eq!(WORLD_MARKERS.get().validate(), Ok(()));
+        assert_eq!(EGUI_PANEL_TUNING.get().validate(), Ok(()));
     }
 }

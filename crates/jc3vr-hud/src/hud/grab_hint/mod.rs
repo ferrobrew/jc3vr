@@ -47,7 +47,7 @@ use crate::{
         log_once::LogOnce,
         quad::HudQuad,
         target::{HudTarget, KeyedTexture},
-        tuning::HUD,
+        tuning::WORLD_MARKERS,
         world_quads_active,
     },
 };
@@ -181,7 +181,7 @@ impl State {
             self.hands = [HandHint::new(); 2];
             return;
         };
-        let wanted = feed::fresh(now, HUD.get().grab_hint.stale());
+        let wanted = feed::fresh(now, WORLD_MARKERS.get().grab_hint.stale());
         if wanted.iter().all(Option::is_none) && self.hands.iter().all(|h| h.alpha <= 0.0) {
             self.hands = [HandHint::new(); 2];
             return;
@@ -216,7 +216,12 @@ impl State {
                 gpu.textures[hand.index()].paint(context, *hint, icons);
                 state.shown = Some(*hint);
             }
-            state.alpha = fade(state.alpha, ready.is_some(), dt, HUD.get().grab_hint.fade_s);
+            state.alpha = fade(
+                state.alpha,
+                ready.is_some(),
+                dt,
+                WORLD_MARKERS.get().grab_hint.fade_s,
+            );
             if state.alpha <= 0.0 {
                 state.shown = None;
             }

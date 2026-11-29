@@ -62,7 +62,7 @@ use crate::{
         log_once::LogOnce,
         quad::HudQuad,
         target::KeyedTexture,
-        tuning::HUD,
+        tuning::HAND_ANCHORED,
         world_quads_active,
     },
 };
@@ -235,7 +235,7 @@ impl State {
         active: bool,
         dominant: Hand,
     ) {
-        let tuning = &HUD.get().anchored;
+        let tuning = &HAND_ANCHORED.get().anchored;
         let now = Instant::now();
         let dt = self
             .last_prepare

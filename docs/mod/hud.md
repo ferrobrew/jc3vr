@@ -1,6 +1,6 @@
 # Floating HUD in VR
 
-The flat game draws its HUD straight onto the final image ([engine/rendering/ui-rendering.md](../engine/rendering/ui-rendering.md)), which in VR would pin it to the screen plane at infinity. The mod renders the HUD into its own texture and draws it as a damped quad in front of the head; world-anchored markers are reprojected, and parts that describe one world object get their own depths. The code is `crates/jc3vr-hud/src/hud/`, with the UI detours in `crates/jc3vr-hud/src/hooks/ui/`; the settings are `hud` (`hud::config`) and the tuning is `data/hud/hud.toml`.
+The flat game draws its HUD straight onto the final image ([engine/rendering/ui-rendering.md](../engine/rendering/ui-rendering.md)), which in VR would pin it to the screen plane at infinity. The mod renders the HUD into its own texture and draws it as a damped quad in front of the head; world-anchored markers are reprojected, and parts that describe one world object get their own depths. The code is `crates/jc3vr-hud/src/hud/`, with the UI detours in `crates/jc3vr-hud/src/hooks/ui/`; the settings are `hud` (`hud::config`) and the tuning is in `data/hud/` (`panel.toml`, `hand_anchored.toml`, `world_markers.toml`, `pointer.toml`, and `summary_rows.toml`) and `data/ui/panel.toml`.
 
 ## Presentation
 

@@ -7,7 +7,7 @@ use glam::{Quat, Vec2, Vec3, Vec4};
 use jc3vr_body::controllers::aim::marker_rays::Sight;
 use jc3vr_view::hud::stage_frame::StageFrame;
 
-use crate::hud::tuning::HUD;
+use crate::hud::tuning::WORLD_MARKERS;
 
 /// A rectangle around a point, as its extents on each side, in stage pixels.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -234,7 +234,7 @@ pub(crate) fn surface_sight(
     let Sight::Surface(surface) = sight else {
         return Sight::Clear;
     };
-    let tuning = &HUD.get().world_markers;
+    let tuning = &WORLD_MARKERS.get().world_markers;
     let limit = if held {
         tuning.surface_release
     } else {

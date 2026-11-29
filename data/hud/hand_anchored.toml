@@ -1,0 +1,61 @@
+[anchored]
+snap_m = 0.5
+sight_fade_s = 0.15
+sight_reach_m = 0.4
+sight_cone_deg = 15.0
+upright_blend = [0.95, 0.995]
+
+[anchored.ammo]
+gun_clearance_m = 0.04
+clearance_m = 0.10
+width_m = 0.08
+
+[anchored.tether]
+back_m = 0.12
+clearance_m = 0.06
+width_m = 0.08
+follow_halflife_s = 0.05
+
+[anchored.cross]
+width_m = 0.18
+pull_m = 0.08
+
+# The wrist's offset is in the grip frame, +X out of the palm and +Z back along the forearm.
+[anchored.wrist]
+offset_m = [0.04, 0.0, 0.16]
+width_m = 0.08
+gap_m = 0.006
+grenades_height_m = 0.04
+fade_s = 0.15
+after_damage_s = 4.0
+low_health = 0.35
+
+[anchored.wrist.glance]
+view_cone_deg = 30.0
+facing_deg = 45.0
+hysteresis_deg = 10.0
+dwell_s = 0.15
+linger_s = 0.4
+
+[anchored.health_trail]
+hold_s = 0.5
+drain_per_s = 0.6
+
+[summary]
+show_on_mode_change_ms = 3000
+fade_s = 0.15
+page_dwell_s = 8.0
+trackpad_pin_delay_s = 0.2
+
+[summary.glance]
+view_cone_deg = 30.0
+facing_deg = 45.0
+hysteresis_deg = 10.0
+dwell_s = 0.15
+linger_s = 0.4
+
+# The summary panel's offset is in the grip frame, -X out of the back of the hand and +Z back
+# along the forearm.
+[summary.placement]
+offset_m = [-0.05, 0.0, 0.12]
+width_m = 0.12

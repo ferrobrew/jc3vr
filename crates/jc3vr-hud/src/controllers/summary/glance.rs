@@ -11,7 +11,7 @@ use glam::{Mat3, Quat, Vec3};
 use jc3vr_gameplay::controllers::summary::config::{GlanceConfig, WristPlacement};
 use jc3vr_input::frame::{Hand, Pose};
 
-use crate::hud::tuning::HUD;
+use crate::hud::tuning::HAND_ANCHORED;
 
 /// The panel's pose in the world: its centre, and the rotation whose +X runs along its text, +Y up
 /// its page, and +Z out of its face toward the reader.
@@ -150,7 +150,7 @@ impl TrackpadPin {
         let held = self.touched_s.map_or(0.0, |s| s + dt);
         self.touched_s = Some(held);
         self.pressed |= pressed;
-        !self.pressed && held >= HUD.get().summary.trackpad_pin_delay_s
+        !self.pressed && held >= HAND_ANCHORED.get().summary.trackpad_pin_delay_s
     }
 }
 
@@ -175,15 +175,15 @@ mod tests {
     use super::*;
 
     fn placement() -> &'static WristPlacement {
-        &HUD.get().summary.placement
+        &HAND_ANCHORED.get().summary.placement
     }
 
     fn glance_config() -> &'static GlanceConfig {
-        &HUD.get().summary.glance
+        &HAND_ANCHORED.get().summary.glance
     }
 
     fn delay_s() -> f32 {
-        HUD.get().summary.trackpad_pin_delay_s
+        HAND_ANCHORED.get().summary.trackpad_pin_delay_s
     }
 
     /// A head `distance` metres in front of the panel's face, looking at it.

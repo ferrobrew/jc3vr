@@ -11,7 +11,7 @@ use crate::hud::{
     game_icons::Image,
     label::{self, Coverage},
     palette::{self, premultiply_linear as premultiply},
-    tuning::HUD,
+    tuning::WORLD_MARKERS,
 };
 
 /// The cell an icon is fitted into, texels: the size of the game's weapon icons.
@@ -65,7 +65,7 @@ pub(crate) fn swap(incoming: &Image, outgoing: &Image, label: &str) -> Vec<u8> {
         outgoing,
         PAD,
         LABEL_ROW + PAD,
-        HUD.get().grab_hint.outgoing_opacity,
+        WORLD_MARKERS.get().grab_hint.outgoing_opacity,
     );
     canvas.arrow(PAD + ICON_TEXELS.0, LABEL_ROW + PAD + ICON_TEXELS.1 / 2);
     canvas.icon(
@@ -169,7 +169,7 @@ impl Canvas {
         let mut blurred = box_blur(&alpha, self.width, self.height, HALO_RADIUS);
         blurred = box_blur(&blurred, self.width, self.height, HALO_RADIUS);
         let halo = premultiply(HALO);
-        let gain = HUD.get().grab_hint.halo_gain;
+        let gain = WORLD_MARKERS.get().grab_hint.halo_gain;
         let texels = self
             .texels
             .iter()

@@ -37,7 +37,7 @@ use crate::hud::{
     log_once::LogOnce,
     quad::HudQuad,
     target::{HudTarget, TextureCache},
-    tuning::HUD,
+    tuning::WORLD_MARKERS,
     world_quads_active,
 };
 
@@ -67,7 +67,7 @@ pub(crate) struct Placed {
 /// `angular_height` tall at its distance, its lower edge `raise_m` above the weapon, fading in over
 /// `fade_m` past `near_m`. The nearest is first.
 pub(crate) fn place(head: Vec3, head_up: Vec3, weapons: &[LostWeapon]) -> Vec<Placed> {
-    let tuning = &HUD.get().lost_weapons;
+    let tuning = &WORLD_MARKERS.get().lost_weapons;
     let mut near: Vec<(f32, &LostWeapon)> = weapons
         .iter()
         .filter(|w| w.position.is_finite())
@@ -124,7 +124,7 @@ impl State {
         };
         let now = Instant::now();
         let Some(placed) =
-            lost_weapons::with_fresh(now, HUD.get().lost_weapons.stale(), |weapons| {
+            lost_weapons::with_fresh(now, WORLD_MARKERS.get().lost_weapons.stale(), |weapons| {
                 place(head, rotation * Vec3::Y, weapons)
             })
         else {
@@ -211,7 +211,7 @@ mod tests {
     use crate::hud::tuning::LostWeaponsTuning;
 
     fn tuning() -> &'static LostWeaponsTuning {
-        &HUD.get().lost_weapons
+        &WORLD_MARKERS.get().lost_weapons
     }
 
     fn weapon(x: f32, z: f32, icon: i16) -> LostWeapon {

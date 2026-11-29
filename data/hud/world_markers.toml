@@ -1,0 +1,39 @@
+[world_markers]
+min_distance_m = 0.5
+surface_min_m = 1.2
+surface_pull_m = 0.3
+surface_engage = 0.9
+surface_release = 0.97
+depth_halflife_s = 0.15
+max_distance_m = 300.0
+forget_s = 2.0
+probe_ttl_s = 0.25
+raycast_ttl_s = 1.0
+probe_spread_px = 2.0
+block_fraction = 0.97
+fallback_half_fov_deg = 50.0
+fov_inset_deg = 2.0
+
+[mark_labels]
+height_m = 0.03
+gap_m = 0.01
+stale_ms = 250
+
+[lost_weapons]
+near_m = 1.5
+fade_m = 1.0
+max_drawn = 8
+angular_height = 0.03
+raise_m = 0.3
+stale_ms = 500
+
+# The grab hints' lengths are shares of the panel's height.
+[grab_hint]
+height = 0.11
+drop = 0.2
+gap = 0.03
+spread = 0.45
+stale_ms = 250
+fade_s = 0.1
+halo_gain = 2.5
+outgoing_opacity = 0.5

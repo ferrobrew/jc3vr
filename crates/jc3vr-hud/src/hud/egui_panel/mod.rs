@@ -59,7 +59,7 @@ use crate::{
         pointer,
         quad::{HudQuad, compute_cursor_corners, compute_world_corners},
         target::HudTarget,
-        tuning::HUD,
+        tuning::EGUI_PANEL_TUNING,
     },
 };
 
@@ -248,7 +248,7 @@ impl EguiPanelState {
         let Some(camera) = rendered_camera() else {
             return;
         };
-        let tuning = &HUD.get().egui_panel;
+        let tuning = &EGUI_PANEL_TUNING.get().egui_panel;
         let held = slot::grabbing().and_then(|hand| Some((hand, latest_aim(hand)?)));
         let pose = slot::resolve(ResolveInput {
             head: camera.cockpit_head,

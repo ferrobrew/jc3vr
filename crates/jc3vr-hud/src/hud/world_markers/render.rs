@@ -31,7 +31,7 @@ use crate::hud::{
     log_once::LogOnce,
     quad::HudQuad,
     target::HudTarget,
-    tuning::HUD,
+    tuning::WORLD_MARKERS,
     world_markers::{
         CROP, DistanceSource, LABEL_CROP, MarkerStatus, STATUS, Status,
         depth::{DepthPoint, DepthProbe},
@@ -245,7 +245,7 @@ impl Renderer {
         let mut ray_requests = Vec::new();
         let mut statuses = Vec::with_capacity(layout.markers.len());
         let mut next_plain = 0;
-        let tuning = &HUD.get().world_markers;
+        let tuning = &WORLD_MARKERS.get().world_markers;
         raycast::expire(tuning.raycast_ttl_s);
         for marker in &layout.markers {
             let labelled = marker.id != 0 && marker.id == layout.labelled_id;
@@ -351,7 +351,7 @@ impl Renderer {
     /// The freshest line-of-sight result for a marker: the depth probe's, else the raycast's, else
     /// clear.
     fn sight(&self, id: u32, now: Instant) -> (Sight, DistanceSource) {
-        let ttl_s = HUD.get().world_markers.probe_ttl_s;
+        let ttl_s = WORLD_MARKERS.get().world_markers.probe_ttl_s;
         let fresh = |timed: &Timed| now.duration_since(timed.at).as_secs_f32() < ttl_s;
         if let Some(timed) = self.depth_results.get(&id).filter(|t| fresh(t)) {
             return (timed.sight, DistanceSource::Depth);

@@ -4,7 +4,7 @@
 
 use glam::{Vec3, Vec4};
 
-use crate::hud::{grab_hint::paint::ICON_ROW_TEXELS, tuning::HUD};
+use crate::hud::{grab_hint::paint::ICON_ROW_TEXELS, tuning::WORLD_MARKERS};
 
 /// The panel's plane, from its world corners.
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -44,7 +44,7 @@ pub(crate) fn hint_corners(
     frame: &PanelFrame,
     sizes: [Option<(u32, u32)>; 2],
 ) -> [Option<[Vec4; 4]>; 2] {
-    let tuning = &HUD.get().grab_hint;
+    let tuning = &WORLD_MARKERS.get().grab_hint;
     let texel = frame.height * tuning.height / ICON_ROW_TEXELS as f32;
     let extents = sizes.map(|size| {
         size.filter(|(w, h)| *w > 0 && *h > 0)
@@ -88,7 +88,7 @@ mod tests {
     use crate::hud::tuning::GrabHintTuning;
 
     fn tuning() -> &'static GrabHintTuning {
-        &HUD.get().grab_hint
+        &WORLD_MARKERS.get().grab_hint
     }
 
     fn frame() -> PanelFrame {

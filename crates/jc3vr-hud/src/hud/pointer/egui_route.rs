@@ -18,7 +18,7 @@ use jc3vr_gameplay::controllers::bindings::pointer::{
 };
 use parking_lot::Mutex;
 
-use crate::hud::{cursor, pointer::window_uv, tuning::HUD};
+use crate::hud::{cursor, pointer::window_uv, tuning::EGUI_PANEL_TUNING};
 
 /// Build this frame's egui pointer events for the VR panel of `panel_size` pixels from the desktop
 /// mouse and the controller updates queued since the last call. Call once per frame from the game
@@ -61,7 +61,7 @@ pub fn egui_cursor_uv() -> Option<(f32, f32)> {
 #[inline]
 pub fn apply_panel_input_options(ctx: &egui::Context, panel: bool) {
     let duration = if panel {
-        HUD.get().egui_panel.click_duration_s
+        EGUI_PANEL_TUNING.get().egui_panel.click_duration_s
     } else {
         egui::InputOptions::default().max_click_duration
     };
@@ -184,7 +184,8 @@ impl EguiRouter {
         let pressed = update.buttons & !self.controller.buttons != 0;
         let moved = match (update.uv, self.anchor) {
             (Some((u, v)), Some((au, av))) => {
-                Vec2::new(u - au, v - av).length() > HUD.get().egui_panel.controller_move_uv
+                Vec2::new(u - au, v - av).length()
+                    > EGUI_PANEL_TUNING.get().egui_panel.controller_move_uv
             }
             _ => false,
         };

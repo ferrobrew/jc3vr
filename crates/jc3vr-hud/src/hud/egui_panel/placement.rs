@@ -14,7 +14,7 @@ use jc3vr_view::{
     hud::panel::RenderedCamera,
 };
 
-use crate::hud::{quad::PanelParams, tuning::HUD};
+use crate::hud::{quad::PanelParams, tuning::EGUI_PANEL_TUNING};
 
 /// The longest interval one push covers, seconds, so a hitch does not throw the panel.
 pub(crate) const MAX_PUSH_DT: f32 = 0.1;
@@ -24,7 +24,7 @@ pub(crate) const MAX_PUSH_DT: f32 = 0.1;
 /// heading. With the head upright or only rolled, that is along the gaze. It is never nearer than
 /// the tuning's `egui_panel.min_distance_m`.
 pub(crate) fn in_front_of(head: Pose, distance: f32) -> Pose {
-    let min_distance = HUD.get().egui_panel.min_distance_m;
+    let min_distance = EGUI_PANEL_TUNING.get().egui_panel.min_distance_m;
     let distance = if distance.is_finite() {
         distance.max(min_distance)
     } else {
@@ -74,7 +74,7 @@ pub(crate) fn push_along_ray(offset: Pose, rate: f32, dt: f32) -> Pose {
     if !depth.is_finite() {
         return offset;
     }
-    let tuning = &HUD.get().egui_panel;
+    let tuning = &EGUI_PANEL_TUNING.get().egui_panel;
     let step = rate.clamp(-1.0, 1.0)
         * tuning.push_rate_per_s
         * depth.max(tuning.min_distance_m)
@@ -190,7 +190,7 @@ mod tests {
             let panel = in_front_of(head, distance);
             assert_near(
                 panel.position,
-                Vec3::NEG_Z * HUD.get().egui_panel.min_distance_m,
+                Vec3::NEG_Z * EGUI_PANEL_TUNING.get().egui_panel.min_distance_m,
             );
         }
     }
@@ -267,7 +267,7 @@ mod tests {
         assert!(pushed.position.z < offset.position.z);
         assert_eq!(pushed.position.truncate(), offset.position.truncate());
         assert_eq!(pushed.orientation, offset.orientation);
-        let expected = 1.0 + HUD.get().egui_panel.push_rate_per_s * 0.05;
+        let expected = 1.0 + EGUI_PANEL_TUNING.get().egui_panel.push_rate_per_s * 0.05;
         assert!((-pushed.position.z - expected).abs() < 1e-5);
         let pulled = push_along_ray(offset, -0.5, 0.05);
         assert!(-pulled.position.z < 1.0 && -pulled.position.z > 0.9);
@@ -280,12 +280,18 @@ mod tests {
         for _ in 0..100 {
             pulled = push_along_ray(pulled, -1.0, 0.1);
         }
-        assert_eq!(-pulled.position.z, HUD.get().egui_panel.min_distance_m);
+        assert_eq!(
+            -pulled.position.z,
+            EGUI_PANEL_TUNING.get().egui_panel.min_distance_m
+        );
         let mut pushed = offset;
         for _ in 0..200 {
             pushed = push_along_ray(pushed, 1.0, 0.1);
         }
-        assert_eq!(-pushed.position.z, HUD.get().egui_panel.max_push_depth_m);
+        assert_eq!(
+            -pushed.position.z,
+            EGUI_PANEL_TUNING.get().egui_panel.max_push_depth_m
+        );
     }
 
     #[test]

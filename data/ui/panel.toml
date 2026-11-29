@@ -1,0 +1,8 @@
+[egui_panel]
+summon_distance_m = 2.5
+scale = 0.85
+min_distance_m = 0.2
+max_push_depth_m = 10.0
+push_rate_per_s = 1.5
+click_duration_s = 2.0
+controller_move_uv = 0.02

@@ -114,11 +114,11 @@ const TRAIL: Rgba8 = with_alpha(ACCENT, 200);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hud::tuning::HUD;
+    use crate::hud::tuning::HAND_ANCHORED;
 
     #[test]
     fn the_trail_holds_then_drains_to_the_health() {
-        let tuning = &HUD.get().anchored.health_trail;
+        let tuning = &HAND_ANCHORED.get().anchored.health_trail;
         let mut trail = HealthTrail::new();
         assert_eq!(trail.step(1.0, 0.016, tuning), 1.0);
         trail.hit();

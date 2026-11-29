@@ -51,7 +51,7 @@ use crate::{
         palette::{PANEL_ACCENT, PANEL_BACKGROUND, PANEL_DIM, PANEL_TEXT},
         quad::HudQuad,
         target::HudTarget,
-        tuning::HUD,
+        tuning::HAND_ANCHORED,
     },
 };
 
@@ -151,7 +151,7 @@ impl Panel {
         active: bool,
         off: frame::Hand,
     ) {
-        let tuning = &HUD.get().summary;
+        let tuning = &HAND_ANCHORED.get().summary;
         let now = Instant::now();
         let dt = self
             .last_prepare

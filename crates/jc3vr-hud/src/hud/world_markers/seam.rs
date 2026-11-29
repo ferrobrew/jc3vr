@@ -24,7 +24,7 @@ use crate::hud::{
     HudMode,
     atlas::layout::{AtlasLayout, MarkerSlots},
     scaleform::value_display_info,
-    tuning::HUD,
+    tuning::WORLD_MARKERS,
     world_markers::{
         CaptureLayout, MAX_MARKERS, MarkerRecord,
         layout::{FovTangents, clamp_into},
@@ -161,7 +161,7 @@ fn world_key(world: Vec3) -> [u32; 3] {
 /// marker the player can see in the world from being demoted to an edge arrow; markers outside it
 /// stay edge arrows on the panel.
 fn in_headset_fov(camera: &Matrix4, world: Vec3) -> bool {
-    let tuning = &HUD.get().world_markers;
+    let tuning = &WORLD_MARKERS.get().world_markers;
     let inset = tuning.fov_inset_deg.to_radians();
     let fov = jc3vr_view::vr::capture_views()
         .map(|views| {
