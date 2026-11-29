@@ -123,6 +123,7 @@ A def's doc-comments describe the game **as it is**: what a function does, what 
   - `cargo +nightly fmt --all -- --check`
   - `cargo clippy --all --all-targets -- -D warnings` or `./scripts/xwin_clippy.sh` (if on Linux)
   - `./scripts/xwin_test.sh` (if on Linux; see the unit-test note above)
+  - `./scripts/tuning_docs.sh check` (the comments in `data/` match the Rust docs on the tuning structs; `./scripts/tuning_docs.sh write` regenerates them; see `docs/mod/tuning.md`, "Documenting a value")
 
 ### Type system patterns
 

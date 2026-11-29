@@ -38,3 +38,18 @@ jobs:
 
       - name: Check formatting
         run: cargo +nightly fmt --all -- --check
+
+      # The data files' comments mirror the Rust docs on the tuning structs (docs/mod/tuning.md,
+      # "Documenting a value"). The stable toolchain takes rustdoc's nightly-only JSON flag
+      # through RUSTC_BOOTSTRAP.
+      - name: Check the tuning docs
+        shell: bash
+        env:
+          RUSTC_BOOTSTRAP: "1"
+          RUSTDOCFLAGS: -Z unstable-options --output-format json --document-private-items
+        run: |
+          rm -f target/x86_64-pc-windows-msvc/doc/*.json
+          cargo doc --no-deps --quiet -p jc3vr-core -p jc3vr-input -p jc3vr-view -p jc3vr-render \
+            -p jc3vr-body -p jc3vr-weapons -p jc3vr-physical -p jc3vr-vehicles -p jc3vr-grapple \
+            -p jc3vr-gameplay -p jc3vr-hud -p jc3vr-tooling -p jc3vr-ui
+          RUSTDOCFLAGS= cargo run --quiet -p tuning-docs -- check
