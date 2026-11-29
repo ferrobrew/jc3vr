@@ -12,13 +12,19 @@ use serde::Deserialize;
 
 use crate::controllers::locomotion::tuning::LOCOMOTION;
 
+/// How quickly Rico speeds up and slows down on foot.
+///
 /// The rates of the integrator, in metres per second squared.
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rates {
-    /// While the target is at least as fast as the velocity and not behind it.
+    /// How quickly Rico speeds up toward the speed the stick asks for.
+    ///
+    /// Applied while the target is at least as fast as the velocity and not behind it.
     pub(crate) accelerate_mps2: f32,
-    /// While the target is slower than the velocity or turned away from it.
+    /// How quickly Rico slows down or turns away from his current motion.
+    ///
+    /// Applied while the target is slower than the velocity or turned away from it.
     pub(crate) decelerate_mps2: f32,
 }
 

@@ -133,15 +133,19 @@ impl Prop {
     }
 }
 
-/// Where a model sits relative to its pouch's centre, in the frame of the girdle the pouch rides
-/// (+X right, +Y up the spine, +Z back), given for the right side and mirrored across the body's
-/// midline for the left.
+/// Where an item sits on its pouch: +X right, +Y up the spine, and +Z back, given for the right
+/// side and mirrored for the left.
+///
+/// The placement is relative to the pouch's centre, in the frame of the girdle the pouch rides, and
+/// mirrored across the body's midline for the left side.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModelPlacement {
-    /// Metres.
+    /// How far the item sits from the pouch's centre.
     pub offset_m: Vec3,
-    /// The model's turn from the girdle's axes: about X, then Y, then Z, degrees.
+    /// How the item is turned on the pouch: about X, then Y, then Z.
+    ///
+    /// The turn is from the girdle's axes.
     pub rotation_deg: Vec3,
 }
 

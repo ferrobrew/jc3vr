@@ -112,6 +112,8 @@ impl Default for YawTuning {
     }
 }
 
+/// How the held-out hands and the body estimate turn the body.
+///
 /// The yaw's tuning from the file, beside the settings' [`YawTuning`].
 #[cfg_attr(
     feature = "serde",
@@ -120,10 +122,13 @@ impl Default for YawTuning {
 )]
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct YawFileTuning {
-    /// How much further out than [`YawTuning::hand_min_m`] the hands must be to count fully,
+    /// How much further out than the least reach the hands must be held to pull the chest fully,
     /// metres.
+    ///
+    /// The least reach is [`YawTuning::hand_min_m`].
     pub hand_full_m: f32,
-    /// The legs above this turn rate under the estimate count as turning, degrees per second.
+    /// How fast the legs must turn under the body estimate to count as turning, degrees per
+    /// second.
     pub turning_deg_s: f32,
 }
 

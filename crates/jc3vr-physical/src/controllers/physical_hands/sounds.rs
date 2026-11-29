@@ -38,6 +38,8 @@ use serde::Deserialize;
 
 use crate::controllers::physical_hands::tuning::PHYSICAL_HANDS;
 
+/// When a hand meeting a surface makes a sound, and how often.
+///
 /// The impact sounds' tuning. The shipped values are the tuning file's `sounds`
 /// ([`PHYSICAL_HANDS`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]

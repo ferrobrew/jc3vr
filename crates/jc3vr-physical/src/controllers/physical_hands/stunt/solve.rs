@@ -37,6 +37,9 @@ pub struct Tick {
     pub dt: f32,
 }
 
+/// When a mantle onto a vehicle's roof puts the player in its stunt position, and when open hands
+/// let go of a helicopter.
+///
 /// The tracker's tuning: enter a vehicle's stunt area when a mantle lands on its roof within
 /// [`roof_offer_m`](Self::roof_offer_m) of the nearest one, and let go of the helicopter once both
 /// grips have stayed open in its hang for [`release_grace_s`](Self::release_grace_s) after a grip

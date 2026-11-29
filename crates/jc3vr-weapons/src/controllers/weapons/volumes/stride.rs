@@ -15,16 +15,20 @@ use serde::Deserialize;
 
 use crate::controllers::weapons::hold::tuning::HOLSTERS;
 
-/// How the belt is held steady through a stride.
+/// How the belt and its pouches are held steady while Rico runs.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StrideTuning {
-    /// The smoothing of the hip joints while moving, seconds: about half a running stride, which
-    /// takes out most of a stride's swing and bob.
+    /// How long the belt's movement is smoothed over while moving: about half a running stride.
+    /// Longer steadies it more but lets it lag.
+    ///
+    /// The smoothing is of the hip joints, and takes out most of a stride's swing and bob.
     pub smoothing_s: f32,
-    /// The furthest a smoothed hip joint lags the drawn one, metres: a stride's swing at the hip.
+    /// The furthest the steadied belt may lag behind Rico's hips: a stride's swing at the hip.
     pub max_lag_m: f32,
-    /// The longest tick the filter steps, seconds: a stall resets nothing, but steps no further.
+    /// The longest frame the smoothing steps over, so a stall does not throw it off.
+    ///
+    /// A stall resets nothing, but steps no further.
     pub max_dt_s: f32,
 }
 

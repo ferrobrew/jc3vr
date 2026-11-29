@@ -34,9 +34,15 @@ jc3vr_core::data_table! {
     pub(crate) static NAMES: Vec<String> = "tooling/rule_state_names.toml", parse_names;
 }
 
+/// Names of Rico's animation states, so a recording shows a state by its name rather than by a
+/// number.
+///
+/// The game identifies a rule state only by the hash of its name; these are the names the mod
+/// knows beyond the ones its code already names. A state outside them is recorded by its hash.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NamesFile {
+    /// The animation state names, sorted and without repeats.
     names: Vec<String>,
 }
 

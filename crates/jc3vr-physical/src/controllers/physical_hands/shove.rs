@@ -19,6 +19,8 @@ use glam::Vec3;
 use jc3vr_body::controllers::physics::rigid::RigidBody;
 use serde::Deserialize;
 
+/// How a hand pressed into a loose object pushes it along.
+///
 /// The contact's tuning: a palm pressed into a dynamic body pushes the point it touches along with
 /// the hand, within the hand's strength. The shipped values are the tuning file's `shove`
 /// ([`PHYSICAL_HANDS`](crate::controllers::physical_hands::tuning::PHYSICAL_HANDS)).
@@ -27,7 +29,7 @@ use serde::Deserialize;
 pub struct ShoveTuning {
     /// The speed into the body per metre of press past the deadband, per second.
     pub stiffness_per_s: f32,
-    /// The press depth left alone, metres, so that a hand resting on a crate does not creep it.
+    /// The press depth left alone, metres, so that a hand resting on a box does not creep it.
     pub deadband_m: f32,
     /// The fastest the contact asks the point to move into the body, metres per second.
     pub max_speed_mps: f32,

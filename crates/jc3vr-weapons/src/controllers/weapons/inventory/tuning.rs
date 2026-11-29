@@ -21,20 +21,31 @@ jc3vr_core::tuning_file! {
     pub static INVENTORY: InventoryTuning = "weapons/inventory.toml";
 }
 
-/// The inventory's tuning file's root.
+/// How the carried weapons are kept, worn, restored, and chosen on the weapon wheel.
+///
+/// The inventory's tuning file's root: the pins, the lost-weapon return, the sockets' offsets, the
+/// docked guns' view, the waits of the restore and the loadout table, and the wheel. Colours are
+/// linear red, green, blue, and alpha from zero to one.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InventoryTuning {
+    /// How weapons the player drops nearby are kept from despawning, and when they are let go.
+    ///
     /// The pin policy: the weapons the player let go of nearby are kept from the game's despawn
     /// while they are near, the nearest first, and left to the game once far away.
     pub pins: PinSettings,
-    /// The lost-weapon return's rules.
+    /// When a dropped weapon counts as lost and is brought back to the player.
     pub lost: LostRules,
-    /// Where each socket's weapon sits relative to its bone.
+    /// Where each weapon worn on the back or the hips sits relative to its bone, metres: x across, y
+    /// up, and z backward.
     pub sockets: Offsets,
+    /// The rings and barrel lines that mark the worn guns in the world.
     pub(crate) docked_view: DockedViewTuning,
+    /// How long restoring the carried weapons waits on the game.
     pub restore: RestoreTuning,
+    /// How long the hands' loadout waits on the game.
     pub loadout: LoadoutTuning,
+    /// How the weapon wheel opens and how the hand steers it.
     pub wheel: WheelTuning,
 }
 
@@ -50,25 +61,27 @@ impl Tuning for InventoryTuning {
     }
 }
 
+/// The rings and barrel lines that mark the worn guns in the world.
+///
 /// The docked guns' in-world diagnostic (`weapons::inventory::docked_view`).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DockedViewTuning {
-    /// How long a submission is drawn without a newer one, milliseconds.
+    /// How long a mark stays drawn without an update.
     pub ttl_ms: u64,
     /// The ring's diameter, metres.
     pub(crate) ring_m: f32,
-    /// The ring's thickness, a share of its radius.
+    /// The ring's thickness, as a share of its radius.
     pub ring_thickness: f32,
     /// The barrel line's length, metres.
     pub(crate) barrel_m: f32,
     /// The barrel line's width, metres.
     pub(crate) barrel_width_m: f32,
-    /// The marks' colour while the gun's model is shown, linear RGBA.
+    /// The marks' colour while the gun is drawn on the body.
     pub shown: Rgba,
-    /// The marks' colour while the gun's model is hidden, linear RGBA.
+    /// The marks' colour while the gun is hidden.
     pub hidden: Rgba,
-    /// The marks' alpha where the body, which a gun turned into the thigh is behind, hides them.
+    /// The marks' opacity where the body hides them, as a gun turned into the thigh is.
     pub occluded_alpha: f32,
 }
 
@@ -92,20 +105,21 @@ impl DockedViewTuning {
     }
 }
 
-/// How long the restore of the carried weapons and the debug UI's gives wait for the engine
-/// (`weapons::inventory::restore`).
+/// How long restoring the carried weapons, and giving weapons from the debug UI, waits on the game.
+///
+/// See `weapons::inventory::restore`.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RestoreTuning {
-    /// How long a give's spawn is waited for when its definition's entity is loaded, seconds.
+    /// How long a given weapon is waited for when the game already has it loaded.
     pub(crate) give_wait_s: f32,
-    /// How long a give's spawn is waited for at most, while its definition's entity is still
-    /// streaming in, seconds. Not below `give_wait_s`.
+    /// How long a given weapon is waited for at most while the game is still loading it. Not below
+    /// the loaded wait.
     pub(crate) give_wait_loading_s: f32,
-    /// How long a spawn is waited for, seconds.
+    /// How long a restored weapon's spawn is waited for.
     pub(crate) spawn_wait_s: f32,
-    /// How long a reset's record waits for the player, seconds: a load screen's length. A record
-    /// older than this is taken for a quit to the menu, and a new game does not get it.
+    /// How long the carried weapons are remembered across a reset, about a load screen's length.
+    /// Older than this counts as a quit to the menu, and a new game does not get them back.
     pub(crate) reset_record_s: f32,
 }
 
@@ -143,13 +157,15 @@ impl RestoreTuning {
     }
 }
 
-/// How long the live loadout table waits for the game (`loadout::live`).
+/// How long the hands' loadout waits on the game.
+///
+/// See `loadout::live`.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LoadoutTuning {
-    /// The longest a reset's completion waits for the slots' spawns to arrive, seconds.
+    /// The longest a reset waits for the carried weapons to spawn.
     pub(crate) settle_wait_s: f32,
-    /// How long a hand expects the game to wield the weapon a grab asked for, seconds.
+    /// How long a hand waits for the game to put the grabbed weapon in it.
     pub(crate) expect_s: f32,
 }
 

@@ -15,34 +15,57 @@ use body_rig::math::rotation::{angular_velocity, rotation_error};
 use glam::{Quat, Vec3};
 use serde::Deserialize;
 
+/// How a snatched gun is turned and steered into the catching hand over its last stretch.
+///
 /// The landing's tuning.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LandingTuning {
-    /// How far into the final approach the drive takes to come to full strength, metres.
+    /// How far into the last stretch the steering takes to come to full strength, metres.
+    ///
+    /// How far into the final approach the drive takes to come to full strength.
     pub(crate) ramp_m: f32,
-    /// How many ticks the drive takes to come to full strength at most, for a snatch that bites
-    /// inside the final approach: the first tick counts as one.
+    /// The most ticks the steering takes to come to full strength when the hook bites already close
+    /// to the hand.
+    ///
+    /// For a snatch that bites inside the final approach: the first tick counts as one.
     pub(crate) ramp_ticks: f32,
-    /// The least and the most time to the catch the drive works to, seconds.
+    /// The shortest time to the catch the steering plans for, seconds.
+    ///
+    /// The drive works to a time to the catch held between this and
+    /// [`max_t_go_s`](Self::max_t_go_s).
     pub(crate) min_t_go_s: f32,
+    /// The longest time to the catch the steering plans for, seconds. Also used while the gun is
+    /// not closing on the hand.
     pub(crate) max_t_go_s: f32,
-    /// The fastest the drive spins the body, radians per second.
+    /// The fastest the steering spins the gun, radians per second.
     pub(crate) max_spin_rps: f32,
-    /// The hardest the drive turns the body, radians per second squared.
+    /// The hardest the steering turns the gun, radians per second squared.
     pub(crate) max_angular_accel: f32,
-    /// The farthest the line's aim moves sideways off the palm, metres.
+    /// The farthest the line aims to one side of the palm, metres.
     pub(crate) lateral_window_m: f32,
-    /// How much nearer the target's incoming path the other hand must be to become the line's
-    /// receiver, metres.
+    /// How much nearer the gun's incoming path the other hand must be to take over the catch,
+    /// metres. Higher stops the catching hand from flipping back and forth.
+    ///
+    /// The other hand becomes the line's receiver.
     pub(crate) hysteresis_m: f32,
-    /// How far ahead the hand's pose is extrapolated by its motion, at most, seconds.
+    /// How far ahead the catching hand's movement is predicted, at most, seconds.
     pub(crate) max_extrapolate_s: f32,
-    /// The residual below which the arrival puts the gun in the hand at once: an angle, degrees,
-    /// and a distance, metres, both under.
+    /// How close in angle an arriving gun must be to the hand's grip for it to be put in the hand
+    /// at once, degrees.
+    ///
+    /// The residual below which the arrival puts the gun in the hand at once: both this angle and
+    /// [`settled_m`](Self::settled_m) must be under.
     pub settled_deg: f32,
+    /// How close in position an arriving gun must be to the hand's grip for it to be put in the
+    /// hand at once, metres.
+    ///
+    /// Both this distance and [`settled_deg`](Self::settled_deg) must be under.
     pub(crate) settled_m: f32,
-    /// The residual angle at which the arrival takes its full slide, degrees.
+    /// How far off in angle an arriving gun must be for it to slide into the hand over the longest
+    /// time, degrees.
+    ///
+    /// The residual angle at which the arrival takes its full slide.
     pub(crate) full_slide_deg: f32,
 }
 

@@ -50,15 +50,21 @@ pub(crate) fn placed_offset(offsets: &Offsets, socket: Socket, pair: bool) -> Ve
     }
 }
 
-/// Where each socket's weapon sits relative to its bone, in the character's frame (x across, y up,
-/// z backward), metres. The fields keep the save sidecar's socket names ([`key`]), the first back
+/// Where each weapon worn on the back or the hips sits relative to its bone, metres: x across, y
+/// up, and z backward.
+///
+/// The offsets are in the character's frame. The fields keep the save sidecar's socket names ([`key`]), the first back
 /// socket being the right shoulder's and the second the left's.
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Offsets {
+    /// The offset of the gun on the right shoulder.
     pub(crate) back_first: Vec3,
+    /// The offset of the gun on the left shoulder.
     pub(crate) back_second: Vec3,
+    /// The offset of the gun on the left hip, used when both hips hold the pistol pair.
     pub(crate) hip_left: Vec3,
+    /// The offset of the gun on the right hip, used when both hips hold the pistol pair.
     pub(crate) hip_right: Vec3,
 }
 

@@ -23,6 +23,8 @@ use serde::Deserialize;
 
 use crate::controllers::roomscale::tuning::ROOMSCALE;
 
+/// How the seated eye height slowly adapts to how the player actually sits.
+///
 /// The seated eye reference ([`crate::controllers::roomscale::seated`]): the head height above the
 /// floor that the seated posture puts at the character's eyes. It starts at the calibrated seated
 /// eye height, a manual recenter while seated captures the head's height, and the adaptive
@@ -30,17 +32,27 @@ use crate::controllers::roomscale::tuning::ROOMSCALE;
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SeatedReferenceTuning {
-    /// The window the median is taken over, seconds. Head movement held for less than half of it
-    /// (a lean, a duck, a look around) does not move the median.
+    /// How long a stretch of head heights the seated height adapts to, seconds. A lean, a duck, or
+    /// a look around held for less than half of it has no effect.
+    ///
+    /// The window the median is taken over.
     pub window_s: f32,
-    /// The fastest the adaptive baseline moves the reference, metres per second.
+    /// The fastest the seated height adapts. Keep it too slow to notice.
     pub(crate) rate_mps: f32,
-    /// How far the median must be from the reference before the adaptive baseline moves it,
+    /// How far the player's usual head height must be from the seated height before it adapts,
     /// metres.
+    ///
+    /// How far the median must be from the reference before the adaptive baseline moves it.
     pub deadband_m: f32,
-    /// Once adapting, the adaptive baseline closes the gap to this fraction of the deadband.
+    /// Once adapting, how close the seated height gets before it stops, as a share of the gap that
+    /// starts it.
+    ///
+    /// The adaptive baseline closes the gap to this fraction of the deadband.
     pub(crate) settle_fraction: f32,
-    /// The longest frame step a head-height tracker accounts for, seconds ([`step`]).
+    /// The longest frame the head-height timers count, seconds, so a stall counts neither as
+    /// seated time nor toward the sitting and standing waits.
+    ///
+    /// The longest frame step a head-height tracker accounts for ([`step`]).
     pub max_step_s: f32,
 }
 

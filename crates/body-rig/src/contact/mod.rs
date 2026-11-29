@@ -261,6 +261,8 @@ impl Default for ContactTuning {
     }
 }
 
+/// How the feet keep contact with the ground and when the second foot follows the first.
+///
 /// The contact model's tuning from the file, beside the settings' [`ContactTuning`].
 #[cfg_attr(
     feature = "serde",
@@ -274,8 +276,8 @@ pub struct ContactFileTuning {
     /// How far behind the ankle the heel reaches, for the support polygon, metres: a generic
     /// anthropometric figure.
     pub heel_m: f32,
-    /// The share of the tidy's distance or angle past which the other foot steps at once after
-    /// one lands.
+    /// How far out of place the other foot must be, as a share of the tidy-up step's distance or
+    /// angle, to step at once after one foot lands.
     pub follow_up_share: f32,
 }
 

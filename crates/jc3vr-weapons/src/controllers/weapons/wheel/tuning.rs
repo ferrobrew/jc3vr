@@ -7,34 +7,40 @@ use jc3vr_body::tuning::Millis;
 use jc3vr_core::config::{Invalid, positive, range};
 use serde::Deserialize;
 
-/// The weapon wheel (see [`crate::controllers::weapons::wheel`]): how its openers open it and how
-/// the hand steers it.
+/// How the weapon wheel opens and how the hand steers it.
+///
+/// See [`crate::controllers::weapons::wheel`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WheelTuning {
-    /// How far the `weapon_wheel` action must be pushed to open the wheel, `0..=1`.
+    /// How far the weapon wheel stick must be pushed to open the wheel, from zero to one.
     pub(crate) stick_open: f32,
-    /// How far the `weapon_wheel` action must stay pushed to keep the wheel open, `0..=1`. Below
-    /// [`stick_open`](Self::stick_open), so that a push held near the threshold does not flicker.
+    /// How far the weapon wheel stick must stay pushed to keep the wheel open, from zero to one.
+    /// Below the opening push, so a push held near it does not flicker.
+    ///
+    /// It must stay below [`stick_open`](Self::stick_open).
     pub(crate) stick_release: f32,
-    /// How far the hand must turn from where the wheel opened to leave the centre, degrees: the
-    /// hand chooses an arm by pointing toward it.
+    /// How far the hand must turn from where the wheel opened to leave the centre and choose an arm,
+    /// degrees. The hand chooses an arm by pointing toward it.
     pub(crate) point_leave_deg: f32,
-    /// How far back toward where the wheel opened the hand must turn to return to the centre,
-    /// degrees. Below [`point_leave_deg`](Self::point_leave_deg).
+    /// How near where the wheel opened the hand must turn back to return to the centre, degrees.
+    /// Below the turn that leaves it.
+    ///
+    /// It must stay below [`point_leave_deg`](Self::point_leave_deg).
     pub(crate) point_return_deg: f32,
     /// How far past the line between two arms the hand must go before the other arm is chosen,
     /// degrees around the wheel.
     pub hysteresis_deg: f32,
-    /// How many input ticks a cancel keeps clearing the game's pending selection: the release's own
-    /// and the next few, in case the game read a slot-select input that was still held on its next
+    /// How many ticks a cancelled wheel keeps clearing the game's pending choice, so a held button
+    /// is not picked up late.
+    ///
+    /// The cancel clears the release's own tick and the next few, in case the game read a slot-select input that was still held on its next
     /// update and recorded it again.
     pub(crate) cancel_ticks: u32,
-    /// How long a cross point published while the wheel is open lasts without a refresh: past a few
-    /// input ticks, a stalled tick stops moving the cross, milliseconds.
+    /// How long the wheel's cross keeps its last point without an update. A few ticks, so a stalled
+    /// tick stops moving the cross.
     pub(crate) open_ttl_ms: Millis,
-    /// How long the cross's anchor and point outlive the wheel's close: the length of the cross's
-    /// hide animation, milliseconds.
+    /// How long the wheel's cross stays after the wheel closes: the length of its hide animation.
     pub(crate) linger_ms: Millis,
 }
 

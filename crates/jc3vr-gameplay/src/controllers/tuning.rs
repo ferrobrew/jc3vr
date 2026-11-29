@@ -26,10 +26,13 @@ jc3vr_core::tuning_file! {
     pub static SUMMARY_ROWS: SummaryFile = "hud/summary_rows.toml";
 }
 
+/// How a controller points at, clicks, and scrolls the floating panels.
+///
 /// The pointer tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PointerFile {
+    /// How a controller points at, clicks, and scrolls a panel.
     pub pointer: PointerTuning,
 }
 
@@ -39,10 +42,13 @@ impl Tuning for PointerFile {
     }
 }
 
+/// How the controls summary, the list of what each button does, is laid out.
+///
 /// The controls summary's layout tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SummaryFile {
+    /// The controls summary's row sizes. Sizes other than pixels are multiples of a row's height.
     pub summary: SummaryTuning,
 }
 
@@ -52,11 +58,16 @@ impl Tuning for SummaryFile {
     }
 }
 
+/// How the controller's buttons, sticks, and pads turn into the game's actions. Stick, pad, and
+/// trigger values run from -1 or 0 to 1, and a share is a fraction from 0 to 1.
+///
 /// The gameplay layer's tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GameplayTuning {
+    /// The controller bindings' thresholds, hysteresis, and holds.
     pub bindings: BindingsTuning,
+    /// When a slow online update is logged.
     pub online: OnlineTuning,
 }
 
@@ -67,28 +78,36 @@ impl Tuning for GameplayTuning {
     }
 }
 
+/// How the controller's presses, pushes, and holds are read: thresholds, hysteresis, and hold
+/// times.
+///
 /// The bindings' thresholds, hysteresis, and holds (see [`crate::controllers::bindings`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BindingsTuning {
-    /// How far from the line between two pad zones, in the pad's `-1..=1` axes, a press must land
-    /// to count for a zone.
+    /// How far from the line between two zones of a touchpad a press must land to count for a
+    /// zone, in the pad's axes from -1 to 1.
     pub(crate) pad_zone_margin: f32,
-    /// The share of the menu stick's latching push that the push along a latched direction must
-    /// stay at or above for the direction to stay latched.
+    /// How far a menu-navigating stick may ease off its push, as a share of the push that
+    /// selected a direction, and still hold that direction.
     pub(crate) menu_stick_hold_share: f32,
-    /// A resting stick magnitude that always counts as neutral for a hand's recovery, even when a
-    /// consumer's deadzone is smaller. Worn sticks rest this far off centre, and a stick this close
-    /// to centre can only feed a continuous consumer (a slow walk or turn), never an edge.
+    /// A stick pushed less than this always counts as back at rest, from 0 to 1. Worn sticks rest
+    /// this far off centre.
+    ///
+    /// Counts as neutral for a hand's recovery even when a consumer's deadzone is smaller. A stick
+    /// this close to centre can only feed a continuous consumer (a slow walk or turn), never an
+    /// edge.
     pub(crate) stick_neutral_floor: f32,
-    /// How far from the locked line's hook the grapple's aim must be for a tap to fire the hook
-    /// again, metres: past the aim's own wander on the hooked surface.
+    /// How far from a locked grapple line's hook the aim must be for a tap to fire the hook
+    /// again, metres.
+    ///
+    /// Past the aim's own wander on the hooked surface.
     pub(crate) grapple_retarget_m: f32,
-    /// Leaving a native helicopter hang.
+    /// When moving sideways lets go of a hang under a helicopter.
     pub rail: RailReleaseTuning,
-    /// Pulling into a helicopter from a hang.
+    /// When a held trigger pulls Rico into a helicopter from a hang.
     pub(crate) heli_hang: HeliHangTuning,
-    /// The seated exit's parachute bail.
+    /// Bailing out of a fast vehicle straight into the parachute.
     pub bail: BailTuning,
 }
 
@@ -119,41 +138,54 @@ impl BindingsTuning {
     }
 }
 
-/// When lateral movement leaves a native helicopter hang
-/// (the bindings' `rail`).
+/// When moving sideways lets go of a hang under a helicopter.
+///
+/// When lateral movement leaves a native helicopter hang (the bindings' `rail`).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RailReleaseTuning {
-    /// How far the head must move sideways from where the hang began, metres.
+    /// How far the head must move sideways from where the hang began to let go, metres.
     pub step_m: f32,
-    /// How far the move stick must be pushed sideways, `0..=1`.
+    /// How far the move stick must be pushed sideways to let go, from 0 to 1.
     pub(crate) stick_push: f32,
 }
 
-/// When an analog hold of the helicopter entry counts as pressed during a hang.
+/// When a held analog control counts as pressed for climbing into a helicopter from a hang.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HeliHangTuning {
-    /// The value at or above which the hold counts, `0..=1`.
+    /// How far the control must be pressed to count, from 0 to 1.
     pub press: f32,
 }
 
+/// Bailing out of a fast vehicle straight into the parachute: how fast is fast enough, and how
+/// long the parachute button is held for it.
+///
 /// The seated exit's parachute bail ([`crate::controllers::bindings::bail`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BailTuning {
-    /// The speed above the game's bail minimum at which the vehicle starts to count as fast enough
-    /// to bail, metres per second. The game checks the speed only once its own hold time has
+    /// How far above the game's slowest bail speed the vehicle must go before it counts as fast
+    /// enough to bail, metres per second.
+    ///
+    /// The game checks the speed only once its own hold time has
     /// passed after the press became long, so the margin leaves room to slow a little in between.
     pub(crate) enter_margin_mps: f32,
-    /// The speed above the game's bail minimum below which a fast vehicle stops counting as fast
-    /// enough to bail, metres per second. Smaller than the enter margin, for the hysteresis, and
+    /// How far above the game's slowest bail speed the vehicle may slow before it stops counting
+    /// as fast enough, metres per second. Smaller than the enter margin.
+    ///
+    /// Smaller than the enter margin, for the hysteresis, and
     /// not below the game's minimum, where the bail would be refused.
     pub(crate) leave_margin_mps: f32,
-    /// The shortest the bail's `OPEN_PARACHUTE` is held, seconds, once a bail begins, even when the
-    /// press is let go sooner.
+    /// The shortest the parachute button is held for a bail once it begins, seconds, even when
+    /// the press is let go sooner.
+    ///
+    /// The held action is `OPEN_PARACHUTE`.
     pub(crate) hold_min_s: f32,
-    /// The longest the bail's `OPEN_PARACHUTE` is held, seconds, however long the press lasts.
+    /// The longest the parachute button is held for a bail, seconds, however long the press
+    /// lasts.
+    ///
+    /// The held action is `OPEN_PARACHUTE`.
     pub(crate) hold_max_s: f32,
 }
 
@@ -180,17 +212,23 @@ impl BailTuning {
     }
 }
 
+/// How a controller points at, clicks, and scrolls a panel.
+///
 /// The controller pointer over a panel ([`crate::controllers::bindings::pointer`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PointerTuning {
-    /// How far a controller's held trigger press may wander from where it began, as a fraction of
-    /// the panel's height, and still click: until the hit leaves this radius the pointer stays at
-    /// the press, so a hand's tremor never turns a press into a drag. Past it the press drags from
-    /// the live hit.
+    /// How far a held trigger press may wander from where it began and still click, as a share of
+    /// the panel's height. Further, the press becomes a drag.
+    ///
+    /// Until the hit leaves this radius the pointer stays at the press, so a hand's tremor never
+    /// turns a press into a drag. Past it the press drags from the live hit.
     pub click_slop: f32,
+    /// How far the trigger is pulled to hold the cursor still and to click.
     pub(crate) aim_hold: AimHoldTuning,
+    /// How the thumbstick scrolls a panel.
     pub scroll: ScrollTuning,
+    /// The laser drawn from the pointing hand to the panel.
     pub(crate) laser: LaserTuning,
 }
 
@@ -203,19 +241,19 @@ impl PointerTuning {
     }
 }
 
-/// The trigger values of a pointer's aim hold, `0..=1`: a light pull pins the cursor and only a
-/// full pull clicks.
+/// How far the trigger is pulled, from 0 to 1, to hold the cursor still and to click: a light
+/// pull holds the cursor and only a full pull clicks.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AimHoldTuning {
-    /// The value at or above which the cursor pins.
+    /// The trigger pull at or above which the cursor holds still.
     pub(crate) pin_press: f32,
-    /// The value below which the cursor is freed.
+    /// The trigger pull below which the cursor moves again.
     pub(crate) pin_release: f32,
-    /// The value at or above which a click begins: a full pull.
+    /// The trigger pull at or above which a click begins: a full pull.
     pub(crate) click_press: f32,
-    /// The value below which a click ends, far enough below the press that a held click does not
-    /// chatter.
+    /// The trigger pull below which a click ends, far enough below the press that a held click
+    /// does not chatter.
     pub(crate) click_release: f32,
 }
 
@@ -243,13 +281,15 @@ impl AimHoldTuning {
     }
 }
 
-/// The thumbstick's scroll of a panel.
+/// How the thumbstick scrolls a panel.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScrollTuning {
     /// The deadzone of each thumbstick axis before it scrolls, as a fraction of full deflection.
     pub deadzone: f32,
-    /// The scroll speed at full deflection, egui points per second.
+    /// The scroll speed at full deflection, in the panel's points per second.
+    ///
+    /// The points are egui's.
     pub speed: f32,
     /// The longest interval one tick's scroll covers, seconds, so a hitch does not jump the view.
     pub max_dt_s: f32,
@@ -264,18 +304,20 @@ impl ScrollTuning {
     }
 }
 
-/// The pointing hand's laser to the panel.
+/// The laser drawn from the pointing hand to the panel.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LaserTuning {
     /// The line's width, metres.
     pub width_m: f32,
-    /// The line's colour, linear RGBA.
+    /// The line's colour, as linear red, green, blue, and alpha from 0 to 1.
     pub color: Rgba,
     /// The line's alpha where something in the world hides it.
     pub occluded_alpha: f32,
-    /// The laser's time to live, milliseconds: a few input ticks, so it disappears on its own when
-    /// they stop.
+    /// How long the laser stays drawn after its last update, so it disappears on its own when
+    /// the controller stops pointing.
+    ///
+    /// A few input ticks, so it disappears on its own when they stop.
     pub ttl_ms: u64,
 }
 
@@ -300,13 +342,16 @@ impl LaserTuning {
     }
 }
 
+/// When a slow online update is written to the log.
+///
 /// The online hooks' timing (`crate::hooks::online`).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OnlineTuning {
-    /// How long the Steam platform system's update may take before it is logged on its own,
-    /// milliseconds. The call takes a fraction of a millisecond on an ordinary tick, and the stalls
-    /// it carries are hundreds.
+    /// How long the game's Steam update may take before it is logged as a stall.
+    ///
+    /// The Steam platform system's update. The call takes a fraction of a millisecond on an
+    /// ordinary tick, and the stalls it carries are hundreds.
     pub(crate) slow_steam_callbacks_ms: u64,
 }
 
@@ -321,6 +366,8 @@ impl OnlineTuning {
     }
 }
 
+/// The controls summary's row sizes. Sizes other than pixels are multiples of a row's height.
+///
 /// The controls summary's layout ([`crate::controllers::summary::content::metrics`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]

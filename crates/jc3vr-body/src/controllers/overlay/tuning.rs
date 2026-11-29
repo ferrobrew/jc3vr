@@ -12,6 +12,8 @@ jc3vr_core::tuning_file! {
     pub static OVERLAY: OverlayFile = "overlay/world.toml";
 }
 
+/// How the in-world overlay draws its markers, rings, and lines, and where the body mirror stands.
+///
 /// The overlay tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,29 +41,38 @@ impl Tuning for OverlayFile {
     }
 }
 
+/// How the in-world overlay is drawn: its depth test, the marker and ring sizes, and the body
+/// mirror's distance.
+///
 /// The world-space overlay's drawing ([`crate::controllers::overlay`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OverlayTuning {
     /// A line thinner than this fades instead, pixels.
     pub min_line_px: f32,
-    /// A primitive this far behind the scene's depth still counts as visible, metres, so that a
-    /// marker on a surface is not hidden by that surface.
+    /// How far behind a surface a drawing may be and still show, metres, so that a marker on a
+    /// surface is not hidden by that surface.
+    ///
+    /// Measured against the scene's depth.
     pub depth_tolerance_m: f32,
-    /// The depth tolerance as a share of the distance, which takes over at a distance, where the
-    /// depth buffer's precision falls.
+    /// The same allowance as a share of the distance, which takes over far away, where the depth
+    /// test is less precise.
     pub depth_tolerance_rel: f32,
     /// How far ahead of Rico the body mirror stands, metres.
     pub body_mirror_distance_m: f32,
-    /// A move of the grapple's aim point beyond this between ticks is a new target, metres, drawn
+    /// A jump of the grapple's aim point further than this counts as a new target, metres, drawn
     /// there at once rather than swept across.
+    ///
+    /// Measured between ticks.
     pub(crate) ticked_jump_m: f32,
-    /// How close the off-hand's hit must be to the grapple's point for the highlight to take its
-    /// surface normal, metres.
+    /// How close the off-hand's aim must land to the grapple's point for the highlight to lie flat
+    /// on the surface, metres.
+    ///
+    /// The highlight takes the off-hand hit's surface normal.
     pub(crate) surface_match_m: f32,
     /// The grapple highlight's ring's size, radians seen from the head.
     pub(crate) grapple_ring_rad: f32,
-    /// The aim assist's lock ring's size against the grapple's ring.
+    /// The aim assist's lock ring's size, as a multiple of the grapple's ring.
     pub(crate) assist_ring_scale: f32,
     /// The sight tuning marker's ring's size, radians seen from the head.
     pub(crate) marker_ring_rad: f32,

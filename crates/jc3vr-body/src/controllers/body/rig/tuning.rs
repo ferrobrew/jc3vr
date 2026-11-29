@@ -22,11 +22,20 @@ jc3vr_core::tuning_file! {
     pub static RIG: BodyRigTuning = "body/rig.toml";
 }
 
-/// The body rig's tuning file's root.
+/// How Rico's body stands and steps under the player, and how the view is held back at walls.
+/// Lengths are metres, angles degrees, and shares run from 0 to 1.
+///
+/// The body rig's tuning file's root. Every key is required and no other is accepted. The pelvis,
+/// step, and yaw tuning and the feet's contact tuning are the player's settings
+/// (`controllers.body.rig` and `controllers.body.ik`), not this file's.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BodyRigTuning {
-    /// The pure core's tuning (`body-rig`), which the offline evaluator reads too.
+    /// How the standing height is measured, how the hands turn the body, and how the feet keep
+    /// contact with the ground.
+    ///
+    /// The pure core's tuning (`body-rig`'s `CoreTuning`), which `tools/tracking-synth` also reads
+    /// from this file when it replays a recording.
     pub core: CoreTuning,
     pub grounded: GroundedFrameTuning,
     pub torso: TorsoTuning,
@@ -66,16 +75,23 @@ impl Tuning for BodyRigTuning {
     }
 }
 
+/// How Rico walks to catch up with the player, and when the body starts over after leaving the
+/// ground.
+///
 /// The step's walk and the grounded rig's restart.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GroundedFrameTuning {
-    /// How far a committed step pushes the move stick for the game's animation, `0..=1`: a walk.
+    /// How far a step pushes the move stick for the game's animation, from 0 to 1. It picks the
+    /// walk animation only, not the speed.
+    ///
     /// The velocity is the drive's whatever this is; it only picks the clip.
     pub(crate) walk_stick: f32,
-    /// A step closer than this to arriving shuffles under the drive rather than walking, metres.
+    /// A step closer than this to arriving shuffles rather than walks, metres.
+    ///
+    /// The shuffle is the drive alone, with no stick for the animation.
     pub(crate) walk_gap_m: f32,
-    /// A spell off the ground longer than this starts the rig again facing the head.
+    /// How long Rico can be off the ground before the body starts over, facing the head.
     pub resume_after_ms: Millis,
 }
 
@@ -88,7 +104,10 @@ impl GroundedFrameTuning {
     }
 }
 
-/// The torso readout's shape.
+/// The proportions and turn limit of the torso the body is built around.
+///
+/// The torso readout's shape: the torso estimate the grounded rig publishes and the turn the IK
+/// reads before its solve.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TorsoTuning {
@@ -99,6 +118,8 @@ pub struct TorsoTuning {
     pub(crate) chest_limit_deg: f32,
 }
 
+/// How the view darkens when the player's head goes into a wall or the ground.
+///
 /// The head-through-geometry probe and its fade.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -110,8 +131,9 @@ pub struct ProbeTuning {
     pub(crate) head_fade_start_m: f32,
     /// How deep past the obstruction the view is fully dark, metres.
     pub(crate) head_fade_full_m: f32,
-    /// How far to either side of the eye centre the outer rays of the fan run, metres: about the
-    /// head's half-width.
+    /// How far to either side of the eyes the head is checked, metres: about the head's half-width.
+    ///
+    /// The outer rays of the probe's fan run this far from the eye centre.
     pub(crate) fan_half_width_m: f32,
 }
 
@@ -129,12 +151,16 @@ impl ProbeTuning {
     }
 }
 
+/// How the body settles after leaving a seat, checks its headroom, and spots a teleport.
+///
 /// The root's seat exits, headroom, and warp test.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RootTuning {
-    /// The gap at a seat exit past which the head is put back over the body instead of the body
-    /// stepping to it, world metres.
+    /// On leaving a seat, the gap past which the head is put back over the body instead of the body
+    /// stepping to it, metres.
+    ///
+    /// World metres.
     pub(crate) exit_rebase_m: f32,
     /// Where the headroom ray starts above the feet, metres: above a step the character stands on.
     pub(crate) headroom_ray_start_m: f32,
@@ -155,44 +181,55 @@ impl RootTuning {
     }
 }
 
+/// How a sudden jump of the body's position is spotted.
+///
 /// The root trace's jump test.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TraceTuning {
-    /// How far the root may move beyond what the wanted velocity explains in a tick before the
-    /// move counts as a jump, metres: above a stair's pop and the proxy's own settling.
+    /// How far Rico may move in a moment beyond what his walk explains before it counts as a jump,
+    /// metres. Above a stair's pop and the body's own settling.
+    ///
+    /// The root's move in a tick beyond what the wanted velocity explains.
     pub jump_m: f32,
 }
 
+/// How a step blocked by an obstacle is spotted.
+///
 /// The step drive's ledger.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LedgerTuning {
-    /// The share of the requested drive below which the credited drive means an obstruction.
+    /// The share of a step's intended movement below which the step counts as blocked.
+    ///
+    /// Compares the credited drive with the requested one.
     pub(crate) obstructed_share: f32,
 }
 
-/// The push-back at a wall the body cannot pass.
+/// How the view is held back when the player walks into a wall Rico cannot pass.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PushbackTuning {
-    /// How far past the root the view may go while the player's step drive is obstructed, metres.
+    /// How far the view may go past Rico while a step is blocked, metres.
+    ///
+    /// Measured from the root while the player's step drive is obstructed.
     pub(crate) obstructed_m: f32,
-    /// How far while the animation carries the body and the drive is suspended, metres: only a
+    /// How far the view may go past Rico while the game's animation carries him, metres: only a
     /// runaway gap.
+    ///
+    /// Applies while the drive is suspended.
     pub authored_m: f32,
-    /// How far while climbing, metres: about an arm's-length lean.
+    /// How far the view may go past Rico while climbing, metres: about an arm's-length lean.
     pub reach_m: f32,
     /// The smallest gap that counts as obstructed, metres.
     pub(crate) min_gap_m: f32,
-    /// The most the view is slid back in one episode, metres; past it the view fades.
+    /// The most the view is slid back in one push, metres; past it the view fades.
     pub(crate) debt_cap_m: f32,
     /// How far past the threshold, with the cap spent, the fade reaches black, metres.
     pub(crate) fade_span_m: f32,
-    /// How long the gap must stay under the calm share of the threshold for the episode to end,
-    /// seconds.
+    /// How long the gap must stay calm for the push to end, seconds.
     pub(crate) reset_s: f32,
-    /// The share of the threshold the gap must stay under for the episode to end.
+    /// The share of the allowed gap the view must stay under to count as calm.
     pub(crate) calm_share: f32,
 }
 

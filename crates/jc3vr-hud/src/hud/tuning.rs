@@ -39,11 +39,16 @@ jc3vr_core::tuning_file! {
     pub static EGUI_PANEL_TUNING: EguiPanelFile = "ui/panel.toml";
 }
 
+/// The readouts that ride on the hands, the guns, and the forearm: the ammunition counters, the
+/// tether, the weapon cross, the wrist readouts, and the controls summary.
+///
 /// The hand-anchored tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HandAnchoredFile {
+    /// The readouts anchored to the hands, the guns, and the forearm.
     pub anchored: AnchoredTuning,
+    /// The controls summary shown on a glance at the back of the off-hand.
     pub summary: SummaryTuning,
 }
 
@@ -54,13 +59,21 @@ impl Tuning for HandAnchoredFile {
     }
 }
 
+/// The markers drawn in the world: the game's markers for objectives, waypoints, and the like,
+/// the grip markers' labels, the lost weapons' markers, and the grab hints.
+///
 /// The world markers tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorldMarkersFile {
+    /// How the game's markers for objectives, waypoints, and the like are placed in the world.
     pub world_markers: WorldMarkersTuning,
+    /// The labels beside the markers on things a hand can grab.
     pub(crate) mark_labels: MarkLabelsTuning,
+    /// The markers over the weapons the player let go of.
     pub lost_weapons: LostWeaponsTuning,
+    /// The hints below the view's centre that say what a grip does. Their lengths are shares of
+    /// the panel's height.
     pub grab_hint: GrabHintTuning,
 }
 
@@ -73,10 +86,13 @@ impl Tuning for WorldMarkersFile {
     }
 }
 
+/// Where the debug panel floats, how big it is, and how it is grabbed and clicked.
+///
 /// The debug panel tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EguiPanelFile {
+    /// The debug panel floating in the world.
     pub egui_panel: EguiPanelTuning,
 }
 
@@ -86,15 +102,25 @@ impl Tuning for EguiPanelFile {
     }
 }
 
+/// The floating panel that carries the game's HUD and menus: its shape and follow, the cursor,
+/// the aim depth, the map's controls, and the restart notice. A share is a fraction from 0 to 1.
+///
 /// The HUD's tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HudTuning {
+    /// The floating panel's shape, sharpness, and follow.
     pub panel: PanelTuning,
+    /// The mouse cursor drawn on the panel.
     pub cursor: CursorTuning,
+    /// How the depth of what is aimed at is tracked and smoothed.
     pub aim: AimTuning,
+    /// Pointing at and zooming the map with a controller.
     pub map: MapTuning,
+    /// When the game's own reticles are hidden.
     pub(crate) game_reticle: GameReticleTuning,
+    /// The notice in front of the head that says the game must restart for a changed controller
+    /// setting to apply. Its offset is in the head's frame (+X right, +Y up, -Z ahead).
     pub(crate) restart_notice: RestartNoticeTuning,
 }
 
@@ -113,15 +139,22 @@ impl Tuning for HudTuning {
     }
 }
 
-/// The floating panel (see [`crate::hud`]).
+/// The floating panel's shape, sharpness, and follow.
+///
+/// See [`crate::hud`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PanelTuning {
-    /// The gameplay HUD's aspect (width / height); `1.0` is square. The effective aspect for the
-    /// frame (this, or the movies' 16:9 for full-screen UI) is the single source of truth for the
-    /// HUD's shape: the render-target dimensions, the floating panel, the marker projection, and the
-    /// Scaleform viewport all derive from it, so they cannot drift out of sync.
+    /// The gameplay HUD's width over its height; one is square.
+    ///
+    /// The effective aspect for the frame (this, or the movies' 16:9 for full-screen UI) is the
+    /// single source of truth for the HUD's shape: the render-target dimensions, the floating
+    /// panel, the marker projection, and the Scaleform viewport all derive from it, so they cannot
+    /// drift out of sync.
     pub(crate) hud_aspect: f32,
+    /// How sharp the HUD is drawn, relative to the headset's resolution. Higher is sharper and
+    /// costs more.
+    ///
     /// The HUD render target's scale, applied to the geometric mean of the per-eye render
     /// resolution: the texture's longer axis is `render_scale * sqrt(eye_width * eye_height)`
     /// pixels, and the shorter axis follows from the effective aspect. The geometric mean, rather
@@ -129,11 +162,16 @@ pub struct PanelTuning {
     /// changes: a per-eye target is much taller than it is wide, and keying off the longer axis
     /// would inflate the HUD for a shape the HUD does not share.
     pub(crate) render_scale: f32,
-    /// The panel's rotation follow halflife, seconds. Lower is a snappier follow.
+    /// How quickly the panel turns to follow the head, as a half-life in seconds. Lower is a
+    /// snappier follow.
     pub(crate) follow_rotation_halflife_s: f32,
-    /// How the panel's distance follows the vehicle state ([`crate::hud::depth`]).
+    /// How the panel comes nearer while riding a vehicle.
+    ///
+    /// See [`crate::hud::depth`].
     pub(crate) depth_shift: DepthShiftTuning,
-    /// How long a sampled stage safe area stays current without a newer one, milliseconds.
+    /// How long the game's last measured safe area for the HUD stays in use without a newer one.
+    ///
+    /// A sampled stage safe area.
     pub(crate) stage_safe_area_stale_ms: u64,
 }
 
@@ -168,45 +206,57 @@ impl PanelTuning {
     }
 }
 
+/// How the panel comes nearer while riding a vehicle and goes back after.
+///
 /// How the panel distance follows the vehicle state (see [`crate::hud::depth`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DepthShiftTuning {
-    /// The panel distance while the near shift is engaged, metres.
+    /// How far away the panel floats while riding a vehicle, metres.
     pub(crate) near_distance_m: f32,
-    /// The easing halflife between distances, seconds.
+    /// How quickly the panel moves between its distances, as a half-life in seconds.
     pub(crate) halflife_s: f32,
 }
 
-/// The virtual mouse cursor drawn on the panel (see [`crate::hud::cursor`]).
+/// The mouse cursor drawn on the panel.
+///
+/// The virtual mouse cursor (see [`crate::hud::cursor`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CursorTuning {
-    /// The cursor's diameter as a fraction of the panel distance, so it keeps a constant apparent
-    /// (angular) size like the panel itself.
+    /// The cursor's size, as a share of the panel's distance, so it looks the same size at any
+    /// distance.
+    ///
+    /// The cursor's diameter, for a constant apparent (angular) size like the panel itself.
     pub size: f32,
-    /// How far the cursor floats off the panel surface toward the camera, metres. The offset gives
-    /// it depth separation from the UI beneath it.
+    /// How far the cursor floats off the panel toward the eyes, metres, so it stands out from the
+    /// menus beneath it.
     pub(crate) lift_m: f32,
 }
 
+/// How the depth of what is aimed at is tracked and smoothed, for what is drawn at the aim.
+///
 /// The aim depth (see [`crate::hud::aim`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AimTuning {
-    /// The nearest recorded aim depth, metres.
+    /// The nearest aim depth taken, metres.
     pub(crate) min_depth_m: f32,
-    /// The farthest recorded aim depth, metres: beyond it, disparity is indistinguishable from
-    /// infinity.
+    /// The farthest aim depth taken, metres. Beyond it, depth cannot be told apart from infinity
+    /// in the headset.
     pub(crate) max_depth_m: f32,
     /// The distance the aim depth eases back to while nothing has been aimed at recently, metres.
     pub(crate) rest_distance_m: f32,
-    /// How long a recorded aim point stays authoritative, seconds. Beyond this, the smoothed depth
-    /// eases back to the caller's base distance and the aim point reads as none (the reticle is not
-    /// targeting anything).
+    /// How long an aimed point stays in use, seconds. After that the depth eases back to rest
+    /// and nothing counts as aimed at.
+    ///
+    /// Beyond this, the smoothed depth eases back to the caller's base distance and the aim point
+    /// reads as none (the reticle is not targeting anything).
     pub(crate) stale_after_s: f32,
-    /// The smoothing halflife, seconds: long enough to swallow surface noise as the aim sweeps
-    /// across geometry, short enough to track a real target change quickly.
+    /// How smoothly the aim depth follows, as a half-life in seconds.
+    ///
+    /// Long enough to swallow surface noise as the aim sweeps across geometry, short enough to
+    /// track a real target change quickly.
     pub(crate) halflife_s: f32,
 }
 
@@ -225,31 +275,38 @@ impl AimTuning {
     }
 }
 
-/// The interactive debug panel floating in the world (see [`crate::hud::egui_panel`] and
-/// [`crate::hud::pointer`]).
+/// The debug panel floating in the world.
+///
+/// The interactive debug panel (see [`crate::hud::egui_panel`] and [`crate::hud::pointer`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EguiPanelTuning {
-    /// How far in front of the head the panel is placed when it is summoned, metres. The panel's
-    /// physical size is the one that gives it the apparent size
+    /// How far in front of the head the panel is placed when it is summoned, metres.
+    ///
+    /// The panel's physical size is the one that gives it the apparent size
     /// [`scale`](EguiPanelTuning::scale) at this distance.
     pub(crate) summon_distance_m: f32,
-    /// The panel's apparent-size multiplier at the summoning distance; `1.0` is the comfortable
-    /// baseline (see `crate::hud::panel_height`).
+    /// How big the panel looks where it is summoned; one is the comfortable baseline.
+    ///
+    /// The apparent-size multiplier at the summoning distance (see `crate::hud::panel_height`).
     pub scale: f32,
     /// The nearest a summoned or grabbed panel is placed, metres.
     pub min_distance_m: f32,
     /// The farthest the thumbstick pushes a grabbed panel along the hand's aim ray, metres.
     pub(crate) max_push_depth_m: f32,
-    /// How fast a full deflection pushes or pulls a grabbed panel, as a fraction of its depth along
-    /// the ray per second, so the push is as quick to read at arm's length as across a room.
+    /// How fast a full thumbstick push moves a grabbed panel nearer or further, as a share of its
+    /// distance per second, so it feels as quick at arm's length as across a room.
     pub(crate) push_rate_per_s: f32,
-    /// How long a press may be held and still click, seconds (egui's
-    /// [`max_click_duration`](egui::InputOptions::max_click_duration)), while the panel is shown.
-    /// egui's own default is under a second, which a deliberate press in the headset outlasts.
+    /// How long a press on the panel may be held and still click, seconds.
+    ///
+    /// egui's [`max_click_duration`](egui::InputOptions::max_click_duration), while the panel is
+    /// shown. egui's own default is under a second, which a deliberate press in the headset
+    /// outlasts.
     pub(crate) click_duration_s: f64,
-    /// How far, in panel UV, the controller's ray must move from where it rested while the desktop
-    /// owned the pointer before the controller takes the pointer over.
+    /// How far the controller's pointer must move, as a share of the panel's size, before it takes
+    /// over from the desktop mouse.
+    ///
+    /// Measured in panel UV from where the ray rested while the desktop owned the pointer.
     pub(crate) controller_move_uv: f32,
 }
 
@@ -282,21 +339,26 @@ impl EguiPanelTuning {
     }
 }
 
+/// Pointing at and zooming the map with a controller.
+///
 /// The controls map's pointer and stick zoom (see [`crate::controllers::map`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MapTuning {
-    /// How far, in panel UV, the ray may wander from a primary press before the map sees the
-    /// cursor move. The map turns a held press into a drag once its cursor leaves the press point by
-    /// a few stage pixels, and a hand-held ray moves further than that from tremor and from the
-    /// trigger pull itself, so without the slop nearly every trigger pull would start a drag, and
-    /// its release would end the drag instead of selecting.
+    /// How far the pointer may wander from a trigger press on the map, as a share of the panel's
+    /// size, before the map sees it move. Too small and a click becomes a drag.
+    ///
+    /// Measured in panel UV. The map turns a held press into a drag once its cursor leaves the
+    /// press point by a few stage pixels, and a hand-held ray moves further than that from tremor
+    /// and from the trigger pull itself, so without the slop nearly every trigger pull would start
+    /// a drag, and its release would end the drag instead of selecting.
     pub click_slop_uv: f32,
-    /// How far the stick must be pushed to start zooming.
+    /// How far the stick must be pushed to start zooming, from 0 to 1.
     pub(crate) zoom_engage: f32,
-    /// How far the stick must return before a new push counts; the gap to
-    /// [`zoom_engage`](MapTuning::zoom_engage) is the hysteresis that keeps a stick resting near
-    /// the threshold from chattering.
+    /// How far back the stick must return before a new push counts, from 0 to 1. Keep it below
+    /// the zoom push so a stick resting near it does not chatter.
+    ///
+    /// The gap to [`zoom_engage`](MapTuning::zoom_engage) is the hysteresis.
     pub(crate) zoom_release: f32,
     /// How long a held push waits before it repeats, milliseconds.
     pub(crate) zoom_repeat_delay_ms: u64,
@@ -330,6 +392,8 @@ impl MapTuning {
     }
 }
 
+/// The readouts anchored to the hands, the guns, and the forearm.
+///
 /// The body-anchored readouts (see [`crate::hud::anchored`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -344,6 +408,9 @@ pub struct AnchoredTuning {
     pub(crate) sight_reach_m: f32,
     /// How far off the gaze the gun may point and still be sighted along, degrees.
     pub(crate) sight_cone_deg: f32,
+    /// Between which two steepnesses of looking down or up at an upright readout it turns from
+    /// standing straight to facing the head. Values near one are near straight down or up.
+    ///
     /// The range of the vertical component of the direction to the eye over which an upright
     /// quad's up blends from the world's up to the head's (`0.95` is about 18 degrees off vertical,
     /// `0.995` about 6).
@@ -354,7 +421,8 @@ pub struct AnchoredTuning {
     pub tether: TetherTuning,
     /// The weapon selection cross.
     pub cross: CrossTuning,
-    /// The readouts on the inside of the off-hand's wrist.
+    /// The readouts on the inside of the off-hand's wrist. Its offset is in the hand's grip frame:
+    /// +X out of the palm and +Z back along the forearm.
     pub wrist: WristTuning,
     /// The health bar's trail.
     pub(crate) health_trail: HealthTrailTuning,
@@ -424,9 +492,13 @@ impl AnchoredTuning {
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AmmoTuning {
-    /// The gap above the model's local top, measured along the rendered gun's up axis, metres.
+    /// The gap between the top of the gun and the counter, metres.
+    ///
+    /// Above the model's local top, measured along the rendered gun's up axis.
     pub(crate) gun_clearance_m: f32,
-    /// The gap above the rendered gun's origin when its model box is unknown, metres.
+    /// The gap above the gun's middle when the gun's size is unknown, metres.
+    ///
+    /// Above the rendered gun's origin when its model box is unknown.
     pub clearance_m: f32,
     /// The counter's width, metres; its height follows the texture's aspect.
     pub width_m: f32,
@@ -442,7 +514,7 @@ pub struct TetherTuning {
     pub clearance_m: f32,
     /// The readout's width, metres; its height follows the cell's aspect.
     pub width_m: f32,
-    /// The halflife of the readout's follow of the forearm, seconds.
+    /// How smoothly the readout follows the forearm, as a half-life in seconds.
     pub(crate) follow_halflife_s: f32,
 }
 
@@ -461,8 +533,10 @@ pub struct CrossTuning {
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WristTuning {
-    /// The wrist panel's centre in the grip frame, metres: +X out of the palm, +Z back along the
-    /// forearm (mirrored on X between the hands, so +X is the palm side of either).
+    /// Where the wrist panel's centre sits on the hand, metres: +X out of the palm, +Z back along
+    /// the forearm.
+    ///
+    /// In the grip frame, mirrored on X between the hands, so +X is the palm side of either.
     pub offset_m: Vec3,
     /// The wrist panel's width, metres.
     pub width_m: f32,
@@ -470,14 +544,16 @@ pub struct WristTuning {
     pub glance: GlanceConfig,
     /// The gap between the stacked readouts, metres.
     pub gap_m: f32,
-    /// The grenade readout's height, metres; its width follows the cell's aspect. The readout is a
-    /// narrow column of icons, so it is sized by its height rather than the wrist's width.
+    /// The grenade readout's height, metres; its width follows from it.
+    ///
+    /// Its width follows the cell's aspect. The readout is a narrow column of icons, so it is
+    /// sized by its height rather than the wrist's width.
     pub(crate) grenades_height_m: f32,
     /// The wrist readout's fade in and out, seconds.
     pub(crate) fade_s: f32,
     /// How long the wrist readout shows on its own after damage, seconds.
     pub(crate) after_damage_s: f32,
-    /// The health fraction at and below which the wrist readout shows on its own, and the bar
+    /// The share of health at and below which the wrist readout shows on its own and the bar
     /// reads as low.
     pub(crate) low_health: f32,
 }
@@ -489,52 +565,65 @@ pub struct WristTuning {
 pub(crate) struct HealthTrailTuning {
     /// How long the trail holds after a hit before draining, seconds.
     pub hold_s: f32,
-    /// How fast the trail drains, in health fractions per second.
+    /// How fast the trail drains, as shares of full health per second.
     pub(crate) drain_per_s: f32,
 }
 
+/// How the game's markers are placed in the world in depth, so they sit on or in front of what
+/// they mark.
+///
 /// The world markers drawn at their world points (see [`crate::hud::world_markers`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorldMarkersTuning {
     /// The nearest a marker is drawn, metres.
     pub min_distance_m: f32,
-    /// Surfaces nearer the eye than this are ignored for the placement, metres: the player's own
-    /// gun and hands, and foliage brushing the head, would otherwise pull every marker behind them
-    /// onto them.
+    /// Surfaces nearer the eye than this are ignored when placing a marker, metres.
+    ///
+    /// The player's own gun and hands, and foliage brushing the head, would otherwise pull every
+    /// marker behind them onto them.
     pub(crate) surface_min_m: f32,
     /// How far a surface-placed marker is pulled toward the eye from the surface, metres, so it is
     /// not coplanar with it.
     pub(crate) surface_pull_m: f32,
-    /// The share of a marker's distance a surface must be nearer than for the marker to move onto
-    /// it.
+    /// A surface in front of a marker nearer than this share of the marker's distance moves the
+    /// marker onto it.
     pub(crate) surface_engage: f32,
-    /// The share of a marker's distance a surface must reach for a marker on it to leave it.
+    /// A marker on a surface leaves it once the surface is further than this share of the
+    /// marker's distance.
     pub(crate) surface_release: f32,
-    /// The halflife of the placement distance's smoothing, seconds, so a flickering occluder does
-    /// not make the marker pop.
+    /// How smoothly a marker's distance changes, as a half-life in seconds, so something
+    /// flickering in front of it does not make it pop.
     pub(crate) depth_halflife_s: f32,
-    /// The farthest a billboard is placed, metres. A farther marker is drawn at this distance along
-    /// its direction, where its stereo disparity is already indistinguishable from infinity.
+    /// The farthest a marker is placed, metres. A farther marker is drawn at this distance in its
+    /// direction, where it already looks infinitely far.
+    ///
+    /// Its stereo disparity there is already indistinguishable from infinity.
     pub max_distance_m: f32,
-    /// How long a marker's placement state outlives its last sighting, seconds.
+    /// How long a marker's placement is remembered after it was last seen, seconds.
     pub(crate) forget_s: f32,
-    /// How long a depth probe result stays usable, seconds, after which the marker falls back to
-    /// the raycast.
+    /// How long a depth reading from the rendered image stays usable, seconds, after which the
+    /// marker falls back to a ray test.
+    ///
+    /// A depth probe result; the fallback is the raycast.
     pub(crate) probe_ttl_s: f32,
-    /// How long a raycast result is kept, seconds.
+    /// How long a ray test's result is kept, seconds.
     pub(crate) raycast_ttl_s: f32,
+    /// How far apart the depth samples around a marker are taken, in pixels.
+    ///
     /// The probe footprint's neighbour spacing, in depth-buffer pixels.
     pub(crate) probe_spread_px: f32,
-    /// How much nearer than the marker a sampled surface must be to count as blocking its line of
-    /// sight, as a fraction of the marker's depth: a surface at the marker (the object it is
-    /// attached to) does not move it.
+    /// A surface counts as hiding a marker only when nearer than this share of the marker's
+    /// distance, so the object the marker is on does not move it.
     pub(crate) block_fraction: f32,
-    /// The half-angle of the classification field of view, degrees, used when no headset frame
-    /// supplies one (the flat desktop).
+    /// Half the field of view used to tell whether a marker is on screen when there is no
+    /// headset, degrees.
+    ///
+    /// The half-angle of the classification field of view, used when no headset frame supplies
+    /// one (the flat desktop).
     pub(crate) fallback_half_fov_deg: f32,
-    /// How far inside the headset's field of view a marker must be to count as on screen, degrees,
-    /// so a marker at the very edge of the lenses keeps its arrow.
+    /// How far inside the headset's view a marker must be to count as on screen, degrees, so a
+    /// marker at the very edge of the lenses keeps its arrow.
     pub(crate) fov_inset_deg: f32,
 }
 
@@ -589,6 +678,8 @@ impl WorldMarkersTuning {
     }
 }
 
+/// The labels beside the markers on things a hand can grab.
+///
 /// The grip markers' labels (see [`crate::hud::mark_labels`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -597,7 +688,9 @@ pub(crate) struct MarkLabelsTuning {
     pub height_m: f32,
     /// The gap between the marker's edge and the label's lower edge, metres.
     pub gap_m: f32,
-    /// How long a published list stays current without a newer one, milliseconds.
+    /// How long the labels stay up without an update before they are hidden.
+    ///
+    /// How long a published list stays current without a newer one.
     pub stale_ms: u64,
 }
 
@@ -614,22 +707,28 @@ impl MarkLabelsTuning {
     }
 }
 
-/// The markers over the weapons the player let go of (see `crate::hud::lost_weapons`).
+/// The markers over the weapons the player let go of.
+///
+/// See `crate::hud::lost_weapons`.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LostWeaponsTuning {
     /// A marker is not drawn this near the eye, metres: within reach the grip's own markers show
     /// the weapon.
     pub near_m: f32,
-    /// How far past [`near_m`](LostWeaponsTuning::near_m) a marker takes to fade in, metres.
+    /// How far beyond the near distance a marker takes to fade in, metres.
+    ///
+    /// Past [`near_m`](LostWeaponsTuning::near_m).
     pub(crate) fade_m: f32,
     /// The most markers drawn, the nearest first.
     pub(crate) max_drawn: usize,
-    /// A marker's height over its distance: its angular height, radians.
+    /// How tall a marker looks, as an angle in radians, so it keeps its size at any distance.
     pub(crate) angular_height: f32,
     /// How far above the weapon a marker's lower edge sits, metres.
     pub(crate) raise_m: f32,
-    /// How long a published list stays current without a newer one, milliseconds.
+    /// How long the markers stay up without an update before they are hidden.
+    ///
+    /// How long a published list stays current without a newer one.
     pub stale_ms: u64,
 }
 
@@ -654,8 +753,10 @@ impl LostWeaponsTuning {
     }
 }
 
-/// The grab hints in front of the player (see [`crate::hud::grab_hint`]). Lengths are shares of
-/// the panel's height.
+/// The hints below the view's centre that say what a grip does. Lengths are shares of the panel's
+/// height.
+///
+/// The grab hints in front of the player (see [`crate::hud::grab_hint`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrabHintTuning {
@@ -665,18 +766,24 @@ pub struct GrabHintTuning {
     pub drop: f32,
     /// The least gap between two hints.
     pub gap: f32,
-    /// How far from the panel's middle each of two hints is centred: about a quarter of a 16:9
-    /// panel's width.
+    /// How far from the panel's middle each of two hints is centred.
+    ///
+    /// About a quarter of a 16:9 panel's width.
     pub spread: f32,
-    /// How long a published hint stays current without a newer one, milliseconds: the input tick
-    /// stopped publishing (a menu, or the weapon handling skipping its tick), so the hint no longer
+    /// How long a hint stays up without an update before it is hidden.
+    ///
+    /// How long a published hint stays current without a newer one: the input tick stopped
+    /// publishing (a menu, or the weapon handling skipping its tick), so the hint no longer
     /// says what a grip does.
     pub stale_ms: u64,
     /// The hint's fade in and out, seconds.
     pub(crate) fade_s: f32,
-    /// How much stronger than the blurred coverage the halo behind a hint's icons and labels is,
-    /// so it is dense next to the marks and fades out over its reach. The lost-weapon markers and
-    /// the tags are painted with the same halo.
+    /// How dark and dense the halo behind a hint's icons and labels is. Higher keeps it solid
+    /// further out from the marks.
+    ///
+    /// How much stronger than the blurred coverage the halo is, so it is dense next to the marks
+    /// and fades out over its reach. The lost-weapon markers and the tags are painted with the
+    /// same halo.
     pub(crate) halo_gain: f32,
     /// The opacity of the weapon coming out in a swap hint, against the weapon going in at full.
     pub(crate) outgoing_opacity: f32,
@@ -705,11 +812,16 @@ impl GrabHintTuning {
     }
 }
 
+/// When the game's own reticles are hidden because the hands do the aiming.
+///
 /// The game's reticles' suppression (see [`crate::hud::game_reticle`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GameReticleTuning {
-    /// How long the aim's results count as recent after the aim's last update, milliseconds.
+    /// How long after the hands last aimed a gun their aim still counts as recent, for hiding the
+    /// reticle in a passenger seat.
+    ///
+    /// How long the aim's results count as recent after the aim's last update.
     pub(crate) aim_max_age_ms: u64,
 }
 
@@ -720,22 +832,27 @@ impl GameReticleTuning {
     }
 }
 
+/// The controls summary shown on a glance at the back of the off-hand.
+///
 /// The controls summary on the off-hand's wrist (see [`crate::hud::summary_panel`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SummaryTuning {
-    /// When a look at the wrist counts as a glance.
+    /// When a look at the back of the off-hand counts as a glance that shows the controls summary.
     pub glance: GlanceConfig,
-    /// The panel's place on the off-hand.
+    /// Where the controls summary sits on the off-hand. Its offset is in the hand's grip frame:
+    /// -X out of the back of the hand and +Z back along the forearm.
     pub placement: WristPlacement,
-    /// How long the panel shows after the mode changes to one the player settles in,
-    /// milliseconds.
+    /// How long the summary shows on its own after Rico changes to a new way of moving, such as
+    /// entering a vehicle.
+    ///
+    /// After the mode changes to one the player settles in.
     pub(crate) show_on_mode_change_ms: u64,
-    /// The fade in and out, seconds.
+    /// How long the summary takes to fade in and out, seconds.
     pub(crate) fade_s: f32,
-    /// How long each page stays while the wrist is shown, seconds.
+    /// How long each page stays while the summary is shown, seconds.
     pub(crate) page_dwell_s: f32,
-    /// How long a trackpad touch holds before it pins the panel, seconds.
+    /// How long a trackpad touch must last before it pins the summary open, seconds.
     pub(crate) trackpad_pin_delay_s: f32,
 }
 
@@ -763,14 +880,17 @@ impl SummaryTuning {
     }
 }
 
-/// The restart notice in front of the head (see [`crate::hud::restart_notice`]).
+/// The notice in front of the head that says the game must restart for a changed controller
+/// setting to apply.
+///
+/// The restart notice (see [`crate::hud::restart_notice`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RestartNoticeTuning {
-    /// The panel's width, metres.
+    /// The notice's width, metres.
     pub width_m: f32,
-    /// Where the panel's centre sits in the head's frame, metres: ahead, and low enough to leave
-    /// the centre of the view clear.
+    /// Where the notice's centre sits from the head (+X right, +Y up, -Z ahead), metres: ahead,
+    /// and low enough to leave the centre of the view clear.
     pub offset_m: Vec3,
 }
 

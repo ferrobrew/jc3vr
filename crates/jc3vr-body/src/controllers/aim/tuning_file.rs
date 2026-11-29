@@ -15,7 +15,11 @@ jc3vr_core::tuning_file! {
     pub static AIM: AimTuning = "body/aim.toml";
 }
 
-/// The aim's tuning file's root.
+/// How the hands aim guns and the grapple, and how the aim assist picks a target. Lengths are
+/// metres and angles degrees.
+///
+/// The aim's tuning file's root. Every key is required and no other is accepted. The player's aim
+/// settings stay in [`AimConfig`](crate::controllers::aim::config::AimConfig).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AimTuning {
@@ -89,28 +93,32 @@ impl Tuning for AimTuning {
     }
 }
 
-/// The hand rays.
+/// How far the hands aim, and where the grapple's line leaves the hand.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RayTuning {
     /// How far the hand rays are cast, metres. A gun ray that hits nothing aims at this distance
     /// along the ray.
     pub length_m: f32,
-    /// Where the grapple ray starts relative to the off-hand's wrist, in the wrist frame (-Z toward
-    /// the fingers, +Y out of the back of the hand), metres: where the gauntlet's line leaves the
-    /// forearm.
+    /// Where the grapple's line leaves the off-hand's forearm, metres from the wrist: the second
+    /// value is out of the back of the hand, and a negative third is toward the fingers.
+    ///
+    /// In the wrist frame (-Z toward the fingers, +Y out of the back of the hand): where the
+    /// gauntlet's line leaves the forearm.
     pub grapple_origin_m: Vec3,
-    /// The nearest a gun's aim point may be to the sight's origin, metres. A nearer hit is pushed
-    /// out along the ray, because the game fires along the barrel instead of at an aim point near
+    /// The nearest a gun's aim point may be to its sights, metres. A nearer hit is pushed out along
+    /// the ray.
+    ///
+    /// It is pushed out because the game fires along the barrel instead of at an aim point near
     /// the muzzle, and skips the weapon's update entirely for one almost at the muzzle.
     pub(crate) min_target_distance_m: f32,
 }
 
-/// The aim assist.
+/// How far and how wide the aim assist looks for a target.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssistTuning {
-    /// The farthest a candidate may be from the hand for aim assist, metres.
+    /// The farthest a target may be from the hand for the aim assist, metres.
     pub max_distance_m: f32,
     /// The half-angle of the cone around the grapple hand's ray that the grapple's aim assist
     /// looks for a target in, degrees.
@@ -120,25 +128,39 @@ pub struct AssistTuning {
     pub(crate) body_sight_tolerance_m: f32,
 }
 
+/// How the grapple finds weapons lying in the world past people and vehicles in the way.
+///
 /// The grapple's cast for the weapons lying in the world.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrappleWeaponsTuning {
+    /// How many things in the way (a person, a projectile, a vehicle) the grapple's search for a
+    /// weapon may pass through.
+    ///
     /// The most hits the weapon cast steps past (a character's capsule, a projectile, a vehicle's
     /// collision body) on its way to a weapon.
     pub max_steps: usize,
-    /// How far past a hit the next step of the weapon cast starts, metres.
+    /// How far past something in the way the search for a weapon carries on, metres.
+    ///
+    /// How far past a hit the next step of the weapon cast starts.
     pub(crate) step_past_m: f32,
 }
 
+/// How many visibility checks the world markers may make each update.
+///
 /// The world markers' fallback raycasts.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkerRaysTuning {
-    /// The most rays cast per simulation update; the rest wait for a later update.
+    /// The most visibility checks per game update; the rest wait for a later one. Higher keeps
+    /// markers fresher at a cost in frame time.
+    ///
+    /// The most rays cast per simulation update.
     pub(crate) max_casts_per_tick: usize,
 }
 
+/// Where the body aims when nothing else asks it to.
+///
 /// The neutral aim point the body turns toward.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -147,7 +169,7 @@ pub struct NeutralAimTuning {
     pub distance_m: f32,
 }
 
-/// The in-headset sight tuning tool.
+/// The marker that the in-headset sight tuning tool asks the player to line the sights up on.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SightToolTuning {
@@ -156,8 +178,10 @@ pub(crate) struct SightToolTuning {
     /// The nearest the marker is placed, metres: nearer, the eye cannot focus on the sights and the
     /// marker together, and the solve is dominated by where the eye sits.
     pub(crate) min_marker_distance_m: f32,
-    /// The farthest a sight's origin may be from the fire point, metres. The embedded table's
-    /// highest sight is under a fifth of this.
+    /// The farthest the tool lets a gun's sights sit from its muzzle, metres.
+    ///
+    /// The farthest a sight's origin may be from the fire point. The embedded table's highest sight
+    /// is under a fifth of this.
     pub(crate) max_offset_m: f32,
 }
 

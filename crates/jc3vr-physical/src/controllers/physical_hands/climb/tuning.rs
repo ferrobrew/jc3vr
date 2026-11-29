@@ -13,11 +13,18 @@ jc3vr_core::tuning_file! {
     pub static CLIMB: ClimbTuning = "hands/climb.toml";
 }
 
-/// The climbing tuning file's root.
+/// How the hands climb walls and ledges and push the player up off surfaces.
+///
+/// The climbing tuning file's root. Lengths are metres, masses kilograms, speeds metres per second,
+/// and times seconds unless the key says milliseconds; step counts are simulation steps, and a
+/// share is a fraction of a range, in `0..=1`.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClimbTuning {
+    /// How an empty hand grips the world and climbs: the pull, the fling on letting go, and the
+    /// mantle over a ledge.
     pub climb: HandClimbTuning,
+    /// How pressing a hand down on a surface pushes the player up.
     pub vault: VaultTuning,
 }
 
@@ -28,6 +35,9 @@ impl Tuning for ClimbTuning {
     }
 }
 
+/// How an empty hand grips the world and climbs: the pull, the fling on letting go, and the mantle
+/// over a ledge.
+///
 /// The hand climbing's tuning (see [`crate::controllers::physical_hands::climb`]): an empty hand
 /// whose body touches the world grips it with the grip, the player's body moves against the hands'
 /// motion, and the body is carried over a ledge the hands grip the top of once they have pulled it
@@ -42,9 +52,15 @@ pub struct HandClimbTuning {
     pub gain: f32,
     /// The fastest the hands move the body, metres per second.
     pub max_speed_mps: f32,
-    /// How far the body may be from where the hands would have it before the grips let go, metres:
-    /// a hand pulled much further than the body can follow, through a wall or out of reach.
+    /// How far the body may lag behind where the hands would have it before the grips let go,
+    /// metres.
+    ///
+    /// The case is a hand pulled much further than the body can follow, through a wall or out of
+    /// reach.
     pub(crate) break_distance_m: f32,
+    /// How upright a gripped surface must be to count as a wall the body climbs along rather than
+    /// the top of a ledge, `0..=1`.
+    ///
     /// The least level share of a gripped surface's normal for it to count as a face the body rises
     /// along, rather than a ledge's top ([`slope_follow`]).
     ///
@@ -65,8 +81,11 @@ pub struct HandClimbTuning {
     /// How far above the gripped top the mantle lifts the feet before it carries the body over,
     /// metres.
     pub(crate) mantle_clearance_m: f32,
+    /// How far short of the mantle's lift the feet may still be and go over the top rather than
+    /// straight up, as a share of the lift, `0..=1`.
+    ///
     /// The share of [`HandClimbTuning::mantle_clearance_m`] the feet may still be below where the
-    /// mantle carries them and go over the top rather than straight up, `0..=1`.
+    /// mantle carries them and go over the top rather than straight up.
     pub(crate) mantle_over_below_clearance_share: f32,
     /// How far past the grip the mantle carries the body, metres.
     pub(crate) mantle_forward_m: f32,
@@ -79,7 +98,9 @@ pub struct HandClimbTuning {
     /// the player still stands on something, metres.
     pub(crate) mantle_min_climb_m: f32,
     /// How far past the ledge's top the mantle carries the feet before it lets them down onto it,
-    /// metres: about the player capsule's radius.
+    /// metres.
+    ///
+    /// About the player capsule's radius.
     pub(crate) mantle_land_past_m: f32,
     /// How fast the mantle lets the feet down onto the ledge once they are over it, metres per
     /// second.
@@ -101,8 +122,13 @@ pub struct HandClimbTuning {
     pub(crate) min_moving_mass_kg: f32,
     /// The fastest a gripped body's motion carries the climber, metres per second.
     pub(crate) max_carry_speed_mps: f32,
-    /// How long a publish stays current for the input tick, which runs every frame, milliseconds.
+    /// How long the hands' latest grip reading stays fresh for the climb, milliseconds.
+    ///
+    /// How long a publish stays current for the input tick, which runs every frame.
     pub stale_after_ms: u64,
+    /// How many simulation steps in a row may pass without a fresh grip reading before the grips
+    /// let go.
+    ///
     /// How many steps in a row may run without a publish, or with a gripping hand's body not
     /// acting, before the grips let go: the aim update runs every simulation tick, and a game
     /// pause stops the steps as well as the publishes.
@@ -193,6 +219,8 @@ impl HandClimbTuning {
     }
 }
 
+/// How pressing a hand down on a surface pushes the player up, a small jump assist.
+///
 /// The push-up's tuning (see [`crate::controllers::physical_hands::vault`]): a hand body pressed
 /// down on a surface lifts the player, a jump assist bounded by how far the hand presses and how
 /// high the player has risen.
@@ -210,17 +238,21 @@ pub struct VaultTuning {
     pub(crate) min_vertical: f32,
     /// The highest the feet rise above where the push started, metres.
     pub(crate) max_rise_m: f32,
-    /// How far above the feet a surface must be for a press on it to lift, metres of the game
-    /// world: the ground the player stands on, and anything barely above it (a kerb, a step, the
-    /// floor where the player's real floor sits a little lower than the game's), is never pushed
-    /// on; a hand reaching down for something on the ground rests on it instead.
+    /// How far above the feet a surface must be for a press on it to lift the player, metres.
+    ///
+    /// Metres of the game world: the ground the player stands on, and anything barely above it (a
+    /// kerb, a step, the floor where the player's real floor sits a little lower than the game's),
+    /// is never pushed on; a hand reaching down for something on the ground rests on it instead.
     pub(crate) min_height_m: f32,
-    /// How long a press must stay past the deadband before it starts to lift, seconds: a hand
-    /// that brushes a surface on its way past, or lands on it with a moment's overshoot, lifts
-    /// nothing, and a deliberate push lifts.
+    /// How long a press must last before it starts to lift, seconds. Longer makes a brushing hand
+    /// less likely to lift the player.
+    ///
+    /// The press must stay past the deadband: a hand that brushes a surface on its way past, or
+    /// lands on it with a moment's overshoot, lifts nothing, and a deliberate push lifts.
     pub hold_s: f32,
-    /// The fastest the player may be moving down for the hands to lift them, metres per second:
-    /// a player falling faster is never lifted, so that a fall is not stopped. Above zero, so that
+    /// The fastest the player may be falling for a push to lift them, metres per second.
+    ///
+    /// A player falling faster is never lifted, so that a fall is not stopped. Above zero, so that
     /// a player settling onto the ground or stepping down a slope still pushes up.
     pub(crate) fall_tolerance_mps: f32,
 }

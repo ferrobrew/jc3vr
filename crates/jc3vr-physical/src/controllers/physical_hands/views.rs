@@ -20,11 +20,19 @@ jc3vr_core::tuning_file! {
     pub static VIEWS: ViewsTuning = "hands/diagnostic_views.toml";
 }
 
-/// The diagnostic views' tuning file's root.
+/// The sizes, reach, and limits of the two in-world debug views: the collider view and the grab
+/// view.
+///
+/// The root of the diagnostic views' tuning file. Lengths are metres, times seconds, and a key
+/// ending in `_ms` whole milliseconds; a ring's thickness is a share of its radius.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ViewsTuning {
+    /// The collider view, which draws the physics shapes near the player and flashes their
+    /// contacts.
     pub collider_view: ColliderViewTuning,
+    /// The grab view, which draws what each hand's reach sees, to show why a hand does or does not
+    /// take something.
     pub grab_view: GrabViewTuning,
 }
 
@@ -35,25 +43,33 @@ impl Tuning for ViewsTuning {
     }
 }
 
-/// The collider view's reach, budgets, and timing.
+/// The collider view, which draws the physics shapes near the player and flashes their contacts.
+///
+/// Its reach, budgets, and timing.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ColliderViewTuning {
     /// How far from the player a body's box may be and still be drawn, metres.
     pub radius_m: f32,
-    /// How far the gaze looks for a body, as a multiple of [`Self::radius_m`].
+    /// How far the view looks along the player's gaze for a body to highlight, as a multiple of the
+    /// drawing radius.
+    ///
+    /// The radius is [`Self::radius_m`].
     pub(crate) gaze_reach_per_radius: f32,
     /// The most bodies drawn, the nearest first.
     pub max_bodies: usize,
-    /// The most overlay primitives the view submits in a frame, at most
-    /// [`PRIMITIVE_CEILING`]. The overlay's own cap covers every readout together, and the view's
+    /// The most shapes and lines the view draws in a frame.
+    ///
+    /// At most [`PRIMITIVE_CEILING`]. The overlay's own cap covers every readout together, and the view's
     /// slot comes last, so the view gives way first.
     pub(crate) max_primitives: usize,
-    /// How long the view's overlay slot lives, milliseconds: the view submits every rendered
-    /// frame, so its slot lives a little past one.
+    /// How long the view's drawing stays up after it was last refreshed, milliseconds.
+    ///
+    /// The view submits every rendered frame, so its slot lives a little past one.
     pub ttl_ms: u64,
     /// The most contacts kept flashing at once.
     pub(crate) max_flashes: usize,
+    /// The sizes and line widths of what the collider view draws.
     pub draw: ColliderDrawTuning,
 }
 
@@ -83,7 +99,7 @@ impl ColliderViewTuning {
     }
 }
 
-/// The collider view's primitives' sizes and limits.
+/// The sizes and line widths of what the collider view draws.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ColliderDrawTuning {
@@ -99,9 +115,15 @@ pub struct ColliderDrawTuning {
     pub(crate) flash_ring_thickness: f32,
     /// A body's box's line width, metres.
     pub(crate) box_width_m: f32,
-    /// The line width of a flashed or gazed body's box, as a multiple of [`Self::box_width_m`].
+    /// The line width of the box of a body that flashes or is looked at, as a multiple of the
+    /// normal box line width.
+    ///
+    /// The normal width is [`Self::box_width_m`].
     pub(crate) highlight_box_width: f32,
-    /// The line width of the player's ground's box, as a multiple of [`Self::box_width_m`].
+    /// The line width of the box of the ground the player stands on, as a multiple of the normal
+    /// box line width.
+    ///
+    /// The normal width is [`Self::box_width_m`].
     pub(crate) ground_box_width: f32,
     /// A body's shape's line width, metres.
     pub(crate) shape_width_m: f32,
@@ -174,34 +196,42 @@ impl ColliderDrawTuning {
     }
 }
 
-/// The grab view's reach, budgets, and timing.
+/// The grab view, which draws what each hand's reach sees, to show why a hand does or does not take
+/// something.
+///
+/// Its reach, budgets, and timing.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrabViewTuning {
-    /// How long the view's overlay slot lives, milliseconds: the view is submitted at the input
-    /// tick's rate, so it lives a little past one tick.
+    /// How long the view's drawing stays up after it was last refreshed, milliseconds.
+    ///
+    /// The view is submitted at the input tick's rate, so it lives a little past one tick.
     pub ttl_ms: u64,
-    /// How long the palms' last tick is drawn after it ran, milliseconds: they tick every
-    /// simulation tick while they act, so an older record means they have stopped.
+    /// How long the hands' latest state is drawn after it was recorded, milliseconds; an older
+    /// record means the hands have stopped acting.
+    ///
+    /// The palms tick every simulation tick while they act.
     pub(crate) record_max_age_ms: u64,
-    /// How old the palms' last tick may be and still describe the hands, milliseconds.
+    /// How old the hands' latest state may be and still describe them, milliseconds.
     pub(crate) palm_stale_ms: u64,
-    /// How often the world is read for candidates, milliseconds: a pass over every body slot, a
-    /// few times a second rather than every tick.
+    /// How often the world is searched for objects near the hands, milliseconds.
+    ///
+    /// Each search is a pass over every body slot, so it runs a few times a second rather than
+    /// every tick.
     pub(crate) candidate_period_ms: u64,
-    /// How long the candidates are drawn after their read, milliseconds, past which they are taken
-    /// as stale.
+    /// How long the objects found near the hands are drawn after the search, milliseconds.
     pub(crate) candidate_max_age_ms: u64,
-    /// How far from a hand a candidate's box may be and still be drawn, metres.
+    /// How far from a hand an object may be and still be drawn, metres.
     pub(crate) candidate_radius_m: f32,
-    /// The most bodies a read keeps, the nearest the hands first, before they are told apart.
+    /// The most objects one search keeps, nearest the hands first, before they are sorted out.
     pub(crate) scan_max_bodies: u32,
-    /// The most candidates drawn, the nearest first.
+    /// The most objects near the hands drawn, nearest first.
     pub(crate) max_candidates: usize,
     /// The most refused grabs flashing at once.
     pub(crate) max_flashes: usize,
     /// How long a refused grab flashes, seconds.
     pub(crate) refusal_flash_s: f32,
+    /// The sizes and line widths of what the grab view draws.
     pub draw: GrabDrawTuning,
 }
 
@@ -260,16 +290,18 @@ impl GrabViewTuning {
     }
 }
 
-/// The grab view's primitives' sizes and limits.
+/// The sizes and line widths of what the grab view draws.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrabDrawTuning {
-    /// The most primitives the view submits in a tick.
+    /// The most shapes and lines the view draws in a tick.
     pub primitive_budget: usize,
     /// A refusal's flash at its largest, metres.
     pub(crate) refusal_mark_m: f32,
-    /// A refusal's flash's size as it starts, as a share of [`Self::refusal_mark_m`]: it grows to
-    /// the whole as it fades.
+    /// How big a refused grab's flash starts, as a share of its largest size; it grows to full size
+    /// as it fades.
+    ///
+    /// The largest size is [`Self::refusal_mark_m`].
     pub(crate) refusal_start_share: f32,
     /// A refusal's ring thickness, as a share of its radius.
     pub(crate) refusal_ring_thickness: f32,
@@ -281,7 +313,7 @@ pub struct GrabDrawTuning {
     pub(crate) handle_mark_m: f32,
     /// A door handle's ring thickness, as a share of its radius.
     pub handle_ring_thickness: f32,
-    /// A line from a hand to a grip target's width, metres.
+    /// The width of a line from a hand to a grip target, metres.
     pub(crate) target_line_width_m: f32,
     /// The smallest a target's end marker is drawn, metres.
     pub(crate) min_target_mark_m: f32,
@@ -294,7 +326,7 @@ pub struct GrabDrawTuning {
     pub(crate) max_target_lines: usize,
     /// How far from a hand a grip target out of its reach still gets a line, metres.
     pub(crate) target_radius_m: f32,
-    /// A candidate's box's and its line's width, metres.
+    /// The line width of a nearby object's box and of the line to it, metres.
     pub(crate) box_width_m: f32,
     /// The magazine zone's and the knock zone's axis width, metres.
     pub(crate) zone_line_width_m: f32,
@@ -306,7 +338,8 @@ pub struct GrabDrawTuning {
     pub(crate) knock_top_ring_thickness: f32,
     /// The knock zone's base ring's thickness, as a share of its radius.
     pub(crate) knock_base_ring_thickness: f32,
-    /// The held tip's marker diameter, metres at the player's scale.
+    /// The diameter of the marker on the tip of a held spare magazine that can knock a gun's
+    /// magazine out, metres at the player's scale.
     pub(crate) knock_tip_m: f32,
 }
 

@@ -13,13 +13,20 @@ jc3vr_core::tuning_file! {
     pub static UI: UiTuning = "ui/debug_ui.toml";
 }
 
+/// How the debug UI's banner, frame-time chart, and readouts behave, and how far the controls page
+/// lets the wingsuit's neutral tilt be from flat. Angles are degrees and times seconds.
+///
 /// The UI's tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UiTuning {
+    /// The banner shown when the mod starts.
     pub(crate) banner: BannerTuning,
+    /// The frame-time chart on the debug UI's performance tab.
     pub(crate) performance: PerformanceTuning,
+    /// How long a debug readout's last update counts as live.
     pub readouts: ReadoutsTuning,
+    /// The pause menu's controls page.
     pub controls: ControlsTuning,
 }
 
@@ -57,7 +64,9 @@ impl Tuning for UiTuning {
     }
 }
 
-/// The startup banner ([`crate::ui::startup_banner`]).
+/// The banner shown when the mod starts.
+///
+/// Drawn by [`crate::ui::startup_banner`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BannerTuning {
@@ -71,8 +80,11 @@ pub(crate) struct BannerTuning {
 pub(crate) struct PerformanceTuning {
     /// The history the chart keeps and displays, seconds.
     pub(crate) chart_window_s: f32,
-    /// How far above the 99th-percentile frame time the chart's scale must reach before it snaps
-    /// to a band, as a factor, so the steady trace rides mid-chart rather than at its ceiling.
+    /// How far above the slowest typical frame the chart's scale reaches, as a factor. Higher keeps
+    /// the steady trace lower in the chart.
+    ///
+    /// The scale must reach this factor of the 99th-percentile frame time before it snaps to a
+    /// band, so the steady trace rides mid-chart rather than at its ceiling.
     pub(crate) chart_scale_headroom: f32,
 }
 
@@ -80,11 +92,13 @@ pub(crate) struct PerformanceTuning {
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReadoutsTuning {
-    /// The weapon-agnostic body's readout, after the local player's pose finalization last ran,
-    /// seconds.
+    /// How long the unarmed body's readout stays live after its last update, seconds.
+    ///
+    /// Measured from the last time the local player's pose finalization ran.
     pub(crate) unarmed_stale_s: f32,
-    /// The body mirror's status row, after the mirror's last pass, seconds. The pause stops the
-    /// pass, so the window is long enough for a mirror that drew before the menu opened to still
+    /// How long the body mirror's status row stays live after the mirror last drew, seconds.
+    ///
+    /// The pause stops the pass, so the window is long enough for a mirror that drew before the menu opened to still
     /// read as drawing.
     pub(crate) mirror_stale_s: f32,
 }
@@ -93,7 +107,8 @@ pub struct ReadoutsTuning {
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ControlsTuning {
-    /// The furthest from flat a captured neutral wrist tilt may be, either way, degrees.
+    /// The furthest from flat a captured neutral wrist tilt for the wingsuit may be, either way,
+    /// degrees.
     pub(crate) neutral_tilt_limit_deg: f32,
 }
 

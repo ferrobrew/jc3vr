@@ -13,39 +13,48 @@ use crate::{controllers::locomotion::tuning::LOCOMOTION, tuning::FRESHNESS};
 /// +Y, so the palm faces -Y.
 pub(crate) const WRIST_PALM: Vec3 = Vec3::NEG_Y;
 
-/// The strokes' tuning, the locomotion tuning's `strokes`.
+/// How swimming strokes with the hands move and turn Rico in the water.
+///
+/// The strokes' tuning, the locomotion tuning's `strokes`. The hands are in the cockpit frame (+X
+/// right, +Y up, +Z back, metres), which rides the body.
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StrokeTuning {
-    /// The swim speed a metre of palm-first paddle travel back through the water adds, metres per
+    /// How much swim speed each metre of palm-first stroke back through the water adds, metres per
     /// second per metre.
     pub(crate) speed_per_metre: f32,
-    /// The time constant the swim speed decays over between strokes, seconds: the glide.
+    /// How long Rico glides between strokes, seconds. Longer keeps the speed up for longer.
+    ///
+    /// The time constant the swim speed decays over between strokes.
     pub(crate) decay_s: f32,
     /// The fastest the strokes swim, metres per second.
     pub max_speed_mps: f32,
     /// A hand slower than this through the water pushes nothing, metres per second, so a hand held
     /// still or drifting does not swim.
     pub min_speed_mps: f32,
-    /// How far the palm may face away from the way the hand moves before the full-strength cone
-    /// falls to its minimum assistance. A hand closed round a controller rarely holds its palm
-    /// square to the stroke. A palm facing against the motion contributes nothing.
+    /// How far the palm may face away from the stroke's direction and still push at full
+    /// strength, degrees. A hand closed round a controller rarely holds its palm square.
+    ///
+    /// Past the cone the push falls to its minimum assistance. A palm facing against the motion
+    /// contributes nothing.
     pub(crate) palm_cone_deg: f32,
-    /// The paddle speed that gives the catch haptic its full strength, metres per second.
+    /// The stroke speed at which the controller's buzz on catching the water is strongest.
     pub(crate) catch_mps: f32,
+    /// How strongly an uneven stroke turns Rico. Higher turns more for the same push.
+    ///
     /// The heading turn per square metre of the hands' smoothed turning push about the head, in
     /// radians per second per square metre per second.
     pub(crate) turn_gain: f32,
-    /// The time constant the hands' turning push is smoothed over, seconds: the alternate arms of
-    /// a crawl cancel within it, and a stroke on one side alone turns.
+    /// How long the turning push is averaged over, seconds, so a crawl's alternating arms cancel
+    /// out and only a stroke on one side alone turns.
     pub(crate) turn_smoothing_s: f32,
     /// The fastest the strokes turn the heading, degrees per second.
     pub(crate) max_turn_deg_s: f32,
-    /// How far below the eyes a hand is in the water at the surface, metres. Underwater every hand
-    /// is.
+    /// How far below the eyes a hand must be to count as in the water when swimming at the
+    /// surface, metres. Underwater every hand is.
     pub(crate) water_below_eyes_m: f32,
-    /// The time constant the hands' velocities are smoothed over, seconds: long enough to steady a
-    /// tracker's jitter, short enough to keep a stroke's catch crisp.
+    /// How much the hands' speeds are smoothed, seconds: long enough to steady tracking jitter,
+    /// short enough to keep a stroke's catch crisp.
     pub velocity_smoothing_s: f32,
     /// How far ahead of the head a recovering hand must reach to be ready to catch, metres.
     pub(crate) catch_reach_m: f32,
@@ -53,19 +62,23 @@ pub struct StrokeTuning {
     pub(crate) finish_behind_head_m: f32,
     /// How far a ready hand paddles before its stroke catches the water, metres.
     pub(crate) catch_travel_m: f32,
-    /// The share of each hand's outward sweep a breaststroke (both hands sweeping out ahead of the
-    /// head) counts toward the drive.
+    /// How much of each hand's outward sweep in a breaststroke (both hands sweeping out ahead of
+    /// the head) drives Rico forward.
     pub(crate) breaststroke_sweep_share: f32,
-    /// How far a hand pushes, metres, to turn the heading all the way to the push's direction:
-    /// about one stroke's pull.
+    /// How far a hand must push, metres, to turn Rico all the way to the push's direction: about
+    /// one stroke's pull.
     pub(crate) steer_travel_m: f32,
-    /// A palm whose facing along the hand's motion is below this cosine faces against it and
-    /// pushes nothing.
+    /// How far the palm may face against the stroke before it pushes nothing, as the cosine of its
+    /// angle to the stroke's direction.
+    ///
+    /// A palm whose facing along the hand's motion is below this cosine faces against it.
     pub(crate) palm_against_cos: f32,
-    /// The assistance a palm turned past [`palm_cone_deg`](Self::palm_cone_deg), but not against
-    /// the motion, still gets, `0..1`.
+    /// How much a stroke still pushes, from 0 to 1, with the palm turned past the full-strength
+    /// cone but not against the motion.
+    ///
+    /// The assistance a palm turned past [`palm_cone_deg`](Self::palm_cone_deg) still gets.
     pub(crate) min_alignment: f32,
-    /// The weakest a catch's haptic plays, `0..1` of its strength.
+    /// The weakest the controller's buzz on catching the water plays, from 0 to 1 of its strength.
     pub(crate) catch_min_strength: f32,
 }
 

@@ -31,51 +31,60 @@ use serde::Deserialize;
 
 use crate::controllers::weapons::handling_tuning::HANDLING;
 
+/// How a gun brought up to the eye lines its sights up and seats in the shoulder.
+///
 /// The aim-down-sights tuning: the `ads` section of the handling tuning ([`HANDLING`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdsTuning {
-    /// How far the eye may be off the sight line for the line to start turning onto it, metres.
+    /// How near the sight line the eye must be for the sights to start lining up with it.
     pub(crate) engage_m: f32,
-    /// How far off the sight line the eye is when the line passes through it fully, metres.
+    /// How near the sight line the eye must be for the sights to line up with it fully.
     pub(crate) lock_m: f32,
-    /// How far behind the holding grip, along the sight line, the eye may be, metres.
+    /// How far behind the holding hand the eye may be and still aim down the sights.
     pub(crate) max_eye_behind_m: f32,
-    /// How far the sights fade over at each end of the eye's range behind the grip, metres: in over
-    /// the first stretch behind the grip, and out over the last before
+    /// How gradually the sights fade in and out at each end of the eye's range behind the hand.
+    ///
+    /// They fade in over the first stretch behind the grip, and out over the last before
     /// [`AdsTuning::max_eye_behind_m`].
     pub(crate) eye_behind_fade_m: f32,
-    /// The widest angle between the head's forward and the sight line, degrees: a gun the head does
-    /// not look along is not being aimed.
+    /// How far the head may look away from the sight line and still aim down the sights.
     pub(crate) max_view_angle_deg: f32,
-    /// The angle between the head's forward and the sight line within which the head fully looks
-    /// along it, degrees; the sights fade out from here to [`AdsTuning::max_view_angle_deg`].
+    /// How far the head may look away from the sight line and still aim fully. Past it the sights
+    /// fade out.
+    ///
+    /// The sights fade out from here to [`AdsTuning::max_view_angle_deg`].
     pub(crate) full_view_angle_deg: f32,
-    /// How far ahead of the holding grip, along the sight line, the gun turns about to bring the
-    /// sights to the eye, metres: about where the front sight is.
+    /// Where the gun turns about to bring the sights to the eye, ahead of the holding hand: about
+    /// where the front sight is.
     pub(crate) pivot_ahead_m: f32,
-    /// How far behind the holding grip the butt is, along the sight line, metres.
+    /// How far behind the holding hand a gun's butt is.
     pub(crate) butt_behind_grip_m: f32,
-    /// How far from the shoulder pocket the butt starts to seat, metres.
+    /// How near the shoulder the butt must come to start seating.
     pub(crate) shoulder_engage_m: f32,
-    /// How far from the shoulder pocket the butt is when it is fully seated, metres.
+    /// How near the shoulder the butt must come to seat fully.
     pub(crate) shoulder_lock_m: f32,
-    /// How far off a scope's axis the eye may be for the cheek weld to start, metres.
+    /// How near a scope's line the eye must be for the cheek to start settling onto the stock.
     pub(crate) weld_engage_m: f32,
-    /// How far off a scope's axis the eye is when the cheek weld is full, metres.
+    /// How near a scope's line the eye must be for the cheek to settle fully onto the stock.
     pub(crate) weld_lock_m: f32,
-    /// The time constant the solved move eases toward each new one with, seconds ([`ease`]).
+    /// How quickly the gun eases into its aimed pose. Longer is smoother but lags more.
+    ///
+    /// The time constant the solved move eases toward each new one with ([`ease`]).
     pub(crate) ease_s: f32,
-    /// The longest step the eased moves take between two poses, seconds: after a pause in the poses
-    /// (a hitch, or the hands going inert), the moves take one long step rather than replaying it.
+    /// The longest frame the easing steps over, so a hitch does not replay the pause.
+    ///
+    /// After a pause in the poses (a hitch, or the hands going inert), the moves take one long step
+    /// rather than replaying it.
     pub(crate) max_ease_step_s: f32,
-    /// How far each eye sits from the eyes' midpoint, metres.
+    /// How far each eye sits from the middle of the eyes: half the distance between the pupils.
     pub(crate) half_ipd_m: f32,
-    /// The share of a step (the eye, the shoulder, or the cheek weld) past which it counts as
-    /// taken, `0..=1`.
+    /// How far lined up the eye, shoulder, or cheek must be to count as done, from zero to one.
     pub(crate) taken_share: f32,
-    /// The shoulder pocket's offset from the shoulder joint in the torso's frame (+X right, +Y up,
-    /// -Z forward), metres, given for the right shoulder and mirrored for the left.
+    /// Where the butt seats, from the shoulder joint: +X right, +Y up, and -Z forward, given for the
+    /// right shoulder and mirrored for the left.
+    ///
+    /// The shoulder pocket's offset is in the torso's frame.
     pub(crate) pocket_offset_m: Vec3,
 }
 

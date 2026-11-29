@@ -65,19 +65,39 @@ jc3vr_core::tuning_file! {
     pub static VEHICLES: VehiclesTuning = "vehicles/driving.toml";
 }
 
-/// The vehicles' tuning file's root.
+/// How the vehicles' hand controls sit, move, and steer, and how the driving view, the cockpit
+/// calibration, and the helicopter skid behave. Lengths are metres, angles degrees, and times
+/// seconds unless the key says otherwise; a share is a fraction from 0 to 1.
+///
+/// The vehicles' tuning file's root. The physical controls sit in the cockpit frame: the seated
+/// character's body frame (+X right, +Y up, +Z back) with the eyes at the origin, given for a
+/// right-handed layout and mirrored for a left-handed one (see the module docs).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VehiclesTuning {
+    /// Where the hand controls of the driver's seat sit and how they move. Positions are metres
+    /// from the seated character's eyes (+X right, +Y up, +Z back), given for a right-handed
+    /// layout.
+    ///
     /// The physical controls, short of the wheel settings the configuration holds.
     pub physical: PhysicalTuning,
+    /// How the steering wheel turns under the hands and returns to centre.
     pub steering: SteeringTuning,
+    /// How the sticks, the yoke, and the handlebars settle, let go, and turn.
     pub controls: ControlMotionTuning,
+    /// When the haptic cues of the sticks and levers fire.
     pub cues: ControlCuesTuning,
+    /// How the vehicle's own steering wheel and handlebars are found, and where the grips go on
+    /// them.
     pub(crate) wheel_fit: WheelFitTuning,
+    /// How Rico walks along a helicopter's skid.
     pub rail: RailTuning,
+    /// The sizes the vehicle control markers and the wingsuit's arm guide are drawn at.
     pub(crate) guides: GuidesTuning,
+    /// How the view is shifted to put the driver's hands on the controls. Its offsets are metres
+    /// from the eyes, as the controls' positions.
     pub driving_view: DrivingViewTuning,
+    /// The cockpit calibration's countdown and how long its result lasts.
     pub calibration: CalibrationTuning,
 }
 
@@ -95,13 +115,21 @@ impl Tuning for VehiclesTuning {
     }
 }
 
+/// How the wingsuit is flown with the arms: steering, the poses that open and close it, the
+/// evade, and the take-off.
+///
 /// The wingsuit tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WingsuitFile {
+    /// How the spread arms steer the wingsuit.
     pub arm_steering: ArmSteeringTuning,
+    /// The arm poses that open the wingsuit, close it, and brake. Distances are shares of the
+    /// calibrated arm span.
     pub wingsuit_gestures: WingsuitGesturesTuning,
+    /// The wingsuit's evade, thrown with a quick bank of the arms.
     pub wingsuit_evade: WingsuitEvadeTuning,
+    /// How the wingsuit's take-off from the ground is held.
     pub take_off: TakeOffTuning,
 }
 
@@ -114,12 +142,17 @@ impl Tuning for WingsuitFile {
     }
 }
 
+/// How the parachute's steering handles and the ripcord are reached and pulled.
+///
 /// The parachute tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ParachuteFile {
+    /// The parachute's steering handles above the shoulders.
     pub parachute_handles: ParachuteHandlesTuning,
+    /// How long the parachute's rig, as last seen, stays trusted.
     pub parachute_rig: ParachuteRigTuning,
+    /// The ripcord at the hip that opens the parachute.
     pub ripcord: RipcordTuning,
 }
 
@@ -131,11 +164,16 @@ impl Tuning for ParachuteFile {
     }
 }
 
+/// How the mounted guns are grabbed, aimed, kicked, and torn off, and how the gunner's seat is
+/// taken.
+///
 /// The mounted guns tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MountedFile {
+    /// How the mounted guns are grabbed, aimed by hand, and torn off their mounts.
     pub mounted: MountedTuning,
+    /// How stepping onto a vehicle's gunner spot takes the gunner's seat.
     pub(crate) gunner_seat: GunnerSeatTuning,
 }
 
@@ -147,8 +185,10 @@ impl Tuning for MountedFile {
 }
 
 /// The sizes the vehicle guides are drawn at: the markers on a control's grab point, the yoke and
-/// stick shapes, and the wingsuit's arm guide ([`crate::vehicles::begin`],
-/// [`crate::vehicles::driving::physical`], [`crate::vehicles::wingsuit`]).
+/// stick shapes, and the wingsuit's arm guide.
+///
+/// See [`crate::vehicles::begin`], [`crate::vehicles::driving::physical`], and
+/// [`crate::vehicles::wingsuit`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GuidesTuning {
@@ -174,7 +214,10 @@ impl GuidesTuning {
     }
 }
 
-/// The helicopter skid (see [`crate::vehicles::rail`]).
+/// How Rico walks along a helicopter's skid: how far it reaches, how it holds his feet, and when
+/// he steps off.
+///
+/// See [`crate::vehicles::rail`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RailTuning {
@@ -191,10 +234,16 @@ pub struct RailTuning {
     pub(crate) max_walk_mps: f32,
     /// How far below the skid's line the feet go before the rail lets them go, metres.
     pub max_drop_m: f32,
-    /// How long after its arrival a noted airframe stands for the door side's, milliseconds.
+    /// How long after the grapple attaches to a helicopter its skid is still the one Rico is
+    /// stood on when he arrives at the door.
+    ///
+    /// How long after its arrival a noted airframe stands for the door side's.
     pub(crate) airframe_fresh_ms: u64,
-    /// How long after the rail takes Rico the input tick's mode is trusted, milliseconds: the mode
-    /// reads the fall the graph's exit starts until the first carried step lands him.
+    /// How long after the skid takes Rico it ignores that he is not on foot, so the fall he
+    /// starts in does not drop him off.
+    ///
+    /// How long after the rail takes Rico the input tick's mode is trusted: the mode reads the
+    /// fall the graph's exit starts until the first carried step lands him.
     pub(crate) mode_grace_ms: u64,
 }
 

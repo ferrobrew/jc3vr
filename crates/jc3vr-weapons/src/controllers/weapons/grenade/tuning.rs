@@ -17,13 +17,17 @@ jc3vr_core::tuning_file! {
     pub static GRENADE: GrenadeTuning = "weapons/grenade.toml";
 }
 
-/// The grenades' tuning file's root: the physical grenade throw, its hold, its release, its fuse
-/// warning, its pin, and the catch.
+/// How grenades are held, primed, thrown, and caught.
+///
+/// The root covers the physical grenade throw, its hold, its release, its fuse warning, its pin,
+/// and the catch. Colours are red, green, blue, and alpha from zero to one.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrenadeTuning {
-    /// Where the held grenade's model sits in the hand ([`HoldPlacement`]), derived from its model
-    /// (the grenade weapon's projectile model): the origin is the middle of the round body, the
+    /// Where a held grenade sits in the hand: upright in the fist, the lever against the palm.
+    ///
+    /// The placement ([`HoldPlacement`]) is derived from the grenade's model (the grenade weapon's
+    /// projectile model): the origin is the middle of the round body, the
     /// body runs along the model's +Y up to the fuse head, and the lever lies down the body's +Z
     /// side. Upright in the fist, the model's +Y runs up the finger tube (the grip's -Z) and its
     /// +Z, the lever, into the palm (the right grip's +X). The body's centre is a body radius
@@ -31,20 +35,23 @@ pub struct GrenadeTuning {
     /// along the hand, and a little toward the little finger so that the fuse head clears the top
     /// of the fist.
     pub hold: HoldPlacement,
-    /// The fuse warning on the hand holding a live grenade.
+    /// The ring and ticks that warn of a live grenade's fuse running down in the hand.
     pub warning: WarningTuning,
-    /// Catching live grenades.
+    /// How live grenades thrown near the player are caught.
     pub catch: CatchTuning,
-    /// The held grenade's pin.
+    /// How the held grenade's pin is pulled, by the other hand or with the teeth.
     pub pin: PinTuning,
-    /// Taking grenades from a weapon locker.
+    /// How grenades are taken from a weapon locker.
     pub locker: LockerTuning,
-    /// The render-time placement of the explosives a hand holds, the grenades' and the C4
-    /// charge's ([`crate::controllers::weapons::in_hand`]).
+    /// How the grenades and C4 charges in the hands are drawn.
+    ///
+    /// The render-time placement of the held explosives ([`crate::controllers::weapons::in_hand`]).
     pub held: HeldTuning,
+    /// How long a grenade throw waits on the game before it is given up.
+    ///
     /// The native throw's beacon: how long its gesture waits before it is dropped.
     pub(crate) beacon: BeaconTuning,
-    /// Replacing the native grenades dropped in the world.
+    /// How grenades lying in the world are replaced with ones a hand can pick up.
     pub(crate) world: WorldTuning,
 }
 
@@ -74,46 +81,53 @@ impl Tuning for GrenadeTuning {
     }
 }
 
+/// How long a grenade throw waits on the game before it is given up.
+///
 /// The native throw's beacon (see [`crate::controllers::weapons::grenade`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BeaconTuning {
-    /// How long a gesture waits for the hand to close on the grenade before it is dropped,
-    /// milliseconds.
+    /// How long a throw waits for the hand to close on the grenade before it is given up.
     pub(crate) grip_wait_ms: Millis,
-    /// How long a gesture waits for the thrown actor's physics body before it is dropped,
-    /// milliseconds.
+    /// How long a throw waits for the thrown grenade to appear in the world before it is given up.
+    ///
+    /// The wait is for the thrown actor's physics body.
     pub(crate) body_wait_ms: Millis,
 }
 
-/// Replacing the native grenades dropped in the world.
+/// How grenades lying in the world are replaced with ones a hand can pick up.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorldTuning {
-    /// How many input ticks a refused replacement is tried again on before the drop is left a
-    /// pickup.
+    /// How many ticks a failed replacement is retried before the grenade is left as the game's
+    /// ordinary pickup.
     pub(crate) max_retry_ticks: u32,
 }
 
+/// How the grenades and C4 charges in the hands are drawn.
+///
 /// The render-time placement of the explosives a hand holds
 /// ([`crate::controllers::weapons::in_hand`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HeldTuning {
-    /// How long a held explosive's registration stays current without a refresh: a little past a
-    /// tick.
+    /// How long a held explosive keeps being drawn in the hand without an update. A little longer
+    /// than a tick.
+    ///
+    /// This is how long the explosive's registration stays current without a refresh.
     pub(crate) registration_ms: Millis,
 }
 
-/// The fuse warning: a ring at the hand holding a live grenade, turning from calm to urgent as the
-/// fuse runs down, and ticks on that hand from the pin on, faster as it runs down. Each value that
-/// changes with the fuse is given when the fuse is lit and grows by its growth as the fuse runs
-/// out ([`crate::controllers::weapons::grenade::fuse_urgency`]).
+/// The fuse warning: a ring at the hand holding a live grenade that grows and turns urgent, and
+/// ticks that speed up, as the fuse runs down.
+///
+/// Each value that changes with the fuse is given when the fuse is lit and grows by its growth as
+/// the fuse runs out ([`crate::controllers::weapons::grenade::fuse_urgency`]). The ticks start when
+/// the pin is pulled.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WarningTuning {
-    /// The gap between warning ticks when the fuse is lit, and when it is about to run out,
-    /// seconds.
+    /// The gap between warning ticks when the fuse is lit and when it is about to run out, seconds.
     pub interval_s: [f32; 2],
     /// The ring's size in the world when the fuse is lit, metres.
     pub(crate) ring_size_m: f32,
@@ -129,7 +143,7 @@ pub struct WarningTuning {
     pub(crate) urgent_rgba: Rgba,
     /// The ring's opacity where something is in front of it, as a share of its colour's.
     pub occluded_alpha: f32,
-    /// How long one tick's ring lasts when it is not drawn again, milliseconds.
+    /// How long one tick's ring stays up when it is not drawn again.
     pub ttl_ms: u64,
 }
 
@@ -167,15 +181,15 @@ impl WarningTuning {
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CatchTuning {
-    /// The radius of a live grenade's grab volume, metres. A grenade in flight moves several
-    /// centimetres between two ticks, so it is larger than a pouch's.
+    /// How near a live grenade a hand must come to catch it. Larger than a pouch's reach, because a
+    /// flying grenade moves several centimetres between ticks.
     pub radius_m: f32,
-    /// How far from the player a live grenade may be to be caught, metres.
+    /// How far from the player a live grenade may be and still be caught.
     pub range_m: f32,
-    /// How long after the player's own throw the grenade cannot be caught, seconds, so that the
-    /// hand that threw it does not take it back as it leaves.
+    /// How long after the player throws a grenade before it can be caught, so the throwing hand does
+    /// not take it straight back.
     pub(crate) own_grace_s: f32,
-    /// The fastest a caught grenade is moved toward the hand, metres per second.
+    /// The fastest a caught grenade is pulled into the hand.
     pub(crate) max_carry_mps: f32,
 }
 
@@ -188,23 +202,28 @@ impl CatchTuning {
     }
 }
 
-/// The held grenade's pin, pulled by the other hand or by the teeth (see the grenade's `pin`
-/// module).
+/// How the held grenade's pin is pulled, by the other hand or with the teeth.
+///
+/// See the grenade's `pin` module.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PinTuning {
-    /// The pin's reach, metres at the player's scale: larger than the ring, so that a hand reaching
-    /// for the top of the grenade takes the pin without aiming for it, and smaller than the
-    /// grenade's own reach (the hold's
+    /// How near the pin the other hand must come to pull it, metres at the player's scale. Larger
+    /// than the ring, so reaching for the top of the grenade is enough.
+    ///
+    /// It is larger than the ring so that a hand reaching for the top of the grenade takes the pin
+    /// without aiming for it, and smaller than the grenade's own reach (the hold's
     /// [`handle_radius_m`](crate::controllers::weapons::hold::tuning::HoldTuning::handle_radius_m)),
     /// so that a hand closing on the grenade's body still takes the grenade.
     pub radius_m: f32,
-    /// How long the pin stays at the mouth before the teeth pull it, seconds: longer than a grenade
+    /// How long the pin must stay at the mouth before the teeth pull it. Longer than a grenade
     /// passing the face takes.
     pub(crate) teeth_dwell_s: f32,
-    /// The mouth in the head's frame (the eye midpoint, -Z forward, +Y up), metres.
+    /// Where the mouth is relative to the eyes, metres: -Z forward and +Y up.
+    ///
+    /// The head's frame has its origin at the eye midpoint.
     pub(crate) mouth_in_head_m: Vec3,
-    /// How near the mouth the pin must come for the teeth to take it, metres.
+    /// How near the mouth the pin must come for the teeth to take it.
     pub(crate) mouth_radius_m: f32,
 }
 
@@ -217,11 +236,13 @@ impl PinTuning {
     }
 }
 
-/// Taking grenades from a weapon locker (see the grenade's `locker` module).
+/// How grenades are taken from a weapon locker.
+///
+/// See the grenade's `locker` module.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LockerTuning {
-    /// How near a locker's grenade a hand must come to take it, metres.
+    /// How near a locker's grenade a hand must come to take it.
     pub reach_m: f32,
 }
 

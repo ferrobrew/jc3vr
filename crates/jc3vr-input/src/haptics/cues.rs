@@ -54,10 +54,13 @@ impl Category {
 /// How long a one-off cue plays against its primitive's duration.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Deserialize)]
 pub enum Length {
+    /// The pulse's own duration.
     Normal,
-    /// Several times the primitive's duration
-    /// ([`HapticsTuning::long_factor`](crate::haptics::tuning::HapticsTuning::long_factor)), for a
-    /// cue that marks an event far bigger than the hand: a detonation.
+    /// Several times the pulse's duration, for a cue that marks an event far bigger than the hand:
+    /// a detonation.
+    ///
+    /// The multiple is
+    /// [`HapticsTuning::long_factor`](crate::haptics::tuning::HapticsTuning::long_factor).
     Long,
 }
 
@@ -76,9 +79,12 @@ pub struct Cue {
 #[serde(rename_all = "snake_case")]
 pub enum Event {
     // Contact.
-    /// A palm meeting a surface, scaled by how fast it met it.
+    /// A palm touching a surface, stronger the faster it arrives.
     PalmTouch,
-    /// A hand body's contact, or a blow on a character, scaled by the arm's momentum.
+    /// A hand hitting something, or a blow landing on a character, stronger the harder the arm
+    /// swings.
+    ///
+    /// A hand body's contact, scaled by the arm's momentum.
     HandStrike,
     /// A hand taking hold of an object, a character, a door, or a weapon off the ground.
     Take,
@@ -86,6 +92,7 @@ pub enum Event {
     LetGo,
     /// A door's latch giving under the hand.
     Unlatch,
+    /// A palm first pressing against a door to push it open: a faint tick, before the latch gives.
     DoorPressureContact,
     // Weapons.
     /// A weapon's fire rumble, on the hand whose gun fired: the game sets the strength and length.
@@ -469,6 +476,9 @@ pub enum Sustain {
     PalmPressure,
     /// A hand pulling or twisting what it holds, by the load.
     HeldLoad,
+    /// A hand held back by what it presses against, stronger the further it lags behind the
+    /// controller.
+    ///
     /// A hand body held back by what it presses, by its lag.
     BodyPressure,
     /// The climbing hands while they move the body, by its speed.
@@ -479,7 +489,9 @@ pub enum Sustain {
     GrappleTension,
     /// The grapple hand while the reel carries the character, by the reel's speed.
     GrappleReel,
-    /// The game's own rumble: the rumble manager's per-frame motor strength, by side.
+    /// The game's own rumble, on each hand's side.
+    ///
+    /// The rumble manager's per-frame motor strength, by side.
     GameRumble,
 }
 

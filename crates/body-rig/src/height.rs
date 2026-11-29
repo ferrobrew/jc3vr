@@ -21,11 +21,16 @@ pub const WINDOW: usize = 240;
 pub struct HeightTuning {
     /// How often a sample is taken, seconds.
     pub sample_s: f32,
-    /// How many samples are needed before they replace the seed, at most [`WINDOW`].
+    /// How many samples are needed before the measured height replaces the calibrated one.
+    ///
+    /// At most [`WINDOW`]; the samples replace the seed.
     pub min_samples: usize,
-    /// The furthest the measure may stray from the seed, metres.
+    /// The furthest the measured height may stray from the calibrated one, metres. Keeps a long
+    /// crouch from becoming the standing height.
+    ///
+    /// The seed is the calibration.
     pub max_drift_m: f32,
-    /// The share of the samples the standing height is above.
+    /// The share of the recent samples the standing height sits above, from 0 to 1.
     pub percentile: f32,
 }
 

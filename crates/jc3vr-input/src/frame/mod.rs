@@ -371,13 +371,18 @@ impl ButtonSet {
     }
 }
 
+/// The point an analog input presses at, and the lower point it releases at, so a value resting
+/// near one does not flicker.
+///
 /// The analog thresholds that derive [`Button::TriggerPress`] and [`Button::SqueezePress`]. A
 /// button presses when the value reaches `press` and releases when it falls below `release`, which
 /// is lower, so a value resting near one threshold does not chatter.
 #[derive(Debug, Copy, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PressThresholds {
+    /// The value at which the button presses, from 0 to 1.
     pub press: f32,
+    /// The value below which a pressed button releases, from 0 to 1; lower than the press.
     pub release: f32,
 }
 

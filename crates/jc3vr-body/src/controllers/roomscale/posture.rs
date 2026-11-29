@@ -25,6 +25,9 @@ use crate::controllers::{
     },
 };
 
+/// How the game tells whether the player is sitting or standing from their head's height, and how
+/// crouching works while seated.
+///
 /// The automatic posture's seated and standing detection
 /// ([`crate::controllers::roomscale::posture::PostureClassifier`]), and the seated crouch: the
 /// roomscale tuning's `posture`. The thresholds sit between the calibrated seated eye height (or an
@@ -33,33 +36,36 @@ use crate::controllers::{
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AutoPostureTuning {
-    /// How long a seated player's head must stay at standing height before the posture becomes
-    /// standing, seconds. Short: a seated player cannot raise the head that far without standing
-    /// up.
+    /// How long a seated player's head must stay at standing height before they count as standing,
+    /// seconds.
+    ///
+    /// Short: a seated player cannot raise the head that far without standing up.
     pub(crate) stand_after_s: f32,
-    /// How long a standing player's head must stay at seated height before the posture becomes
-    /// seated, seconds. Long, so that a standing player crouching behind cover keeps the physical
-    /// crouch.
+    /// How long a standing player's head must stay at seated height before they count as seated,
+    /// seconds. Long, so a standing player crouching behind cover keeps the real crouch.
     pub(crate) sit_after_s: f32,
-    /// In the seated posture, how far the crouch toggle lowers the eyes, metres at the character's
-    /// scale.
+    /// How far the crouch button lowers the view while seated, metres at Rico's scale.
     pub(crate) seated_crouch_drop_m: f32,
-    /// The seated eye height estimated from the standing eye height, without a calibration, as a
-    /// share of it: an adult on an ordinary chair.
+    /// The guessed seated eye height, as a share of the standing eye height, used when the player
+    /// has not calibrated it: an adult on an ordinary chair.
     pub(crate) seated_eye_fraction: f32,
-    /// The smallest gap between a calibrated seated eye height and the standing eye height the
-    /// thresholds take it with, metres; a closer one is replaced by the estimate.
+    /// The smallest gap between the calibrated seated and standing eye heights that is trusted,
+    /// metres. A smaller gap is replaced by the guess.
     pub(crate) min_eye_gap_m: f32,
-    /// Where between the seated and the standing eye heights the sit threshold sits.
+    /// Where between the seated and standing eye heights the head counts as seated, from 0 (seated)
+    /// to 1 (standing).
     pub(crate) sit_fraction: f32,
-    /// Where between the seated and the standing eye heights the stand threshold sits.
+    /// Where between the seated and standing eye heights the head counts as standing, from 0
+    /// (seated) to 1 (standing).
     pub(crate) stand_fraction: f32,
-    /// How far below the seated eye height a head is at floor level, as a share of the standing
-    /// eye height: about twenty centimetres for a standing eye height of 1.7 m, below the lowest
-    /// chair and above a head sitting on the floor.
+    /// How far below seated eye height a head counts as at floor level rather than seated, as a
+    /// share of the standing eye height.
+    ///
+    /// About twenty centimetres for a standing eye height of 1.7 m, below the lowest chair and above
+    /// a head sitting on the floor.
     pub(crate) floor_margin_fraction: f32,
-    /// How far a standing player's head may move up or down and still count as steady at a chair's
-    /// height, metres: a seated head holds its height, and a crouch behind cover bobs.
+    /// How far the head may bob up and down at chair height and still count as sitting still,
+    /// metres. A seated head holds its height, while a crouch behind cover bobs.
     pub(crate) steady_band_m: f32,
 }
 

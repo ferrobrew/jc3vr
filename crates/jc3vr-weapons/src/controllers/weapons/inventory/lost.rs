@@ -32,18 +32,19 @@ use crate::controllers::{
     },
 };
 
+/// When a dropped weapon counts as lost and is brought back to the player.
+///
 /// What the lost-weapon return judges by.
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LostRules {
-    /// How far below the sea's level a weapon is out of the world, metres.
+    /// How far below sea level a weapon must fall to count as lost.
     pub(crate) lost_depth_m: f32,
-    /// How far from the player a weapon let go of at speed is left behind, metres.
+    /// How far behind a weapon dropped while moving fast must be to count as lost.
     pub(crate) left_behind_m: f32,
-    /// The speed from which the player travels fast, so a let-go is one at speed, metres per
-    /// second.
+    /// How fast the player must be moving for a dropped weapon to count as dropped at speed.
     pub(crate) fast_speed_mps: f32,
-    /// How long the player's speed is smoothed over, seconds.
+    /// How long the player's speed is averaged over for that judgement.
     pub(crate) speed_time_s: f32,
 }
 

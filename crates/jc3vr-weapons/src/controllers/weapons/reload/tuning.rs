@@ -22,8 +22,12 @@ jc3vr_core::tuning_file! {
 /// configuration holds.
 pub(crate) type ReloadTuning = Reload<()>;
 
-/// The true reload. Acts only under the controller scheme. `S` is the switch: `bool` as the
-/// reload runs ([`Reload::of`]), and `()` in the file, which carries no switch.
+/// How guns are reloaded by hand: ejecting, taking a magazine from the belt, seating it, and
+/// working the action.
+///
+/// The true reload. Acts only under the controller scheme. `S` is the switch: `bool` as the reload
+/// runs ([`Reload::of`]), and `()` in the file, which carries no switch; the switch is a setting.
+/// Lengths in the knock and the zones are the gun model's metres.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reload<S = bool> {
@@ -33,83 +37,93 @@ pub struct Reload<S = bool> {
     /// Off, the game's timed reload plays from the reload button as it does on a gamepad.
     #[serde(skip)]
     pub enabled: S,
-    /// The longest press of the reload button that counts as a tap, seconds. The game holsters on
-    /// a longer hold of the same button, so a hold never ejects.
+    /// The longest press of the reload button that counts as a tap. The game holsters on a longer
+    /// hold of the same button, so a hold never ejects.
     pub tap_s: f32,
-    /// The longest from the end of a double tap's first tap to the end of its second, seconds
+    /// The longest gap between the two taps of a double tap on the reload button.
+    ///
+    /// Measured from the end of the first tap to the end of the second
     /// ([`DoubleTapDetector`](crate::controllers::weapons::reload::eject::DoubleTapDetector)).
     pub(crate) double_tap_gap_s: f32,
-    /// The magazine well of a weapon the wells table has no entry for, in the holding hand's wrist
-    /// frame (-Z toward the fingers, +Y out of the back of the hand), metres: under the gun, just
-    /// ahead of the grip. Given for the right hand and mirrored for the left.
+    /// Where the magazine well is on a gun with no known well, from the right wrist: -Z toward the
+    /// fingers and +Y out of the back of the hand, mirrored for the left. Under the gun, just ahead
+    /// of the grip.
+    ///
+    /// The offset is in the holding hand's wrist frame, for a weapon the wells table has no entry
+    /// for.
     pub(crate) well_offset_m: Vec3,
-    /// How far ahead of the hand's grip the top of a held magazine sits, metres, along the
-    /// direction the closed hand points.
+    /// How far ahead of the closed hand the top of a held magazine sits, along where the hand points.
     pub(crate) held_top_m: f32,
-    /// How far out of the palm a held magazine's centre line sits, metres: about half a rifle
-    /// magazine's depth from its back, which lies in the palm, to its front. The grip's origin is
-    /// about where Rico's palm is drawn, so a magazine centred on it sinks into the hand.
+    /// How far out of the palm a held magazine's centre line sits: about half a rifle magazine's
+    /// depth, so it rests on the palm rather than sinking into it.
+    ///
+    /// The magazine's back lies in the palm. The grip's origin is about where Rico's palm is drawn,
+    /// so a magazine centred on it sinks into the hand.
     pub(crate) held_palm_gap_m: f32,
-    /// How close the top of a held magazine must come to the well's mouth to catch it, metres: a
-    /// little more than a magazine's own width, since nothing stops the hand at the well as the
+    /// How close the top of a held magazine must come to the well for the well to catch it. Larger
+    /// is more forgiving.
+    ///
+    /// A little more than a magazine's own width, since nothing stops the hand at the well as the
     /// gun would, and the hand and the well each carry a centimetre or two of tracking and
     /// placement error.
     pub(crate) capture_radius_m: f32,
     /// How far a held magazine may be turned from the well's axis and still catch, degrees.
     pub(crate) capture_angle_deg: f32,
-    /// How far a caught magazine may stray from the well's axis, and how far back out of the
-    /// mouth, before the well lets it go, as a multiple of the capture radius.
+    /// How far a caught magazine may stray from the well, sideways or back out, before the well lets
+    /// it go, as a multiple of the catch distance.
     pub(crate) retain_radius_scale: f32,
-    /// The slowest push of the held magazine's tip into the well's mouth while the old magazine is
-    /// still in, along the well into the gun and relative to it, that knocks the old one out,
-    /// metres per second at the player's scale; a slower push is refused, since a loading push is
-    /// slower than a strike.
+    /// How fast a new magazine must be pushed into the well to knock the old one out, at the player's
+    /// scale. A slower push is refused, since loading is gentler than a strike.
+    ///
+    /// The speed is of the held magazine's tip into the well's mouth while the old magazine is still
+    /// in, along the well into the gun and relative to it.
     pub(crate) push_knock_mps: f32,
-    /// How close the top of a held round must come to a launcher's well to catch it, metres. A
-    /// launcher's well (a rocket tube's front, the UPU-210's cartridge bay) is large and sits far
-    /// from the hand on the grip, so it catches from farther than a gun's.
+    /// How close a held round must come to a launcher's well for it to catch. Farther than a gun's,
+    /// since a launcher's well is large and far from the grip hand.
+    ///
+    /// A launcher's well is a rocket tube's front or the UPU-210's cartridge bay.
     pub(crate) launcher_capture_radius_m: f32,
     /// How far a round held for a launcher may be turned from the well's axis and still catch,
     /// degrees.
     pub(crate) launcher_capture_angle_deg: f32,
-    /// How far past the mouth a caught magazine travels to seat, metres.
+    /// How far a caught magazine travels into the well to seat.
     pub(crate) seat_depth_m: f32,
-    /// The window of depths, as shares of the seat depth, in which a caught magazine let go of
-    /// seats where it is rather than floating in: from the first to the second.
+    /// How deep a caught magazine must be, from the first to the second share of the seat depth, for
+    /// letting go to seat it where it is rather than float it in.
     pub(crate) release_seat_shares: (f32, f32),
     /// How long a magazine taken from the pouch stays in the hand before it is dropped, seconds.
     pub timeout_s: f32,
-    /// How long after a seat's bump the gun hand's ready cue plays, seconds, for a seat that leaves
-    /// the gun able to fire.
+    /// How long after seating a magazine the gun hand buzzes that the gun is ready to fire.
     pub(crate) ready_cue_delay_s: f32,
-    /// How many pulses the ready cue plays, and the seconds between their starts: longer than the
-    /// pulse itself, so the pulses stay apart.
+    /// How many buzzes the ready cue plays, and the seconds between their starts. Keep the gap longer
+    /// than a buzz so they stay apart.
     pub(crate) ready_cue_pulses: (u32, f32),
-    /// How long an armed weapon's magazine stays empty before the game's reload refills it,
-    /// milliseconds: about as long as the game's reload takes
-    /// ([`crate::controllers::weapons::reload::native`]).
+    /// How long a gun's magazine stays empty before the game refills it, about as long as the game's
+    /// own reload takes.
+    ///
+    /// See [`crate::controllers::weapons::reload::native`].
     pub(crate) refill_delay_ms: u64,
-    /// The one-handed belt reload: push the gun's well down onto the pouch.
+    /// The one-handed belt reload: pushing the gun's well down onto the belt pouch.
     pub belt: BeltTuning,
-    /// The slide, charging handle, bolt, and pump.
+    /// How the slide, charging handle, bolt, and pump are worked by hand.
     pub action: ActionTuning,
-    /// Ejected magazines that stay in the world with their rounds.
+    /// How ejected magazines lying in the world, rounds and all, are picked up.
     pub loose: LooseTuning,
-    /// Grip-and-pull removal of an inserted detachable magazine.
+    /// How a magazine is pulled out of the gun by hand.
     pub(crate) extraction: ExtractionTuning,
-    /// A round let go of near the well, floating into it.
+    /// How a magazine or round let go of near the well floats into it.
     pub float: FloatTuning,
-    /// A held magazine knocking the inserted one out.
+    /// How striking the inserted magazine with a new one knocks it out.
     pub knock: KnockTuning,
-    /// The inserted magazine's grab zone.
+    /// Where a hand can grab the magazine that is in the gun.
     pub zones: ZoneTuning,
-    /// A revolver's cylinder.
+    /// How a revolver's cylinder is flicked open, dumped, and shut.
     pub revolver: RevolverTuning,
-    /// The casings a revolver's cylinder dumps.
+    /// How the casings dumped from a revolver fall.
     pub(crate) casings: CasingsTuning,
-    /// The insertion guide drawn at the well.
+    /// The outline at the well that shows where the magazine goes.
     pub guide: GuideTuning,
-    /// The stop on the game's own reloads.
+    /// How the game's own reloads are held off.
     pub gate: GateTuning,
 }
 
@@ -246,22 +260,23 @@ impl<S: Copy> Reload<S> {
     }
 }
 
-/// Magazines in the world (see [`crate::controllers::weapons::reload::loose`]).
+/// How ejected magazines lying in the world, rounds and all, are picked up.
+///
+/// See [`crate::controllers::weapons::reload::loose`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LooseTuning {
-    /// The radius of a dropped magazine's grab volume, metres.
+    /// How near a dropped magazine a hand must come to pick it up.
     pub radius_m: f32,
-    /// How far from the player a dropped magazine may be to be picked up, metres.
+    /// How far from the player a dropped magazine may be and still be picked up.
     pub range_m: f32,
-    /// How far behind its top a held magazine's centre is, metres: the hand carries the magazine's
-    /// body there.
+    /// How far below its top a picked-up magazine is held, so the hand carries it by its body.
     pub half_length_m: f32,
-    /// The fastest a held magazine is moved toward the hand, metres per second.
+    /// The fastest a picked-up magazine is pulled into the hand.
     pub(crate) max_carry_mps: f32,
-    /// The fastest a held magazine is turned toward the hand's pose, radians per second.
+    /// The fastest a picked-up magazine is turned to match the hand, radians per second.
     pub(crate) max_carry_turn_radps: f32,
-    /// How long a dropped magazine is remembered, seconds.
+    /// How long a dropped magazine is remembered.
     pub(crate) keep_s: f32,
 }
 
@@ -280,23 +295,26 @@ impl LooseTuning {
     }
 }
 
-/// The one-handed belt reload (see [`crate::controllers::weapons::reload::belt`]).
+/// The one-handed belt reload: pushing the gun's well down onto the belt pouch.
+///
+/// See [`crate::controllers::weapons::reload::belt`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BeltTuning {
-    /// How far the gun's insertion axis may lean from straight up, degrees: the magazine must point
-    /// down at the belt, give or take a gun held at an angle in a hand lowered to the hip.
+    /// How far the gun may lean from upright for the belt reload: the magazine must point down at the
+    /// belt, give or take a gun held at an angle at the hip.
     pub max_tilt_deg: f32,
-    /// The push sphere's radius around the pouch's centre, metres: wider than the pouch's grab
-    /// volume, since the gun hand cannot see the magazine's base beneath the gun.
+    /// How near the pouch the gun's well must come. Wider than the pouch's own reach, since the
+    /// magazine's base is out of sight beneath the gun.
+    ///
+    /// The push sphere is centred on the pouch.
     pub radius_m: f32,
-    /// How far into the push sphere the point must go, metres.
+    /// How far into that reach the well must be pushed to reload.
     pub depth_m: f32,
-    /// How far outside the push sphere an upright gun's point may be for the push to be shown, with
-    /// the ring on the pouch, metres.
+    /// How far outside that reach an upright gun shows the ring on the pouch that invites the push.
     pub approach_m: f32,
-    /// How long after a draw the belt reload waits, seconds, so that drawing from a hip holster
-    /// beside the pouch does not reload.
+    /// How long after drawing a gun the belt reload waits, so drawing from the hip beside the pouch
+    /// does not reload.
     pub(crate) after_draw_s: f32,
 }
 
@@ -310,34 +328,37 @@ impl BeltTuning {
     }
 }
 
-/// The slide, charging handle, bolt, and pump (see
-/// [`crate::controllers::weapons::reload::chamber`]).
+/// How the slide, charging handle, bolt, and pump are worked by hand.
+///
+/// See [`crate::controllers::weapons::reload::chamber`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActionTuning {
-    /// How close the off-hand's grip must be to the handle to grab it, metres. A closed hand
-    /// feeling along the gun for the handle lands a few centimetres off it, and while the gun
-    /// waits on its action the handle is taken first within this reach
+    /// How near the handle the other hand must close to grab it. A hand feeling for it lands a few
+    /// centimetres off.
+    ///
+    /// While the gun waits on its action the handle is taken first within this reach
     /// ([`prefer_waiting_action`](crate::controllers::weapons::reload::chamber::prefer_waiting_action)).
     pub grab_radius_m: f32,
-    /// The share of the action's travel a pull must reach, `0..=1`.
+    /// How far the action must be pulled back to count, as a share of its travel.
     pub(crate) pull_fraction: f32,
-    /// How close to its rest a pulled action must come back to count as returned, as a share of
-    /// its travel.
+    /// How close to its rest a pulled action must come back to count as returned, as a share of its
+    /// travel.
     pub(crate) return_fraction: f32,
-    /// How far the hand may stray from the gun's axis before the grab lets go, metres.
+    /// How far the hand may stray from the gun's line before it lets go of the action.
     pub(crate) release_distance_m: f32,
-    /// The travel of an action the wells table gives none for, metres.
+    /// How far an action travels on a gun with no known travel.
+    ///
+    /// Used for an action the wells table gives none for.
     pub(crate) default_travel_m: f32,
-    /// How long a released slide or charging handle takes to run home from the rear on its
-    /// spring, seconds.
+    /// How long a released slide or charging handle takes to spring home from the rear.
     pub(crate) spring_s: f32,
-    /// How far a bolt's handle turns up to unlock it, degrees.
+    /// How far a bolt's handle turns up to unlock it.
     pub(crate) bolt_lift_deg: f32,
-    /// How far a bolt's handle is from the bolt's axis, metres.
+    /// How far a bolt's handle sticks out from the bolt.
     pub(crate) bolt_radius_m: f32,
-    /// The share of the bolt's turn that counts as turned all the way, `0.5..=1`; the turn down
-    /// counts once it is within the same share of the bottom.
+    /// How much of the bolt's turn counts as turned all the way, from a half to one. The same share
+    /// counts for turning it back down.
     pub(crate) lift_fraction: f32,
 }
 
@@ -360,16 +381,18 @@ impl ActionTuning {
     }
 }
 
+/// How a magazine is pulled out of the gun by hand.
+///
 /// Grip-and-pull removal of a detachable magazine, with no release-button latch (see
 /// [`crate::controllers::weapons::reload::extraction`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExtractionTuning {
-    /// The inserted magazine's grab radius, metres at the player's scale.
+    /// How near the inserted magazine a hand must close to grab it, metres at the player's scale.
     pub grab_radius_m: f32,
-    /// The outward hand travel required to detach the magazine, metres at the player's scale.
+    /// How far the hand must pull the magazine out to free it, metres at the player's scale.
     pub pull_m: f32,
-    /// How far the hand may move sideways from its acquired path, metres at the player's scale.
+    /// How far the hand may drift sideways while pulling, metres at the player's scale.
     pub(crate) lateral_tolerance_m: f32,
 }
 
@@ -385,28 +408,33 @@ impl ExtractionTuning {
     }
 }
 
-/// How a round let go of near the well floats into it (see
-/// [`crate::controllers::weapons::reload::insert`]).
+/// How a magazine or round let go of near the well floats into it.
+///
+/// See [`crate::controllers::weapons::reload::insert`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FloatTuning {
-    /// How far from the mouth the top of a round let go of may be to float in, metres: about a
-    /// hand's breadth, so a magazine released while it is being brought to the well goes in, and
-    /// one let go of anywhere else drops. A well whose capture radius is large floats from
+    /// How near the well a magazine let go of must be to float in: about a hand's breadth, so one
+    /// released on its way to the well goes in and one let go anywhere else drops.
+    ///
+    /// A well whose capture radius is large floats from
     /// [`capture_radius_scale`](Self::capture_radius_scale) times that instead.
     pub radius_m: f32,
-    /// The multiple of the capture radius a round floats in from when that is farther than
-    /// [`radius_m`](Self::radius_m).
+    /// For wells with a large catch distance, how many times that distance a magazine floats in
+    /// from instead.
+    ///
+    /// Applies when that is farther than [`radius_m`](Self::radius_m).
     pub(crate) capture_radius_scale: f32,
-    /// How far a round let go of may be turned from the well's axis and float in, degrees: wider
-    /// than the capture angle, as the round turns onto the axis on the way.
+    /// How far a magazine let go of may be turned from the well and still float in. Wider than the
+    /// catch angle, as it turns straight on the way.
     pub angle_deg: f32,
-    /// How fast the round travels in on average, metres per second.
+    /// How fast a floating magazine travels in on average.
     pub speed_mps: f32,
-    /// The shortest and the longest the float takes, seconds.
+    /// The shortest a float into the well takes.
     pub(crate) min_s: f32,
+    /// The longest a float into the well takes.
     pub(crate) max_s: f32,
-    /// The share of a float spent bringing the top onto the axis, before it slides down it.
+    /// How much of a float is spent lining the magazine up with the well before it slides in.
     pub(crate) approach_share: f32,
 }
 
@@ -426,41 +454,54 @@ impl FloatTuning {
     }
 }
 
-/// A held magazine knocking the inserted one out (see
-/// [`crate::controllers::weapons::reload::knock`]). Lengths are in the gun model's metres.
+/// How striking the inserted magazine with a new one knocks it out. Lengths are measured on the
+/// gun's model.
+///
+/// See [`crate::controllers::weapons::reload::knock`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KnockTuning {
-    /// The slowest closing speed of the held magazine's tip against the inserted magazine,
-    /// relative to the gun, that knocks it out, metres per second at the player's scale. A hand
-    /// brought to the gun to load moves at a few tenths of a metre per second, and a deliberate
-    /// strike at one and a half to three, so a gentle touch does nothing. The speed is one tick's
+    /// How fast the new magazine must strike the old one to knock it out, at the player's scale. A
+    /// gentle touch does nothing.
+    ///
+    /// The speed is the closing speed of the held magazine's tip against the inserted magazine,
+    /// relative to the gun. A hand brought to the gun to load moves at a few tenths of a metre per
+    /// second, and a deliberate strike at one and a half to three. The speed is one tick's
     /// travel into the magazine, which reads 55 to 70 percent of the hand's peak as it slows into
     /// the contact, so the threshold is set against that reading and not the hand's peak.
     pub min_speed_mps: f32,
-    /// How far from the magazine's axis the held tip touches it: a magazine's half-width plus the
-    /// held tip's own, and a little of the hand's tracking error.
+    /// How near the inserted magazine the new one's tip must come to strike it: a magazine's width,
+    /// plus a little for tracking error.
+    ///
+    /// Measured from the magazine's axis: a magazine's half-width plus the held tip's own, and a
+    /// little of the hand's tracking error.
     pub radius_m: f32,
-    /// How far into the well above the mouth the zone reaches, so a strike at the joint of the
-    /// magazine and the gun counts.
+    /// How far up into the well a strike still counts, so one at the joint of the magazine and the
+    /// gun knocks it out.
     pub(crate) lip_m: f32,
-    /// The share of the tip's speed the struck point is sent on at. A collision with a hand-driven
+    /// How fast the knocked-out magazine flies off, as a share of the strike's speed. Higher flings
+    /// it out of sight; lower lets it be seen falling.
+    ///
+    /// The struck point is sent on at this share of the tip's speed. A collision with a hand-driven
     /// body would send it on faster than the tip, but a magazine knocked at that speed leaves the
     /// view before the eye finds it; at about half, a strike of two to four metres per second
     /// drops it clear of the gun where it can be seen falling.
     pub share: f32,
-    /// The most a knock adds to the magazine's speed, metres per second.
+    /// The most a knock adds to the magazine's speed.
     pub(crate) max_knock_mps: f32,
     /// The most a knock adds to the magazine's spin, radians per second.
     pub(crate) max_spin_radps: f32,
-    /// How many input ticks a knocked magazine's impulse waits on its body becoming readable.
+    /// How many ticks a knocked-out magazine waits to appear in the world before its push is given
+    /// up.
+    ///
+    /// The impulse waits on the magazine's body becoming readable.
     pub(crate) impulse_ticks: u32,
-    /// How many input ticks the gun's magazine part stays drawn in the well after the knocked
-    /// prop's impulse lands, so the magazine does not vanish while its prop is not yet drawn.
+    /// How many ticks the magazine stays drawn in the gun after a knock, so it does not vanish before
+    /// the knocked-out one appears.
     pub(crate) linger_ticks: u32,
-    /// How long the grab view shows a knock, milliseconds.
+    /// How long the in-world marks show a knock.
     pub(crate) flash_ms: u64,
-    /// How long a published knock view is drawn without a newer one, milliseconds.
+    /// How long the in-world knock marks stay drawn without an update.
     pub(crate) view_max_age_ms: u64,
 }
 
@@ -479,20 +520,27 @@ impl KnockTuning {
     }
 }
 
-/// The inserted magazine's grab zone (see [`crate::controllers::weapons::reload::zones`]), in the
-/// gun model's metres.
+/// Where a hand can grab the magazine that is in the gun. Lengths are measured on the gun's model.
+///
+/// See [`crate::controllers::weapons::reload::zones`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ZoneTuning {
-    /// How far into the well above its mouth: the base plate of a pistol's magazine sits at the
-    /// bottom of the grip, and a hand pinching it is level with the mouth.
+    /// How far up into the well the grab zone reaches, so a hand pinching a pistol magazine's base
+    /// at the bottom of the grip counts.
+    ///
+    /// The base plate of a pistol's magazine sits at the bottom of the grip, and a hand pinching it
+    /// is level with the mouth.
     pub(crate) lip_m: f32,
-    /// How far below the mouth: past the longest magazine, plus a hand's grip on its end.
+    /// How far below the well the grab zone reaches: past the longest magazine, plus a hand's grip on
+    /// its end.
     pub length_m: f32,
-    /// How far from the axis: a magazine's half-width plus the hand's tracking and placement
-    /// error, short of a long gun's pistol grip behind the well.
+    /// How wide the grab zone is around the magazine. Kept short of a long gun's pistol grip behind
+    /// the well.
+    ///
+    /// Measured from the axis: a magazine's half-width plus the hand's tracking and placement error.
     pub radius_m: f32,
-    /// How long a published zone view is drawn without a newer one, milliseconds.
+    /// How long the in-world grab zone marks stay drawn without an update.
     pub(crate) view_max_age_ms: u64,
 }
 
@@ -505,22 +553,25 @@ impl ZoneTuning {
     }
 }
 
-/// A revolver's cylinder's handling (see [`crate::controllers::weapons::reload::revolver`]).
+/// How a revolver's cylinder is flicked open, dumped, and shut.
+///
+/// See [`crate::controllers::weapons::reload::revolver`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RevolverTuning {
-    /// How fast the gun hand must roll about the barrel's line for a flick, degrees per second.
+    /// How fast the gun hand must roll to flick the cylinder open or shut, degrees per second.
     pub(crate) flick_dps: f32,
-    /// The shortest time between one flick and the next, seconds.
+    /// The shortest time between one flick and the next.
     pub(crate) flick_cooldown_s: f32,
-    /// How long the cylinder takes to swing out, seconds, about as long as the clip's swing.
+    /// How long the cylinder takes to swing out, about as long as the animation's swing.
     pub open_s: f32,
-    /// How long it takes to swing shut, seconds.
+    /// How long the cylinder takes to swing shut.
     pub(crate) close_s: f32,
-    /// How far the muzzle must point above the horizon to dump the cylinder, degrees.
+    /// How far the muzzle must point up to dump the empty casings from the open cylinder.
     pub(crate) dump_elevation_deg: f32,
-    /// How many turns the cylinder spins as it closes, and over how long, seconds.
+    /// How many turns the cylinder spins as it closes.
     pub(crate) spin_turns: f32,
+    /// How long the cylinder's spin as it closes lasts.
     pub(crate) spin_s: f32,
 }
 
@@ -541,13 +592,15 @@ impl RevolverTuning {
     }
 }
 
-/// The casings a revolver's cylinder dumps (see [`crate::controllers::weapons::reload::casings`]).
+/// How the casings dumped from a revolver fall.
+///
+/// See [`crate::controllers::weapons::reload::casings`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CasingsTuning {
-    /// How long a dumped casing is drawn falling, seconds.
+    /// How long a dumped casing is drawn falling.
     pub(crate) fall_s: f32,
-    /// How fast a casing leaves its chamber, out of the cylinder's rear, metres per second.
+    /// How fast a casing leaves the back of the cylinder.
     pub(crate) eject_mps: f32,
     /// How fast a casing tumbles, radians per second.
     pub(crate) tumble_radps: f32,
@@ -561,38 +614,39 @@ impl CasingsTuning {
     }
 }
 
-/// The insertion guide: the magazine's outline drawn at its seat in the well, and a preview of it
-/// sliding in from the capture radius while the magazine is held toward the well (see
-/// [`crate::controllers::weapons::reload::guide`]).
+/// The outline at the well that shows where the magazine goes, and a preview of it sliding in while
+/// a magazine is held toward the well. Colours are red, green, and blue from zero to one.
+///
+/// The preview slides in from the capture radius (see
+/// [`crate::controllers::weapons::reload::guide`]). Colours are linear.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GuideTuning {
-    /// How long a submitted guide stays drawn without a newer one, milliseconds.
+    /// How long the outline stays drawn without an update.
     pub ttl_ms: u64,
     /// The outline's line width, metres at the player's scale.
     pub width_m: f32,
-    /// The outline's colour while the magazine is held toward the well, linear RGB.
+    /// The outline's colour while a magazine is held toward the well.
     pub(crate) holding_rgb: [f32; 3],
-    /// The outline's colour once the well has caught the magazine, linear RGB.
+    /// The outline's colour once the well has caught the magazine.
     pub(crate) caught_rgb: [f32; 3],
     /// The opacity of the outline's parts hidden behind the gun, as a share of its own.
     pub occluded_alpha: f32,
-    /// The seat outline's opacity while the magazine is held toward the well.
+    /// The seated outline's opacity while a magazine is held toward the well.
     pub(crate) seat_holding_alpha: f32,
-    /// The seat outline's opacity once the well has caught the magazine.
+    /// The seated outline's opacity once the well has caught the magazine.
     pub(crate) seat_caught_alpha: f32,
     /// The sliding preview's opacity at its fullest.
     pub(crate) preview_alpha: f32,
-    /// How long one slide of the preview takes, seconds.
+    /// How long one slide of the preview takes.
     pub(crate) preview_period_s: f32,
-    /// The share of a slide's period the preview fades in over, at the capture radius.
+    /// How much of a slide the preview spends fading in, before it moves.
     pub(crate) preview_fade_in_share: f32,
-    /// The share of a slide's period the preview travels from the capture radius to the seat over,
-    /// once faded in.
+    /// How much of a slide the preview spends moving into the well, once faded in.
     pub(crate) preview_travel_share: f32,
-    /// The share of a slide's period at which the preview has faded out, and the share it fades
-    /// out over before that.
+    /// How far through a slide the preview has faded out, as a share of the slide.
     pub(crate) preview_fade_out_end_share: f32,
+    /// How much of a slide the preview spends fading out, ending at the faded-out point.
     pub(crate) preview_fade_out_share: f32,
 }
 
@@ -637,12 +691,17 @@ impl GuideTuning {
     }
 }
 
-/// The stop on the game's own reloads (see [`crate::controllers::weapons::reload::gate`]).
+/// How the game's own reloads are held off.
+///
+/// See [`crate::controllers::weapons::reload::gate`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GateTuning {
-    /// How long the input tick's state stands without a refresh, milliseconds. Past it the
-    /// detours stop acting, so a stalled input tick hands the weapon back to the game.
+    /// How long the game's reloads stay held off without an update. Past it the game reloads on its
+    /// own again.
+    ///
+    /// The input tick's state stands this long without a refresh. Past it the detours stop acting,
+    /// so a stalled input tick hands the weapon back to the game.
     pub stale_ms: u64,
 }
 

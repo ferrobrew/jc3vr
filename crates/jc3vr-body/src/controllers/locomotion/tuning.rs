@@ -18,7 +18,12 @@ jc3vr_core::tuning_file! {
     pub static LOCOMOTION: LocomotionTuning = "locomotion/movement.toml";
 }
 
-/// The locomotion tuning file's root.
+/// How Rico moves on foot and swims under the player's control, and how the view stays steady
+/// while he does. Shares and stick lengths run from 0 to 1.
+///
+/// The locomotion tuning file's root. Units follow the key's suffix: metres (`_m`), seconds
+/// (`_s`), whole milliseconds (`_ms`), metres per second (`_mps`) and per second squared
+/// (`_mps2`), and degrees (`_deg`).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocomotionTuning {
@@ -84,111 +89,149 @@ impl Tuning for LocomotionTuning {
     }
 }
 
+/// How walking and running with the stick speeds up and slows down, and how small a stick push
+/// or a speed counts as standing still.
+///
 /// The stick locomotion's integrator and what counts as still.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StickTuning {
-    /// The integrator's fixed rates. The deceleration is higher than the acceleration, so stopping
-    /// is crisp.
+    /// How quickly Rico speeds up and slows down on foot. Slowing down is quicker than speeding
+    /// up, so stopping is crisp.
     pub rates: Rates,
-    /// A stick shorter than this has no direction, `0..1`.
+    /// How far the stick must be pushed, from 0 to 1, before it has a direction.
     pub(crate) direction_min: f32,
-    /// A move stick shorter than this is no stick, for standing still and for the player's own
-    /// stick under a committed step, `0..1`.
+    /// How far the move stick must be pushed, from 0 to 1, to count as pushed at all rather than
+    /// standing still.
+    ///
+    /// It also decides whether the player's own stick counts under a committed step.
     pub(crate) still_stick: f32,
-    /// Below this the task's and the stick's velocities are no motion, metres per second.
+    /// The speed below which Rico counts as standing still.
+    ///
+    /// Below this the task's and the stick's velocities are no motion.
     pub(crate) still_speed_mps: f32,
-    /// The shortest horizontal head forward that still has a heading, `0..1`; a head looking
-    /// further up or down takes Rico's own forward as the stick's frame.
+    /// How far from straight up or down the player must look, from 0 to 1, for the stick to move
+    /// relative to where they look. Looking further up or down moves relative to Rico's facing.
+    ///
+    /// The shortest horizontal head forward that still has a heading.
     pub(crate) min_forward: f32,
 }
 
-/// The log of the game's on-foot speeds ([`crate::controllers::locomotion::speeds`]).
+/// How the game's own walking and running speeds are measured for the log, a diagnostic.
+///
+/// The log of the game's on-foot speeds ([`crate::controllers::locomotion::speeds`]): each target
+/// speed the input tasks ask for is measured once against the animation's root speed.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SpeedLogTuning {
-    /// The stick must be held at least this far for its speed to count, `0..1`.
+    /// How far the stick must be held, from 0 to 1, for a speed to be measured.
     pub(crate) min_stick: f32,
-    /// How long a hold settles before its root speed is sampled: the start clip's ramp is not the
-    /// speed.
+    /// How long a steady stick hold settles before its speed is measured, so the start of a walk
+    /// or run is left out.
+    ///
+    /// The start clip's ramp is not the speed.
     pub(crate) settle_ms: Millis,
-    /// How long the root speed is then sampled for.
+    /// How long the speed is then measured for.
     pub(crate) measure_ms: Millis,
 }
 
+/// When the filter that keeps the game's turning animations off Rico gives way, in case it has
+/// left the animation waiting.
+///
 /// The act filter's watchdog ([`crate::controllers::locomotion::acts::Watchdog`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActsTuning {
-    /// How long the filter may act without a break before the watchdog decides the animation state
-    /// machine is waiting on an act the filter keeps from it, seconds.
+    /// How long the filter may keep blocking animations without a break before it is taken to be
+    /// stalling the animation, seconds.
+    ///
+    /// After this the watchdog decides the animation state machine is waiting on an act the filter
+    /// keeps from it.
     pub(crate) watchdog_s: f32,
-    /// How long the watchdog then lets every act through, seconds.
+    /// How long the filter then lets every animation through, seconds.
     pub release_s: f32,
-    /// Acts closer together than this belong to one burst.
+    /// Blocked animations closer together than this count as one burst.
     pub(crate) burst_gap_ms: Millis,
 }
 
+/// When the view hangs from Rico's steady standing head instead of his animated one, so walking,
+/// crouching, and landing animations do not move it.
+///
 /// The stable view anchor ([`crate::controllers::locomotion::anchor`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnchorTuning {
-    /// How far in front of the animated face the eyes are held while a clip poses the body,
-    /// metres: a few centimetres past the skull's front, so a chest or a shoulder the pose folds
-    /// toward the face stays beyond the near plane.
+    /// How far in front of the animated face the eyes are held while an animation poses the body,
+    /// metres, so the view never ends up inside Rico's own chest or shoulder.
+    ///
+    /// A few centimetres past the skull's front, so a chest or a shoulder the pose folds toward the
+    /// face stays beyond the near plane.
     pub(crate) face_clearance_m: f32,
     /// How long Rico must have stood still for his neutral head to be measured, seconds.
     pub(crate) capture_s: f32,
-    /// How long the anchor takes to hand over between the animated head and the root, seconds.
+    /// How long the view takes to hand over between the animated head and the steady one, seconds.
+    ///
+    /// The steady head is the one over the root.
     pub blend_s: f32,
-    /// How long after leaving the ground the anchor stays on the root, seconds, so a jump keeps the
-    /// view steady while a long fall hands it back to the animation. The procedural body's
-    /// hand-over table reads a jump by the same grace.
+    /// How long after leaving the ground the view stays steady, seconds. A jump keeps the view
+    /// steady, while a longer fall hands it back to the animation.
+    ///
+    /// The procedural body's hand-over table reads a jump by the same grace.
     pub(crate) jump_grace_s: f32,
 }
 
+/// How the steady view smooths height changes, such as stairs, while Rico is on the ground.
+///
 /// The smoothing of the root's height under the stable anchor
 /// ([`crate::controllers::locomotion::view::HeightFilter`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HeightTuning {
-    /// How long the offset the smoothing hid takes to wind down once the body leaves the ground,
+    /// How long the height the smoothing held back takes to catch up once Rico leaves the ground,
     /// seconds.
     pub release_s: f32,
-    /// The time constant of the smoothing of the root's height while grounded, seconds. Turns a
-    /// staircase's steps into a ramp.
+    /// How much the view's height is smoothed on the ground, seconds. It turns a staircase's steps
+    /// into a ramp.
+    ///
+    /// The time constant of the smoothing of the root's height while grounded.
     pub smoothing_s: f32,
-    /// The furthest the smoothed height may trail the root's, metres.
+    /// The furthest the smoothed view height may trail Rico's, metres.
     pub max_lag_m: f32,
-    /// A height change beyond this in one tick is a teleport or a drop, and is taken at once,
-    /// metres.
+    /// A height change beyond this in one frame counts as a teleport or a drop and is taken at
+    /// once, metres.
     pub snap_m: f32,
 }
 
+/// When the view follows Rico's animated head away from where he stands, as in a ragdoll, a
+/// get-up, or a rolling landing, and how smoothly.
+///
 /// The held view's head follow and its escape
 /// ([`crate::controllers::locomotion::view_follow`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FollowTuning {
-    /// The smoothing of the followed head, seconds: it settles in about a third of a second, so a
-    /// get-up's rise is followed and a ragdoll's flail is eased.
+    /// How much the followed head is smoothed, seconds, so a get-up's rise is followed and a
+    /// ragdoll's flail is eased.
     pub smoothing_s: f32,
-    /// The fastest the followed head moves about the root, metres per second: a ragdoll's first
-    /// fall eases in rather than dropping the view.
+    /// The fastest the followed head moves about where Rico stands, so a ragdoll's first fall
+    /// eases in rather than dropping the view.
     pub max_speed_mps: f32,
-    /// The smoothing of the difference left on the way back to the root, seconds.
+    /// How smoothly the view returns to the steady head once following ends, seconds.
+    ///
+    /// The smoothing of the difference left on the way back to the root.
     pub(crate) return_smoothing_s: f32,
-    /// How far the animated head must be from the root's, horizontally, to count toward the
-    /// escape, metres: past a walk's lean and a crouch's forward reach.
+    /// How far the animated head must stray sideways from the steady head before the view starts
+    /// following it, metres. Keep it past a walk's lean and a crouch's forward reach.
     pub(crate) escape_m: f32,
-    /// How far the animated head must drop below the root's to count toward the escape as
-    /// [`escape_m`](Self::escape_m) does horizontally, metres: below a landing's crouch, above a
-    /// body lying down.
+    /// How far the animated head must drop below the steady head before the view starts following
+    /// it, metres. Keep it below a landing's crouch and above a body lying down.
+    ///
+    /// It counts toward the escape as [`escape_m`](Self::escape_m) does horizontally.
     pub(crate) escape_drop_m: f32,
-    /// How long the head must stay that far for the view to follow it, seconds: longer than a
-    /// landing's dip.
+    /// How long the head must stay that far away for the view to follow it, seconds. Keep it longer
+    /// than a landing's dip.
     pub(crate) escape_s: f32,
-    /// How close the head must come back for the view to return to the root, metres.
+    /// How close the head must come back for the view to return to the steady head, metres.
     pub(crate) escape_return_m: f32,
 }
 

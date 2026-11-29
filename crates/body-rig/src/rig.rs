@@ -37,6 +37,8 @@ impl RigTuning {
     }
 }
 
+/// When the player's standing height may be sampled, and how the head's speed is smoothed.
+///
 /// The grounded rig's own tuning from the file.
 #[cfg_attr(
     feature = "serde",
@@ -45,11 +47,16 @@ impl RigTuning {
 )]
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct GroundedTuning {
-    /// The gaze is level enough to sample the standing height within this pitch, degrees: a look
-    /// at the floor carries the eyes down and forward about the neck, which the neck pivot takes
-    /// out, but a player looking down also tends to bow.
+    /// How close to level the gaze must be for the standing height to be sampled, degrees. A player
+    /// looking down tends to bow.
+    ///
+    /// A look at the floor carries the eyes down and forward about the neck, which the neck pivot
+    /// takes out, but a player looking down also tends to bow.
     pub level_gaze_deg: f32,
-    /// The smoothing time of the head's speed for the idle drift, seconds.
+    /// How much the head's speed is smoothed before it decides whether the body drifts back under a
+    /// player standing still, seconds.
+    ///
+    /// The smoothing time of the head's speed for the idle drift.
     pub head_speed_smoothing_s: f32,
 }
 

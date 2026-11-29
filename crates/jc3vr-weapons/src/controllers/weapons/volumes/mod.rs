@@ -45,51 +45,67 @@ pub use stride::StrideTuning;
 
 use crate::controllers::{loadout::Socket, weapons::hold::tuning::HOLSTERS};
 
-/// Where the body's grab volumes go: the sockets' reach, the pouches' volumes, and the landmarks of
-/// the skeleton they ride. Lengths that scale with the body are fractions of the skeleton's own
-/// torso or shoulder width.
+/// Where the holsters' and pouches' reach sits on the body, following Rico's skeleton. Lengths that
+/// scale with the body are fractions of his torso or shoulder width.
+///
+/// The body's grab volumes: the sockets' reach, the pouches' volumes, and the landmarks of the
+/// skeleton they ride.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VolumesTuning {
+    /// How near a hand must come to each holster to draw from it.
     pub sockets: SocketTuning,
+    /// Where the pouches on the chest and the belt sit and how near a hand must come to them.
     pub(crate) pouches: PouchTuning,
-    /// How far the back's sockets' reach is moved from where their weapons sit, in the chest's
-    /// frame (+X right, mirrored for the left side; +Y up the spine; +Z back), metres: down by about
-    /// a hand's width and out from the spine. Releases over the shoulder that drop the weapon come
+    /// How far the back holsters' reach is moved from where their guns sit: down by about a hand's
+    /// width and out from the spine.
+    ///
+    /// The offset is in the chest's frame (+X right, mirrored for the left side; +Y up the spine; +Z
+    /// back). Releases over the shoulder that drop the weapon come
     /// lower and further out than the place; the draws, which close at eye height behind the head
     /// on the weapon, are left there
     /// ([`reach_back_sockets`]).
     pub(crate) back_reach_offset_m: Vec3,
-    /// The look down below which the chest pouches ride the chest as it is, radians: about ten
-    /// degrees ([`BodyFrame::looking`]).
+    /// How far the player may look down before the chest pouches start to stay put rather than
+    /// follow the chest's bend: about ten degrees.
+    ///
+    /// Below it the chest pouches ride the chest as it is ([`BodyFrame::looking`]).
     pub(crate) look_down_start_rad: f32,
-    /// The look down from which the chest pouches are kept off the whole bend, radians: about forty
+    /// How far down the player must look for the chest pouches to stay put entirely: about forty
     /// degrees.
+    ///
+    /// From here the chest pouches are kept off the whole bend.
     pub(crate) look_down_full_rad: f32,
-    /// The spine's tilt from upright within which a look down's bend is undone, radians: about
+    /// How far Rico's spine may tilt from upright and still have a look down's bend undone: about
     /// thirty degrees.
     pub(crate) bend_full_rad: f32,
-    /// The spine's tilt from upright past which nothing is undone, radians: about fifty degrees.
+    /// How far Rico's spine must tilt from upright for the bend to no longer be undone at all: about
+    /// fifty degrees.
     pub(crate) bend_none_rad: f32,
-    /// How far above the hip joints the belt's front is, where the magazine pouch hangs, as a
-    /// fraction of the torso: the waist.
+    /// How high above the hips the magazine pouch hangs on the belt, as a fraction of the torso: the
+    /// waist.
     pub(crate) belt_rise_fraction: f32,
-    /// How far out from the midline the belt's front landmark on a side sits, as a fraction of the
-    /// shoulder width: toward the middle of the belt, well inside the hip socket on that side, so
-    /// that a hand feeling for the pouch does not land in the socket.
+    /// How far to the side the magazine pouch sits on the belt, as a fraction of the shoulder width.
+    /// Kept well inside the hip holster, so a hand feeling for the pouch does not land in it.
     pub(crate) belt_out_fraction: f32,
-    /// How far in front of the hip joints' line the front of the belly is, metres, beyond the eyes'
-    /// own offset in front of the shoulders ([`EYES_FORWARD_OF_SHOULDERS`]).
+    /// How far in front of the hips the front of the belly is, where the magazine pouch sits.
+    ///
+    /// Measured from the hip joints' line, beyond the eyes' own offset in front of the shoulders
+    /// ([`EYES_FORWARD_OF_SHOULDERS`]).
     pub(crate) belly_front_m: f32,
-    /// How far below the shoulder joints the chest pouches' landmark sits, as a fraction of the
-    /// torso: the upper chest.
+    /// How far below the shoulders the chest pouches sit, as a fraction of the torso: the upper
+    /// chest.
     pub(crate) chest_pouch_drop_fraction: f32,
-    /// How far out from the midline the chest pouches' landmark sits, as a fraction of the shoulder
-    /// width: about under the shoulder joint.
+    /// How far to the side the chest pouches sit, as a fraction of the shoulder width: about under
+    /// the shoulder.
     pub(crate) chest_pouch_out_fraction: f32,
-    /// How far in front of the shoulder joints' line the front of the chest is, metres, beyond the
-    /// eyes' own offset in front of the shoulders: a little deeper than the belly.
+    /// How far in front of the shoulders the front of the chest is, where the chest pouches sit: a
+    /// little deeper than the belly.
+    ///
+    /// Measured from the shoulder joints' line, beyond the eyes' own offset in front of the
+    /// shoulders.
     pub(crate) chest_front_m: f32,
+    /// How the belt and its pouches are held steady while Rico runs.
     pub stride: StrideTuning,
 }
 
@@ -165,28 +181,38 @@ impl VolumesTuning {
     }
 }
 
-/// The body's sockets: how near a hand must come to each, metres. A socket's grab volume is centred
-/// where the socket places its weapon, so the socket has no placement of its own here.
+/// How near a hand must come to each holster to draw from it.
+///
+/// A socket's grab volume is centred where the socket places its weapon, so the socket has no
+/// placement of its own here.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SocketTuning {
-    /// The sockets on both hips. A hand reaching for the pistol closes on the front of the hip
-    /// more often than on the pistol's grip behind it.
+    /// How near a hip holster a hand must come to draw from it. Generous, since a hand reaching for
+    /// the pistol often closes on the front of the hip rather than the grip.
     pub(crate) hip_radius_m: f32,
-    /// The sockets over the shoulders, the right one where the game docks the two-handed slot and
-    /// the left one where it docks the special slot.
+    /// How near a shoulder holster a hand must come to draw from it.
+    ///
+    /// The right one is where the game docks the two-handed slot and the left one where it docks the
+    /// special slot.
     pub shoulder_radius_m: f32,
 }
 
-/// The pouches on the front of the body: the magazine pouch at the front of the belt, and the
-/// grenade and C4 pouches on either side of the chest. The chest pouches are placed while the
+/// Where the pouches on the chest and the belt sit and how near a hand must come to them. Offsets
+/// are given for the right side and mirrored for the left.
+///
+/// The magazine pouch is at the front of the belt, and the grenade and C4 pouches on either side of
+/// the chest. The chest pouches are placed while the
 /// pouches' mode is on and each has something to give, and the magazine pouch while the true
 /// reload reloads the held weapon. Offsets are given for the right side and mirrored for the left.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PouchTuning {
-    /// The grenade pouch, offset from the chest's front on its side: at the chest's surface and a
-    /// little below the landmark, and wider than the magazine pouch, so that both a hand laid flat
+    /// The grenade pouch on the chest: where it sits from the front of the chest, and how near a hand
+    /// must come.
+    ///
+    /// It sits at the chest's surface and a little below the landmark, and is wider than the
+    /// magazine pouch, so that both a hand laid flat
     /// on the chest with the gaze level and a hand reaching out in front of it close inside it. A
     /// pouch centred a few centimetres out from the surface misses hands laid on the chest, which
     /// sit behind and below its centre, while the hands reaching out in front of the chest are the
@@ -194,29 +220,36 @@ pub(crate) struct PouchTuning {
     /// old pouch or one moved back. The pouch models sit
     /// partly inside the character's chest until his chest is aligned with the player's.
     pub grenade: VolumeSpec,
-    /// The C4 pouch, offset from the chest's front on its side: as the grenade pouch, but wider and
-    /// nearer the midline. The charge is taken with the hand reaching across the body to the far
+    /// The C4 pouch on the chest: as the grenade pouch, but wider and nearer the middle of the chest.
+    ///
+    /// The charge is taken with the hand reaching across the body to the far
     /// side of the chest, and that hand stops short of the far shoulder, so the pouch sits nearer
     /// the midline than a pouch under the shoulder joint would.
     pub c4: VolumeSpec,
-    /// The universal reload pouch, offset from the belt's front, at its middle or on one side
-    /// ([`centre_magazine_pouch`], [`magazine_pouch`]): its centre a few centimetres out from the
-    /// belly's surface. It hands out what the held weapon takes: a magazine, a shell, a rocket, or
+    /// The reload pouch on the belt, which hands out whatever the held weapon reloads with: where it
+    /// sits from the front of the belt, and how near a hand must come.
+    ///
+    /// It sits at the belt's middle or on one side ([`centre_magazine_pouch`], [`magazine_pouch`]),
+    /// its centre a few centimetres out from the belly's surface. It hands out what the held weapon takes: a magazine, a shell, a rocket, or
     /// a pod.
     pub magazine: VolumeSpec,
-    /// How far outside a pouch's surface a grip press still takes from it, metres, when the hand
-    /// is in no other volume: a hand feeling for a pouch lands a little off it, and a press there
-    /// must not fire the grapple instead.
+    /// How far outside a pouch a grip press still takes from it, when the hand is near nothing else.
+    /// A hand feeling for a pouch lands a little off it, and must not fire the grapple instead.
     pub reach_margin_m: f32,
 }
 
+/// Where a pouch sits and how near a hand must come to it.
+///
 /// A spherical grab volume placed relative to a body landmark.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct VolumeSpec {
-    /// The centre's offset from the landmark in the body frame (+X right, +Y up, +Z back), metres,
-    /// given for the right side and mirrored across the body's midline for the left.
+    /// Where the pouch's centre sits from its spot on the body: +X right, +Y up, and +Z back, given
+    /// for the right side and mirrored for the left.
+    ///
+    /// The offset is from the landmark in the body frame, mirrored across the body's midline.
     pub offset_m: Vec3,
+    /// How near the pouch's centre a hand must come to take from it.
     pub radius_m: f32,
 }
 

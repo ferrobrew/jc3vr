@@ -13,20 +13,22 @@ use serde::Deserialize;
 
 use crate::controllers::loadout::ObjectAddress;
 
+/// How weapons the player drops nearby are kept from despawning, and when they are let go.
+///
 /// How the pins are chosen.
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PinSettings {
-    /// A weapon this near the player is pinned, metres.
+    /// How near the player a dropped weapon must be to be kept from despawning.
     pub radius_m: f32,
-    /// A pinned weapon stays pinned until it is this far away, metres; below `radius_m` it is
-    /// taken as `radius_m`.
+    /// How far a kept weapon may get from the player before it is no longer kept. Not below the
+    /// keep distance.
     pub(crate) release_m: f32,
-    /// The most weapons pinned at once.
+    /// The most dropped weapons kept at once, the nearest first.
     pub(crate) max_pinned: usize,
-    /// An unpinned weapon this far away is forgotten, metres.
+    /// How far away a weapon that is no longer kept is forgotten and left to the game.
     pub(crate) forget_m: f32,
-    /// The most weapons in the world the table keeps.
+    /// The most dropped weapons in the world that are remembered at all.
     pub(crate) max_tracked: usize,
 }
 

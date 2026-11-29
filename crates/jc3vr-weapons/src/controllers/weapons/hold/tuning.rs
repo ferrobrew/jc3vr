@@ -27,14 +27,24 @@ jc3vr_core::tuning_file! {
     pub static HOLSTERS: HolstersTuning = "weapons/holsters.toml";
 }
 
-/// The holsters tuning file's root: where the body's sockets and pouches sit, how a gun or an
-/// item is drawn to them, and how a pouch's item is returned.
+/// Where the holsters and pouches sit on the body, how a released gun is drawn into a holster, and
+/// how an item is put back in its pouch.
+///
+/// The root covers where the body's sockets and pouches sit, how a gun or an item is drawn to
+/// them, and how a pouch's item is returned.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HolstersTuning {
+    /// How the holsters on the back and the hips take a gun the hand lets go of.
     pub docks: DocksTuning,
+    /// Where the holsters' and pouches' reach sits on the body, following Rico's skeleton. Offsets
+    /// are +X right, +Y up, and +Z back, given for the right side and mirrored for the left; angles
+    /// are radians.
     pub volumes: VolumesTuning,
+    /// Where the items drawn on the pouches sit: +X right, +Y up the spine, and +Z back, given for
+    /// the right side and mirrored for the left, the turn about X, then Y, then Z.
     pub pouch_models: PouchModelsTuning,
+    /// How pressing an item onto its chest pouch puts it back.
     pub(crate) pouch_return: PouchReturnTuning,
 }
 
@@ -47,14 +57,23 @@ impl Tuning for HolstersTuning {
     }
 }
 
-/// The hold tuning file's root, by subsystem.
+/// How a gun is held: picking it up, taking it from racks and characters, where the hands touch it,
+/// and dual-wielded pistols.
+///
+/// The hold tuning file's root, by subsystem. Lengths marked player-scale are measured at the
+/// player's own size rather than Rico's.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HoldFileTuning {
+    /// How guns are picked up, handed between hands, and put away.
     pub hold: HoldTuning,
+    /// The grab spots placed on a held gun and the marks that show them.
     pub begin: BeginTuning,
+    /// Where a hand touching a gun holds it, and the shape of a gun's parts.
     pub regions: RegionsTuning,
+    /// How long the split of a dual-wielded pistol pair waits on the game.
     pub dual_wield: DualWieldTuning,
+    /// When a gun's own physics body counts as held.
     pub(crate) gun_bodies: GunBodiesTuning,
 }
 
@@ -70,41 +89,62 @@ impl Tuning for HoldFileTuning {
     }
 }
 
+/// How guns are picked up, handed between hands, and put away.
+///
 /// The hold's slides, reaches, and windows (see [`crate::controllers::weapons::hold`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HoldTuning {
-    /// How long a draw off a socket, a dock onto one, or a take from the world slides the gun
-    /// between where it was and the hand, seconds.
+    /// How long a gun takes to slide into the hand when drawn or picked up, or into a holster when
+    /// put away, seconds.
     pub snap_s: f32,
-    /// The radius around the held gun's pistol grip for the free hand to take it, in player-scale
-    /// metres. A touch on another gun region keeps that region's action.
+    /// How near the held gun's pistol grip the free hand must come to take the gun over, metres at
+    /// the player's scale.
+    ///
+    /// A touch on another gun region keeps that region's action.
     pub(crate) handle_radius_m: f32,
-    /// The farthest a free hand may be from a gun's grip or handguard to take it, in player-scale
-    /// metres. The volume around the touched region otherwise reaches as far as the hand does,
+    /// The farthest a free hand may be from a gun's grip or handguard to take it, metres at the
+    /// player's scale.
+    ///
+    /// The volume around the touched region otherwise reaches as far as the hand does,
     /// which would take a gun from any distance the palm ray meets it; beyond this reach the grab
     /// is refused, and within it the gun slides into the hand over [`HoldTuning::snap_s`].
     pub(crate) handover_max_m: f32,
-    /// The reach from the nearest point of a gun's grip-to-grip segment on a rack or in a locker,
-    /// in player-scale metres. Acquisition and completion use the same boundary.
+    /// How near a gun on a rack or in a locker a hand must come to take it, metres at the player's
+    /// scale.
+    ///
+    /// The reach is measured from the nearest point of the gun's grip-to-grip segment. Acquisition
+    /// and completion use the same boundary.
     pub(crate) take_radius_m: f32,
-    /// The reach from the nearest point of a gun's grip-to-grip segment in a living character's
-    /// hands, in player-scale metres: wider than a rack's, since the character moves and turns
-    /// while the hand closes, and a hand within it takes the gun rather than the character holding
-    /// it. Acquisition and completion use the same boundary.
+    /// How near a gun in a character's hands a hand must come to take it, metres at the player's
+    /// scale. Wider than a rack's, since the character moves while the hand closes.
+    ///
+    /// The reach is measured from the nearest point of the gun's grip-to-grip segment, and a hand
+    /// within it takes the gun rather than the character holding it. Acquisition and completion use
+    /// the same boundary.
     pub(crate) steal_radius_m: f32,
-    /// How long a weapon let go of beside a socket keeps trying to dock there before it is left
-    /// to fall, seconds of the hand staying near (see
+    /// How long the hand must stay near a holster after letting a gun go beside it for the gun to
+    /// still go in, rather than fall.
+    ///
+    /// See
     /// [`crate::controllers::weapons::hold::dock::ReleaseIntent`]).
     pub(crate) release_intent_s: f32,
-    /// How long a [`crate::controllers::weapons::hold::button_pickup::grant`] lets the use-item
-    /// input through: long enough for the injected click to reach the weapon handling a tick or two
+    /// How long a grab that picks up a weapon lets the game's pick-up button through. Long enough to
+    /// reach the game, short enough that a later button press does not ride along.
+    ///
+    /// A [`crate::controllers::weapons::hold::button_pickup::grant`] lets the use-item input
+    /// through: long enough for the injected click to reach the weapon handling a tick or two
     /// later, short enough that a button press after it does not ride along.
     pub(crate) use_item_grant_ms: Millis,
-    /// How long a hand's aim target stays current for the native armed-weapon update.
+    /// How long a hand's aim target is used without an update.
+    ///
+    /// The target is read by the native armed-weapon update.
     pub(crate) target_max_age_ms: Millis,
+    /// How guns are taken from characters' hands and holsters.
     pub steal: StealTuning,
+    /// How a gun pushed out of a holster by a swap is thrown clear.
     pub swap: SwapTuning,
+    /// How guns are taken from weapon racks.
     pub rack: RackTuning,
 }
 
@@ -126,20 +166,23 @@ impl HoldTuning {
     }
 }
 
-/// The takes from characters' hands and holsters (see
-/// [`crate::controllers::weapons::hold::steal`]).
+/// How guns are taken from characters' hands and holsters.
+///
+/// See [`crate::controllers::weapons::hold::steal`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StealTuning {
-    /// How far from the player a character's gun is noted, metres, short of the grapple's snatch
-    /// widening it.
+    /// How near the player a character must be for their gun to be taken by hand. The grapple's
+    /// snatch reaches further.
     pub(crate) notice_range_m: f32,
-    /// How long a noted character stays a target without being noted again.
+    /// How long a character stays a target after they were last seen in range.
     pub(crate) seen_for_ms: Millis,
-    /// The stagger a take puts on the character it takes from, as a multiple of the character's
-    /// stumble threshold (see [`crate::controllers::weapons::hold::world::stagger_impulse`]).
+    /// How hard taking a gun staggers the character it was taken from, as a multiple of what makes
+    /// them stumble.
+    ///
+    /// See [`crate::controllers::weapons::hold::world::stagger_impulse`].
     pub(crate) over_stumble: f32,
-    /// The most the stagger may be, as a share of the character's knockdown threshold.
+    /// The most that stagger may be, as a share of what knocks the character down.
     pub(crate) under_ragdoll: f32,
 }
 
@@ -153,15 +196,17 @@ impl StealTuning {
     }
 }
 
-/// A weapon ejected from a socket a swap fills (see
+/// How a gun pushed out of a holster by a swap is thrown clear.
+///
+/// A weapon is ejected from a socket a swap fills (see
 /// [`crate::controllers::weapons::hold::swap`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SwapTuning {
-    /// How fast an ejected weapon leaves its socket, metres per second: enough to clear the body
-    /// before it lands, slow enough to stay at the player's feet.
+    /// How fast a pushed-out gun leaves its holster: enough to clear the body, slow enough to land at
+    /// the player's feet.
     pub(crate) eject_mps: f32,
-    /// The upward share of an ejected weapon's direction against its outward one.
+    /// How much a pushed-out gun goes up for each part it goes out. Higher throws it in a steeper arc.
     pub(crate) eject_lift: f32,
 }
 
@@ -172,17 +217,21 @@ impl SwapTuning {
     }
 }
 
-/// The takes from racks (see [`crate::controllers::weapons::hold::rack`]).
+/// How guns are taken from weapon racks.
+///
+/// See [`crate::controllers::weapons::hold::rack`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RackTuning {
-    /// How long a rack's weapon stays hidden after its copy left it.
+    /// How long a rack's gun stays hidden after one was taken from it, before it shows again.
     pub(crate) restock_after_ms: Millis,
-    /// How long a rack's copy is waited for.
+    /// How long the game is waited on to hand over a rack's gun.
+    ///
+    /// The wait is for the rack's copy.
     pub copy_wait_ms: Millis,
-    /// How long a copy that was never collected, or that never came, keeps the rack's weapon
-    /// hidden before it is shown again.
+    /// How long a rack's gun stays hidden when the taken gun never arrived or was never picked up.
     pub(crate) uncollected_ms: Millis,
+    /// How racks that hold a pair of pistols are handled.
     pub paired: PairedRackTuning,
 }
 
@@ -198,16 +247,17 @@ impl RackTuning {
     }
 }
 
-/// The racks that hold a pair of pistols.
+/// How racks that hold a pair of pistols are handled.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PairedRackTuning {
-    /// How long a paired source stays known without being seen again.
+    /// How long a pistol rack is remembered after it was last seen.
     pub(crate) source_grace_ms: Millis,
-    /// How long a paired member's copy is waited for.
+    /// How long the game is waited on to hand over one pistol of the pair.
     pub copy_wait_ms: Millis,
-    /// How far the second pistol of a finite source is drawn from the first, metres: a pistol's
-    /// thickness, a little more.
+    /// How far apart the two pistols on a rack are drawn: a little more than a pistol's thickness.
+    ///
+    /// Only racks with a limited stock draw the second pistol.
     pub(crate) stack_m: f32,
 }
 
@@ -221,14 +271,18 @@ impl PairedRackTuning {
     }
 }
 
-/// The grip targets the begin tick places on the held gun, and their marks.
+/// The grab spots placed on a held gun and the marks that show them.
+///
+/// The begin tick places these grip targets.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BeginTuning {
-    /// How far past the hand a volume on a gun reaches, metres.
+    /// How far past the hand a grab spot on the held gun reaches, so the hand starts just inside it.
     pub(crate) gun_volume_margin_m: f32,
-    /// How deep in a volume on a gun the hand is, as a share of its radius.
+    /// How deep inside a grab spot on the held gun the hand starts, as a share of its radius. A grab
+    /// spot the hand is further inside wins over the gun's.
     pub(crate) gun_volume_depth: f32,
+    /// How large the marks that show grab spots are drawn.
     pub(crate) marks: MarksTuning,
 }
 
@@ -240,19 +294,21 @@ impl BeginTuning {
     }
 }
 
-/// The marks' sizes. A target reached within a radius is marked by the reach's diameter, kept
-/// within [`MarksTuning::min_m`] and [`MarksTuning::max_m`], so the mark shows the spot without
-/// covering what is around it.
+/// How large the marks that show grab spots are drawn.
+///
+/// A target reached within a radius is marked by the reach's diameter, kept within
+/// [`MarksTuning::min_m`] and [`MarksTuning::max_m`], so the mark shows the spot without covering
+/// what is around it.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MarksTuning {
-    /// The smallest mark, metres.
+    /// The smallest a mark is drawn.
     pub(crate) min_m: f32,
-    /// The largest mark, metres.
+    /// The largest a mark is drawn.
     pub max_m: f32,
-    /// The mark where a held charge would stick, metres.
+    /// The size of the mark where a held C4 charge would stick.
     pub(crate) charge_m: f32,
-    /// The mark on a braced foregrip, metres.
+    /// The size of the mark on a foregrip the other hand is bracing.
     pub(crate) foregrip_m: f32,
 }
 
@@ -265,15 +321,20 @@ impl MarksTuning {
     }
 }
 
-/// The sockets (see [`crate::controllers::weapons::docks`]).
+/// How the holsters on the back and the hips take a gun the hand lets go of.
+///
+/// See [`crate::controllers::weapons::docks`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DocksTuning {
-    /// How long the sockets' attachment offers stay current after the input observations stop,
-    /// for the mirror and the pouch models.
+    /// How long the holsters' last known places are used after updates stop.
+    ///
+    /// The sockets' attachment offers stay current this long after the input observations stop, for
+    /// the mirror and the pouch models.
     pub(crate) attachments_max_age_ms: Millis,
-    /// The longest grip offset from a socket's bone, metres.
+    /// The farthest a holstered gun's grip may sit from the bone its holster rides.
     pub(crate) max_grip_offset_m: f32,
+    /// How near, how fast, and where a let-go gun is drawn into a holster.
     pub attraction: AttractionTuning,
 }
 
@@ -305,17 +366,19 @@ impl DocksTuning {
     }
 }
 
-/// Where a hand touches a gun, and what it holds there (see
-/// [`crate::controllers::weapons::regions`]).
+/// Where a hand touching a gun holds it, and the shape of a gun's parts.
+///
+/// See [`crate::controllers::weapons::regions`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegionsTuning {
-    /// How far outside the gun's model box a hand still touches the gun, metres.
+    /// How far outside the gun's outline a hand still touches the gun.
     pub reach_m: f32,
-    /// How far from the pistol grip a hand still holds the grip, metres.
+    /// How far from the pistol grip a hand still holds the grip.
     pub(crate) grip_radius_m: f32,
     /// How long a bracing hand takes to slide onto the grip.
     pub(crate) grip_slide_ms: Millis,
+    /// The parts of a gun a hand can hold, measured from the grip: -Z along the barrel and +Y up.
     pub shape: GunShapeTuning,
 }
 
@@ -329,29 +392,31 @@ impl RegionsTuning {
     }
 }
 
-/// The regions of a gun's shape, in the gun's frame (see
+/// The parts of a gun a hand can hold, measured from the grip: -Z along the barrel and +Y up.
+///
+/// The regions are in the gun's frame, from the grip's attach point (see
 /// [`crate::controllers::weapons::regions::shape::classify`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GunShapeTuning {
-    /// The bottom of the pistol grip, from the attach point: down and a little back, metres.
+    /// Where the bottom of the pistol grip is: down and a little back.
     pub(crate) grip_bottom_m: Vec3,
-    /// How far along the bore either side of the grip the grip's hand reaches, metres: the
-    /// receiver's length the grip hand covers.
+    /// How far along the barrel either side of the grip the grip hand covers.
     pub(crate) grip_reach_m: f32,
-    /// The radius of the action's handle, metres.
+    /// How near the gun's action (the bolt or slide handle) a hand must be to touch it.
     pub(crate) action_radius_m: f32,
-    /// How far a magazine hangs from its well, metres.
+    /// How far a magazine hangs from the gun.
     pub(crate) magazine_length_m: f32,
-    /// How thick a magazine is, metres.
+    /// How thick a magazine is.
     pub(crate) magazine_radius_m: f32,
-    /// How far past the foregrip the handguard reaches, metres.
+    /// How far past the foregrip the handguard reaches.
     pub(crate) past_foregrip_m: f32,
-    /// The share of the way to the muzzle the handguard covers on a gun without a foregrip.
+    /// How much of the way to the muzzle the handguard covers on a gun without a foregrip, from zero
+    /// to one.
     pub(crate) handguard_share: f32,
-    /// The diameter the fingers wrap on a barrel, metres.
+    /// How thick a barrel is for the fingers wrapping it.
     pub(crate) barrel_diameter_m: f32,
-    /// The diameter the fingers wrap on a stock, metres.
+    /// How thick a stock is for the fingers wrapping it.
     pub(crate) stock_diameter_m: f32,
 }
 
@@ -386,16 +451,18 @@ impl GunShapeTuning {
     }
 }
 
+/// How long the split of a dual-wielded pistol pair waits on the game.
+///
 /// The dual-wield split's waits (see [`crate::controllers::weapons::dual_wield::single::grant`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DualWieldTuning {
-    /// How long a twin is waited for once asked, seconds: the respawn's own wait.
+    /// How long the second pistol of a pair is waited for once asked for. As long as a respawn's own
+    /// wait.
     pub(crate) twin_wait_s: f32,
-    /// How long a rack's copy is expected after the game's pickup of a rack with unlimited stock,
-    /// seconds.
+    /// How long a pistol from a rack with unlimited stock is expected after the game picks it up.
     pub(crate) rack_copy_cover_s: f32,
-    /// How long a respawn's cover waits for the slot's pistol to come back after a reset, seconds.
+    /// How long the pistols are waited for to come back after a reset.
     pub(crate) respawn_cover_s: f32,
 }
 
@@ -411,25 +478,31 @@ impl DualWieldTuning {
     }
 }
 
-/// The guns' own bodies (see [`crate::controllers::weapons::gun_bodies`]).
+/// When a gun's own physics body counts as held.
+///
+/// See [`crate::controllers::weapons::gun_bodies`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GunBodiesTuning {
-    /// How lately the rigid grip must have pinned a gun for it to count as in the hand.
+    /// How recently the hand must have gripped a gun for it to count as in the hand.
+    ///
+    /// The grip is the rigid grip's pin.
     pub(crate) pinned_lately_ms: Millis,
 }
 
-/// Where the pouches' models sit on their pouches (see
-/// [`crate::controllers::weapons::pouch_models`]).
+/// Where the items drawn on the pouches sit.
+///
+/// See [`crate::controllers::weapons::pouch_models`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PouchModelsTuning {
-    /// The grenade's, the magazine's, and the detonator's models: at the pouch's centre, square to
-    /// the girdle.
+    /// Where the grenade, the magazine, and the detonator sit on their pouches: at the centre, square
+    /// to the body.
     pub model: ModelPlacement,
-    /// The C4 charge's model: at the pouch's centre, pitched down a quarter turn, so that the
-    /// charge, whose in-hand model lies face up, lies flat on the chest with its face forward
-    /// rather than standing out of it.
+    /// Where the C4 charge sits on its pouch: at the centre, turned to lie flat on the chest.
+    ///
+    /// It is pitched down a quarter turn, so that the charge, whose in-hand model lies face up, lies
+    /// flat on the chest with its face forward rather than standing out of it.
     pub charge: ModelPlacement,
 }
 
@@ -450,17 +523,21 @@ impl PouchModelsTuning {
     }
 }
 
-/// How a press onto a chest pouch puts its item back (see
-/// [`crate::controllers::weapons::pouch_return`]).
+/// How pressing an item onto its chest pouch puts it back.
+///
+/// See [`crate::controllers::weapons::pouch_return`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PouchReturnTuning {
-    /// A grenade's press. Its reach rises above the pouch: a hand bringing a grenade back stops
-    /// high, and a grenade let go at shoulder height, above the pouch, falls rather than
-    /// returning to it.
+    /// How a grenade is put back in the grenade pouch. The reach rises above the pouch, since a hand
+    /// bringing a grenade back stops high.
+    ///
+    /// A grenade let go at shoulder height, above the pouch, falls rather than returning to it.
     pub grenade: PressTuning,
-    /// A held charge's return, near the pouch's surface without a deep push into the chest. The
-    /// larger leave margin keeps a draw or a hand resting in the return volume from returning
+    /// How a C4 charge is put back in the C4 pouch: near its surface, without a deep push into the
+    /// chest.
+    ///
+    /// The larger leave margin keeps a draw or a hand resting in the return volume from returning
     /// immediately.
     pub c4: PressTuning,
 }

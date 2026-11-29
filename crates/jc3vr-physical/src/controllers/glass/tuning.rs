@@ -12,11 +12,16 @@ jc3vr_core::tuning_file! {
     pub static GLASS: GlassTuning = "hands/glass.toml";
 }
 
-/// Breaking glass's tuning file's root.
+/// How hands and guns swung into windows crack and shatter the glass.
+///
+/// Breaking glass's tuning file's root. Lengths are metres, speeds world metres per second, and
+/// times seconds; damage is in the game's damage-point strength.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GlassTuning {
+    /// How fast a swing must be to damage glass and how much damage it does.
     pub strike: StrikeTuning,
+    /// How long a window remembers the strikes it has taken.
     pub panes: PanesTuning,
 }
 
@@ -27,24 +32,37 @@ impl Tuning for GlassTuning {
     }
 }
 
+/// How fast a swing must be to damage glass and how much damage it does.
+///
 /// How strikes on glass are measured and what they do (see [`crate::controllers::glass::strike`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StrikeTuning {
-    /// The slowest strike that damages glass, world metres per second: a hand resting against a
-    /// window, or pushed slowly through it, does nothing.
+    /// The slowest strike that damages glass, metres per second. A hand resting against a window,
+    /// or pushed slowly through it, does nothing.
+    ///
+    /// Speeds are world metres per second.
     pub min_speed_mps: f32,
-    /// The speed at and past which a strike does [`max_damage`](Self::max_damage).
+    /// The strike speed that does the most damage, metres per second; faster strikes do no more.
+    ///
+    /// At and past it a strike does [`max_damage`](Self::max_damage).
     pub full_speed_mps: f32,
-    /// The damage of the slowest strike that counts, in the game's damage-point strength (the
-    /// strength a bullet adds is on `MetaWindow::AddWindowDamagePoint`).
+    /// The damage the slowest strike that counts does to the glass, on the same scale as the cracks
+    /// a bullet leaves.
+    ///
+    /// In the game's damage-point strength (the strength a bullet adds is on
+    /// `MetaWindow::AddWindowDamagePoint`).
     pub(crate) min_damage: f32,
+    /// The damage the fastest strike does to the glass, on the same scale as the slowest.
+    ///
     /// The damage of a strike at [`full_speed_mps`](Self::full_speed_mps).
     pub(crate) max_damage: f32,
     /// One strike at this speed or faster brings the whole pane down.
     pub(crate) shatter_speed_mps: f32,
-    /// A pane whose damage reaches this brings itself down: the total of its damage points, each
-    /// counted up to one, plus what blows on a point already at full strength added past it.
+    /// How much damage in total brings a window down.
+    ///
+    /// The total of its damage points, each counted up to one, plus what blows on a point already
+    /// at full strength added past it.
     pub(crate) shatter_total: f32,
     /// How long a striker waits before it strikes again, seconds, so that one swing strikes once.
     pub cooldown_s: f32,
@@ -52,13 +70,17 @@ pub struct StrikeTuning {
     pub(crate) palm_lead_m: f32,
     /// How far past the muzzle a gun's sweep reaches, metres.
     pub(crate) tip_lead_m: f32,
-    /// How far ahead of the hand's aim pose a gun without measured geometry (a pistol) has its
-    /// muzzle, metres.
+    /// How far ahead of the hand a pistol's muzzle is taken to be for its sweep, metres.
+    ///
+    /// For a gun without measured geometry, ahead of the hand's aim pose.
     pub(crate) pistol_reach_m: f32,
-    /// The longest time between two samples of a striker that still makes a swing, seconds.
+    /// The longest gap between two readings of a swinging hand or gun that still counts as one
+    /// swing, seconds.
     pub(crate) max_gap_s: f32,
 }
 
+/// How long a window remembers the strikes it has taken.
+///
 /// The panes whose strikes are remembered, for the damage their point lists could not take.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]

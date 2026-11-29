@@ -42,31 +42,45 @@ use crate::controllers::{
     hands::tuning::HANDS,
 };
 
-/// The arm-reach tuning, the hands tuning's `reach` section ([`HANDS`]). Each part acts only under
-/// the controller scheme.
+/// How the arms reach for the controllers: when a long reach pulls the shoulders along, and how far
+/// the drawn hand may leave the arm. It applies only when playing with motion controllers.
+///
+/// The arm-reach tuning, the hands tuning's `reach` section ([`HANDS`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReachTuning {
-    /// The time constant of the smoothing on the character's measured shoulder positions, seconds.
+    /// How much the measured shoulder positions are smoothed, seconds.
+    ///
+    /// The time constant of the smoothing on the character's measured shoulder positions.
     pub(crate) shoulder_smoothing_s: f32,
-    /// The time constant of the smoothing on the shoulder's offset in the clip's chest, seconds.
+    /// How much the shoulder's place on the chest is smoothed, seconds.
+    ///
+    /// The time constant of the smoothing on the shoulder's offset in the clip's chest.
     pub(crate) chest_shoulder_smoothing_s: f32,
-    /// The time constant the measured bone lengths settle over, seconds.
+    /// How slowly the measured arm bone lengths settle, seconds.
+    ///
+    /// The time constant the measured bone lengths settle over.
     pub(crate) length_smoothing_s: f32,
-    /// The extension, as a fraction of the character's arm length, where the wrist targets' pull
-    /// starts, so the character's shoulder and chest follow a reach.
+    /// How far the arm must extend, as a fraction of its length, before a reach starts pulling the
+    /// shoulder and chest after the hand.
     pub(crate) pull_start: f32,
-    /// The extension where the pull reaches [`pull_max`](Self::pull_max).
+    /// How far the arm must extend, as a fraction of its length, for the pull on the shoulder and
+    /// chest to reach its most.
+    ///
+    /// The pull reaches [`pull_max`](Self::pull_max) here.
     pub(crate) pull_full: f32,
-    /// The pull at and beyond full extension, `0..=1`.
+    /// How hard a fully extended arm pulls the shoulder and chest after the hand, from 0 to 1.
     pub(crate) pull_max: f32,
-    /// The shortfall of a solved wrist from its target left alone, metres: below it, the rendered
-    /// hand stays on the arm.
+    /// How far the arm may fall short of the controller before the drawn hand leaves the arm to
+    /// meet it, metres.
+    ///
+    /// The shortfall of a solved wrist from its target left alone: below it, the rendered hand
+    /// stays on the arm.
     pub(crate) detach_threshold_m: f32,
-    /// The furthest the rendered hand leaves the arm, metres.
+    /// The furthest the drawn hand leaves the arm, metres.
     pub(crate) detach_cap_m: f32,
-    /// The most the rendered forearm extends along its axis to stay attached to a detached hand,
-    /// as a ratio of its length.
+    /// How far the drawn forearm may stretch to stay attached to a hand that has left the arm, as a
+    /// multiple of its length.
     pub(crate) max_forearm_stretch: f32,
 }
 

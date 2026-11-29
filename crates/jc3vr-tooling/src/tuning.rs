@@ -16,14 +16,22 @@ jc3vr_core::tuning_file! {
     pub static TOOLING: ToolingTuning = "tooling/tooling.toml";
 }
 
+/// How the directing tools, the recordings, and the visual stage behave. Lengths are metres and
+/// times seconds, or milliseconds where the key ends in _ms.
+///
 /// The tooling's tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ToolingTuning {
+    /// The directing tools' teleports and time-scale keys.
     pub director: DirectorTuning,
+    /// Which physics objects near Rico a tracking recording notes.
     pub bodies: BodiesTuning,
+    /// How a tracking recording notes Rico's animation state.
     pub body_state: BodyStateTuning,
+    /// The session recording.
     pub recording: RecordingTuning,
+    /// The visual stage's wait after the player arrives.
     pub stage: StageTuning,
 }
 
@@ -46,17 +54,20 @@ impl Tuning for ToolingTuning {
     }
 }
 
-/// The directing tools ([`crate::director`]).
+/// The directing tools' teleports and time-scale keys.
+///
+/// Read by [`crate::director`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DirectorTuning {
-    /// The farthest an automatic teleport jumps instantly before it takes the streamed path,
-    /// metres. It stays short of where the engine warns about a teleport without the load state
+    /// The farthest a teleport jumps instantly, metres. A longer one waits for the world to load at
+    /// the destination first.
+    ///
+    /// It stays short of where the engine warns about a teleport without the load state
     /// ([`ENGINE_INSTANT_TELEPORT_WARNING_M`] from the camera), leaving a margin for the character
     /// standing away from the camera.
     pub(crate) instant_teleport_range_m: f32,
-    /// The factor one press of the time-scale keys multiplies (up) or divides (down) the time
-    /// scale by, so repeated presses walk a geometric ladder.
+    /// How much one press of the time-scale keys speeds up or slows down time, as a factor.
     pub(crate) time_scale_step: f32,
 }
 
@@ -72,25 +83,42 @@ impl DirectorTuning {
     }
 }
 
+/// Which physics objects near Rico a tracking recording notes, and how often.
+///
 /// The physics bodies around Rico as recording events ([`crate::diagnostics`]'s bodies sampler).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BodiesTuning {
+    /// How close to Rico a moving object must be to be noted, metres.
+    ///
     /// Within this of Rico's root, or [`hand_radius_m`](Self::hand_radius_m) of a hand, a dynamic
-    /// body is near, metres.
+    /// body is near.
     pub(crate) rico_radius_m: f32,
+    /// How close to either hand a moving object must be to be noted, metres.
+    ///
+    /// The alternative to [`rico_radius_m`](Self::rico_radius_m): a body within either radius is
+    /// near.
     pub(crate) hand_radius_m: f32,
-    /// The most bodies kept, held ones first and then the nearest.
+    /// The most objects noted at once, held ones first and then the nearest.
     pub max_bodies: usize,
+    /// How many frames the search for nearby objects takes to cover the whole world. Higher spreads
+    /// the cost thinner but finds a newly near object later.
+    ///
     /// Each step walks this share of the body slots (one over it), and at least
     /// [`min_slice`](Self::min_slice) of them: a body is found within this many steps of coming
     /// near.
     pub(crate) walk_steps: u32,
+    /// The fewest object slots the search covers each frame.
+    ///
+    /// The floor on the slice [`walk_steps`](Self::walk_steps) sets, so a small slot table is
+    /// still walked in few steps.
     pub(crate) min_slice: u32,
-    /// A kept body is introduced again after this long, so a stretch of a recording names its
-    /// bodies, seconds.
+    /// How often a noted object is described again in full, seconds, so any stretch of a recording
+    /// names its objects.
     pub(crate) intro_repeat_s: f32,
-    /// Below this squared speed, in either velocity, a body is at rest.
+    /// Below this squared speed, moving or spinning, an object counts as at rest.
+    ///
+    /// Compared with the squared length of both the linear and the angular velocity.
     pub(crate) rest_speed_sq: f32,
 }
 
@@ -106,15 +134,19 @@ impl BodiesTuning {
     }
 }
 
+/// How a tracking recording notes Rico's animation state.
+///
 /// The body's animation state as recording events ([`crate::diagnostics`]'s body-state sampler).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BodyStateTuning {
-    /// How long an unchanged state goes before a note repeats it, seconds.
+    /// How long an unchanged animation state goes before the recording notes it again, seconds.
     pub(crate) repeat_after_s: f32,
 }
 
-/// The session recording ([`crate::recorder::session_recording`]).
+/// The session recording.
+///
+/// Run by [`crate::recorder::session_recording`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecordingTuning {
@@ -123,12 +155,16 @@ pub struct RecordingTuning {
     pub(crate) capture_host_grace_ms: u64,
 }
 
-/// The visual stage (`crate::testing::stage`).
+/// The visual stage's wait after the player arrives.
+///
+/// Read by `crate::testing::stage`.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StageTuning {
-    /// How many consecutive frames the player must stand in gameplay with no teleport in flight
-    /// before the spawns are submitted: long enough for the landing to settle.
+    /// How many frames the player must stand in the game after a teleport before the stage spawns
+    /// its objects. Long enough for the landing to settle.
+    ///
+    /// The frames are consecutive, in gameplay, with no teleport in flight.
     pub(crate) arrived_frames: u32,
 }
 

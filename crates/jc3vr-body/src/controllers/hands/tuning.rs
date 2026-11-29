@@ -17,7 +17,10 @@ jc3vr_core::tuning_file! {
     pub static HANDS: HandsTuning = "hands/placement.toml";
 }
 
-/// The hands' tuning file's root.
+/// How the hands blend between the controllers and the animation, hold the grapple line, reach,
+/// and hold guns. Shares and reaches run from 0 to 1.
+///
+/// The hands' tuning file's root. Lengths are metres, angles degrees, and times seconds.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HandsTuning {
@@ -56,68 +59,97 @@ impl Tuning for HandsTuning {
     }
 }
 
+/// How quickly a hand hands over to the game's animation, for actions the game animates, and
+/// comes back to the controller.
+///
 /// The per-hand blend between the controller and the animation
 /// ([`tiers`](crate::controllers::hands::tiers)).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TiersTuning {
-    /// How long a hand takes to blend from its controller to the animation when a state yields it,
-    /// seconds.
+    /// How long a hand takes to blend from its controller to the game's animation, seconds.
+    ///
+    /// The blend runs when a state yields the hand to the animation.
     pub(crate) yield_blend_s: f32,
     /// How long a hand takes to blend from the animation back to its controller, seconds.
     pub(crate) return_blend_s: f32,
 }
 
+/// How the grapple hand holds the line, and how moving it swings Rico while he hangs from the
+/// grapple.
+///
 /// The anchored tier of the grapple states ([`anchor`](crate::controllers::hands::anchor)).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnchorTuning {
-    /// How long the hand takes to turn onto the line and back off it, seconds. The vehicle
-    /// controls' and handles' anchored poses blend over it too.
+    /// How long the hand takes to turn onto the grapple line and back off it, seconds. Holding
+    /// vehicle controls and handles blends over the same time.
     pub blend_s: f32,
-    /// The hand displacement below which the hang is left alone, metres.
+    /// How far the hand must move while hanging from the grapple before it swings Rico, metres.
     pub(crate) swing_deadzone_m: f32,
-    /// The hand displacement that swings at full strength, metres.
+    /// How far the hand must move while hanging for the swing to reach full strength, metres.
     pub(crate) swing_full_m: f32,
+    /// How hard a full hand movement swings a hanging Rico, as a multiple of the game's own swing
+    /// with the stick fully over.
+    ///
     /// The full-strength swing impulse per hang tick, as a multiple of the game's own continuous
     /// stick swing at full deflection.
     pub(crate) swing_scale: f32,
 }
 
+/// The hand's own shape.
+///
 /// The hand's own geometry ([`pose`](crate::controllers::hands::pose)).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HandPoseTuning {
-    /// The centre of the palm in the wrist frame, metres of the player's hand: a little toward the
-    /// fingers and into the palm from the wrist joint.
+    /// Where the centre of the palm sits from the wrist joint, metres: -Z toward the fingers and +Y
+    /// out of the back of the hand.
+    ///
+    /// Metres of the player's hand, in the wrist frame: a little toward the fingers and into the
+    /// palm from the wrist joint.
     pub palm_centre_m: Vec3,
 }
 
+/// How firmly the body's arm solver pulls Rico's wrists to the controllers, each from 0 to 1.
+///
 /// The wrist targets queued on HumanIK ([`ik`](crate::controllers::hands::ik)), each `0..=1`
 /// before the tier weight scales it.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WristTargetTuning {
+    /// How firmly a controller-driven wrist is held in place while the other hand is placed on a
+    /// two-handed gun.
+    ///
     /// The reach of the weak `SECONDARY` target that holds a driven wrist while the weapon off-hand
     /// grip solves for the other.
     pub(crate) secondary_hold_reach: f32,
-    /// The wrist targets' positional reach.
+    /// How firmly the wrists are pulled to the controllers' positions.
     pub(crate) wrist_reach_t: f32,
-    /// The wrist targets' rotational reach.
+    /// How firmly the wrists are turned to the controllers' rotations.
     pub(crate) wrist_reach_r: f32,
-    /// How far a wrist target out of reach pulls the torso after it, before the reach ramp raises
-    /// it near full extension.
+    /// How much a hand out of reach drags the torso after it, before the arm nears full
+    /// extension.
+    ///
+    /// The reach section's pull ramp raises it near full extension.
     pub(crate) wrist_pull: f32,
-    /// How strongly a wrist resists being dragged by other effectors' pull.
+    /// How strongly a wrist resists being dragged by the pull on the rest of the body.
+    ///
+    /// The resist of the wrist targets against other effectors' pull.
     pub(crate) wrist_resist: f32,
 }
 
+/// How a gun sits fixed in the hand that holds it.
+///
 /// The rigid grip ([`grip`](crate::controllers::hands::grip)).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RigidGripTuning {
+    /// How far the right hand's own hold on a gun may be turned from a mirror of the left hand's
+    /// before the right hand takes the mirrored hold instead, degrees.
+    ///
     /// How far the right hand's own grip may turn from the mirrored one before the automatic choice
-    /// takes the mirrored one, degrees.
+    /// takes the mirrored one.
     pub(crate) auto_turn_deg: f32,
 }
 

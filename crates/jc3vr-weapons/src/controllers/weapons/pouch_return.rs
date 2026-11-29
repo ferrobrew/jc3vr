@@ -16,18 +16,22 @@ use serde::Deserialize;
 
 use crate::controllers::{loadout::ItemId, weapons::hold::tuning::HOLSTERS};
 
-/// How a press onto a pouch is told from a hand passing by it.
+/// How pressing an item onto a pouch is told from a hand passing by it.
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PressTuning {
-    /// How far outside the pouch's surface the hand must go before it can press again, metres.
+    /// How far outside the pouch the hand must go before it can press again. Larger keeps a hand
+    /// resting near the pouch from pressing twice.
     pub(crate) leave_margin_m: f32,
-    /// How far into the pouch the hand must go for a press, metres.
+    /// How far into the pouch the hand must go for a press.
     pub depth_m: f32,
-    /// Additional return reach beyond the pouch's surface, metres. Does not widen draws.
+    /// How far beyond the pouch's surface an item can still be put back. Does not widen taking one
+    /// out.
     pub(crate) return_margin_m: f32,
-    /// How far the press's reach rises above the pouch, metres: the hand is measured to a segment
-    /// rising this far from the pouch's centre rather than to the centre. Does not widen draws.
+    /// How far above the pouch an item can still be put back. Does not widen taking one out.
+    ///
+    /// The hand is measured to a segment rising this far from the pouch's centre rather than to the
+    /// centre.
     pub rise_m: f32,
 }
 

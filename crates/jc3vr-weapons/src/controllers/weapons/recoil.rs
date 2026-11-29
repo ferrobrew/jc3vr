@@ -35,22 +35,29 @@ use serde::Deserialize;
 
 use crate::controllers::weapons::{config::RecoilConfig, foregrip, handling_tuning::HANDLING};
 
-/// The recoil's tuning: the `recoil` section of the handling tuning ([`HANDLING`]).
+/// How a gun kicks back and settles when it fires.
+///
+/// The `recoil` section of the handling tuning ([`HANDLING`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecoilTuning {
-    /// How far the gun moves back along the grip per radian of pitch kick, metres.
+    /// How far the gun pushes back into the hand for each radian it kicks up, metres.
     pub(crate) kick_back_m_per_rad: f32,
-    /// The largest rotation the offset reaches, degrees, however fast the shots come.
+    /// The furthest the kick can turn the gun, however fast the shots come.
     pub(crate) max_angle_deg: f32,
-    /// The return spring's stiffness, per second squared.
+    /// How quickly the gun springs back after a kick, per second squared. Higher returns faster.
     pub(crate) spring_stiffness: f32,
-    /// The return spring's damping ratio: `1` is critically damped, below `1` overshoots.
+    /// How cleanly the gun settles after a kick: one settles without wobbling, and below one it
+    /// overshoots.
+    ///
+    /// The return spring's damping ratio: one is critically damped.
     pub(crate) spring_damping_ratio: f32,
-    /// Multiplies the stiffness while the off-hand holds the foregrip.
+    /// How much faster the gun springs back while the other hand holds the foregrip, as a multiplier.
     pub(crate) two_hand_stiffness_scale: f32,
-    /// Multiplies the kick while the off-hand holds the foregrip.
+    /// How much the kick is scaled while the other hand holds the foregrip, as a multiplier.
     pub(crate) two_hand_kick_scale: f32,
+    /// After a pause in updates longer than this, the kick settles at once rather than swinging.
+    ///
     /// A gap longer than this between reads settles the springs at once.
     pub(crate) max_gap_ms: Millis,
 }

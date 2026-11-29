@@ -46,20 +46,31 @@ use serde::Deserialize;
 
 use crate::controllers::weapons::{engine::FULL_WEIGHT, handling_tuning::HANDLING};
 
+/// When a diagnostic warning is logged for a gun turning in the hand.
+///
 /// The watch's tuning: the `grip_watch` section of the handling tuning ([`HANDLING`]).
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GripWatchTuning {
-    /// A tick-to-tick change in the gun's rotation on the wrist larger than this is a snap, degrees.
+    /// How far a gun must turn in the hand from one tick to the next to be logged as a snap.
     pub(crate) flip_deg: f32,
+    /// How far a gun must turn in the hand from how it was taken, for a while, to be logged as a
+    /// sweep.
+    ///
     /// A departure from the grab's rotation larger than this, held for
-    /// [`GripWatchTuning::sweep_hold_ms`], is a sweep, degrees.
+    /// [`GripWatchTuning::sweep_hold_ms`], is a sweep.
     pub sweep_deg: f32,
-    /// The share of [`GripWatchTuning::sweep_deg`] the departure must fall back under before
-    /// another excursion can be reported.
+    /// How far back a swept gun must turn, as a share of the sweep angle, before another sweep can
+    /// be logged.
+    ///
+    /// The share is of [`GripWatchTuning::sweep_deg`].
     pub(crate) sweep_rearm_share: f32,
-    /// How long a departure past [`GripWatchTuning::sweep_deg`] lasts before it is a sweep.
+    /// How long a gun must stay turned past the sweep angle to be logged as a sweep.
+    ///
+    /// The angle is [`GripWatchTuning::sweep_deg`].
     pub(crate) sweep_hold_ms: Millis,
+    /// How long the hand's last grip reading is trusted without an update.
+    ///
     /// A grip record older than this is from a placement that no longer runs.
     pub(crate) record_ms: Millis,
 }

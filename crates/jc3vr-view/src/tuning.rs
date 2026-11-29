@@ -52,44 +52,70 @@ jc3vr_core::tuning_file! {
     pub static PRESS: PressFile = "input/press.toml";
 }
 
+/// How the view turns, follows, and recenters, how the headset is brought up, and how the camera is
+/// set up for it. Lengths are metres, angles degrees unless the key says radians, times seconds
+/// unless the key says milliseconds, and a fraction or a share is between 0 and 1.
+///
 /// The view crate's tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ViewTuning {
+    /// How turning input turns Rico's body in VR.
     pub turn: TurnTuning,
+    /// How the view steps around after a vehicle turns Rico's body.
     pub follow: FollowTuning,
+    /// How the mouse looks around when playing without a headset.
     pub(crate) flatscreen_look: FlatscreenLookTuning,
+    /// How the head turns the game animates are smoothed.
     pub(crate) head_animation: HeadAnimationTuning,
+    /// Where the view sits on Rico's head as he moves.
     pub anchors: AnchorsTuning,
+    /// The game camera's settings that the mod replaces.
     pub camera: CameraTuning,
+    /// How much beyond the headset's view the game draws, so objects do not pop in at the edges.
     pub frame: FrameTuning,
+    /// When and how the view recenters on Rico.
     pub recenter: RecenterTuning,
+    /// How the view handles a change of the play area's floor.
     pub stage: StageTuning,
+    /// How the headset connection is brought up and checked.
     pub runtime: RuntimeTuning,
+    /// How long a floating panel stays clickable with the controller pointers.
     pub pointer: PointerTuning,
 }
 
-/// How the look input turns the body in VR ([`crate::headpose::xr`]).
+/// How turning input turns Rico's body in VR.
+///
+/// Read by [`crate::headpose::xr`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TurnTuning {
-    /// Degrees of body yaw per unit of delta-based (mouse) look input. The mouse look effector is a
+    /// How far a mouse movement turns the body in VR, degrees per unit of mouse input.
+    ///
+    /// The mouse look effector is a
     /// per-tick displacement, not an absolute axis, so it is added directly at this scale rather
     /// than run through the stick's smooth scale and [`FlatscreenLookTuning::mouse_sensitivity`]
     /// rate (which oversteers on a mouse and is gated by the stick deadzone: the stop-start,
     /// overshoot, and runaway spin).
     pub(crate) mouse_turn_scale: f32,
-    /// The most the yaw accumulator may lead the body's current facing, degrees. The body chases
+    /// How far ahead of the body's facing a fast turn input may get, degrees. Lower stops the body
+    /// from turning on long after a mouse flick.
+    ///
+    /// The limit on how far the yaw accumulator may lead the body's facing. The body chases
     /// the accumulated target at a rate limit, so a big input jump (a mouse flick) otherwise pushes
     /// the target far ahead and the body keeps turning for many ticks after the input stops, and
     /// once the lead exceeds 180 degrees the shortest-arc catch-up reverses direction. Clamping the
     /// lead caps both.
     pub(crate) max_body_lead_deg: f32,
-    /// Scales the turn rate while swimming, where the body tracks the accumulator one-for-one
+    /// How fast turning input turns the body while swimming, as a factor of the usual rate.
+    ///
+    /// While swimming the body tracks the accumulator one-for-one
     /// rather than through the game's own executor rate, so the same look input turns faster.
     pub(crate) swim_turn_scale: f32,
 }
 
+/// How the view steps around after a vehicle turns Rico's body.
+///
 /// The view's steps toward a vehicle's turn of the body ([`crate::headpose::follow`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,65 +128,100 @@ pub struct FollowTuning {
     pub(crate) step_settled_rad: f32,
 }
 
+/// How the mouse looks around when playing without a headset.
+///
 /// The flatscreen head simulation's look ([`crate::headpose::sim`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FlatscreenLookTuning {
-    /// Mouse-look sensitivity, degrees per unit of look-effector delta.
+    /// How far a mouse movement turns the simulated head, degrees per unit of mouse input.
+    ///
+    /// Degrees per unit of look-effector delta.
     pub(crate) mouse_sensitivity: f32,
-    /// On foot: the half-angle, degrees, of the decoupled cone. Beyond it, body yaw begins
-    /// following the head.
+    /// On foot, how far the head may turn from the body before the body starts turning with it,
+    /// degrees.
+    ///
+    /// The half-angle of the decoupled cone.
     pub(crate) latch_threshold_deg: f32,
-    /// On foot: the half-angle, degrees, below which the latch disengages. Lower than
-    /// [`FlatscreenLookTuning::latch_threshold_deg`] to provide hysteresis and prevent jitter at
-    /// the boundary.
+    /// On foot, how close the head must come back to the body before the body stops turning with
+    /// it, degrees. Keep it below the angle that starts the turn, so the body does not jitter at
+    /// the edge.
+    ///
+    /// The half-angle below which the latch disengages, lower than
+    /// [`FlatscreenLookTuning::latch_threshold_deg`] for hysteresis.
     pub(crate) latch_disengage_threshold_deg: f32,
-    /// Off foot: the most body-relative yaw, degrees, in either direction. Ranges beyond a real
+    /// Off foot, the furthest the head may turn left or right of the body, degrees.
+    ///
+    /// The most body-relative yaw. Ranges beyond a real
     /// head's ~80 degrees are made anatomically plausible by the neck twist.
     pub(crate) free_look_yaw_limit_deg: f32,
-    /// The most pitch, degrees, in either direction, applied in every mode: a real head cannot
+    /// The furthest the head may look up or down, degrees.
+    ///
+    /// Applied in every mode: a real head cannot
     /// pitch past vertical, and letting the euler pitch cross 90 degrees flips the yaw and roll
     /// decomposition.
     pub(crate) free_look_pitch_limit_deg: f32,
 }
 
+/// How the head turns the game animates are smoothed.
+///
 /// The synthetic head rotation's low-pass ([`crate::headpose::animation`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HeadAnimationTuning {
-    /// The filter's time constant, seconds.
+    /// How long the smoothing takes to catch up, seconds. Higher is smoother but lags more.
+    ///
+    /// The filter's time constant.
     pub time_constant_s: f32,
-    /// The longest step the filter smooths across, seconds: a longer gap snaps to the target.
+    /// The longest pause between frames that is still smoothed, seconds. After a longer one the
+    /// head snaps straight to the animation.
     pub max_step_s: f32,
 }
 
+/// Where the view sits on Rico's head as he moves.
+///
 /// The head anchors ([`crate::headpose::anchors`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnchorsTuning {
-    /// The oldest the live tracking packet may be for the current anchors to use it, milliseconds.
+    /// The oldest headset tracking that is still used to place the view, milliseconds.
+    ///
+    /// The oldest the live tracking packet may be for the current anchors to use it.
     pub(crate) max_tracking_age_ms: u64,
+    /// The largest move of Rico between two game updates that the view smooths across, metres. A
+    /// larger move is treated as a teleport and jumps.
+    ///
     /// The largest move of the character's root between two ticks across which the anchors are
-    /// interpolated, metres; a larger one collapses the pair onto the current tick, as a teleport.
+    /// interpolated; a larger one collapses the pair onto the current tick.
     pub max_root_step_m: f32,
 }
 
+/// The game camera's settings that the mod replaces.
+///
 /// The engine camera's patches ([`crate::hooks::camera`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CameraTuning {
-    /// The interpupillary distance of the flatscreen stereo per-eye camera offset, metres. A VR
-    /// session takes each eye's offset from the runtime's eye poses instead.
+    /// The distance between the eyes when rendering stereo without a headset, metres.
+    ///
+    /// The interpupillary distance of the flatscreen stereo per-eye camera offset. A VR session
+    /// takes each eye's offset from the runtime's eye poses instead.
     pub(crate) flatscreen_ipd_m: f32,
-    /// The field of view written into the camera context the game reads after the update,
-    /// degrees.
+    /// The field of view the game is told the camera has, degrees.
+    ///
+    /// Written into the camera context the game reads after the update.
     pub(crate) context_fov_deg: f32,
 }
 
+/// How much beyond the headset's view the game draws, so objects do not pop in at the edges.
+///
 /// The VR frame's culling ([`crate::vr::cull_projection_standard`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FrameTuning {
+    /// How much wider than the headset's view the game draws on every side, as a fraction. Higher
+    /// stops pop-in at the edges when moving fast, at some cost in speed.
+    ///
     /// The extra fraction the union-FOV cull frustum is expanded by on every side, on top of the
     /// per-eye FOV union and the lateral eye-shift margin. The engine culls at a single
     /// interpolated pose, so under fast motion (especially flying) geometry can otherwise pop in at
@@ -170,69 +231,101 @@ pub struct FrameTuning {
     pub(crate) cull_fov_padding: f32,
 }
 
+/// When and how the view recenters on Rico.
+///
 /// The recenters ([`crate::vr::recenter`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecenterTuning {
-    /// How recent the follow bank must be for the seat lock's yaw re-base to use it,
-    /// milliseconds: a vehicle entry, a hijack, or a stunt position into a seat takes a few
+    /// How long after the body stops following the view a seat may still turn the view to face
+    /// forward, milliseconds.
+    ///
+    /// How recent the follow bank must be for the seat lock's yaw re-base to use it: a vehicle entry, a hijack, or a stunt position into a seat takes a few
     /// seconds from the moment the body stops following.
     pub(crate) seat_yaw_bank_window_ms: u64,
-    /// A yaw re-base smaller than this is not worth turning the view for, radians.
+    /// The smallest turn that is worth turning the view for on taking a seat, radians.
+    ///
+    /// A yaw re-base smaller than this is skipped.
     pub(crate) seat_yaw_min_rad: f32,
-    /// How long the seat lock's yaw re-base takes to turn the view, seconds.
+    /// How long the view takes to turn to face forward on taking a seat, seconds.
+    ///
+    /// The duration of the seat lock's yaw re-base.
     pub(crate) seat_yaw_blend_s: f32,
-    /// How long the head anchor must hold still for the automatic recenter, milliseconds.
+    /// How long Rico's head must hold still before the view recenters on its own, milliseconds.
     pub(crate) anchor_settle_ms: u64,
-    /// The per-frame head-anchor movement below which the pose counts as settled, metres: above
-    /// idle sway, below any scripted or locomotion motion.
+    /// How little Rico's head may move in a frame and still count as still, metres. Above idle
+    /// sway, below any walking or scripted motion.
+    ///
+    /// The per-frame head-anchor movement below which the pose counts as settled.
     pub(crate) anchor_settle_m: f32,
-    /// The longest gap between two head-anchor samples that still counts as one continuous run,
+    /// The longest gap between two checks of the head that still counts as holding still,
     /// milliseconds.
+    ///
+    /// The longest gap between two head-anchor samples that still counts as one continuous run.
     pub(crate) anchor_sample_gap_ms: i64,
 }
 
+/// How the view handles a change of the play area's floor.
+///
 /// The floor watch after a reference space change ([`crate::vr::stage`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StageTuning {
-    /// How long after a reference space change a step in the head's height may be the floor's,
+    /// How long after the play area changes a jump in the head's height may be the floor moving,
     /// milliseconds.
+    ///
+    /// The window after a reference space change.
     pub(crate) floor_watch_ms: u64,
-    /// The largest step in the head's height between two frames that is the head's own, metres: a
-    /// head dropping as fast as a player can duck covers a few centimetres in a frame.
+    /// The largest change in head height between two frames that the player's own head can make,
+    /// metres. A larger jump is taken as the floor moving.
+    ///
+    /// A head dropping as fast as a player can duck covers a few centimetres in a frame.
     pub(crate) max_head_step_m: f32,
 }
 
+/// How the headset connection is brought up and checked.
+///
 /// The OpenXR runtime's bring-up ([`crate::vr::update`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimeTuning {
-    /// How often OpenXR bring-up is retried after a failure while VR is on, whole seconds. The mod
-    /// runs in flatscreen stereo between attempts.
+    /// How often the mod tries again to connect to the headset after a failure, whole seconds.
+    ///
+    /// OpenXR bring-up is retried while VR is on. The mod runs in flatscreen stereo between attempts.
     pub(crate) retry_interval_s: u64,
-    /// How old the live tracking publication may be and still count as available to the diagnostic
-    /// readouts, milliseconds ([`crate::vr::live_tracking`]).
+    /// How old the headset tracking may be and still show as live in the debug readouts,
+    /// milliseconds.
+    ///
+    /// The age limit on the live tracking publication ([`crate::vr::live_tracking`]).
     pub(crate) diagnostic_max_age_ms: u64,
-    /// How many frames to wait for a requested deferred resize to be serviced before treating it as
-    /// a fault ([`crate::vr::resolution`]). The engine services a resize in the very next draw
+    /// How many frames a change of render resolution may take before it counts as stuck.
+    ///
+    /// The frames to wait for a requested deferred resize to be serviced before treating it as a
+    /// fault ([`crate::vr::resolution`]). The engine services a resize in the very next draw
     /// prologue, so this is a generous ceiling that only trips on a stuck or faulted resize.
     pub(crate) resize_service_timeout_frames: u32,
 }
 
+/// How long a floating panel stays clickable with the controller pointers.
+///
 /// The panels as the controller pointers see them ([`crate::hud::panel`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PointerTuning {
-    /// How long a drawn panel, and the camera that placed it, stay a target for the pointer after
-    /// the frame that drew them, milliseconds: a panel no longer drawn stops taking hits.
+    /// How long a panel stays clickable after it was last drawn, milliseconds, so a panel no longer
+    /// shown stops taking clicks.
+    ///
+    /// The camera that placed the panel stays a target for the pointer as long.
     pub(crate) panel_max_age_ms: u64,
 }
 
+/// How the tracking recorder looks back and names where a recording starts.
+///
 /// The recorder tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecorderFile {
+    /// The tracking recorder.
     pub recorder: RecorderTuning,
 }
 
@@ -252,22 +345,28 @@ impl Tuning for RecorderFile {
     }
 }
 
-/// The tracking recorder ([`crate::recorder`]).
+/// The tracking recorder.
+///
+/// Run by [`crate::recorder`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecorderTuning {
-    /// How far back the lookback reaches, seconds.
+    /// How much of the recent past a saved lookback recording holds, seconds.
     pub(crate) lookback_window_s: u64,
     /// How close to a named place the player must stand for a recording's start marker to name
     /// it, metres.
     pub(crate) bookmark_radius_m: f32,
 }
 
+/// How the headset image is thinned out at its edges, and how the desktop window shows it.
+///
 /// The display tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DisplayFile {
+    /// Where the headset image renders fewer pixels toward its edges.
     pub foveation: FoveationTuning,
+    /// The view shown in the desktop window.
     pub mirror: MirrorTuning,
 }
 
@@ -286,32 +385,49 @@ impl Tuning for DisplayFile {
     }
 }
 
+/// Where the headset image renders fewer pixels toward its edges.
+///
 /// The fixed foveation's rings ([`crate::vr::foveation`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FoveationTuning {
-    /// The foveal radius as a fraction of an eye's half-diagonal from its foveal centre: inside it
-    /// the scene renders at full rate.
+    /// The size of the sharp centre of each eye's image, as a fraction of the distance from the
+    /// centre to a corner. Inside it every pixel is rendered.
+    ///
+    /// The foveal radius as a fraction of an eye's half-diagonal from its foveal centre.
     pub inner_fraction: f32,
+    /// Where the thinning reaches its fullest, in the same units as the sharp centre's size. The
+    /// thinning ramps up between the two.
+    ///
     /// The radius, in the units of [`FoveationTuning::inner_fraction`], at which the peripheral
     /// drop reaches [`FoveationTuning::max_drop`]; the drop ramps from zero at the inner radius to
     /// the maximum here.
     pub outer_fraction: f32,
+    /// The share of pixels skipped at the edges of the image and filled in from their neighbours.
+    /// Higher is faster and blurrier at the edges.
+    ///
     /// The fraction of peripheral pixels dropped (and reconstructed) at the outer radius and
     /// beyond.
     pub max_drop: f32,
 }
 
+/// The view shown in the desktop window.
+///
 /// The desktop mirror ([`crate::vr::present_mirror`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MirrorTuning {
+    /// How far the desktop window zooms into one eye's image. One fills the window; higher crops in
+    /// on the middle of the view.
+    ///
     /// The extra magnification applied to a single-eye mirror image on top of its fill, about the
-    /// centre. `1.0` is the plain fill; above that crops in further, tightening the desktop view
-    /// onto the middle of the eye render.
+    /// centre.
     pub zoom: f32,
 }
 
+/// How far the controllers' triggers, grips, and trackpads must be pressed to count as a button
+/// press, and how far they must ease off to release. Values run from 0 to 1.
+///
 /// The press tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -335,29 +451,43 @@ impl Tuning for PressFile {
     }
 }
 
+/// The press and release points of the controllers' analog inputs.
+///
 /// The analog thresholds of the derived presses ([`crate::vr::input::config`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PressTuning {
+    /// How far the trigger must be pulled to press, and let back to release.
+    ///
     /// The trigger values that press and release
     /// [`Button::TriggerPress`](jc3vr_input::frame::Button::TriggerPress).
     pub trigger: PressThresholds,
+    /// How far the grip must be squeezed to press, and let go to release, on a controller without
+    /// a force-sensing grip (such as Touch). The press sits high enough that a hand resting on the
+    /// grip does not press it.
+    ///
     /// The squeeze values that press and release
     /// [`Button::SqueezePress`](jc3vr_input::frame::Button::SqueezePress) on a controller without a
     /// force-sensing grip (Touch, or a profile the runtime emulates). The grip is used only as an
-    /// edge, so the press threshold sits high enough that resting a hand on the grip does not press
-    /// it.
+    /// edge.
     pub squeeze: PressThresholds,
+    /// How hard the grip must be squeezed to press, and eased off to release, on a controller that
+    /// senses grip force (the Index). The release sits low, so a held grab does not need a hard
+    /// squeeze to keep.
+    ///
     /// The squeeze forces that press and release
     /// [`Button::SqueezePress`](jc3vr_input::frame::Button::SqueezePress) on a controller whose
-    /// profile provides the grip force (the Index). The Index grip's value is capacitive and reads
-    /// a full squeeze with the hand merely closed round the handle, so the press waits for a
-    /// deliberate squeeze, and the release sits low enough that a held grab does not need a hard
-    /// squeeze to keep.
+    /// profile provides the grip force. The Index grip's value is capacitive and reads a full
+    /// squeeze with the hand merely closed round the handle, so the press waits for a deliberate
+    /// squeeze.
     pub squeeze_force: PressThresholds,
-    /// The trackpad forces that press and release the trackpad's half presses, on a controller with
-    /// a trackpad. A resting thumb reads no force, so a light press is enough.
+    /// How hard the trackpad must be pressed to press either half, and eased off to release. A
+    /// resting thumb reads no force, so a light press is enough.
     pub trackpad: PressThresholds,
+    /// How far left or right of the trackpad's centre line a press must land to count for that
+    /// half, from 0 (the centre) to 1 (the edge). A press on the centre line waits for the thumb to
+    /// move off it.
+    ///
     /// [`PressRules::trackpad_half_margin`](jc3vr_input::frame::PressRules::trackpad_half_margin).
     pub trackpad_half_margin: f32,
 }
@@ -474,6 +604,9 @@ impl Tuning for ViewTuning {
     }
 }
 
+/// What each haptic cue feels like: the basic pulses, how they mix, and which pulse each event in
+/// the game plays.
+///
 /// The haptics' tuning, as the file holds it: [`HapticsTuning`], to which it derefs.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(transparent)]

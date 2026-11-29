@@ -4,39 +4,48 @@
 use jc3vr_body::{controllers::held::guns::HeftClass, tuning::Millis};
 use serde::Deserialize;
 
-/// The weight of a long weapon: held in one hand, a long gun sags, trails the hand on a spring,
-/// and sways, its kick grows, and its spread widens, all scaled by the weapon's class; braced on
-/// the foregrip, it keeps a lighter weight of its own ([`BracedHeft`]).
+/// How heavy guns feel: held in one hand, a long gun sags, trails the hand, sways, kicks harder,
+/// and scatters wider, by weapon class.
+///
+/// All of it is scaled by the weapon's class; braced on the foregrip, a gun keeps a lighter weight
+/// of its own ([`BracedHeft`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Heft {
-    /// The hand's distance from the head at which the reach sag starts, metres.
+    /// How far the hand must be from the head for the gun to start sagging more with reach.
     pub(crate) reach_near_m: f32,
-    /// The hand's distance from the head at which the reach sag is full, metres.
+    /// How far the hand must be from the head for the extra sag with reach to be full.
     pub(crate) reach_far_m: f32,
-    /// The sway's frequency, hertz; the two axes run at incommensurate multiples of it.
+    /// How fast a one-handed gun sways, hertz.
+    ///
+    /// The two axes run at incommensurate multiples of it.
     pub(crate) sway_hz: f32,
-    /// The yaw sway's frequency relative to the pitch sway's.
+    /// How fast the side-to-side sway runs compared with the up-and-down sway.
     pub(crate) sway_yaw_ratio: f32,
-    /// The yaw sway's phase offset from the pitch sway's, radians.
+    /// How far out of step the side-to-side sway is with the up-and-down sway, radians.
     pub(crate) sway_yaw_phase: f32,
-    /// The yaw sway's share of the amplitude.
+    /// How much of the sway is side to side rather than up and down.
     pub(crate) sway_yaw_share: f32,
-    /// The share of the sway that shows with the hand close in; all of it shows at full reach.
+    /// How much of the sway shows with the hand close in. All of it shows at full reach.
     pub(crate) sway_near_share: f32,
-    /// The furthest the weapon may trail or sag away from the controller, degrees.
+    /// The furthest a one-handed gun may trail or sag away from the controller.
     pub(crate) max_angle_deg: f32,
-    /// How long a published weapon stays in effect without a new input tick.
+    /// How long the weight keeps acting on a gun without an update.
+    ///
+    /// A published weapon stays in effect this long without a new input tick.
     pub(crate) target_ms: Millis,
+    /// After a pause in updates longer than this, the gun snaps back to the hand rather than swinging.
+    ///
     /// A gap longer than this between reads puts the spring at rest on its target.
     pub(crate) max_gap_ms: Millis,
-    /// Pistols, revolvers, and SMGs.
+    /// How pistols, revolvers, and SMGs weigh in one hand.
     pub sidearm: HeftTuning,
-    /// Assault rifles, shotguns, and sniper rifles.
+    /// How assault rifles, shotguns, and sniper rifles weigh in one hand.
     pub rifle: HeftTuning,
-    /// Rocket and grenade launchers, miniguns, and the other heavy and special weapons.
+    /// How rocket and grenade launchers, miniguns, and the other heavy and special weapons weigh in
+    /// one hand.
     pub heavy: HeftTuning,
-    /// The weight of a gun braced in both hands.
+    /// How heavy a gun braced in both hands feels.
     pub braced: BracedHeft,
 }
 
@@ -51,9 +60,10 @@ impl Heft {
     }
 }
 
-/// The weight of a long gun braced in both hands, on the foregrip: the gun follows where the hands
-/// turn it on a critically damped spring, so it lags a quick swing a little and settles on the aim
-/// without overshooting, and it sags a little. The hands are carried with the gun, so they stay on
+/// How heavy a gun braced in both hands feels: it lags a quick swing a little and sags a little.
+///
+/// The gun follows where the hands turn it on a critically damped spring, so it lags a quick swing
+/// a little and settles on the aim without overshooting. The hands are carried with the gun, so they stay on
 /// it. Pistols and revolvers carry none.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,14 +71,15 @@ pub struct BracedHeft {
     /// How heavy a braced gun feels: one is the classes' tuning, zero carries no weight, and two
     /// lags twice as long and sags twice as far.
     pub strength: f32,
-    /// The furthest a braced gun may lag or sag from where the hands turn it, degrees, so that the
-    /// hands, carried with it, never stray far from the controllers.
+    /// The furthest a braced gun may lag or sag from where the hands point it, so the drawn hands
+    /// never stray far from the controllers.
     pub(crate) max_angle_deg: f32,
-    /// SMGs, the lightest.
+    /// How SMGs weigh when braced, the lightest.
     pub smg: BracedTuning,
-    /// Assault rifles, shotguns, and sniper rifles.
+    /// How assault rifles, shotguns, and sniper rifles weigh when braced.
     pub rifle: BracedTuning,
-    /// Launchers, miniguns, and the other heavy and special weapons, the heaviest.
+    /// How launchers, miniguns, and the other heavy and special weapons weigh when braced, the
+    /// heaviest.
     pub heavy: BracedTuning,
 }
 
@@ -84,15 +95,17 @@ impl BracedHeft {
     }
 }
 
-/// One weapon class's braced weight.
+/// How one class of gun weighs when braced in both hands.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BracedTuning {
-    /// How far the barrel pitches down, degrees.
+    /// How far the barrel droops.
     pub sag_deg: f32,
-    /// The stiffness of the critically damped spring the gun follows the hands on, per second
-    /// squared. The higher, the less it lags: a swing at a steady speed trails by about twice the
-    /// speed over the stiffness's square root. Zero follows rigidly.
+    /// How tightly the gun follows the hands, per second squared. Higher lags less; zero follows
+    /// rigidly.
+    ///
+    /// The stiffness of the critically damped spring the gun follows the hands on: a swing at a
+    /// steady speed trails by about twice the speed over the stiffness's square root.
     pub stiffness: f32,
 }
 
@@ -116,24 +129,29 @@ impl BracedTuning {
     }
 }
 
-/// One weapon class's one-handed weight.
+/// How one class of gun weighs in one hand.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HeftTuning {
-    /// How far the weapon pitches down with the hand close to the body, degrees.
+    /// How far the barrel droops with the hand close to the body.
     pub sag_deg: f32,
-    /// How much further it pitches down with the arm extended, degrees.
+    /// How much further the barrel droops with the arm extended.
     pub(crate) reach_sag_deg: f32,
-    /// The stiffness of the spring the weapon follows the hand's rotation on, per second squared.
-    /// Zero follows the hand rigidly.
+    /// How tightly the gun follows the hand's turns, per second squared. Higher lags less; zero
+    /// follows rigidly.
+    ///
+    /// The stiffness of the spring the weapon follows the hand's rotation on.
     pub(crate) lag_stiffness: f32,
-    /// The spring's damping ratio: `1` is critically damped, below `1` overshoots.
+    /// How much the trailing gun settles without wobbling: one settles cleanly, and below one it
+    /// overshoots.
+    ///
+    /// The spring's damping ratio: one is critically damped.
     pub(crate) lag_damping_ratio: f32,
-    /// The sway's amplitude, degrees.
+    /// How far the gun sways.
     pub sway_deg: f32,
-    /// Multiplies the recoil kick while the weapon is held in one hand.
+    /// How much harder the gun kicks in one hand, as a multiplier.
     pub kick_scale: f32,
-    /// Multiplies the game's shot scatter while the weapon is held in one hand.
+    /// How much wider the gun's shots scatter in one hand, as a multiplier.
     pub(crate) spread_scale: f32,
 }
 

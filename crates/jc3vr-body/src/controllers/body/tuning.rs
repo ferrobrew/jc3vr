@@ -15,7 +15,10 @@ jc3vr_core::tuning_file! {
     pub static BODY: BodyTuning = "body/estimator.toml";
 }
 
-/// The body's tuning file's root.
+/// How the body calibration measures the player, and how often the body estimate is updated.
+///
+/// The body's tuning file's root: the calibration flow's capture and the learned estimator's
+/// submission rate.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BodyTuning {
@@ -61,6 +64,8 @@ impl Tuning for BodyTuning {
     }
 }
 
+/// How the body calibration measures the player, and which measurements it accepts.
+///
 /// The calibration flow's capture ([`crate::controllers::body::calibration::Calibration`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -71,17 +76,20 @@ pub struct CalibrationTuning {
     pub sample_window_ms: Millis,
     /// The fewest samples a capture needs to count.
     pub min_samples: u32,
-    /// The standing eye heights a calibration accepts, metres, as `[lowest, highest]`. Outside
-    /// this, the player is most likely seated or the runtime's floor is wrong.
+    /// The standing eye heights a calibration accepts, metres, lowest first. Outside this, the
+    /// player is most likely seated or the floor height is wrong.
+    ///
+    /// A `[lowest, highest]` pair; the floor is the runtime's.
     pub(crate) eye_height_m: (f32, f32),
-    /// The seated eye heights a calibration accepts, metres: from a low sofa to a tall stool.
-    /// Above this, the player is most likely standing.
+    /// The seated eye heights a calibration accepts, metres, lowest first: from a low sofa to a
+    /// tall stool. Above this, the player is most likely standing.
     pub(crate) seated_eye_height_m: (f32, f32),
-    /// The arm spans a calibration accepts, metres, whatever the height.
+    /// The arm spans a calibration accepts, metres, lowest first, whatever the height.
     pub(crate) arm_span_m: (f32, f32),
     /// The shortest arm span a calibration accepts, as a fraction of the height. An adult's span
-    /// is within a few percent of their height, so a shorter one means the arms were not spread.
-    /// There is no upper bound relative to the height: the grip span cannot exceed the arms, so a
+    /// is close to their height, so a shorter one means the arms were not spread.
+    ///
+    /// An adult's span is within a few percent of their height. There is no upper bound relative to the height: the grip span cannot exceed the arms, so a
     /// span well over the height means the height is low (the eye height was measured seated), not
     /// the arms long, and the review flags it instead (`arm_span_flag_ratio`).
     pub(crate) arm_span_min_ratio: f32,
@@ -90,13 +98,21 @@ pub struct CalibrationTuning {
     pub(crate) arm_span_flag_ratio: f32,
 }
 
+/// How often the body estimate, which guesses the player's whole body from the head and hands, is
+/// updated.
+///
 /// The learned estimator's submissions ([`crate::controllers::body::estimator`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EstimatorTuning {
+    /// How many times a second the body estimate is updated. Higher follows the player more
+    /// closely at a cost in frame time.
+    ///
     /// How many windows a second go to the GPU.
     pub submit_hz: f32,
-    /// How early a frame may take a submission's due time: a frame's jitter.
+    /// How early an update may run before it is due: a frame's jitter.
+    ///
+    /// How early a frame may take a submission's due time.
     pub(crate) submit_early_ms: Millis,
 }
 

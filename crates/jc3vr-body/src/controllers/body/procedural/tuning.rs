@@ -18,7 +18,10 @@ jc3vr_core::tuning_file! {
     pub static PROCEDURAL: ProceduralTuning = "body/procedural.toml";
 }
 
-/// The procedural body's tuning file's root.
+/// How Rico's arms, torso, and legs are posed to follow the player's body. Lengths are in metres,
+/// and shares run from 0 to 1.
+///
+/// The procedural body's tuning file's root (`docs/mod/body/procedural-body.md`).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProceduralTuning {
@@ -64,7 +67,11 @@ impl Tuning for ProceduralTuning {
     }
 }
 
-/// The firm ragdoll's blends ([`crate::controllers::body::firm_ragdoll`]).
+/// How quickly Rico's legs hand over to the physics while he swings or hangs on the grapple, and
+/// back.
+///
+/// The firm ragdoll's blends ([`crate::controllers::body::firm_ragdoll`]), which also cover the
+/// canopy.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FirmRagdollTuning {
@@ -205,7 +212,9 @@ impl ChestClearanceTuning {
     }
 }
 
-/// The torso the wrist and elbow targets are kept out of.
+/// How the hands and elbows are kept from passing through Rico's torso.
+///
+/// The torso the wrist and elbow targets are kept out of, as a chest and an abdomen capsule.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeepOutTuning {
@@ -225,6 +234,8 @@ impl KeepOutTuning {
     }
 }
 
+/// Where Rico's elbows naturally sit for where the hands are.
+///
 /// The elbow hints: where an arm's elbow naturally sits for a wrist target
 /// ([`crate::controllers::body::procedural::solver::arms::elbow_hint`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
@@ -232,21 +243,25 @@ impl KeepOutTuning {
 pub struct ElbowHintTuning {
     /// The elbow hint's reach: how strongly the solve pulls the elbow toward the hint.
     pub reach: f32,
-    /// How upright the written chest must be for the elbow hints, as
+    /// How upright Rico's chest must be for the elbow hints to apply, from 0 to 1. The hints point
+    /// the elbows down and back from the chest, which only holds near upright.
+    ///
+    /// Measured on the written chest, as
     /// [`upright_share`](crate::controllers::body::procedural::solver::anchored::upright_share)
-    /// measures it: the hints point down and back from the chest, which only holds near upright.
+    /// measures it.
     pub upright: f32,
-    /// The elbow pole's lean down.
+    /// How strongly the elbow points down, weighed against the leans out and back.
     pub(crate) pole_down: f32,
-    /// The elbow pole's lean out to the arm's side.
+    /// How strongly the elbow points out to the arm's side, weighed against the leans down and back.
     pub(crate) pole_out: f32,
-    /// The elbow pole's lean back.
+    /// How strongly the elbow points back, weighed against the leans down and out.
     pub(crate) pole_back: f32,
-    /// How much further out a reach up or across lifts the elbow, on top of
-    /// [`pole_out`](Self::pole_out).
+    /// How much further out the elbow lifts when the hand reaches up or across.
+    ///
+    /// Added on top of [`pole_out`](Self::pole_out).
     pub(crate) pole_reach_out: f32,
-    /// The share of the pole left across the reach below which the fallback pole (straight back)
-    /// takes over, fully at none.
+    /// When the hand reaches almost straight along the elbow's natural direction, the share of it
+    /// left below which the elbow points straight back instead, fully at none.
     pub(crate) pole_fallback_below: f32,
 }
 
@@ -267,6 +282,8 @@ impl ElbowHintTuning {
     }
 }
 
+/// How Rico's shoulders lift, drop, and swing forward as the hands reach.
+///
 /// The clavicles' reach with the hands
 /// ([`crate::controllers::body::procedural::solver::clavicles`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
@@ -318,9 +335,11 @@ impl ClavicleTuning {
     }
 }
 
-/// Rico's feet squared under him while he stands idle on foot
-/// ([`crate::controllers::body::procedural::stance`]). The IK body's steps land on the same
-/// stance.
+/// How Rico's feet are placed under him while he stands idle on foot. The legs' steps land on the
+/// same stance.
+///
+/// The square stance ([`crate::controllers::body::procedural::stance`]); the IK body's steps use
+/// it too.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StanceTuning {
@@ -341,6 +360,8 @@ impl StanceTuning {
     }
 }
 
+/// How Rico's hips smooth out the animation's sway.
+///
 /// The follower of the clip's hips ([`crate::controllers::body::procedural::hips`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -350,17 +371,22 @@ pub struct HipsTuning {
     pub smoothing_s: f32,
 }
 
-/// When the body counts as in the air off its support
-/// ([`crate::controllers::body::procedural::state`]).
+/// When Rico counts as in the air rather than on the ground.
+///
+/// The in-air debounce ([`crate::controllers::body::procedural::state`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InAirTuning {
-    /// How long the proxy must be off its support, with no jump and no fall detected, before the
-    /// body counts as in the air, seconds: a stair or a bump lifts it for a tick without a fall.
+    /// How long Rico must be off the ground, with no jump or fall, before he counts as in the air,
+    /// seconds. A stair or a bump lifts him for a moment without a fall.
+    ///
+    /// Measured on the character proxy's support: a stair or a bump lifts it for a tick.
     pub(crate) debounce_s: f32,
-    /// How long the proxy must be off its support while the movement task still runs, seconds: the
-    /// proxy loses its support for a few ticks as a walk comes to a stop, and drops a few
-    /// centimetres onto the ground, without leaving it.
+    /// How long Rico must be off the ground while he is still walking or running before he counts
+    /// as in the air, seconds.
+    ///
+    /// Applies while the movement task still runs: the proxy loses its support for a few ticks as
+    /// a walk comes to a stop, and drops a few centimetres onto the ground, without leaving it.
     pub(crate) debounce_on_foot_s: f32,
 }
 
@@ -371,15 +397,20 @@ impl InAirTuning {
     }
 }
 
+/// How hit reactions take the body back to the game's animation.
+///
 /// The hit reactions ([`crate::controllers::body::procedural::signals`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HitReactionTuning {
-    /// How long a hit reaction (a stumble or a knock-back) holds the body on the animation after
-    /// its act: the game keeps no state for the reaction's length.
+    /// How long a stumble or a knock-back keeps the body on the game's animation after the hit.
+    ///
+    /// Counted from the reaction's act: the game keeps no state for the reaction's length.
     pub(crate) hold_ms: Millis,
 }
 
+/// How Rico's arms and torso follow the player's arms in the wingsuit.
+///
 /// The wingsuit's arms ([`crate::controllers::body::procedural::wings`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -388,10 +419,10 @@ pub(crate) struct WingsTuning {
     pub(crate) arm_scale_min: f32,
     /// The most the player's reach is scaled by onto Rico's arm.
     pub(crate) arm_scale_max: f32,
-    /// The wrists spread at least this far apart across the ground give the torso's heading,
-    /// metres.
+    /// How far apart across the ground the hands must be spread before they set the torso's
+    /// heading, metres.
     pub(crate) spread_m: f32,
-    /// The follower of the head in flight, when the wrists are not spread.
+    /// How the torso turns to follow the head in the wingsuit while the hands are not spread.
     pub follow: WingFollowTuning,
 }
 
@@ -418,22 +449,34 @@ impl WingsTuning {
     }
 }
 
-/// The follower of the head in flight: no turn for a look alone, however far, a slow turn after a
-/// look held to one side, and a slow settle under a steady head. The rest of the follower is the
-/// standing yaw follow's ([`body_rig::yaw::YawTuning`]).
+/// How the torso turns to follow the head in the wingsuit: not for a look alone, however far, but
+/// slowly after a look held to one side, and slowly settling under a steady head.
+///
+/// The follower of the head in flight. The rest of the follower is the standing yaw follow's
+/// ([`body_rig::yaw::YawTuning`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WingFollowTuning {
+    /// How far the head must turn from the torso to turn it at once, degrees.
+    ///
     /// [`body_rig::yaw::YawTuning::turn_deg`].
     pub turn_deg: f32,
+    /// How far the head must stay turned from the torso, for the hold time, to turn it, degrees.
+    ///
     /// [`body_rig::yaw::YawTuning::sustain_deg`].
     pub sustain_deg: f32,
+    /// How long the head must stay turned before the torso follows, seconds.
+    ///
     /// [`body_rig::yaw::YawTuning::sustain_s`].
     pub sustain_s: f32,
+    /// The fastest the torso turns to follow the head, degrees per second.
+    ///
     /// [`body_rig::yaw::YawTuning::slew_deg_s`].
     pub slew_deg_s: f32,
 }
 
+/// How a turn of the hand is shared between the forearm and the upper arm.
+///
 /// The arms' twist ([`crate::controllers::body::procedural::solver::twist`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -441,8 +484,9 @@ pub struct TwistTuning {
     /// How far a hand turns from its forearm before the upper arm takes a share, radians: about the
     /// forearm's own range of pronation from the reference.
     pub(crate) forearm_limit_rad: f32,
-    /// The share of a hand's turn past [`forearm_limit_rad`](Self::forearm_limit_rad) the upper arm
-    /// takes.
+    /// The share of a hand's turn past the forearm's limit that the upper arm takes.
+    ///
+    /// The limit is [`forearm_limit_rad`](Self::forearm_limit_rad).
     pub(crate) upper_arm_share: f32,
 }
 

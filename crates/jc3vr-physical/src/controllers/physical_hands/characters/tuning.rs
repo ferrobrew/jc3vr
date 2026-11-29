@@ -18,74 +18,105 @@ jc3vr_core::tuning_file! {
     pub static CHARACTERS: CharactersTuning = "hands/character_grips.toml";
 }
 
-/// The characters' tuning file's root.
+/// How the hands grab, yank, and throw characters, hold on to vehicles in stunt positions, and hit
+/// things with held objects.
+///
+/// The root of the characters' tuning file. Lengths are metres, masses kilograms, angles degrees,
+/// times seconds or, where the key says so, milliseconds, and impulses newton seconds.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CharactersTuning {
+    /// How a hand grabs, yanks, topples, and drags a character, and reaches into a vehicle to
+    /// pull its driver out.
     pub characters: CharacterGripTuning,
+    /// How the hands hold on while standing on a vehicle or hanging from a helicopter.
     pub stunt: StuntTuning,
+    /// What happens when a held object hits something: the strike, the damage, and the feedback.
     pub impacts: ImpactsTuning,
 }
 
-/// A hand's grip on a character (see [`crate::controllers::physical_hands::characters`]).
+/// How a hand grabs, yanks, topples, and drags a character, and reaches into a vehicle to pull its
+/// driver out.
+///
+/// See [`crate::controllers::physical_hands::characters`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CharacterGripTuning {
     /// How far a hand gripping a character must pull away from its grab point to yank, metres of
     /// the player's hand.
     pub yank_m: f32,
-    /// How hard a yank throws a character the player is hostile to, as a share of the knockdown
-    /// blow ([`HandHitsTuning::knockdown_impulse_ns`]); one and above knocks the character down.
+    /// How hard a yank throws a hostile character, as a share of the punch that knocks a character
+    /// down; one and above knocks the character down.
+    ///
+    /// The share is of [`HandHitsTuning::knockdown_impulse_ns`].
     ///
     /// [`HandHitsTuning::knockdown_impulse_ns`]: crate::controllers::physical_hands::physics::HandHitsTuning::knockdown_impulse_ns
     pub(crate) yank_strength: f32,
-    /// How long after a yank the hand looks for the fallen character's ragdoll to hold, seconds of
-    /// game time: the fall takes as long as the game's clock says, so slow motion gives it longer.
+    /// How long after a yank the hand looks for the fallen character's body to hold, seconds of game
+    /// time, so slow motion gives it longer.
     pub(crate) regrip_s: f32,
-    /// How long a hand waits for the ragdoll after a topple before retrying the ragdoll act, game
-    /// seconds: the hit reaction's ragdoll is under way well before this when it comes.
+    /// How long a hand waits for a toppled character to go limp before trying again, seconds of game
+    /// time.
+    ///
+    /// The hit reaction's ragdoll is under way well before this when it comes.
     pub(crate) ragdoll_retry_after_s: f32,
     /// The slowest hand that shoves a character it lets go of, metres per second.
     pub(crate) shove_min_speed_mps: f32,
-    /// How hard a grip throws a standing character into their ragdoll, as a share of the knockdown
-    /// blow: just past it, so that the character falls where the hand holds them rather than
-    /// flying off.
+    /// How hard a grip throws a standing character off their feet, as a share of the punch that
+    /// knocks a character down. Just past one makes them fall where the hand holds them rather
+    /// than fly off.
     pub(crate) topple_strength: f32,
-    /// How much harder a hand pulls a character's ragdoll than a loose object, as a multiple of
-    /// the hand's strength. The hand drags the whole body by one of its bones, and the rest hangs
+    /// How much harder a hand pulls a limp character than a loose object, as a multiple of the
+    /// hand's strength.
+    ///
+    /// The hand drags the whole body by one of its bones, and the rest hangs
     /// from that bone by the ragdoll's own constraints, so the pull must move the whole body's mass
     /// rather than the bone's. Scoped to ragdolls: every other hold keeps the hand's own strength.
     pub(crate) ragdoll_carry_strength: f32,
-    /// How fast a held ragdoll's motion within itself dies down, per second.
+    /// How fast a held limp character's flailing dies down, per second. Higher makes the body
+    /// hang stiller.
     pub(crate) held_ragdoll_damping_per_s: f32,
-    /// How far open a door beside the hand must stand for a hand to reach in, degrees.
+    /// How far open a vehicle's door must stand for a hand to reach in for the driver, degrees.
     pub(crate) hijack_min_open_deg: f32,
-    /// How far from the palm an open door may be for the hand to reach in through it, metres of
-    /// the player's hand.
+    /// How far from the palm an open vehicle door may be for the hand to reach in through it,
+    /// metres of the player's hand.
     pub(crate) hijack_door_reach_m: f32,
-    /// The shortest leg of a hand's way in through a pane the glass brought down that is cast,
-    /// metres: a shorter one has no direction to cast along.
+    /// The shortest stretch of a hand's way in through a broken vehicle window that is checked for
+    /// obstacles, metres.
+    ///
+    /// The way in through a pane the glass brought down is cast in legs; a shorter leg has no
+    /// direction to cast along.
     pub(crate) min_pane_leg_m: f32,
 }
 
-/// The stunt positions (see [`crate::controllers::physical_hands::stunt`]).
+/// How the hands hold on while standing on a vehicle or hanging from a helicopter.
+///
+/// See [`crate::controllers::physical_hands::stunt`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StuntTuning {
+    /// When a mantle onto a vehicle's roof puts the player in its stunt position, and when open
+    /// hands let go of a helicopter.
     pub tracker: TrackerTuning,
-    /// How long the last input tick's reading of the stunt position stays current, milliseconds.
+    /// How long the latest reading of the player's stunt position stays current, milliseconds.
+    ///
+    /// The reading is the last input tick's.
     pub(crate) reading_stale_after_ms: u64,
-    /// How long the last input tick's observation of who moves the player stays current,
+    /// How long the latest check of whether the game is moving the player stays current,
     /// milliseconds.
+    ///
+    /// The observation is the last input tick's.
     pub(crate) observation_stale_after_ms: u64,
-    /// The longest tick the tracker counts, seconds, so that a hitch or a pause does not count as
-    /// a held grip or an open one.
+    /// The longest frame counted toward a grip's timing, seconds, so that a hitch or a pause does
+    /// not count as a held grip or an open one.
     pub(crate) max_tick_s: f32,
-    /// The least share of the hold pulse that pulses a hand.
+    /// The weakest controller buzz a hand hanging from a helicopter feels, as a share of the
+    /// strongest, `0..=1`.
     pub(crate) min_strain: f32,
-    /// The diameter of the bar the fingers close round on a helicopter's skid, metres.
+    /// The thickness of a helicopter's skid that the fingers close round, metres.
     pub(crate) skid_diameter_m: f32,
-    /// The helicopter's speed of the strongest hold pulse, metres per second.
+    /// The helicopter speed at which a hanging hand's controller buzz is strongest, metres per
+    /// second.
     pub(crate) hold_full_speed_mps: f32,
 }
 
@@ -101,27 +132,37 @@ impl StuntTuning {
     }
 }
 
-/// The held objects' impacts (see [`crate::controllers::physical_hands::impacts`]).
+/// What happens when a held object hits something: the strike, the damage, and the feedback.
+///
+/// See [`crate::controllers::physical_hands::impacts`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImpactsTuning {
-    /// How long the holders the pickup published, and a contact queued for delivery, stay
-    /// current, milliseconds.
+    /// How long the record of what each hand holds, and a hit waiting to be handled, stay current,
+    /// milliseconds.
+    ///
+    /// These are the holders the pickup published and the contacts queued for delivery.
     pub stale_after_ms: u64,
-    /// How long a contact keeps obstructing a held object's drive, milliseconds.
+    /// How long a held object's hit keeps holding it back from following the hand, milliseconds.
     pub(crate) contact_freshness_ms: u64,
-    /// The most contacts queued for delivery; more are dropped.
+    /// The most hits waiting to be handled at once; more are dropped.
     pub(crate) max_queued: usize,
-    /// The most recent contacts kept for the obstruction; the oldest goes first.
+    /// The most recent hits remembered for holding back a held object; the oldest goes first.
     pub(crate) max_recent_contacts: usize,
-    /// The most native hit conversions kept; the oldest goes first.
+    /// The most hits remembered as handed to the game's own impact handling; the oldest goes
+    /// first.
     pub(crate) max_native_hits: usize,
-    /// The most recently struck pairs kept against a repeat; the oldest goes first.
+    /// The most recent pairs of struck objects remembered so that one hit does not strike twice;
+    /// the oldest goes first.
     pub(crate) max_struck_pairs: usize,
-    /// The most contacts whose participants are kept alive for delivery; more are not observed.
+    /// The most hits whose objects are kept alive until they are handled; more are ignored.
     pub(crate) max_retained: usize,
+    /// How hard a deliberate swing of a held object strikes what it hits.
     pub strike: StrikeTuning,
+    /// How much damage a held object's strike deals to what it hits.
     pub(crate) object_damage: ObjectDamageTuning,
+    /// How strongly the controller buzzes and the game sounds when a held object touches
+    /// something.
     pub feedback: FeedbackTuning,
 }
 
@@ -137,27 +178,34 @@ impl ImpactsTuning {
     }
 }
 
+/// How hard a deliberate swing of a held object strikes what it hits.
+///
 /// An intentional strike with a held object: the bounded momentum it deals.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StrikeTuning {
-    /// The slowest the held object's contact point may close on the target, by its own motion and
-    /// relative to the target's, to strike, metres per second.
+    /// The slowest a held object may hit something and still strike it, metres per second.
+    ///
+    /// The speed is the contact point's closing speed on the target, by its own motion and
+    /// relative to the target's.
     pub min_speed_mps: f32,
-    /// The held object's mass is counted within this range, kilograms.
+    /// The lightest a held object counts as when it strikes, kilograms.
     pub(crate) min_mass_kg: f32,
+    /// The heaviest a held object counts as when it strikes, kilograms.
     pub(crate) max_mass_kg: f32,
-    /// The fastest closing speed counted, metres per second.
+    /// The fastest a strike counts as, metres per second.
     pub max_speed_mps: f32,
     /// The strongest strike, newton seconds.
     pub(crate) max_impulse_ns: f32,
     /// The weakest strike dealt, newton seconds.
     pub(crate) min_impulse_ns: f32,
-    /// How long one pair of bodies is not struck again, seconds.
+    /// How long the same two objects cannot strike each other again, seconds.
     pub(crate) repeat_s: f64,
 }
 
-/// The native impact damage a strike deals.
+/// How much damage a held object's strike deals to what it hits.
+///
+/// The game's own impact damage a strike deals.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ObjectDamageTuning {
@@ -169,22 +217,24 @@ pub(crate) struct ObjectDamageTuning {
     pub max_health: f32,
 }
 
-/// The haptic and sound feedback of a held object's contact.
+/// How strongly the controller buzzes and the game sounds when a held object touches something.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FeedbackTuning {
-    /// The slowest contact point speed into the contact that gives feedback, metres per second.
+    /// The slowest a held object may touch something and still give feedback, metres per second.
     pub min_speed_mps: f32,
-    /// The fastest contact point speed counted, metres per second.
+    /// The fastest a touch counts as, metres per second.
     pub max_speed_mps: f32,
-    /// The held object's mass is counted within this range, kilograms.
+    /// The lightest a held object counts as for feedback, kilograms.
     pub(crate) min_mass_kg: f32,
+    /// The heaviest a held object counts as for feedback, kilograms.
     pub(crate) max_mass_kg: f32,
-    /// The momentum of the strongest feedback, newton seconds.
+    /// The momentum that gives the strongest feedback, newton seconds. Lower makes light touches
+    /// stronger.
     pub(crate) full_momentum_ns: f32,
-    /// The weakest share of the strongest feedback that is given.
+    /// The weakest feedback given, as a share of the strongest, `0..=1`.
     pub min_share: f32,
-    /// How long a hand's feedback waits before the next, seconds.
+    /// The shortest time between two feedbacks of one hand, seconds.
     pub(crate) repeat_s: f64,
 }
 

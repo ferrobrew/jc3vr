@@ -30,22 +30,29 @@ use crate::{
     grapple::{physical::lock, rope::held_floor, tuning::GRAPPLE},
 };
 
-/// Where the free hand may take the line, metres: how far ahead of the grapple hand's wrist along
-/// the line, and how near the line the hand's palm must come.
+/// Where the free hand can take hold of the grapple line, metres: how far along the line from the
+/// grapple hand, and how near the line the palm must come.
+///
+/// Distances ahead are measured from the grapple hand's wrist along the line.
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LineReach {
-    /// The nearest point to the grapple hand's wrist the free hand takes the line at: past the
-    /// reach of the snatch's brace at the wrist.
+    /// The nearest to the grapple hand the free hand can take the line, metres.
+    ///
+    /// Measured from the grapple hand's wrist: past the reach of the snatch's brace at the wrist.
     pub(crate) min_ahead_m: f32,
-    /// The farthest point ahead of the wrist: about an arm's length.
+    /// The farthest from the grapple hand the free hand can take the line, metres.
+    ///
+    /// About an arm's length ahead of the wrist.
     pub(crate) max_ahead_m: f32,
-    /// How near the far end the free hand may take the line.
+    /// How near the hooked end of the line the free hand may take it, metres.
     pub(crate) far_margin_m: f32,
-    /// How near the line the palm must be.
+    /// How near the line the palm must be to take it, metres.
     pub(crate) take_m: f32,
-    /// The palm's centre in the wrist's frame, where a hand holds the line: along the fingers'
-    /// -Z.
+    /// Where the palm's centre sits relative to the wrist, the point a hand holds the line at,
+    /// metres.
+    ///
+    /// In the wrist's frame: along the fingers' -Z.
     pub(crate) palm_from_wrist_m: Vec3,
 }
 

@@ -45,8 +45,12 @@ impl Millis {
     }
 }
 
+/// How long each piece of information the body's parts pass to one another stays current before
+/// it counts as out of date. Durations are in milliseconds, or seconds where the key ends in `_s`.
+///
 /// The freshness file's root: how long each publication stays current for its readers, by the
-/// subsystem that reads it.
+/// subsystem that reads it. Mostly a safety net: a value that has gone stale means its producer
+/// stopped running (a pause, a cutscene, a load), and the reader falls back.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FreshnessTuning {
@@ -155,192 +159,254 @@ impl Tuning for FreshnessTuning {
     }
 }
 
-/// The aim's windows.
+/// How long the aim's information stays current.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AimFreshness {
+    /// How long a gun's aim stays current.
+    ///
     /// How long the gun aim's snapshot stands for the player. The aim update runs every simulation
     /// tick while the player exists, so an older one belongs to a paused or departed player.
     pub(crate) gun_ms: Millis,
-    /// How long a published grapple-weapon aim stays current.
+    /// How long the grapple's aim at a weapon lying in the world stays current.
     pub(crate) grapple_weapons_ms: Millis,
-    /// How long a sight tool request waits for an aim update before it is dropped.
+    /// How long a request from the sight tuning tool waits for the aim before it is dropped.
     pub(crate) sight_request_ms: Millis,
 }
 
-/// The body's windows: the unarmed pose, the learned estimator, the IK body, the procedural body,
-/// and the firm ragdoll.
+/// How long the body's information stays current: the unarmed pose, the body estimate, the legs,
+/// the posed body, and the physics body during swings.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BodyFreshness {
-    /// How long an unarmed decision holds for the modifier pass, which runs earlier in the next
-    /// tick.
+    /// How long the decision that Rico is unarmed holds.
+    ///
+    /// It holds for the modifier pass, which runs earlier in the next tick.
     pub(crate) unarmed_ms: Millis,
-    /// How long after the last frame the eyes stand for the estimator window's position.
+    /// How long after the last frame the eye position stands for the body estimate.
     pub(crate) estimator_eyes_ms: Millis,
-    /// An estimate older than this is stale for any consumer.
+    /// How long a body estimate stays current.
     pub(crate) estimate_ms: Millis,
+    /// How long what the feet know about the ground they stand on stays current.
+    ///
     /// A support snapshot older than this no longer stands for its support: the body has gone, or
     /// the probes' update has stopped running.
     pub(crate) ik_support_ms: Millis,
-    /// The IK body's published FK pose stops standing for the player after this long: a few
-    /// rendered frames.
+    /// How long the legs' pose from the body estimate stays current: a few rendered frames.
+    ///
+    /// The IK body's published FK pose.
     pub(crate) ik_fk_ms: Millis,
+    /// How long the decision whether the arms, torso, and legs follow the player stays current: a
+    /// few game updates.
+    ///
     /// How long after the procedural body's solve gate last ran its status, and the IK body's
-    /// status written in the same gate, still stand: a few ticks.
+    /// status written in the same gate, still stand.
     pub(crate) gate_ms: Millis,
-    /// How long the published local model counts as the player's after it was last refreshed: a
-    /// few ticks.
+    /// How long the posed body's local model stays current: a few game updates.
+    ///
+    /// How long the published local model counts as the player's after it was last refreshed.
     pub(crate) procedural_local_ms: Millis,
-    /// How long a published firm ragdoll source stands: a few ticks.
+    /// How long the decision to hand the legs to the physics during a swing stays current: a few
+    /// game updates.
+    ///
+    /// The published firm ragdoll source.
     pub(crate) firm_ragdoll_source_ms: Millis,
-    /// How long a body mirror submission is drawn without another: a few ticks, so a paused or
-    /// skipped pass clears the mirror.
+    /// How long the body mirror keeps drawing without a fresh pose: a few game updates, so a pause
+    /// clears the mirror.
     pub(crate) mirror_ms: Millis,
-    /// A support the IK body's gate asks about stays tracked this long after it last asked.
+    /// How long the ground under a foot stays tracked after the legs last asked about it.
     pub(crate) ik_support_kept_ms: Millis,
-    /// A ground probe's answer stands for its point this long.
+    /// How long a check of the ground height under a foot stays current.
     pub(crate) ik_probe_answer_ms: Millis,
-    /// A brace cast's answer stands this long: a few ticks, so a brace taken from it is near where
-    /// the leg is.
+    /// How long a climbing foot's search for a surface to brace on stays current: a few game
+    /// updates, so a brace taken from it is near where the leg is.
     pub(crate) ik_brace_answer_ms: Millis,
-    /// How long after the climb's task last ran it still counts as running: a tick or two.
+    /// How long after the game's climb last ran it still counts as running: a game update or two.
     pub(crate) procedural_climb_task_ms: Millis,
-    /// A gap between the wings' readings longer than this starts their follower again: a few
-    /// ticks.
+    /// A gap in the wingsuit arms' readings longer than this starts their smoothing over: a few game
+    /// updates.
     pub(crate) wings_gap_ms: Millis,
 }
 
-/// The body rig's windows.
+/// How long the body rig's information stays current.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RigFreshness {
-    /// The grounded rig's published frame stops standing for the rig after this long.
+    /// How long the standing body's latest frame stays current.
+    ///
+    /// The grounded rig's published frame.
     pub(crate) grounded_ms: Millis,
     /// How old the character's pose may be and still place the holsters.
     pub(crate) skeleton_ms: Millis,
-    /// How long a collision probe result stays current. The probe runs every simulation tick in
+    /// How long a check of the head against walls and the ground stays current.
+    ///
+    /// The probe runs every simulation tick in
     /// gameplay under the headset, so a stale result means the probe has stopped, and its fade must
     /// clear.
     pub(crate) probe_ms: Millis,
-    /// How old the latest tick's root trace may be for the recorder to sample it.
+    /// How old the body's latest position may be for the tracking recorder to record it.
+    ///
+    /// The latest tick's root trace.
     pub(crate) root_trace_ms: Millis,
-    /// A gap between rendered frames longer than this means the headset stopped rendering, and the
-    /// root's frame half measurement stops holding for the simulation half.
+    /// A gap between rendered frames longer than this means the headset stopped rendering.
+    ///
+    /// The root's frame half measurement then stops holding for the simulation half.
     pub(crate) root_frame_gap_ms: Millis,
     /// How long a recenter's snap waits for Rico to be grounded before it expires.
     pub(crate) snap_wait_ms: Millis,
 }
 
-/// The hands' windows: the anchor, the measured arms, the presentation, and the grab readout.
+/// How long the hands' information stays current: the attach point, the measured arms, the posed
+/// hands, and the grab readout.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HandsFreshness {
-    /// How long the input tick's attach point stays current.
+    /// How long the hands' attach point stays current.
+    ///
+    /// The input tick's attach point.
     pub(crate) anchor_ms: Millis,
-    /// A gap in the hang task's ticks longer than this begins a new hang.
+    /// A gap in hanging longer than this starts a new hang.
+    ///
+    /// A gap in the hang task's ticks.
     pub(crate) hang_gap_ms: Millis,
-    /// How long the hands rig's measured arms stay current after the last measurement.
+    /// How long the measured arm lengths stay current after the last measurement.
     pub(crate) measured_arms_ms: Millis,
-    /// How old the latest tick may be for the presentation layer to pose from it: a few ticks. Past
-    /// it the pose pass has stopped running for the player (a cutscene, a load), and the body is
-    /// left as drawn.
+    /// How old the hands' latest pose may be and still be drawn: a few game updates. Past it the
+    /// body is left as the game draws it.
+    ///
+    /// How old the latest tick may be for the presentation layer to pose from it. Past it the pose
+    /// pass has stopped running for the player (a cutscene, a load).
     pub(crate) presentation_ms: Millis,
-    /// How long the grab readout counts as live after the last input tick.
+    /// How long the grab readout counts as live after the hands last updated.
+    ///
+    /// Counted from the last input tick.
     pub(crate) grab_status_ms: Millis,
-    /// How long the grab markers live in the overlay. They are submitted at the input tick's rate,
-    /// so they live a little past one tick.
+    /// How long a grab marker stays drawn without being refreshed.
+    ///
+    /// They are submitted at the input tick's rate, so they live a little past one tick.
     pub(crate) grab_markers_ms: Millis,
-    /// The longest step the elbow pole's smoothing carries its direction across, seconds; past it
-    /// (the layer was idle, a hitch) the smoothing starts again from the rule's pole.
+    /// The longest pause the elbows' smoothing carries across, seconds; past it the smoothing
+    /// starts over.
+    ///
+    /// The longest step the elbow pole's smoothing carries its direction across; past it (the
+    /// layer was idle, a hitch) the smoothing starts again from the rule's pole.
     pub(crate) elbow_smoothing_gap_s: f32,
 }
 
+/// How long a hand's fingers stay curled around something after it was last held, so a hand let
+/// go opens at once.
+///
 /// The finger curls' grip declarations: a declaration lasts a few of the curls' ticks, so that a
 /// source ticking at another rate (the input tick, once a frame) is not lost between two of them,
 /// and short enough that a hand let go opens at once.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FingersFreshness {
-    /// The shortest a declaration lasts, seconds.
+    /// The shortest a grip lasts, seconds.
     pub(crate) grip_min_s: f32,
-    /// The longest a declaration lasts, seconds: also how long one counts for the readouts, which do
-    /// not know the curls' tick interval.
+    /// The longest a grip lasts, seconds.
+    ///
+    /// Also how long a declaration counts for the readouts, which do not know the curls' tick
+    /// interval.
     pub(crate) grip_max_s: f32,
-    /// How many of the curls' ticks a declaration lasts, within the two bounds.
+    /// How many of the fingers' updates a grip lasts, within the shortest and longest.
     pub(crate) grip_ticks: f32,
 }
 
-/// The held items' windows.
+/// How long the information about held items stays current.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HeldFreshness {
-    /// How long a physics step's held-gun results stay current for a reader between the steps. A
-    /// publication's staleness counts steps instead ([`PhysicsFreshness::stale_steps`]), so a hitch
-    /// of the whole simulation tick never drops a held gun.
+    /// How long the physics' results for a held gun stay current between physics steps.
+    ///
+    /// For a reader between the steps. A publication's staleness counts steps instead
+    /// ([`PhysicsFreshness::stale_steps`]), so a hitch of the whole simulation tick never drops a
+    /// held gun.
     pub(crate) guns_ms: Millis,
 }
 
-/// Locomotion's windows.
+/// How long the information about moving around stays current.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocomotionFreshness {
+    /// Runs of the game's walking further apart than this count as separate walks.
+    ///
     /// Ticks of the movement task further apart than this are separate runs of it.
     pub(crate) movement_task_ms: Millis,
-    /// How long the strokes may go without a tick before they forget the hands' motion.
+    /// How long the arm-swing strokes may go without an update before they forget the hands'
+    /// motion.
     pub(crate) strokes_ms: Millis,
-    /// How long after the movement task last ran it still counts as driving the root, seconds. It
-    /// runs every simulation tick on foot, so this covers a few ticks' jitter without letting an
+    /// How long after the game's walking last ran it still counts as moving Rico, seconds.
+    ///
+    /// The movement task runs every simulation tick on foot, so this covers a few ticks' jitter without letting an
     /// unclassified animation carry the body far from the view first.
     pub(crate) movement_task_grace_s: f32,
-    /// The longest tick that can contain a stroke, seconds. Longer gaps forget the hands' motion.
+    /// The longest update that can contain an arm-swing stroke, seconds. Longer gaps forget the
+    /// hands' motion.
     pub(crate) strokes_max_tick_s: f32,
 }
 
-/// Roomscale's windows.
+/// How long the information about walking around the room stays current.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RoomscaleFreshness {
-    /// A gap between rendered frames longer than this means the headset stopped rendering: the fade
-    /// resets, and the frame half's values stop holding for the simulation half.
+    /// A gap between rendered frames longer than this means the headset stopped rendering, and the
+    /// fade resets.
+    ///
+    /// The frame half's values also stop holding for the simulation half.
     pub(crate) frame_gap_ms: Millis,
 }
 
-/// The overlay producers' windows.
+/// How long the in-world overlay's drawings last without being refreshed.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OverlayFreshness {
-    /// The time to live of the simulation-rate producers' slots: a few simulation ticks.
+    /// How long drawings refreshed at the game's update rate last: a few game updates.
+    ///
+    /// The time to live of the simulation-rate producers' slots.
     pub(crate) sim_ms: Millis,
+    /// How long drawings refreshed once a rendered frame last.
+    ///
     /// The time to live of the frame-rate producers' slots.
     pub frame_ms: Millis,
 }
 
-/// The published facts' windows.
+/// How long the shared facts about Rico stay current.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FactsFreshness {
-    /// A driving view target older than this is ignored: the input tick stopped publishing, so the
-    /// view eases back.
+    /// How long the view's target while driving stays current; past it the view eases back.
+    ///
+    /// An older one is ignored: the input tick stopped publishing.
     pub(crate) driving_ms: Millis,
 }
 
+/// How long the information read inside the game's own updates stays current.
+///
 /// The detours' windows.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HooksFreshness {
-    /// How long a layer mask publication holds. The pose-finalization pass republishes every tick.
+    /// How long the choice of which animation layers apply holds.
+    ///
+    /// The layer mask publication; the pose-finalization pass republishes it every tick.
     pub(crate) layer_mask_ms: Millis,
-    /// A gap between the body IK animation's ticks longer than this restarts its filter.
+    /// A gap in the upper body's updates longer than this restarts its smoothing.
+    ///
+    /// A gap between the body IK animation's ticks restarts its filter.
     pub(crate) body_ik_animation_gap_ms: Millis,
-    /// A gap between the parachute's yaw alignment calls longer than this opens a new alignment.
+    /// A gap in the parachute's turn alignment longer than this starts a new one.
+    ///
+    /// A gap between the parachute's yaw alignment calls.
     pub(crate) parachute_align_gap_ms: Millis,
 }
 
-/// The physics steps' window.
+/// How long the information about physics steps stays current.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PhysicsFreshness {
+    /// How many physics steps the hands' physics information stays current.
+    ///
     /// How many physics steps a publication stays current for the step and for what decides whether
     /// a hand acts. Counted in steps rather than wall-clock time, so a hitch that holds up the whole
     /// simulation tick (a frame of a few hundred milliseconds) ages nothing, and a live hold is not

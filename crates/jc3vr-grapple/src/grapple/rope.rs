@@ -17,6 +17,8 @@ use serde::Deserialize;
 
 use crate::grapple::tuning::GRAPPLE;
 
+/// The shortest any grapple line can be pulled in to.
+///
 /// The least length any line is held at.
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]

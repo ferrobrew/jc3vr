@@ -11,6 +11,9 @@ use crate::{
     contact::ContactFileTuning, height::HeightTuning, rig::GroundedTuning, yaw::YawFileTuning,
 };
 
+/// How the standing height is measured, how the hands turn the body, and how the feet keep
+/// contact with the ground.
+///
 /// The pure core's tuning from the file.
 #[cfg_attr(
     feature = "serde",

@@ -18,25 +18,32 @@ use jc3vr_input::frame::{Hand, Pose};
 use jc3vr_view::controllers::lens_frame::LensDraw;
 use serde::Deserialize;
 
+/// How large the scope's lens is, how much it zooms, and when it shows.
+///
 /// The lens's geometry and look: the `scope.lens` section of the handling tuning
 /// ([`crate::controllers::weapons::handling_tuning::HANDLING`]).
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LensTuning {
-    /// The lens's magnification.
+    /// How much the scope magnifies.
     pub zoom: f32,
-    /// The lens's radius, metres.
+    /// How large the lens is, as its radius.
     pub(crate) lens_radius_m: f32,
-    /// How far behind the sight line's origin the eyepiece sits along the sight line, metres. The
-    /// sight line's origin is above the muzzle (with the weapon's sight-table entry), so this is
+    /// Where the eyepiece sits, measured back from the muzzle end of the sight line: roughly from the
+    /// muzzle to the scope's rear lens.
+    ///
+    /// The eyepiece sits this far behind the sight line's origin along the sight line. The sight
+    /// line's origin is above the muzzle (with the weapon's sight-table entry), so this is
     /// roughly the distance from the muzzle back to the scope's rear lens.
     pub(crate) eyepiece_back_m: f32,
-    /// How close an eye must be to the eyepiece for the lens to draw, metres.
+    /// How close an eye must be to the eyepiece for the zoomed view to show.
     pub(crate) max_eye_distance_m: f32,
-    /// Where the dark rim starts, as a fraction of the lens radius.
+    /// Where the dark rim of the lens starts, as a fraction of its radius.
     pub vignette_start: f32,
-    /// The nearest the aim point is taken to be, metres: a closer point would make the other eye's
-    /// image swing with the tiny parallax between the eyes.
+    /// The nearest the scope focuses. Nearer would make the view swing between the eyes.
+    ///
+    /// A closer aim point would make the other eye's image swing with the tiny parallax between the
+    /// eyes.
     pub(crate) min_focus_m: f32,
 }
 

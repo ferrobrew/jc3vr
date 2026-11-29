@@ -105,20 +105,35 @@ impl GripPose {
     }
 }
 
+/// One hold's finger pose: how far each finger curls, spreads, and hooks, and where the thumb
+/// sits.
+///
 /// A pose's target for every finger, indexed by
 /// [`Finger::index`](crate::controllers::fingers::curl::Finger::index).
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PoseShape {
+    /// How far each finger curls, from 0 (straight) to 1 (a fist).
     pub curl: [f32; 5],
-    /// Radians toward the thumb side; the thumb's is unused.
+    /// How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is
+    /// unused.
     pub splay: [f32; 5],
+    /// Where each finger bends, from -1 to 1: positive straightens the knuckle and bends the outer
+    /// joints, as over a ledge; negative bends the knuckle and keeps the outer joints straight.
+    ///
+    /// The thumb's entry is unused. How far a full hook moves each joint's bend is the curls'
+    /// `hook_shift`.
     pub hook: [f32; 5],
-    /// The thumb's opposition, `0..=1`.
+    /// How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+    /// opposed).
     pub(crate) opposition: f32,
-    /// The open thumb's spread, degrees, or `None` (the key left out of the tuning file) for the
-    /// configured spread.
+    /// How far the open thumb turns out from the fingers, degrees. Leave the key out to use the
+    /// curls' thumb spread.
     pub(crate) thumb_spread_deg: Option<f32>,
+    /// The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and
+    /// closes with its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
+    ///
+    /// The roles are the [`FingerRole`] variants.
     pub roles: [FingerRole; 5],
 }
 

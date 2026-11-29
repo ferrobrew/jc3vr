@@ -13,7 +13,10 @@ jc3vr_core::tuning_file! {
     pub static PHYSICS: PhysicsTuning = "body/physics.toml";
 }
 
-/// The physics substrate's tuning file's root.
+/// How the hands' physics follows the body, and how fast a thrown or dropped object may leave the
+/// hand. Angles are radians, speeds metres per second, and times seconds.
+///
+/// The physics substrate's tuning file's root. Every key is required and no other is accepted.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PhysicsTuning {
@@ -39,28 +42,39 @@ impl Tuning for PhysicsTuning {
     }
 }
 
+/// How the body that carries the hands' physics tells a turn of its own from one the game made.
+///
 /// The rig that carries the hands.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RigTuning {
-    /// The turn of the body's facing between two of a reader's ticks, with no event of the mod's,
-    /// past which the game turned or placed the body rather than the body turning, radians
-    /// ([`crate::controllers::physics::rig`]). Wider than any smooth turn makes in a tick.
+    /// How far Rico's facing may turn in one update before it counts as the game turning or placing
+    /// him rather than a turn of his own, radians. Wider than any smooth turn makes in an update.
+    ///
+    /// The turn of the body's facing between two of a reader's ticks, with no event of the mod's
+    /// ([`crate::controllers::physics::rig`]).
     pub(crate) unannounced_turn_rad: f32,
 }
 
+/// How fast anything a hand lets go of, thrown or dropped, may leave the hand.
+///
 /// What everything a hand lets go of leaves with ([`crate::controllers::physics::release`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseTuning {
-    /// The fastest the hand's own share of a release leaves, metres per real second, against
-    /// tracking glitches. The player's movement it carries is not counted.
+    /// The fastest a throw leaves the hand, not counting the player's own movement, metres per
+    /// second. Guards against tracking glitches.
+    ///
+    /// Metres per real second: the hand's own share of a release. The player's movement it carries
+    /// is not counted.
     pub max_hand_mps: f32,
-    /// The fastest movement of the player's a release carries, metres per second: past the game's
-    /// fastest jets, so only a stale or corrupt reading is cut.
+    /// The fastest of the player's own movement a throw or a drop carries, metres per second: past
+    /// the game's fastest jets, so only a bad reading is cut.
     pub(crate) max_carried_mps: f32,
+    /// The oldest the body's and the hand's motion may be for a throw to use it, seconds.
+    ///
     /// The oldest the rig's motion, the controller's publication, and the hand's latest sample may
-    /// be for a release to use them, seconds.
+    /// be for a release to use them.
     pub(crate) max_age_s: f32,
 }
 

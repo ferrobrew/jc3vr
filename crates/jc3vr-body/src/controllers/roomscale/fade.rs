@@ -13,6 +13,9 @@ use jc3vr_view::vr::{fade_level, set_fade_level};
 use parking_lot::Mutex;
 use serde::Deserialize;
 
+/// How quickly the view fades to dark and back, when the head goes into a wall or a seat change
+/// is hidden.
+///
 /// The comfort fade's timing, shared by every source (the head in geometry, the seat transitions):
 /// the roomscale tuning's `fade`.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]

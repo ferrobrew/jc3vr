@@ -239,6 +239,8 @@ pub fn fallback(pelvis: Vec3, yaw: f32, skeleton: &FkSkeleton) -> FkBody {
     }
 }
 
+/// How smoothly Rico's pelvis and legs follow the body estimate.
+///
 /// The follower's tuning.
 #[cfg_attr(
     feature = "serde",
@@ -247,10 +249,12 @@ pub fn fallback(pelvis: Vec3, yaw: f32, skeleton: &FkSkeleton) -> FkBody {
 )]
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct FkTuning {
-    /// The smoothing time of the spring that follows the estimate's points, seconds.
+    /// How smoothly the legs follow the body estimate, seconds. Longer is smoother but lags more.
+    ///
+    /// The smoothing time of the spring that follows the estimate's points.
     pub smooth_s: f32,
-    /// How long the points take to ease over to the fallback when the estimate goes stale, and
-    /// back when it returns, seconds.
+    /// How long the legs take to ease over to a fallback pose when the body estimate stops
+    /// updating, and back when it returns, seconds.
     pub fallback_blend_s: f32,
 }
 

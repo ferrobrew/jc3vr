@@ -35,6 +35,8 @@ pub fn grapple_yank() -> &'static YankConfig {
     &GRAPPLE.get().grapple_yank
 }
 
+/// How sharp a pull of the hand must be to count as a yank.
+///
 /// A yank detector's settings: the grapple's ([`grapple_yank`]), or the snatch's
 /// (`controllers::snatch::config::snatch_yank`).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]

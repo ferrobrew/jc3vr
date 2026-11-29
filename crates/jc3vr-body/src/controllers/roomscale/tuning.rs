@@ -18,7 +18,11 @@ jc3vr_core::tuning_file! {
     pub static ROOMSCALE: RoomscaleTuning = "locomotion/roomscale.toml";
 }
 
-/// The roomscale tuning file's root.
+/// How the player's real height, posture, and movement about the room carry over to Rico, and
+/// how the view fades and settles. Fractions, shares, and stick pushes run from 0 to 1.
+///
+/// The roomscale tuning file's root. Units follow the key's suffix: metres (`_m`), seconds (`_s`),
+/// and metres per second (`_mps`).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RoomscaleTuning {
@@ -27,7 +31,10 @@ pub struct RoomscaleTuning {
     pub crouch: CrouchTuning,
     pub fade: FadeTuning,
     pub seat: SeatTuning,
-    /// The move stick past this deflection moves the body, for the yaw's deadzone, `0..1`.
+    /// How far the move stick must be pushed, from 0 to 1, for Rico to count as moving when the
+    /// body decides how to turn with the head.
+    ///
+    /// The move stick past this deflection moves the body, for the yaw's deadzone.
     pub(crate) moving_stick: f32,
     pub driving_view: DrivingViewTuning,
 }
@@ -79,35 +86,47 @@ impl Tuning for RoomscaleTuning {
     }
 }
 
+/// How far the player's head must drop for Rico to crouch, and rise for him to stand again.
+///
 /// The crouch's hysteresis on the head's drop
 /// ([`crate::controllers::roomscale::crouch::CrouchTracker`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CrouchTuning {
-    /// How far (metres, at the character's scale) the head must drop below the standing eye height
-    /// before the character counts as crouched, for the capsule and the readouts.
+    /// How far the head must drop below standing eye height for Rico to crouch, metres at Rico's
+    /// scale.
+    ///
+    /// The crouch decides the character's capsule and the readouts.
     pub(crate) enter_drop_m: f32,
-    /// How far the head must come back up, metres below the standing eye height at the character's
-    /// scale, before the character counts as standing again. At most the entry depth, so the
-    /// hysteresis never inverts.
+    /// How far below standing eye height the head must come back up to for Rico to stand again,
+    /// metres at Rico's scale. Keep it at most the crouch's drop.
+    ///
+    /// At most the entry depth, so the hysteresis never inverts.
     pub(crate) exit_drop_m: f32,
 }
 
+/// How the view behaves while Rico gets into or out of a vehicle seat.
+///
 /// The seat transitions ([`crate::controllers::roomscale::seat`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SeatTuning {
-    /// Under [`SeatTransition::Fade`](crate::controllers::roomscale::config::SeatTransition::Fade),
-    /// how long the view stays dark after the seat locks, so that the re-based view settles before
-    /// it clears, seconds.
+    /// How long the view stays dark after Rico settles into a seat, when seat changes fade, so the
+    /// view settles before it clears, seconds.
+    ///
+    /// Applies under
+    /// [`SeatTransition::Fade`](crate::controllers::roomscale::config::SeatTransition::Fade), from
+    /// the moment the seat locks.
     pub(crate) fade_hold_s: f32,
 }
 
+/// How the driver's view eases to its standard place behind the wheel.
+///
 /// The driver's view correction ([`crate::controllers::facts::driving`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DrivingViewTuning {
-    /// How long the view takes to ease to a new correction, seconds.
+    /// How long the driver's view takes to ease to a new place, seconds.
     pub blend_s: f32,
 }
 

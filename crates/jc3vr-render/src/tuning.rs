@@ -14,16 +14,26 @@ jc3vr_core::tuning_file! {
     pub static RENDER: RenderTuning = "render/render.toml";
 }
 
+/// How the stereo rendering resolves, culls, and scales the game's effects for the headset. Lengths
+/// are metres, angles degrees, and times milliseconds where the key says so.
+///
 /// The render layer's tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RenderTuning {
+    /// The image seen through a weapon's scope.
     pub(crate) scope_lens: ScopeLensTuning,
+    /// How the anti-aliasing blends each frame with the frames before it.
     pub taa: TaaTuning,
+    /// When a jump of the camera counts as a cut, so the anti-aliasing and upscaling start afresh.
     pub(crate) camera_cut: CameraCutTuning,
+    /// Which objects are drawn and spawned for the headset's wider view.
     pub culling: CullingTuning,
+    /// How much terrain detail the headset's view can hold.
     pub terrain: TerrainTuning,
+    /// The ambient occlusion, the soft shadowing in corners and creases.
     pub(crate) ssao: SsaoTuning,
+    /// The volumetric fog.
     pub(crate) fog_volume: FogVolumeTuning,
 }
 
@@ -71,78 +81,116 @@ impl Tuning for RenderTuning {
     }
 }
 
+/// The image seen through a weapon's scope.
+///
 /// The scope lens's source images (see [`crate::controllers::scope`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ScopeLensTuning {
-    /// How old an eye's copy may be and still be read, milliseconds: a frame or two at any usable
-    /// frame rate. The other eye's copy is the previous frame's when the first eye sights in
+    /// How old an eye's copy of the view may be and still be shown in the scope, milliseconds. A
+    /// frame or two at any usable frame rate.
+    ///
+    /// The other eye's copy is the previous frame's when the first eye sights in
     /// two-pass stereo.
     pub(crate) max_copy_age_ms: u64,
 }
 
+/// How the anti-aliasing blends each frame with the frames before it.
+///
 /// The temporal resolve's clipping and rejection (see [`crate::fsr::taa`]), short of the weights
 /// the settings hold.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaaTuning {
+    /// How far a moving pixel's past colour may stray from its neighbours' colours before it is
+    /// pulled back. Lower reduces ghosting; higher keeps more smoothing.
+    ///
     /// The half-size, in standard deviations, of the current neighbourhood's colour box the history
     /// is clipped to while the pixel moves.
     pub(crate) clip_gamma: f32,
+    /// How much a pixel's depth may change before its past colour is thrown away, as a fraction.
+    /// Lower drops the past more readily where objects uncover what was behind them.
+    ///
     /// The relative slack of the depth test that rejects a disoccluded history.
     pub(crate) depth_tolerance: f32,
 }
 
+/// When a jump of the camera counts as a cut, so the anti-aliasing and upscaling start afresh.
+///
 /// When FSR and the temporal resolve call a frame a camera cut and drop their history (see
 /// `crate::fsr::camera_cut`).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CameraCutTuning {
-    /// How far, in NDC, the view centre may move between frames before it is a cut.
+    /// How far the view's centre may move across the screen between frames before it is a cut, in
+    /// screen half-widths. Lower calls more frames cuts.
+    ///
+    /// Measured in NDC, where the screen spans from -1 to 1.
     pub ndc: f32,
-    /// The view depth of the near probe, metres.
+    /// How far in front of the camera the point tracked for cuts sits, metres.
+    ///
+    /// The view depth of the near probe.
     pub(crate) probe_depth_m: f32,
 }
 
-/// The visibility and spawn corrections for the headset's wider view (see
-/// the scene hooks' `culling` module).
+/// Which objects are drawn and spawned for the headset's wider view.
+///
+/// The visibility and spawn corrections for the headset's wider view (see the scene hooks'
+/// `culling` module).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CullingTuning {
+    /// The field of view used to decide when an object is too small to draw, degrees. Lower keeps
+    /// more small and distant objects.
+    ///
     /// The field of view the scene size-cull uses in place of the injected one on the main cull
-    /// camera, degrees. The engine's screen-space size cull drops an object whose angular size
+    /// camera. The engine's screen-space size cull drops an object whose angular size
     /// falls below a threshold that scales with `tan(FOV/2)`, so the injected camera's wider field
     /// drops small and distant geometry and vehicle sub-meshes that flat JC3 draws; this restores
     /// flat-equivalent density.
     pub(crate) size_cull_fov_deg: f32,
-    /// The factor every spawn budget is scaled by, so the wider field of view does not despawn the
-    /// vehicles and characters in front of the player.
+    /// How many more vehicles and characters may be spawned, as a factor, so the wider view does not
+    /// despawn the ones in front of the player.
     pub(crate) spawn_budget_scale: f32,
 }
 
+/// How much terrain detail the headset's view can hold.
+///
 /// The terrain's detail budgets (see [`crate::hooks::graphics_engine::terrain`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TerrainTuning {
-    /// The multiplier on the shipped detail-budget buffer sizes, enough for the headset's field of
-    /// view.
+    /// How much more terrain detail may be kept than the game allows, as a factor, enough for the
+    /// headset's field of view.
+    ///
+    /// The multiplier on the shipped detail-budget buffer sizes.
     pub(crate) detail_budget_scale: u32,
 }
 
+/// The ambient occlusion, the soft shadowing in corners and creases.
+///
 /// The screen-space ambient occlusion in stereo (see the screen hooks' `ssao` module).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SsaoTuning {
-    /// The pass's working size as a fraction of the render size on each axis. The pass packs the
+    /// The ambient occlusion's resolution as a fraction of the render size on each axis. Lower is
+    /// faster and blurrier.
+    ///
+    /// The pass's working size. The pass packs the
     /// depth at that size and computes, blurs, and composites the occlusion from half of it.
     pub(crate) resolution: f32,
 }
 
+/// The volumetric fog.
+///
 /// The volumetric fog in stereo (see the screen hooks' `fog_volume` module).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FogVolumeTuning {
-    /// The fog's target size as a fraction of the render size on each axis. The fog is marched at
+    /// The fog's resolution as a fraction of the render size on each axis. Lower is faster and
+    /// blurrier.
+    ///
+    /// The fog's target size. The fog is marched at
     /// half of that size and upsampled to it against the depth, and the apply pass stretches the
     /// result over the scene.
     pub(crate) resolution: f32,

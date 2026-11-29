@@ -14,11 +14,16 @@ crate::tuning_file! {
     pub static CORE: CoreTuning = "core/lifecycle.toml";
 }
 
+/// When the mod saves its settings after a change, and how long ejecting the mod waits between its
+/// steps. Times are whole milliseconds.
+///
 /// The core crate's tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CoreTuning {
+    /// When the settings file is saved after a change.
     pub(crate) settings_save: SettingsSaveTuning,
+    /// How long ejecting the mod lets the game run between its steps.
     pub teardown: TeardownTuning,
 }
 
@@ -49,8 +54,9 @@ impl Tuning for CoreTuning {
     }
 }
 
-/// When the settings file is saved after a change
-/// ([`crate::config::persist`]), milliseconds.
+/// When the settings file is saved after a change, milliseconds.
+///
+/// Read by [`crate::config::persist`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SettingsSaveTuning {
@@ -58,8 +64,10 @@ pub(crate) struct SettingsSaveTuning {
     pub(crate) quiet_ms: u64,
     /// The longest a change waits for the changes after it to settle.
     pub(crate) max_delay_ms: u64,
-    /// How long the first retry of a failed save waits. Each further failure doubles it, up to
-    /// [`SettingsSaveTuning::retry_max_ms`].
+    /// How long the first retry of a failed save waits. Each further failure doubles it, up to the
+    /// longest retry wait.
+    ///
+    /// The cap is [`SettingsSaveTuning::retry_max_ms`].
     pub(crate) retry_first_ms: u64,
     /// The longest a retry of a failed save waits.
     pub(crate) retry_max_ms: u64,
@@ -67,6 +75,9 @@ pub(crate) struct SettingsSaveTuning {
     pub(crate) compare_interval_ms: u64,
 }
 
+/// How long ejecting the mod lets the game run between its steps, so the game finishes what the
+/// mod asked of it before the next step.
+///
 /// The eject's settle waits ([`crate::lifecycle::settle_frames`]): after the cleanups, so the
 /// still-installed hooks service what they requested (the native-resolution restore in the `Draw`
 /// prologue, the per-frame restores), and after hook removal, so a detour entered before it has

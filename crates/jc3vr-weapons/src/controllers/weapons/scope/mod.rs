@@ -60,14 +60,18 @@ use crate::controllers::weapons::{
     scope::lens::{Lens, LensTuning, SightAnchor},
 };
 
-/// The scope's tuning: the `scope` section of the handling tuning ([`HANDLING`]).
+/// How a scope's lens shows its zoomed view.
+///
+/// The `scope` section of the handling tuning ([`HANDLING`]).
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScopeTuning {
-    /// How long an input tick's identification of the scoped weapon stands. The input tick runs at
-    /// the simulation rate while the bindings inject, so an older one belongs to a menu or the
-    /// gamepad scheme.
+    /// How long the scoped gun is remembered without an update. Past it no lens is drawn.
+    ///
+    /// The input tick runs at the simulation rate while the bindings inject, so an older
+    /// identification belongs to a menu or the gamepad scheme.
     pub(crate) scoped_ms: Millis,
+    /// How large the scope's lens is, how much it zooms, and when it shows.
     pub lens: LensTuning,
 }
 

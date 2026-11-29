@@ -41,18 +41,21 @@ use crate::controllers::{
     },
 };
 
+/// How a gun is kept from poking through walls.
+///
 /// The push out of walls' tuning: the `collide` section of the handling tuning ([`HANDLING`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CollideTuning {
-    /// How far past the muzzle the gun's probe reaches, metres, so the muzzle stops just short of a
-    /// wall.
+    /// How far past the muzzle a wall is felt, so the muzzle stops just short of it.
     pub(crate) tip_margin_m: f32,
-    /// The furthest the gun turns away from a wall about its grip, degrees.
+    /// The furthest the gun turns away from a wall.
+    ///
+    /// The gun turns about its grip.
     pub(crate) max_turn_deg: f32,
-    /// The furthest the gun is pulled back into the hands, metres.
+    /// The furthest a wall pulls the gun back into the hands.
     pub(crate) max_retract_m: f32,
-    /// How long a wall is kept after the probe last met it, seconds.
+    /// How long a wall keeps pushing the gun after it was last felt.
     pub(crate) keep_s: f32,
 }
 

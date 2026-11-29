@@ -50,28 +50,32 @@ use serde::Deserialize;
 
 use crate::controllers::weapons::regions::GunRegion;
 
+/// How the other hand takes and holds a gun's foregrip.
+///
 /// The foregrip's reach, blend, and limits: the `foregrip` section of the handling tuning
 /// ([`crate::controllers::weapons::handling_tuning::HANDLING`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ForegripTuning {
-    /// The foregrip volume's radius around the weapon's grip point, metres.
+    /// How near the foregrip the other hand must close to take it.
     pub radius_m: f32,
-    /// How far the off-hand may move from the foregrip before it lets go, metres.
+    /// How far the other hand may move from the foregrip before it lets go.
     pub(crate) release_distance_m: f32,
-    /// How long the weapon takes to turn onto the line between the hands after a grab, and back
-    /// onto the dominant hand after a release, seconds.
+    /// How long the gun takes to swing onto the line between the hands when the foregrip is taken,
+    /// and back when it is let go.
     pub blend_s: f32,
-    /// Where the foregrip sits along the barrel from the dominant wrist, metres, for a weapon with
-    /// no grip point of its own for the off-hand.
+    /// Where the foregrip is taken to be, along the barrel from the holding wrist, on a gun with no
+    /// foregrip of its own.
     pub(crate) fallback_distance_m: f32,
-    /// The shortest distance between the hands that still sets a direction, metres. Closer, the
-    /// line between them is too short to aim along, and the weapon stays on the dominant hand; the
-    /// two-handed pose fades out over the next `min_span_m` as the hands close in, so the weapon
+    /// How far apart the hands must be for the gun to aim along the line between them. Closer, the
+    /// gun follows the holding hand alone.
+    ///
+    /// Closer, the line between them is too short to aim along; the two-handed pose fades out over the next `min_span_m` as the hands close in, so the weapon
     /// does not jump between the two.
     pub(crate) min_span_m: f32,
-    /// The furthest the line between the hands may turn the weapon away from where the holding
-    /// hand points it, degrees. Past it the weapon stops turning, the off-hand falls away from
+    /// The furthest the other hand may turn the gun away from where the holding hand points it.
+    ///
+    /// Past it the weapon stops turning, the off-hand falls away from
     /// the foregrip, and the hold lets go once that passes the release distance, so an off-hand
     /// that crosses behind the holding hand cannot spin the weapon round.
     pub(crate) max_turn_deg: f32,

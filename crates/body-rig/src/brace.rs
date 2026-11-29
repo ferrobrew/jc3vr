@@ -55,6 +55,8 @@ pub struct BraceTarget {
     pub normal: Vec3,
 }
 
+/// How the feet brace against a wall while climbing.
+///
 /// The braces' tuning.
 #[cfg_attr(
     feature = "serde",
@@ -63,19 +65,24 @@ pub struct BraceTarget {
 )]
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct BraceTuning {
-    /// The share of the leg's length past which a held brace lets go.
+    /// How far a braced foot may be from the hip before it lets go, as a share of the leg's
+    /// length.
     pub reach_share: f32,
-    /// The share of the leg's length within which a new brace is taken: under the release's, so a
-    /// fresh brace is not let go at once.
+    /// How close to the hip a surface must be for a foot to brace on it, as a share of the leg's
+    /// length. Keep it under the let-go reach, so a fresh brace is not let go at once.
     pub acquire_share: f32,
-    /// The share of the leg's length within which a brace is too close to the hip to take: a knee
-    /// folded to the chest.
+    /// How close to the hip a surface may be before it is too close to brace on, as a share of the
+    /// leg's length: a knee folded to the chest.
     pub min_share: f32,
-    /// How squarely the face must look toward the hip to be braced on: the least cosine between
-    /// its normal and the line to the hip.
+    /// How squarely a surface must face the hip for a foot to brace on it, as a cosine: 1 is
+    /// square on, 0 side on.
+    ///
+    /// The least cosine between the face's normal and the line to the hip.
     pub min_facing: f32,
-    /// How far the knee hint stands toward the face from the line between the hip and the ankle,
-    /// metres.
+    /// How far the braced leg's knee bends toward the wall, metres.
+    ///
+    /// The knee hint stands this far toward the face from the line between the hip and the
+    /// ankle.
     pub knee_m: f32,
     /// How long a foot takes to move to a new brace, and to fade in or out of one, seconds.
     pub move_s: f32,

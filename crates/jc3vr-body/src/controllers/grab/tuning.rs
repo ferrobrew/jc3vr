@@ -13,7 +13,11 @@ jc3vr_core::tuning_file! {
     pub static GRAB: GrabTuning = "hands/grab.toml";
 }
 
-/// The grip model's tuning file's root.
+/// How the hands pick out and take what they reach for, and how the grab markers look.
+///
+/// The grip model's tuning file's root. Lengths are metres at the player's scale, times seconds,
+/// and speeds metres per second. Opacities, ring thicknesses, and shares are fractions from 0 to 1,
+/// and colours RGB from 0 to 1.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrabTuning {
@@ -68,26 +72,38 @@ impl Tuning for GrabTuning {
     }
 }
 
+/// When a closing hand takes what it reaches, and how far it reaches.
+///
 /// What a hand reaches and takes ([`latch`](crate::controllers::grab::latch),
 /// [`tick`](crate::controllers::grab::tick), and [`resolve`](crate::controllers::grab::resolve)).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrabReachTuning {
-    /// How long after closing a fist still takes what the hand comes to however fast it moves,
-    /// seconds: a hand that closes a moment before it reaches a handle still takes the handle.
+    /// How long after closing, seconds, a fist still takes what the hand comes to however fast it
+    /// moves, so a hand that closes a moment early still takes the handle.
     pub(crate) fist_window_s: f32,
-    /// The fastest a hand may move for a closed fist to take what it comes to, metres per second at
-    /// the player's scale: a hand laid on a handle is slower, and a punch is far faster.
+    /// The fastest a closed fist may move and still take what it comes to. A hand laid on a
+    /// handle is slower, and a punch is far faster, so a punch does not grab.
+    ///
+    /// Metres per second at the player's scale.
     pub(crate) slow_hand_mps: f32,
-    /// How long a hand that leaves a body slot's reach still takes from it, seconds.
+    /// How long a hand that leaves a holster or pouch on the body can still take from it, seconds.
     pub(crate) recall_s: f32,
-    /// How far below the drawn hand the controller must be for the low reach to reach from it,
-    /// metres: more than the drawn hand strays from its controller in ordinary reaches.
+    /// How far below the drawn hand the real hand must be for it to pick things up off the floor
+    /// from where it really is, metres. Keep it above how far the drawn hand strays in ordinary
+    /// reaches.
+    ///
+    /// The character's crouch does not go as low as the player's, so the drawn hand of a player
+    /// crouched to the floor hangs short of it; past this gap a grenade, a magazine, or a placed
+    /// charge on the floor is reached from the controller's grip instead
+    /// ([`reach_low`](crate::controllers::grab::resolve::reach_low)).
     pub(crate) low_reach_m: f32,
 }
 
-/// The grab markers ([`markers`](crate::controllers::grab::markers)). Opacities and ring
-/// thicknesses are shares in `0..1`; a ring's thickness is a share of its radius.
+/// How the markers on grabbable things look: their size, opacity, and ring thickness. Opacities
+/// and thicknesses run from 0 to 1, and a ring's thickness is a share of its radius.
+///
+/// The grab markers ([`markers`](crate::controllers::grab::markers)).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkersTuning {
@@ -118,23 +134,33 @@ pub struct MarkersTuning {
     pub(crate) button_ring_thickness: f32,
     /// The share of a handle's marker its centre dot spans.
     pub(crate) handle_dot_share: f32,
-    /// The share of its size a no-fit marker's disc spans.
+    /// How much of its size the disc spans on a place that will not take what the hand holds.
     pub(crate) no_fit_share: f32,
+    /// The markers' colour for each kind of thing.
     pub colours: MarkerColours,
 }
 
-/// The markers' colours, RGB in `0..1`: one for each kind of target, and one for a place
-/// that does not take what the hand holds.
+/// The markers' colours, RGB from 0 to 1: one for each kind of thing a hand can take, and one for a
+/// place that does not take what the hand holds.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkerColours {
+    /// A place that will not take what the hand holds, such as a magazine well that still has a
+    /// round in it.
     pub no_fit: [f32; 3],
+    /// A loose or hinged object.
     pub prop: [f32; 3],
+    /// A weapon, or a part of the held one.
     pub weapon: [f32; 3],
+    /// A holster or a pouch on the body.
     pub body: [f32; 3],
+    /// A vehicle's control, button, door, or handle, or the parachute's handles.
     pub vehicle: [f32; 3],
+    /// A surface to climb.
     pub climb: [f32; 3],
+    /// A character.
     pub character: [f32; 3],
+    /// A live grenade or a held grenade's pin.
     pub explosive: [f32; 3],
 }
 

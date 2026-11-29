@@ -79,9 +79,10 @@ pub struct Held {
     pub local: Pose,
 }
 
-/// Where a held model sits in a hand, given for the right hand and mirrored across the body's
-/// sagittal plane for the left, as the grip offset is
-/// ([`jc3vr_body::controllers::hands::pose::grip_to_wrist`]).
+/// Where a held thing sits in the hand, given for the right hand and mirrored for the left.
+///
+/// The placement is mirrored across the body's sagittal plane for the left hand, as the grip offset
+/// is ([`jc3vr_body::controllers::hands::pose::grip_to_wrist`]).
 ///
 /// The grip frame is OpenXR's: the origin at the centre of the closed hand, -Z up the tube of the
 /// curled fingers toward the thumb, +X out of the back of the right hand (into the left palm), and
@@ -92,9 +93,13 @@ pub struct Held {
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HoldPlacement {
-    /// The model's origin in the right hand's grip frame, metres.
+    /// Where the model's origin sits in the right hand, as x, y, and z in metres: -Z runs up the
+    /// curled fingers toward the thumb, +X out of the back of the hand, and +Y toward the wrist.
     pub offset_m: Vec3,
-    /// The model's +X, +Y, and +Z axes in the right hand's grip frame: the columns of a rotation.
+    /// Which way the model's own X, Y, and Z axes point in the right hand, in the same frame as the
+    /// offset.
+    ///
+    /// The three vectors are the columns of a rotation.
     pub axes: [Vec3; 3],
 }
 

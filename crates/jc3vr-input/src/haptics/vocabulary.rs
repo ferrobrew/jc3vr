@@ -68,19 +68,20 @@ impl Primitive {
     }
 }
 
-/// How one primitive plays.
+/// How one basic pulse feels: how strong it is at its softest and fullest, how long it lasts, and
+/// its pitch.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shape {
-    /// The amplitude at strength zero, `0..=1`. Zero for a sustained primitive, so that a level of
-    /// zero is still.
+    /// How strong the pulse is at its softest, from 0 to 1. Must be zero for Hum and Tension, so a
+    /// source at rest is still.
     pub soft: f32,
-    /// The amplitude at full strength, `0..=1`.
+    /// How strong the pulse is at its fullest, from 0 to 1.
     pub full: f32,
-    /// How long a one-off primitive plays, seconds; for a sustained one, how long a level holds
-    /// without being refreshed.
+    /// How long the pulse plays, seconds. For Hum and Tension, how long a level holds when its
+    /// source stops updating it.
     pub duration_s: f32,
-    /// The frequency hint, hertz. Zero leaves the runtime's default, and a runtime may ignore it.
+    /// The pulse's pitch, hertz. Zero leaves the headset's default, and some headsets ignore it.
     pub frequency_hz: f32,
 }
 
@@ -96,16 +97,25 @@ impl Shape {
     }
 }
 
+/// The basic pulses every cue is built from.
+///
 /// The shape of every primitive.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Vocabulary {
+    /// The faintest, shortest pulse: a hand crossing into a holster, a detent, a selection moving.
     pub tick: Shape,
+    /// A crisp, light confirmation: a button, a catch, a round, a release.
     pub click: Shape,
+    /// A firmer, rounder knock: a grip taken, a hand meeting a surface, a stop reached.
     pub bump: Shape,
+    /// The heaviest pulse: a shot, a hook taking hold, a body caught, a detonation.
     pub(crate) thud: Shape,
+    /// A long, rough pulse that says no: a refused grab, a press that does nothing.
     pub buzz: Shape,
+    /// A lasting low vibration that follows a level: the game's rumble, the reel's speed.
     pub(crate) hum: Shape,
+    /// A lasting, tighter vibration that follows a load: a pull, a press, a hang.
     pub tension: Shape,
 }
 

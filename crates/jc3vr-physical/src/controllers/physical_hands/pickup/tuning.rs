@@ -16,7 +16,11 @@ jc3vr_core::tuning_file! {
     pub static PICKUP: PickupTuning = "hands/pickup.toml";
 }
 
-/// The pickups' tuning file's root.
+/// How the hands pick up, hold, and carry objects, and when a hold is torn away.
+///
+/// The pickups' tuning file's root. Lengths are metres, masses kilograms, angles radians, and times
+/// seconds; a share is a fraction in `0..=1`. The hand's strength on what it holds is the hand
+/// bodies' ([`HandStrength`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PickupTuning {
@@ -33,48 +37,68 @@ pub struct PickupTuning {
     pub angular_stiffness_per_s: f32,
     /// The fastest the held object is turned, radians per second.
     pub max_angular_speed_rps: f32,
-    /// The share of each hand's twist while both hands hold one object, `0..=1`: the two grab
-    /// points, not the two wrists, set the object's line.
+    /// How much each hand's twist still turns an object held in both hands, `0..=1`.
+    ///
+    /// The two grab points, not the two wrists, set the object's line.
     pub two_hand_angular_share: f32,
     /// The radius around the player's body a held object's centre is kept out of, metres; zero
     /// keeps nothing out.
     pub(crate) keep_out_radius_m: f32,
-    /// How far the grab point can lag behind the hand before a hold that is stuck is let go,
-    /// metres ([`grasp::Strain`](crate::controllers::physical_hands::grasp::Strain)). A heavy
-    /// object that drags behind the hand while it still follows stays held past it.
+    /// How far a held object can lag behind the hand before a hold that is stuck is let go, metres.
+    /// A heavy object that drags behind the hand while it still follows stays held past it.
+    ///
+    /// The lag is the grab point's
+    /// ([`grasp::Strain`](crate::controllers::physical_hands::grasp::Strain)).
     pub(crate) break_distance_m: f32,
-    /// How far the grab point can lag behind the hand before the hold is let go however the
-    /// object moves, metres: further than the hand could reach for it.
+    /// How far a held object can lag behind the hand before the hold is let go however it moves,
+    /// metres.
+    ///
+    /// Further than the hand could reach for it.
     pub(crate) tear_distance_m: f32,
-    /// The slowest the grab point can come toward the hand while it is past
-    /// [`break_distance_m`](Self::break_distance_m) and still count as following it, metres per
-    /// second of real time.
+    /// The slowest a lagging held object can come toward the hand and still count as following it,
+    /// metres per second of real time.
+    ///
+    /// Applies while the grab point is past [`break_distance_m`](Self::break_distance_m).
     pub(crate) stuck_speed_mps: f32,
-    /// How long a grab point past [`break_distance_m`](Self::break_distance_m) can fail to follow
-    /// the hand before the hold is let go, seconds of real time.
+    /// How long a lagging held object can fail to follow the hand before the hold is let go,
+    /// seconds of real time.
+    ///
+    /// Counts while the grab point is past [`break_distance_m`](Self::break_distance_m).
     pub(crate) stuck_s: f32,
+    /// How much a carried object moves along with the player's own jumps, landings, and launches,
+    /// `0..=1`.
+    ///
     /// The share of the character's own change of velocity a carried loose object the hands can
-    /// lift takes on each tick, `0..=1`. The hands ride on the character, so a jump, a landing, or
+    /// lift takes on each tick. The hands ride on the character, so a jump, a landing, or
     /// a launch moves what they carry with them rather than through the hands' strength, which
     /// covers only the hands' motion relative to the body. One carries the object along whatever
     /// its weight within the hands' lift; its weight still shows as the drive's sag.
     pub(crate) carrier_motion_share: f32,
-    /// The heaviest articulated object a hand takes hold of, kilograms: a body joined to the world
+    /// The heaviest hinged or jointed object a hand takes hold of, such as a gate or a hatch,
+    /// kilograms.
+    ///
+    /// A body joined to the world
     /// or another body by a constraint, such as a hinged gate, a hatch, or a lever, is taken
     /// whatever its weight up to this, since the constraint carries it.
     pub(crate) max_articulated_mass_kg: f32,
-    /// How fast a held articulated object's motion within its assembly dies down, per second: the
-    /// rate a held ragdoll's bones are damped at (the characters' tuning's
-    /// `characters.held_ragdoll_damping_per_s`).
+    /// How fast the wobble of a held hinged or jointed object dies down, per second.
+    ///
+    /// The motion within its assembly is damped at the rate a held ragdoll's bones are damped at
+    /// (the characters' tuning's `characters.held_ragdoll_damping_per_s`).
     pub(crate) assembly_damping_per_s: f32,
     /// How long a hand that undid a latch keeps its grip on the door while the door's body is not
     /// yet free to move, seconds.
     pub(crate) unlatch_settle_s: f32,
+    /// How a carried object follows the player's turns and movement.
     pub transport: TransportTuning,
+    /// How much one hand's grab check keeps each tick.
     pub reach: ReachLimits,
+    /// The scan for dropped weapons and bodies near the hands.
     pub(crate) floor_weapons: FloorWeaponsTuning,
 }
 
+/// How a carried object follows the player's turns and movement.
+///
 /// The character's motion a carried object rides along with
 /// ([`Transport`](crate::controllers::physical_hands::pickup::transport::Transport)).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
@@ -86,16 +110,20 @@ pub struct TransportTuning {
     pub(crate) max_linear_speed_mps: f32,
 }
 
+/// How much one hand's grab check keeps each tick.
+///
 /// What one hand's reach keeps per tick.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReachLimits {
-    /// The most notes one hand's reach keeps for the grip press's log.
+    /// The most notes one hand's grab check keeps for the grip press's log.
     pub(crate) max_notes: usize,
-    /// The most vehicles one hand's rays hand the door scan.
+    /// The most vehicles one hand's grab check passes on to the door scan.
     pub(crate) max_hit_vehicles: usize,
 }
 
+/// The scan for dropped weapons and bodies near the hands.
+///
 /// The scan for dropped weapons and characters near the hands
 /// ([`floor_weapons`](crate::controllers::physical_hands::pickup::floor_weapons)).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
@@ -103,7 +131,7 @@ pub struct ReachLimits {
 pub(crate) struct FloorWeaponsTuning {
     /// How far past the hands' reach and spread a body is still remembered, metres.
     pub(crate) discovery_margin_m: f32,
-    /// The most dynamic bodies the scan walks per tick.
+    /// The most moving objects the scan looks at each tick.
     pub(crate) walk_budget: u32,
     /// The most bodies the scan remembers.
     pub max_bodies: usize,

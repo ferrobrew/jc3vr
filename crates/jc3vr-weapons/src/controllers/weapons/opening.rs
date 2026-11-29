@@ -16,14 +16,19 @@ use serde::Deserialize;
 
 use crate::controllers::weapons::handling_tuning::HANDLING;
 
+/// When a hand holding a grenade or a C4 charge counts as opening to throw it, read from how far the
+/// fingers wrap the controller's grip.
+///
 /// When the fingers count as closed and as opened: the `opening` section of the handling tuning
 /// ([`HANDLING`]).
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OpeningTuning {
-    /// The grip value at or above which the fingers count as closed round the handle.
+    /// How far the grip must read, from zero to one, for the fingers to count as closed round the
+    /// handle.
     pub closed: f32,
-    /// The grip value under which closed fingers count as opened.
+    /// How low the grip must fall, from zero to one, for closed fingers to count as opened and let
+    /// go. Higher lets go earlier in a throw.
     pub open: f32,
 }
 

@@ -43,17 +43,28 @@ impl Default for SpawnConfig {
     }
 }
 
+/// One quick-spawn button: its label and the tags that pick what it spawns.
+///
 /// A named tag set for the debug tab's preset buttons.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnPreset {
+    /// The button's label.
     pub label: String,
+    /// The comma-separated tags the spawn matches. Use the full tag set of one game definition so
+    /// the button always spawns that thing.
     pub tags: String,
 }
 
+/// The quick-spawn buttons on the debug UI's spawn tab, in the order they are shown.
+///
+/// Each preset carries the full tag set of one shipped definition, so the spawn system's tag
+/// match lands on that definition (or an identically tagged sibling) rather than on a random
+/// member of a broad pool.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PresetFile {
+    /// One quick-spawn button.
     preset: Vec<SpawnPreset>,
 }
 

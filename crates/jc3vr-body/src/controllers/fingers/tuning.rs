@@ -19,7 +19,13 @@ jc3vr_core::tuning_file! {
     pub static FINGERS_TUNING: FingersTuning = "hands/fingers.toml";
 }
 
-/// The finger curls' tuning file's root.
+/// How the fingers curl and close round what the hands hold. Curls run from 0 (straight) to 1 (a
+/// fist), and per-finger lists run thumb, index, middle, ring, little.
+///
+/// The finger curls' tuning file's root. Angles are degrees, lengths metres, and times seconds, or
+/// milliseconds where the key ends in `_ms`; a splay is radians toward the thumb side. Every key is
+/// required and no other is accepted, except a pose's `thumb_spread_deg`, which a pose that keeps
+/// the configured spread leaves out.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FingersTuning {
@@ -42,12 +48,17 @@ impl Tuning for FingersTuning {
     }
 }
 
+/// How a finger's curl turns into joint bends, how far the fingers spread, and how quickly they
+/// follow.
+///
 /// The curl-to-bend mapping, the splay, the smoothing, and the grip poses' blend.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FingerTuning {
-    /// The bend each finger takes at its open and closed curl, as a share of its full joint
-    /// bends, indexed by [`Finger::index`](crate::controllers::fingers::curl::Finger::index).
+    /// How far each finger bends when fully open and fully closed, as a share of its full bend.
+    /// Narrow a finger's range to keep it from opening or closing all the way.
+    ///
+    /// Indexed by [`Finger::index`](crate::controllers::fingers::curl::Finger::index).
     pub(crate) curl_ranges: [CurlRange; 5],
     /// The full bend of a finger's proximal, middle, and distal joints from straight, degrees: the
     /// bend at a range share of one.
@@ -64,14 +75,18 @@ pub struct FingerTuning {
     /// The open thumb's turn from the fingers' direction toward the thumb side, in the palm's
     /// plane, degrees.
     pub(crate) thumb_spread_deg: f32,
-    /// The share of the tracked finger splay applied (hand tracking only).
+    /// How much of the tracked finger spread the hand shows, with hand tracking only. One copies
+    /// the real hand's spread; less keeps the fingers closer together.
     pub(crate) splay_scale: f32,
-    /// The largest splay applied either way, degrees.
+    /// The furthest a finger spreads sideways either way, degrees.
     pub(crate) max_splay_deg: f32,
-    /// The time constant the curls follow their source with, seconds. The estimate jumps when a
+    /// How quickly the fingers follow the controller or the tracked hand, seconds. Longer is
+    /// smoother but lags more.
+    ///
+    /// This is the time constant the curls follow their source with. The estimate jumps when a
     /// touch sensor changes, and the smoothing turns the jump into a quick motion.
     pub smoothing_s: f32,
-    /// The grip poses: the fingers wrap what the hand holds.
+    /// How the fingers blend into the pose for what the hand holds as the grip tightens.
     pub grip: GripPoseTuning,
 }
 
@@ -121,29 +136,39 @@ impl FingerTuning {
     }
 }
 
+/// How the fingers blend into the pose for what the hand holds as the grip tightens.
+///
 /// The grip poses' tuning, held in [`FingerTuning::grip`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GripPoseTuning {
-    /// The pose's share at the lightest grip that holds, `0..=1`; it rises to the full pose at
-    /// [`firm_squeeze`](Self::firm_squeeze).
+    /// How much of the hold's pose the fingers take at the lightest grip that still holds, from 0
+    /// to 1. It rises to the full pose at the firm squeeze.
+    ///
+    /// The share rises to one at [`firm_squeeze`](Self::firm_squeeze).
     pub(crate) light_share: f32,
-    /// The grip's squeeze at which the pose is fully on, `0..=1`.
+    /// The grip squeeze, from 0 to 1, at which the fingers take the hold's full pose.
     pub(crate) firm_squeeze: f32,
-    /// The time constant the pose's share follows the grip with, seconds, so that taking hold
-    /// closes the fingers and letting go opens them over a short motion.
+    /// How quickly the fingers close on taking hold and open on letting go, seconds.
+    ///
+    /// The time constant the pose's share follows the grip with, so that taking hold closes the
+    /// fingers and letting go opens them over a short motion.
     pub blend_s: f32,
     /// The thumb's largest turn out of the palm's plane toward the palm side, at full opposition,
     /// degrees.
     pub(crate) max_opposition_deg: f32,
 }
 
+/// How far one finger bends when fully open and fully closed, as a share of its full bend.
+///
 /// The bend a finger takes at its open (curl 0) and closed (curl 1) ends, as a share of its full
 /// joint bends from straight. The bend replaces the animated one rather than adding to it.
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CurlRange {
+    /// The finger's bend when fully open, as a share of its full bend.
     pub open: f32,
+    /// The finger's bend when fully closed, as a share of its full bend.
     pub closed: f32,
 }
 
@@ -154,15 +179,19 @@ impl CurlRange {
     }
 }
 
+/// How bent a tracked real finger must be to count as a full fist, with hand tracking.
+///
 /// The curls measured from a tracked hand skeleton
 /// ([`from_joints`](crate::controllers::fingers::curl::from_joints)).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrackedCurlsTuning {
-    /// A finger's knuckle, middle, and last joint flexions at a full fist, degrees: a finger's
-    /// curl is its flexions' sum over theirs.
+    /// How far a real finger's knuckle, middle, and last joint bend in a full fist, degrees.
+    /// Lower makes a tracked finger reach a full fist sooner.
+    ///
+    /// A finger's curl is its flexions' sum over theirs.
     pub(crate) finger_full_flex_deg: [f32; 3],
-    /// The thumb's two outer flexions at a full bend, degrees.
+    /// How far a real thumb's two outer joints bend when fully bent, degrees.
     pub(crate) thumb_full_flex_deg: [f32; 2],
 }
 
@@ -190,6 +219,9 @@ impl TrackedCurlsTuning {
     }
 }
 
+/// How curled each finger looks when the controller only tells which buttons it rests on or
+/// presses, from 0 (straight) to 1 (a fist).
+///
 /// The curls estimated from the inputs the fingers rest on
 /// ([`estimate`](crate::controllers::fingers::curl::estimate)), on the finger curls' scale.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
@@ -204,9 +236,9 @@ pub struct EstimatedCurlsTuning {
     pub(crate) thumb_on_a: f32,
     /// The thumb's curl resting on the B button.
     pub(crate) thumb_on_b: f32,
-    /// The extra curl of a thumb pressing down.
+    /// How much further the thumb curls when it presses a button or the stick down.
     pub(crate) thumb_press_extra: f32,
-    /// The trackpad force past which the thumb counts as pressing it.
+    /// How hard the thumb must push the trackpad, from 0 to 1, to count as pressing it.
     pub(crate) trackpad_pressed_force: f32,
     /// The index finger's curl resting on the trigger.
     pub(crate) trigger_rest: f32,
@@ -242,24 +274,43 @@ impl EstimatedCurlsTuning {
     }
 }
 
+/// The finger pose for each kind of thing a hand holds. The values are judged by eye against a
+/// real hand holding the thing, not measured.
+///
 /// The named grip poses' shapes
-/// ([`GripPose::shape`](crate::controllers::fingers::grip::catalogue::GripPose::shape)). The
-/// values are judged by eye against a hand holding the thing, not measured.
+/// ([`GripPose::shape`](crate::controllers::fingers::grip::catalogue::GripPose::shape)).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GripPosesTuning {
+    /// A pistol grip: the fingers round the grip, the thumb over them, and the trigger finger on
+    /// the trigger, following its pull.
     pub(crate) pistol_grip: PoseShape,
+    /// A rifle's foregrip or handguard: a wider wrap, the thumb along the side.
     pub foregrip: PoseShape,
+    /// A magazine or a round held between the thumb and the first fingers.
     pub(crate) magazine_pinch: PoseShape,
+    /// A gun held by the magazine in its well: the palm under it and the fingers cupped round it.
     pub(crate) magazine_cup: PoseShape,
+    /// A gun held by its slide or charging handle: pinched between the thumb and the bent index
+    /// and middle fingers, the others tucked.
     pub(crate) slide_pinch: PoseShape,
+    /// A grenade in the palm: every finger round a ball, spread a little.
     pub(crate) grenade_palm: PoseShape,
+    /// A C4 charge lying on the palm, the fingers bent over its far edge and the thumb along its
+    /// side.
     pub(crate) charge_palm: PoseShape,
+    /// Fingers hooked over an edge to climb: the knuckles straight, the outer joints bent, and the
+    /// thumb alongside.
     pub(crate) ledge_hook: PoseShape,
+    /// A flat palm pressed on a wall, a box, or a panel: the fingers nearly straight.
     pub(crate) flat_palm: PoseShape,
+    /// A loose object of unknown shape: a loose wrap that closes onto the object's surface.
     pub wrap: PoseShape,
     pub cylinder: CylinderPoseTuning,
+    /// A door handle: the fingers round the handle and the thumb pressing on it.
     pub door_handle: PoseShape,
+    /// A fistful of a character's clothing: the fingers closed, the thumb pinching against the
+    /// index finger.
     pub(crate) collar_grab: PoseShape,
 }
 
@@ -309,14 +360,18 @@ fn validate_roles(name: &str, roles: &[FingerRole; 5]) -> Result<(), Invalid> {
     Ok(())
 }
 
+/// The pose round a bar, rope, wheel rim, or handle, whose curl follows the bar's thickness: a
+/// thinner bar closes the fingers further.
+///
 /// The round bar's pose, whose curls follow the bar's diameter
 /// ([`cylinder_curl`](crate::controllers::fingers::grip::catalogue::cylinder_curl)).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CylinderPoseTuning {
-    /// The fingers' curl at judged bar diameters, as `[diameter in metres, curl]`, thinnest first.
-    /// The curl is interpolated between the points, and a thicker bar never closes the fingers
-    /// further.
+    /// The fingers' curl at chosen bar thicknesses, as pairs of diameter in metres and curl,
+    /// thinnest first. Each thicker bar must curl no further than the one before.
+    ///
+    /// The curl is interpolated between the points.
     pub curls: [[f32; 2]; 6],
     /// How much less the thumb curls than the fingers.
     pub(crate) thumb_less: f32,
@@ -326,9 +381,18 @@ pub struct CylinderPoseTuning {
     pub(crate) ring_more: f32,
     /// How much more the little finger curls than the index and middle fingers.
     pub(crate) little_more: f32,
+    /// How far each finger spreads sideways, radians toward the thumb side. The thumb's entry is
+    /// unused.
     pub splay: [f32; 5],
+    /// How far the thumb turns across toward the palm, from 0 (alongside the fingers) to 1 (fully
+    /// opposed).
     pub(crate) opposition: f32,
+    /// How far the open thumb turns out from the fingers, degrees.
     pub(crate) thumb_spread_deg: f32,
+    /// The part each finger plays: "Posed" takes the pose, "Trigger" rests on the trigger and
+    /// closes with its pull, and "LiveWhenTracked" follows the real finger under hand tracking.
+    ///
+    /// The roles are the [`FingerRole`] variants.
     pub roles: [FingerRole; 5],
 }
 
@@ -365,18 +429,26 @@ impl CylinderPoseTuning {
     }
 }
 
-/// The contact fit ([`contact`](crate::controllers::fingers::grip::contact)).
+/// How the fingers close until they touch the surface of what the hand holds, and how much work
+/// that does per frame.
+///
+/// The contact fit ([`contact`](crate::controllers::fingers::grip::contact)): each finger is swept
+/// from straight toward a fist, casting along its bones, until it meets the held body.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ContactFitTuning {
-    /// The distal bone's length as a share of the middle bone's: the distal bone has no joint
-    /// beyond it to measure.
+    /// The fingertip bone's length as a share of the middle bone's, used to reach the surface
+    /// with the fingertip.
+    ///
+    /// The distal bone has no joint beyond it to measure.
     pub(crate) distal_share: f32,
-    /// The steps a sweep takes from straight to a fist.
+    /// How many steps a finger's sweep takes from straight to a fist. More fits the surface more
+    /// closely but costs more.
     pub(crate) sweep_steps: u32,
-    /// The fingers of a hand swept per tick.
+    /// How many fingers of a hand are fitted per frame. More fits a fresh hold sooner but costs
+    /// more per frame.
     pub(crate) fingers_per_tick: usize,
-    /// How long a fitted hold keeps its fit before it is swept again.
+    /// How long a fitted hold keeps its fit before the fingers are fitted again.
     pub(crate) refit_ms: Millis,
 }
 
@@ -399,19 +471,30 @@ impl ContactFitTuning {
     }
 }
 
-/// The bar diameter, metres, of each grip source whose hold is a round bar
+/// How thick each bar-like thing the hands hold is, which sets how far the fingers close round it.
+///
+/// The bar diameter of each grip source whose hold is a round bar
 /// ([`diameters`](crate::controllers::fingers::grip::diameters)).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceDiametersTuning {
+    /// An object hinged to the world or to another body.
     pub articulated_m: f32,
+    /// A stunt handhold, such as a helicopter's skid gripped to hang from it.
     pub stunt_m: f32,
+    /// A steering wheel's rim or a yoke.
     pub(crate) wheel_m: f32,
+    /// A bike's handlebars.
     pub(crate) handlebars_m: f32,
+    /// A helicopter's cyclic or a plane's flight stick.
     pub(crate) stick_m: f32,
+    /// A helicopter's collective or a plane's throttle.
     pub(crate) lever_m: f32,
+    /// The parachute's handles.
     pub parachute_handle_m: f32,
+    /// A mounted gun's handles.
     pub mounted_gun_m: f32,
+    /// The grapple line, while the grapple carries the player.
     pub(crate) grapple_line_m: f32,
 }
 

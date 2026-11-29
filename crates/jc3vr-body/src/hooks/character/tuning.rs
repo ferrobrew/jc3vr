@@ -14,7 +14,10 @@ jc3vr_core::tuning_file! {
     pub static CHARACTER: CharacterTuning = "body/upper_body_ik.toml";
 }
 
-/// The character hooks' tuning file's root.
+/// How Rico's upper body and neck follow the player's head. Lengths are metres and angles degrees,
+/// and a weight or a share runs from 0 to 1.
+///
+/// The character hooks' tuning file's root. Every key is required and no other is accepted.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CharacterTuning {
@@ -30,17 +33,22 @@ impl Tuning for CharacterTuning {
     }
 }
 
+/// How Rico's neck turns along with the head.
+///
 /// How the neck bone twists along with the head under the head override.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NeckTuning {
-    /// The body-relative yaw, degrees, beyond which the neck bone twists along with the head. A
-    /// real head only turns so far before the neck must follow, and with the hidden head bone
+    /// How far the head turns from the body before the neck turns along with it, degrees.
+    ///
+    /// A real head only turns so far before the neck must follow, and with the hidden head bone
     /// carrying the whole yaw, leaving the neck animated knots the visible neck skinning once the
     /// head turns past it.
     pub(crate) twist_start_deg: f32,
-    /// The most yaw the neck takes, degrees: the excess beyond
-    /// [`twist_start_deg`](Self::twist_start_deg) goes to the neck up to this cap.
+    /// The furthest the neck turns along with the head, degrees.
+    ///
+    /// The excess beyond [`twist_start_deg`](Self::twist_start_deg) goes to the neck up to this
+    /// cap.
     pub(crate) twist_max_deg: f32,
 }
 

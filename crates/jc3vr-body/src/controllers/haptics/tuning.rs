@@ -13,7 +13,10 @@ jc3vr_core::tuning_file! {
     pub static RUMBLE: RumbleFile = "haptics/rumble.toml";
 }
 
-/// The rumble tuning file's root.
+/// How the game's own rumble, such as a gun's fire, is played on the motion controllers.
+///
+/// The rumble tuning file's root: the game rumble's forward to the controllers and the debug UI's
+/// haptic test. The primitives, mix, and cues are in `data/haptics/cues.toml`.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RumbleFile {
@@ -36,24 +39,29 @@ impl Tuning for RumbleFile {
     }
 }
 
+/// How a gun's fire rumble is passed on to the controller.
+///
 /// The game rumble's forward to the controllers ([`crate::controllers::haptics::rumble`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RumbleTuning {
-    /// Below this, a kick plays nothing, `0..1`.
+    /// The weakest pulse that is played at all, from 0 to 1; a weaker one plays nothing.
     pub(crate) min_amplitude: f32,
-    /// How much a shot's recoil kick adds to its pulse's amplitude, per radian of kick.
+    /// How much a shot's recoil adds to the strength of its pulse, per radian of kick. Higher makes
+    /// heavier guns buzz harder.
     pub(crate) kick_amplitude_per_rad: f32,
     /// The longest a weapon's fire rumble plays on a controller, seconds: the game's rumbles can
     /// last long enough to blur into one another.
     pub(crate) max_shot_s: f32,
 }
 
+/// The debug UI's test of each vibration pattern.
+///
 /// The debug UI's haptic test ([`crate::controllers::haptics::test`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HapticsTestTuning {
-    /// How long a sustained primitive plays when tested, seconds: a little longer than its hold,
+    /// How long a sustained vibration plays when tested, seconds: a little longer than its hold,
     /// so it is felt alone.
     pub(crate) sustain_s: f32,
 }

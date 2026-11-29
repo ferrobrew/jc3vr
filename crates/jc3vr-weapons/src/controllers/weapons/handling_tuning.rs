@@ -25,17 +25,29 @@ jc3vr_core::tuning_file! {
     pub static HANDLING: HandlingTuning = "weapons/handling.toml";
 }
 
-/// The gun handling's tuning file's root.
+/// How a gun handles in the hands: its weight, recoil, the foregrip, aiming down the sights, the
+/// scope, and keeping out of walls.
+///
+/// The gun handling's tuning file's root. Each section's type lives with the subsystem that reads
+/// it. Stiffnesses are per second squared.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HandlingTuning {
+    /// How heavy guns feel in one hand and braced in both.
     pub heft: Heft,
+    /// How a gun kicks back and settles when it fires.
     pub recoil: RecoilTuning,
+    /// How the other hand takes and holds a gun's foregrip.
     pub foregrip: ForegripTuning,
+    /// How a gun brought up to the eye lines its sights up and seats in the shoulder.
     pub ads: AdsTuning,
+    /// How a scope's lens shows its zoomed view.
     pub scope: ScopeTuning,
+    /// How a gun is kept from poking through walls.
     pub collide: CollideTuning,
+    /// When a diagnostic warning is logged for a gun turning in the hand.
     pub grip_watch: GripWatchTuning,
+    /// When a hand holding a grenade or a C4 charge counts as opening to throw it.
     pub opening: OpeningTuning,
 }
 

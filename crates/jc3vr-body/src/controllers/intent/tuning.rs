@@ -14,7 +14,10 @@ jc3vr_core::tuning_file! {
     pub static CONTROLS: ControlsTuning = "input/controls.toml";
 }
 
-/// The controls tuning file's root.
+/// How the motion controllers' buttons, sticks, and triggers map onto the game's controls.
+/// Trigger pulls and stick pushes run from 0 to 1.
+///
+/// The controls tuning file's root. Every key is required and no other is accepted.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ControlsTuning {
@@ -53,20 +56,20 @@ impl Tuning for ControlsTuning {
     }
 }
 
-/// The controller-to-game bindings' thresholds and timings.
+/// The thresholds and timings of the controllers' bindings to the game's controls.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BindingsTuning {
     /// The trigger pull below which an analog trigger action (throttle, collective, thrust) reads
-    /// as zero, `0..1`.
+    /// as zero, from 0 to 1.
     pub trigger_deadzone: f32,
     /// How long the system button must be held to open the commlink rather than pause, seconds.
     pub long_press_s: f32,
-    /// How far down the dominant stick must be flicked on foot to toggle the seated crouch,
-    /// `0..1`. The stick must come back above half of it before the next flick counts.
+    /// How far down the dominant stick must be flicked on foot to toggle the seated crouch, from 0
+    /// to 1. The stick must come back above half of it before the next flick counts.
     pub crouch_flick: f32,
-    /// How far either stick must be pushed along one axis to step a menu, `0..1`. The step holds,
-    /// and the game repeats it, until the push falls back below half of it.
+    /// How far either stick must be pushed along one axis to step a menu, from 0 to 1. The step
+    /// holds, and the game repeats it, until the push falls back below half of it.
     pub menu_stick_push: f32,
     /// How long a lone stick click waits for the other before it acts, seconds: both clicks
     /// pressed within it are the recenter chord, and neither acts on its own.
@@ -78,22 +81,29 @@ pub struct BindingsTuning {
     pub panel_chord_window_s: f32,
 }
 
+/// When a held analog control, such as a trigger, also counts as a button press.
+///
 /// The held actions ([`crate::controllers::intent::hold`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HoldTuning {
-    /// The analog value above which an analog action also reads as pressed, `0..1`. The game's
-    /// devices press at their own button threshold, which is not read; this stands in for it.
+    /// How far an analog control must be pushed to also count as pressed, from 0 to 1.
+    ///
+    /// The game's devices press at their own button threshold, which is not read; this stands in
+    /// for it.
     pub(crate) analog_press: f32,
 }
 
+/// How quickly the controls switch between on foot, driving, flying, and the other modes.
+///
 /// The gameplay mode detection ([`crate::controllers::mode`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModeTuning {
-    /// How many consecutive ticks a new gameplay mode must be detected before it takes effect.
-    /// One switches at once; two rides out a one-tick flicker during an animation blend. Counted
-    /// at the game's 30 Hz tick.
+    /// How many game updates in a row a new mode must be seen before the controls switch to it.
+    /// One switches at once; two rides out a one-update flicker during an animation blend.
+    ///
+    /// Counted in consecutive simulation ticks, at the game's 30 Hz tick.
     pub(crate) debounce_ticks: u32,
 }
 

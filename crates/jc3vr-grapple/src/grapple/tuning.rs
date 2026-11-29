@@ -23,61 +23,104 @@ jc3vr_core::tuning_file! {
     pub static GRAPPLE: GrappleTuning = "grapple/grapple.toml";
 }
 
-/// The grapple's tuning file's root.
+/// How the grapple pulls, swings, and lets go, how the view is kept steady while it pulls, and how
+/// the hands work the line.
+///
+/// The grapple's tuning file's root. Lengths are metres, angles degrees, times seconds (or
+/// milliseconds where the key ends in `_ms`), speeds metres per second, and accelerations named
+/// `_g` multiples of gravity; a share or a retract is a fraction of a range, in `0..=1`.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrappleTuning {
+    /// How the view is kept steady while the grapple turns and pulls the body.
     pub comfort: ComfortTuning,
+    /// Where the free hand can take hold of the grapple line.
     pub line: LineReach,
+    /// The shortest any grapple line can be pulled in to.
     pub(crate) rope: RopeFloorTuning,
+    /// Firing the grapple from a vehicle seat.
     pub seat: SeatTuning,
+    /// How a held grapple line pulls, swings, hangs, and breaks.
     pub lock: LockTuning,
+    /// How pulling with the grapple hand reels, retracts tethers, and pumps a hang.
     pub physical: PhysicalGrappleTuning,
+    /// The grapple button's taps, double taps, and holds.
     pub button: GrappleButtonTuning,
+    /// What every yank gesture shares.
     pub yank: YankTuning,
-    /// The grapple yank's detector: a sharp pull of the grapple hand toward the body zips along an
-    /// attached line. Acts only under the controller scheme.
+    /// The yank that zips the player along an attached line: a sharp pull of the grapple hand
+    /// toward the body.
+    ///
+    /// The grapple yank's detector. Acts only under the controller scheme.
     pub grapple_yank: YankConfig,
 }
 
+/// How the view is kept steady while the grapple turns and pulls the body.
+///
 /// The comfort filter on the head pose while the grapple owns the character
 /// ([`crate::grapple`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ComfortTuning {
-    /// The blend-out time constant when the grapple ends, seconds, easing the body rotation
-    /// accumulated over the reel back into the view instead of snapping to it. Under the yaw
-    /// handoff this carries only the small pitch and roll residual.
+    /// How long the view takes to ease back to the body's turn when the grapple ends, seconds,
+    /// instead of snapping to it.
+    ///
+    /// The blend-out time constant, easing the body rotation accumulated over the reel back into
+    /// the view. Under the yaw handoff this carries only the small pitch and roll residual.
     pub release_s: f32,
-    /// The blend-in time constant when the filter engages, seconds. The filter holds the frame the
+    /// How long the steadying takes to come in when the grapple starts, seconds; zero is
+    /// instant.
+    ///
+    /// The blend-in time constant when the filter engages. The filter holds the frame the
     /// previous render composed with, so an instant engage (zero) is seamless; a ramp would only
     /// let the grapple's opening rotation leak through.
     pub(crate) engage_s: f32,
+    /// How little of the steadying may be left before it switches off entirely, as a share.
+    ///
     /// The blend below which a releasing filter snaps to fully disarmed. The release decay is
     /// exponential and never reaches zero; its rotational effect is long imperceptible here.
     pub(crate) disarm_factor: f32,
-    /// How long the post-reel yaw handoff may hold the view while the body turns toward it,
-    /// seconds, before falling back to the blend release (the body can be blocked from turning).
+    /// How long the view may wait after a reel for the body to turn to face it, seconds, before it
+    /// eases back instead.
+    ///
+    /// How long the post-reel yaw handoff may hold the view while the body turns toward it before
+    /// falling back to the blend release (the body can be blocked from turning).
     pub(crate) handoff_timeout_s: f32,
-    /// The heading convergence below which the post-reel yaw handoff completes, degrees.
+    /// How close the body's facing must come to the view's after a reel for the turn to finish,
+    /// degrees.
+    ///
+    /// The heading convergence below which the post-reel yaw handoff completes.
     pub(crate) handoff_converged_deg: f32,
-    /// How long a pending yaw-handoff heading stays valid awaiting an on-foot tick, seconds.
+    /// How long the facing to turn the body to after a reel is kept while waiting for the player to
+    /// be on foot, seconds.
+    ///
+    /// How long a pending yaw-handoff heading stays valid awaiting an on-foot tick.
     pub(crate) retarget_fresh_s: f32,
+    /// How far the head may jump against the body in one tick before the jump is taken as a
+    /// landing or attach snap and hidden from the view, metres.
+    ///
     /// The change in one tick of the head anchor's offset from the root beyond which the change
-    /// is treated as a landing or attach snap and absorbed, metres. The snap moves the head half a
+    /// is treated as a landing or attach snap and absorbed. The snap moves the head half a
     /// metre to a metre and a half against the root in one tick; a clip's own motion moves it a
     /// few centimetres a tick, and a canopy's opening up to about a quarter of a metre. The HMD's
     /// own tracking is unaffected.
     pub(crate) anchor_snap_m: f32,
-    /// How long an absorbed landing snap takes to ease back out of the view, seconds.
+    /// How long a hidden landing snap takes to ease back out of the view, seconds.
     pub(crate) anchor_snap_ease_s: f32,
-    /// Steps of the anchor's offset from the root beyond this are no animation, metres: passed
-    /// through, with the absorbed offset reset.
+    /// How far the head may jump against the body before it counts as a teleport and is shown as
+    /// is rather than hidden, metres.
+    ///
+    /// Steps of the anchor's offset from the root beyond this are no animation: passed through,
+    /// with the absorbed offset reset.
     pub(crate) anchor_teleport_m: f32,
-    /// The absorbed offset never exceeds this, metres.
+    /// The most head movement that is ever hidden from the view, metres.
+    ///
+    /// The absorbed offset never exceeds this.
     pub(crate) anchor_offset_max_m: f32,
 }
 
+/// Firing the grapple from a vehicle seat.
+///
 /// The seat grapple ([`crate::grapple::seat`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -85,12 +128,18 @@ pub struct SeatTuning {
     /// How long the hook may fly from the seat before it is called back, game seconds. The hook
     /// flies the grapple's range in well under a second.
     pub(crate) flight_s: f32,
-    /// How far past the seated aim's point the target's ray reaches, metres.
+    /// How far past the aimed point the check for what a seated grapple hits reaches, metres.
+    ///
+    /// How far past the seated aim's point the target's ray reaches.
     pub(crate) ray_past_m: f32,
-    /// How near the seated aim's point the ray's hit must be to stand for it, metres.
+    /// How near the aimed point a seated grapple's hit must be to count as that point, metres.
+    ///
+    /// How near the seated aim's point the ray's hit must be to stand for it.
     pub(crate) hit_within_m: f32,
 }
 
+/// The grapple button's taps, double taps, and holds.
+///
 /// The grapple button's gestures ([`crate::controllers::grapple_button`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -99,23 +148,34 @@ pub struct GrappleButtonTuning {
     pub tap_s: f32,
     /// How soon a second tap must follow a first for a double tap, seconds.
     pub(crate) double_tap_s: f32,
-    /// The retract a tightening hold starts at, `0..1`.
+    /// How hard a hold of the button starts to tighten the line, `0..1`.
+    ///
+    /// The retract a tightening hold starts at.
     pub(crate) tighten_start: f32,
-    /// The retract a tightening hold rises to on its own, `0..1`; the hand's pull tightens past
-    /// it.
+    /// How hard a held button tightens the line on its own, `0..1`; pulling with the hand tightens
+    /// it further.
+    ///
+    /// The retract a tightening hold rises to on its own.
     pub(crate) tighten_held: f32,
-    /// How long a tightening hold takes to rise to [`tighten_held`](Self::tighten_held), seconds.
+    /// How long a held button takes to tighten the line fully, seconds.
+    ///
+    /// How long a tightening hold takes to rise to [`tighten_held`](Self::tighten_held).
     pub(crate) tighten_ramp_s: f32,
 }
 
+/// What every yank gesture shares.
+///
 /// What every yank detector shares ([`crate::controllers::yank`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct YankTuning {
-    /// The most a yank's pull may carry the hand out from the head across the ground, as a share
-    /// of the pull. A pull back along the line, down, or back and out past the side keeps the hand
-    /// at about its distance from the head across the ground or brings it closer; an arm swung out
-    /// to the side takes it well away.
+    /// How far a yank may carry the hand outward from the head and still count, as a share of the
+    /// pull.
+    ///
+    /// The most a yank's pull may carry the hand out from the head across the ground. A pull back
+    /// along the line, down, or back and out past the side keeps the hand at about its distance
+    /// from the head across the ground or brings it closer; an arm swung out to the side takes it
+    /// well away.
     pub(crate) outward_share: f32,
 }
 

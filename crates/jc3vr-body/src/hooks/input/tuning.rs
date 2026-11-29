@@ -18,7 +18,11 @@ jc3vr_core::tuning_file! {
     pub static PARACHUTE_ALIGNMENT: ParachuteAlignmentFile = "parachute/alignment.toml";
 }
 
-/// The input detours' tuning file's root.
+/// How the game's own movement controls are adjusted for VR: speed carried into a fall, Rico
+/// turning with the view on foot, and steering and diving while swimming.
+///
+/// The input detours' tuning file's root. Times are seconds, speeds metres per second, and angles
+/// degrees unless the key says radians; a threshold on an input's magnitude runs from 0 to 1.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InputHooksTuning {
@@ -47,6 +51,8 @@ impl Tuning for InputHooksTuning {
     }
 }
 
+/// When the open parachute is kept from turning Rico to face the way he is moving.
+///
 /// The parachute alignment tuning file's root.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -68,59 +74,81 @@ impl Tuning for ParachuteAlignmentFile {
     }
 }
 
-/// The air physics' carried speed.
+/// How the speed of a grapple reel carries into the fall or wingsuit flight that follows it.
+///
+/// The air physics' carried speed: the fall's speed cap is raised to the reel's speed and eased
+/// back to the game's own cap.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AirTuning {
-    /// How long a carried speed takes to ease back to the game's cap, seconds.
+    /// How long the speed carried from a grapple reel takes to ease back to the game's usual top
+    /// falling speed, seconds.
     pub(crate) carry_s: f32,
 }
 
+/// How Rico turns with the view on foot, and how small a stick push counts as none.
+///
 /// The on-foot heading pin and the movement input's thresholds.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocomotionTuning {
-    /// The tracking turn rate: the maximum yaw step, in degrees per orientation update (one per
-    /// frame), passed to the orientation executor while the body is pinned to the camera or the
-    /// headpose's heading. Positive, since the executor divides by it.
+    /// The furthest Rico turns each frame to keep facing the way the view points, degrees. Must be
+    /// above zero.
+    ///
+    /// The tracking turn rate: the maximum yaw step per orientation update (one per frame), passed
+    /// to the orientation executor while the body is pinned to the camera or the headpose's
+    /// heading. Positive, since the executor divides by it.
     pub(crate) turn_step_deg: f32,
+    /// How far the stick must be pushed, from 0 to 1, to count as moving. Below it Rico stands and
+    /// always turns with the view.
+    ///
     /// Move-direction magnitudes below this are treated as no input (idle), where the pin always
     /// applies so that turning the camera turns the body.
     pub(crate) move_dir_idle_threshold: f32,
-    /// Movement-input magnitudes below this are treated as no input.
+    /// How far the movement stick must be pushed, from 0 to 1, before it counts as any input.
     pub(crate) input_deadzone: f32,
 }
 
-/// When the canopy's yaw alignment stays off.
+/// When the open parachute is kept from turning Rico to face the way he is moving.
+///
+/// When the canopy's yaw alignment stays off. The game's alignment runs at full strength from the
+/// canopy's first update out of a reel, and the reel's speed falls through zero and overshoots
+/// backward as the canopy opens, which would read as a heading error of half a turn.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ParachuteTuning {
-    /// How long after the canopy opens its yaw alignment stays off, seconds.
+    /// How long after the parachute opens it is kept from turning Rico, seconds.
     pub(crate) align_hold_s: f32,
-    /// The horizontal speed below which the canopy's yaw alignment stays off, metres per second.
+    /// The horizontal speed below which the parachute is kept from turning Rico.
     pub(crate) align_min_mps: f32,
-    /// How far from the facing the velocity may point before the canopy's yaw alignment stays off,
-    /// radians.
+    /// How far from Rico's facing his movement may point before the parachute is kept from turning
+    /// him, radians.
     pub(crate) align_reversed_rad: f32,
 }
 
+/// How the swimming Rico turns toward the stick and the view, and how looking up or down dives and
+/// surfaces underwater.
+///
 /// The swim heading and the underwater dive.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SwimTuning {
-    /// The rate the body is turned toward the swim heading, degrees per second. It stays above the
-    /// look input's own rate, or the body trails the target and the turn continues after the stick
-    /// is released; the game's own swim turn rates are far below it. Capped per frame by the angle
-    /// `DoRotate` eases out over, so it cannot overshoot.
+    /// How fast the swimming Rico turns toward where he is steered, degrees per second. Keep it
+    /// above the look turn's speed, or the turn carries on after the stick is released.
+    ///
+    /// It stays above the look input's own rate, or the body trails the target; the game's own swim
+    /// turn rates are far below it. Capped per frame by the angle `DoRotate` eases out over, so it
+    /// cannot overshoot.
     pub(crate) turn_rate_deg_s: f32,
-    /// The head pitch, in degrees, within which the underwater dive control does nothing, so a
-    /// resting head does not slowly dive or surface the swimmer.
+    /// How far the player may look up or down underwater without diving or surfacing, degrees, so
+    /// a resting head does not slowly dive or surface.
     pub(crate) pitch_deadzone_deg: f32,
-    /// The furthest the underwater dive control will pitch the body, in degrees. Kept short of
-    /// vertical, where a heading is undefined.
+    /// The steepest Rico dives or climbs underwater, degrees.
+    ///
+    /// Kept short of vertical, where a heading is undefined.
     pub(crate) pitch_limit_deg: f32,
-    /// How fast, in degrees per second, the underwater dive pitch follows the head. Slower than the
-    /// yaw rate on purpose: a dive that snaps as fast as a turn reads as the world tipping over.
+    /// How fast Rico's dive angle underwater follows the head, degrees per second. Keep it slower
+    /// than the turn: a dive as fast as a turn feels like the world tipping over.
     pub(crate) pitch_rate_deg_s: f32,
 }
 

@@ -12,12 +12,15 @@ use serde::Deserialize;
 
 use crate::vehicles::{parachute::ripcord::MIN_PULL_M, tuning::millis};
 
+/// How the spread arms steer the wingsuit: the hands' height difference banks it, and the arm
+/// pitch setting decides what pitches it.
+///
 /// The arm steering's thresholds (see [`crate::vehicles::wingsuit::arm_steering`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArmSteeringTuning {
-    /// Height differences and offsets below this steer nothing, metres. The bank, and the height
-    /// and sweep pitches, share it.
+    /// Height differences and offsets of the hands below this steer nothing, metres. The bank and
+    /// the height and sweep pitches share it.
     pub deadzone_m: f32,
     /// The height difference between the hands that banks fully, metres.
     pub(crate) full_bank_m: f32,
@@ -27,77 +30,109 @@ pub struct ArmSteeringTuning {
     /// How much narrower than the engaging spread the arms may come in, as a share of the arm
     /// span, before they stop steering.
     pub(crate) spread_hysteresis: f32,
-    /// How far both hands must be above or below the shoulders to pitch fully, metres, under
-    /// [`crate::vehicles::config::ArmPitch::Height`].
+    /// How far both hands must be above or below the shoulders to pitch fully, metres, when the
+    /// arms pitch by the hands' height.
+    ///
+    /// Under [`crate::vehicles::config::ArmPitch::Height`].
     pub(crate) full_pitch_m: f32,
-    /// How far the wrists must tilt from the neutral to pitch fully, degrees, under
-    /// [`crate::vehicles::config::ArmPitch::WristTilt`].
+    /// How far the wrists must tilt from neutral to pitch fully, degrees, when the arms pitch by
+    /// the wrists' tilt.
+    ///
+    /// Under [`crate::vehicles::config::ArmPitch::WristTilt`].
     pub(crate) full_tilt_deg: f32,
     /// Wrist tilts within this of the neutral pitch nothing, degrees.
     pub(crate) tilt_deadzone_deg: f32,
     /// How far both hands must be swept ahead of or behind the shoulders to pitch fully, metres,
-    /// under [`crate::vehicles::config::ArmPitch::Sweep`].
+    /// when the arms pitch by their sweep.
+    ///
+    /// Under [`crate::vehicles::config::ArmPitch::Sweep`].
     pub(crate) full_sweep_m: f32,
 }
 
+/// The arm poses that open the wingsuit (arms spread), close it (arms drawn in), and brake (palms
+/// forward). Distances are shares of the calibrated arm span.
+///
 /// The bilateral wingsuit gestures: fresh-pose deployment, bilateral withdrawal, and palms-forward
-/// braking (see [`crate::vehicles::wingsuit::gestures`]). Distances are shares of the
-/// calibrated arm span.
+/// braking (see [`crate::vehicles::wingsuit::gestures`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WingsuitGesturesTuning {
-    /// Each wrist's minimum outward distance from its own shoulder for a flight pose.
+    /// How far out from its shoulder each wrist must be for the arms-spread pose, as a share of
+    /// the arm span.
     pub flight_lateral_span: f32,
-    /// Maximum arm angle away from the outward horizontal direction for a fresh flight pose.
+    /// How far each arm may point away from straight out to the side for a fresh arms-spread
+    /// pose, degrees.
     pub flight_angle_deg: f32,
-    /// Each wrist must be this close laterally before withdrawal qualifies.
+    /// How close in to its shoulder, sideways, each wrist must be for the arms-drawn-in pose, as a
+    /// share of the arm span.
     pub withdraw_lateral_span: f32,
-    /// Each wrist qualifies as withdrawn when lowered this far below its shoulder.
+    /// A wrist lowered this far below its shoulder counts as drawn in, as a share of the arm span.
     pub withdraw_lowered_span: f32,
-    /// A tucked wrist also qualifies within this shoulder distance, without lowering the arm.
+    /// A wrist tucked within this distance of its shoulder also counts as drawn in without
+    /// lowering the arm, as a share of the arm span.
     pub withdraw_reach_span: f32,
-    /// How far inside the flight pose's spread a held brake's arms may come before it releases.
+    /// How far inside the arms-spread pose a braking player's arms may come before the brake lets
+    /// go, as a share of the arm span.
     pub pose_hysteresis_span: f32,
-    /// Each wrist's largest roll from palm-flat, either way, for a flight pose. Both palms back
-    /// within it release a held brake.
+    /// Each wrist's largest roll from palm-flat, either way, for the arms-spread pose, degrees.
+    /// Both palms back within it release a held brake.
     pub flight_roll_deg: f32,
-    /// Each wrist's smallest roll toward palm-forward to enter braking.
+    /// How far each wrist must roll toward palm-forward to start braking, degrees.
     pub brake_roll_deg: f32,
-    /// Each wrist's largest roll toward palm-forward to enter braking, short of palm-up. A held
-    /// brake ignores it.
+    /// The furthest each wrist may roll toward palm-forward and still start braking, short of
+    /// palm-up, degrees. A held brake ignores it.
     pub brake_roll_max_deg: f32,
+    /// How long the arms must be drawn in (under a canopy, out of the spread pose) before
+    /// spreading them can open the wingsuit, seconds.
+    ///
+    /// The neutral pose that makes a following flight pose a fresh one; only a fall out of the
+    /// suit needs it.
     pub neutral_dwell_s: f32,
+    /// How long the arms-spread pose must be held to open the wingsuit, seconds.
+    ///
+    /// In the suit, holding it this long arms the close gesture.
     pub flight_dwell_s: f32,
+    /// How long the arms must stay drawn in to close the wingsuit, seconds.
     pub close_dwell_s: f32,
+    /// How long the palms-forward pose must be held to start braking, seconds.
     pub brake_dwell_s: f32,
-    /// A larger pose-time gap invalidates all pending gestures.
+    /// A longer gap between tracking samples drops any half-made gesture, seconds.
     pub max_sample_gap_s: f32,
-    /// How long after a deploy request another may follow in the same fall, seconds. The suit's
-    /// entry reaches the mode detection within a few ticks, so a fall still running this long
-    /// after a request is one the game refused it in (still rising from a jump, or too near the
-    /// ground), and a repeat never lands in the suit, where the same action closes it.
+    /// How long after asking to open the wingsuit the request may be repeated in the same fall,
+    /// seconds.
+    ///
+    /// The suit's entry reaches the mode detection within a few ticks, so a fall still running this
+    /// long after a request is one the game refused it in (still rising from a jump, or too near
+    /// the ground), and a repeat never lands in the suit, where the same action closes it.
     pub deploy_retry_s: f32,
-    /// How long a deploy request stays wanted before it lapses, seconds.
+    /// How long a request to open the wingsuit stays wanted before it lapses, seconds.
     pub deploy_intent_s: f32,
-    /// The wrists' smallest horizontal separation that gives the body's facing, metres. Closer,
-    /// the line between them turns with any small movement of either hand.
+    /// The smallest sideways gap between the wrists from which the body's facing is read,
+    /// metres.
+    ///
+    /// Closer, the line between them turns with any small movement of either hand.
     pub min_arms_separation_m: f32,
-    /// The largest angle between the arms' facing and the head's heading that is still read as
-    /// the body's facing, degrees. A head turns about as far on the shoulders; past it the arms
+    /// The largest angle between where the arms face and where the head faces that is still read
+    /// as the body's facing, degrees.
+    ///
+    /// A head turns about as far on the shoulders; past it the arms
     /// are crossed or reaching behind the player, and their line says nothing about the body.
     pub max_arms_from_head_deg: f32,
 }
 
-/// The boost wingsuit's barrel-roll evade's throw (see
-/// [`crate::vehicles::wingsuit::evade`]). The bank is the angle of the line between
-/// the hands from level, positive with the left hand above the right.
+/// The boost wingsuit's barrel-roll evade, thrown by quickly swinging the arms' bank to one side.
+/// The bank is the tilt of the line between the hands from level.
+///
+/// The evade's throw (see [`crate::vehicles::wingsuit::evade`]). The bank is positive with the
+/// left hand above the right.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WingsuitEvadeTuning {
     /// The bank, either way, a throw must reach, degrees.
     pub(crate) throw_bank_deg: f32,
-    /// How far the bank must swing toward the throw's side within [`Self::throw_window_s`],
-    /// degrees.
+    /// How far the bank must swing toward the throw's side within the throw window, degrees.
+    ///
+    /// The window is [`Self::throw_window_s`].
     pub(crate) throw_sweep_deg: f32,
     /// The time the swing must happen in, seconds.
     pub(crate) throw_window_s: f32,
@@ -105,18 +140,21 @@ pub struct WingsuitEvadeTuning {
     pub(crate) rearm_bank_deg: f32,
     /// The time after a throw before another is taken, seconds.
     pub cooldown_s: f32,
-    /// The arms' pitch, as a share of a full pitch, that turns the throw's side roll into its
-    /// diagonal: below it the evade rolls straight to the side.
+    /// How far the arms must pitch, as a share of a full pitch, to turn the evade's side roll into
+    /// a diagonal one. Below it the evade rolls straight to the side.
     pub(crate) diagonal_pitch: f32,
-    /// How long a throw's direction is written over the move stick, seconds: long enough for the
-    /// animation graph to pick the roll from it on the ticks after the click.
+    /// How long a throw's direction is held on the move stick, seconds.
+    ///
+    /// Long enough for the animation graph to pick the roll from it on the ticks after the click.
     pub(crate) direction_hold_s: f32,
     /// The hands' smallest separation, as a share of the arm span, at which their height
     /// difference reads as a bank: the arms spread as wings, not drawn in.
     pub(crate) min_separation: f32,
 }
 
-/// How the parachute's handles pull (see [`crate::vehicles::parachute::handles`]).
+/// How the parachute's steering handles are taken and pulled.
+///
+/// See [`crate::vehicles::parachute::handles`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ParachuteHandlesTuning {
@@ -126,23 +164,30 @@ pub struct ParachuteHandlesTuning {
     /// both pulled together only bank by their difference.
     pub(crate) brake_threshold: f32,
     /// How far from a handle's centre a hand's grip may be for a grip press to take it, metres.
+    ///
     /// Within it, the handle and any other target in reach go to the nearer, so a press right at a
     /// shoulder socket takes the socket.
     pub radius_m: f32,
-    /// How far from a handle's centre a grip press outside every other volume still takes it
-    /// rather than firing the grapple, metres. At least [`Self::radius_m`]. It reaches past the
-    /// other handle's volume at the usual spacing, which only that handle's own hand can take.
+    /// How far from a handle's centre a grip press that reaches nothing else still takes it
+    /// rather than firing the grapple, metres. At least the grab radius.
+    ///
+    /// At least [`Self::radius_m`]. It reaches past the other handle's volume at the usual
+    /// spacing, which only that handle's own hand can take.
     pub reach_m: f32,
     /// Pulls shorter than this act on nothing, metres.
     pub deadzone_m: f32,
 }
 
+/// How long the parachute's held handles and the game's canopy readings are trusted.
+///
 /// The parachute's rig (see [`crate::vehicles::parachute::rig`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ParachuteRigTuning {
-    /// How old the rig's held handles and its native samples may be and still stand,
-    /// milliseconds.
+    /// How long the held handles and the game's canopy readings stay usable before they count as
+    /// stale.
+    ///
+    /// How old the rig's held handles and its native samples may be and still stand.
     pub stale_after_ms: u64,
 }
 
@@ -157,17 +202,23 @@ impl ParachuteRigTuning {
     }
 }
 
-/// The wingsuit's take-off from the ground (see [`crate::vehicles::wingsuit::take_off`]).
+/// How the wingsuit's take-off from the ground is held: when the body turns for it, and when the
+/// button counts as down.
+///
+/// See [`crate::vehicles::wingsuit::take_off`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TakeOffTuning {
-    /// How long the use button must be held on the ground before the body turns, seconds: long
-    /// enough that a tap to pick something up or use it does not turn the body, and well short of
-    /// the hold that starts the take-off's wind-up, so the body has the rest of the hold to come
+    /// How long the use button must be held on the ground before the body turns for the
+    /// take-off, seconds.
+    ///
+    /// Long enough that a tap to pick something up or use it does not turn the body, and well short
+    /// of the hold that starts the take-off's wind-up, so the body has the rest of the hold to come
     /// around.
     pub(crate) turn_after_s: f32,
-    /// The effector value at which the take-off action counts as down, `0..1`: half of a full
-    /// press.
+    /// How far the take-off button must be pressed to count as down, from 0 to 1.
+    ///
+    /// The effector value at which the take-off action counts as down: half of a full press.
     pub(crate) held_value: f32,
 }
 
@@ -183,21 +234,26 @@ impl TakeOffTuning {
     }
 }
 
-/// The ripcord (see [`crate::vehicles::parachute::ripcord`]).
+/// The ripcord at the back of the hip that opens the parachute.
+///
+/// See [`crate::vehicles::parachute::ripcord`].
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RipcordTuning {
     /// How far the holding hand must come from where it took the ripcord to pull it, metres.
     pub pull_m: f32,
-    /// The ripcord's centre from the hip joint along the torso's axes (+X out, +Y up, +Z back),
-    /// metres: a little outside, above, and behind the joint, at the back of the hip, behind the
-    /// holster.
+    /// Where the ripcord sits from the hip joint (+X out, +Y up, +Z back), metres: at the back of
+    /// the hip, behind the holster.
+    ///
+    /// Along the torso's axes: a little outside, above, and behind the joint.
     pub(crate) from_hip_m: Vec3,
-    /// How far from the ripcord's centre a hand's grip may be for a grip press to take it over
-    /// every other volume, metres.
+    /// How far from the ripcord's centre a hand's grip may be for a grip press to take it ahead of
+    /// anything else in reach, metres.
     pub radius_m: f32,
-    /// How far from the ripcord's centre a grip press outside every other volume still takes it,
-    /// metres. At least [`Self::radius_m`].
+    /// How far from the ripcord's centre a grip press that reaches nothing else still takes it,
+    /// metres. At least the grab radius.
+    ///
+    /// At least [`Self::radius_m`].
     pub reach_m: f32,
 }
 

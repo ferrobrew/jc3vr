@@ -55,26 +55,39 @@ pub struct Sustained {
     pub hold: Duration,
 }
 
+/// How cues that arrive together are combined.
+///
 /// How the mixer combines what arrives
 /// ([`HapticsTuning::mix`](crate::haptics::tuning::HapticsTuning::mix)).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MixTuning {
+    /// The strength up to which the lasting vibrations add up unchanged, before they are softened
+    /// toward their ceiling.
+    ///
     /// The sustained sum passes unchanged up to this amplitude, then bends toward
     /// [`MixTuning::sustain_ceiling`].
     pub sustain_knee: f32,
-    /// The most the sustained sources together reach.
+    /// The most the lasting vibrations together reach.
     pub sustain_ceiling: f32,
-    /// A one-off cue's onset passes unchanged up to this amplitude, then bends toward full
+    /// The strength up to which a one-off cue plays unchanged, before it is softened toward full
     /// strength.
+    ///
+    /// Applied to a one-off cue's onset.
     pub knee: f32,
+    /// How much of each other one-off cue playing at the same time is added to the strongest one.
+    ///
     /// The share of each other one-off cue's amplitude (arriving in the same frame, or still
     /// playing) added to the lead's.
     pub stack_share: f32,
+    /// How much of the lasting vibrations is kept underneath a one-off cue as it starts.
+    ///
     /// The share of the mod's sustained level added beneath a one-off cue's onset.
     pub duck_share: f32,
-    /// How long each sustained vibration plays before the next flush refreshes it, seconds: long
-    /// enough to bridge a frame hitch, short enough to stop soon after the sources do.
+    /// How long each lasting vibration plays before it is renewed, seconds. Long enough to bridge
+    /// a stutter, short enough to stop soon after its source does.
+    ///
+    /// Each flush refreshes the sustained vibrations.
     pub refresh_s: f32,
 }
 

@@ -36,51 +36,64 @@ use crate::controllers::{
     weapons::{docks::SocketUse, volumes::BodyFrame},
 };
 
+/// How near, how fast, and where a let-go gun is drawn into a holster.
+///
 /// How far each kind of socket attracts a released weapon, where the hand must be, and how fast it
 /// may move.
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AttractionTuning {
-    /// The attraction of the shoulders' sockets from their centres, metres: a
-    /// hand let open over the shoulder, beside the head on that side, or behind it, which is about
-    /// a forearm's length from the point behind the shoulder blade a long gun's grip sits at. The
-    /// sockets are out of sight, so the hand finds them by the body alone.
+    /// How near a shoulder holster a gun must be let go of to be drawn into it. Covers a hand opened
+    /// over the shoulder, beside the head, or behind it.
+    ///
+    /// That is about a forearm's length from the point behind the shoulder blade a long gun's grip
+    /// sits at, measured from the sockets' centres. The sockets are out of sight, so the hand finds
+    /// them by the body alone.
     pub(crate) shoulder_m: f32,
-    /// The attraction of the hips' sockets, metres: well beyond their reach, so a hand let open
-    /// anywhere beside the thigh docks the pistol, and short of the side of the chest, where a
-    /// weapon let go of is being dropped.
+    /// How near a hip holster a pistol must be let go of to be drawn into it. Anywhere beside the
+    /// thigh, but short of the side of the chest, where letting go drops it.
+    ///
+    /// It is well beyond the hip sockets' reach.
     pub(crate) hip_m: f32,
-    /// How far in front of the line through the shoulder joints a hand may be for a back socket to
-    /// attract it, metres: about as far forward as the ear.
+    /// How far in front of the shoulders a hand may let go for a gun to go onto the back: about as
+    /// far forward as the ear.
+    ///
+    /// Measured from the line through the shoulder joints.
     pub(crate) back_front_m: f32,
-    /// How far below the line through the shoulder joints a hand may be for a back socket to
-    /// attract it, metres: a hand putting a gun away over the shoulder is up by the shoulder, and
-    /// one down by the thigh is not, however fast it moves.
+    /// How far below the shoulders a hand may let go for a gun to go onto the back. A hand down by
+    /// the thigh never puts a gun on the back.
+    ///
+    /// Measured from the line through the shoulder joints: a hand putting a gun away over the
+    /// shoulder is up by the shoulder, and one down by the thigh is not, however fast it moves.
     pub(crate) back_floor_m: f32,
-    /// How far in front of the line through the hip joints a hand may be for a hip socket to
-    /// attract it, metres: a pistol turned down onto the front of the thigh, short of a hand held
-    /// out over the belly. The player's own hips sit a few centimetres ahead of the character's
+    /// How far in front of the hips a hand may let go for a pistol to go into a hip holster: the
+    /// front of the thigh, short of a hand held out over the belly.
+    ///
+    /// Measured from the line through the hip joints. The player's own hips sit a few centimetres ahead of the character's
     /// relative to the hands, so a hand on the player's thigh is further forward on the
     /// character's.
     pub(crate) hip_front_m: f32,
-    /// The fastest the hand may move at the release for a back socket to take the weapon, metres
-    /// per second at the player's scale: a weapon swung back over the shoulder leaves the hand at
-    /// up to about 4 m/s, and the front limit, not the speed, keeps a throw (released in front of
-    /// the body) out of the back.
+    /// The fastest the hand may move when letting go for a gun to go onto the back, at the player's
+    /// scale. A gun swung back over the shoulder leaves the hand at up to about 4 m/s.
+    ///
+    /// The front limit, not the speed, keeps a throw (released in front of the body) out of the
+    /// back.
     pub(crate) back_max_speed_mps: f32,
-    /// The fastest the hand may move at the release for a hip socket to take the weapon, metres
-    /// per second at the player's scale: a hand bringing a pistol down onto the hip moves at up to
-    /// about 3 m/s, and a throw is faster.
+    /// The fastest the hand may move when letting go for a pistol to go into a hip holster, at the
+    /// player's scale. A hand bringing a pistol down onto the hip moves at up to about 3 m/s, and a
+    /// throw is faster.
     pub(crate) hip_max_speed_mps: f32,
-    /// How far back from the release the hand's speed is read, seconds: the fastest sample of
-    /// that span counts, as a throw slows before the fingers open.
+    /// How far back before letting go the hand's speed is checked, seconds. The fastest moment
+    /// counts, as a throw slows before the fingers open.
     pub(crate) speed_window_s: f32,
-    /// How fast an attracted weapon travels into its socket on average, metres per second.
+    /// How fast a gun drawn to a holster travels into it on average.
     pub(crate) travel_mps: f32,
-    /// The longest an attracted weapon's travel takes, seconds.
+    /// The longest a gun's travel into a holster takes.
     pub(crate) max_travel_s: f32,
-    /// How far past a socket's attraction, or past its front limit, a hand must go to leave it,
-    /// metres, before coming back into it ticks again.
+    /// How far a hand must go past a holster's reach to leave it before coming back counts again.
+    ///
+    /// The margin applies past both the socket's attraction and its front limit, and coming back
+    /// into it ticks again.
     pub(crate) exit_margin_m: f32,
 }
 

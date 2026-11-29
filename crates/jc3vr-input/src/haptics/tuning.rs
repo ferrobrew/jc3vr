@@ -20,17 +20,29 @@ use crate::haptics::{
     vocabulary::{Primitive, Shape, Vocabulary},
 };
 
-/// The haptics tuning file's root.
+/// What each haptic cue feels like: the basic pulses, how they mix, and which pulse each event in
+/// the game plays. Amplitudes, strengths, and shares are between 0 and 1, durations seconds, and
+/// frequencies hertz.
+///
+/// The haptics tuning file's root. A primitive is named `Tick`, `Click`, `Bump`, `Thud`, `Buzz`,
+/// `Hum`, or `Tension`; a one-off cue's length is `Normal` or `Long`.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HapticsTuning {
+    /// The basic pulses every cue is built from: Tick, Click, Bump, Thud, and Buzz play once, Hum
+    /// and Tension last while their source does.
     pub vocabulary: Vocabulary,
+    /// How cues that arrive together are combined.
     pub mix: MixTuning,
-    /// How many times its primitive's duration a [`Length::Long`] cue plays.
+    /// How many times longer than its pulse a cue of Long length plays.
+    ///
+    /// The multiple of its primitive's duration a [`Length::Long`] cue plays.
     pub long_factor: f32,
-    /// Every one-off source's cue.
+    /// Which pulse each one-off event plays, how strongly, and for how long. The pulse is Tick,
+    /// Click, Bump, Thud, or Buzz, and the length Normal or Long.
     pub events: EventCues,
-    /// Every sustained source's cue.
+    /// Which pulse each lasting source plays, and how strongly at its fullest. The pulse is Hum or
+    /// Tension.
     pub sustains: SustainCues,
 }
 
@@ -71,27 +83,44 @@ impl HapticsTuning {
     }
 }
 
+/// The pulse a one-off event plays, how strongly, and for how long.
+///
 /// A one-off source's cue, as the file gives it.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventCue {
+    /// The pulse played: Tick, Click, Bump, Thud, or Buzz.
+    ///
     /// A one-off primitive.
     pub primitive: Primitive,
-    /// Where in the primitive's range the cue sits at full scale, `0..=1`.
+    /// Where between the pulse's softest and fullest the cue sits at its strongest, from 0 to 1.
+    ///
+    /// Where in the primitive's range the cue sits at full scale.
     pub strength: f32,
+    /// Normal plays the pulse once; Long plays it several times longer, for an event far bigger
+    /// than the hand.
     pub length: Length,
 }
 
+/// The pulse a lasting source plays, and how strongly at its fullest.
+///
 /// A sustained source's cue, as the file gives it.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SustainCue {
+    /// The pulse played: Hum or Tension.
+    ///
     /// A sustained primitive.
     pub primitive: Primitive,
-    /// Where in the primitive's range the cue sits at a level of one, `0..=1`.
+    /// Where between the pulse's softest and fullest the cue sits at the source's fullest, from 0
+    /// to 1.
+    ///
+    /// Where in the primitive's range the cue sits at a level of one.
     pub strength: f32,
 }
 
+/// Which pulse each one-off event plays.
+///
 /// Every one-off source's cue: a table keyed by the event's name in the file, which must name each
 /// event once.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
@@ -113,6 +142,8 @@ impl TryFrom<HashMap<Event, EventCue>> for EventCues {
     }
 }
 
+/// Which pulse each lasting source plays.
+///
 /// Every sustained source's cue: a table keyed by the source's name in the file, which must name
 /// each source once.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
