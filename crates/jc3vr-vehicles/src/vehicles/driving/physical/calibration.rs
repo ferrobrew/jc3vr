@@ -1,63 +1,52 @@
-//! The cockpit controls' calibration from the player's hands.
+//! The cockpit controls' capture from the player's hands.
 //!
-//! The cockpit table ([`COCKPITS`](crate::vehicles::driving::physical::cockpits::COCKPITS)) holds
-//! each merged aircraft cockpit's controls, measured from the meshes where they are modelled and
-//! placed where they are not, and a placed control can sit out of reach. So the player can set a
-//! cockpit's controls from the hands: a request starts a countdown ([`request`]), and when it runs
-//! out, seated at the controls, the right hand's grip becomes the stick's (the cyclic, the flight
-//! stick, or the yoke's right horn) and the left hand's the lever's (the collective or the
-//! throttle), in the cockpit part's own space, for that part and seat. The countdown starts only
-//! once the fit sees the player seated at the controls, since the debug panel the request comes
-//! from holds the controllers while it is up; each second of it ticks on both hands, and at its end
-//! both hands buzz. The override applies from the next fit, and is written at once to [`FILE_NAME`]
-//! in the configuration directory, which loads on start, so a calibration both holds across
-//! sessions and can be read back into the table.
+//! The cockpit table ([`COCKPITS`]) holds each merged aircraft cockpit's controls, measured from the
+//! meshes where they are modelled and placed where they are not, and a placed control can sit out
+//! of reach. So the player can set a cockpit's controls from the hands: a request starts a
+//! countdown ([`request`]), and when it runs out, seated at the controls, the right hand's grip
+//! becomes the stick's (the cyclic, the flight stick, or the yoke's right horn) and the left hand's
+//! the lever's (the collective or the throttle), in the cockpit part's own space, for that part and
+//! seat. The countdown starts only once the fit sees the player seated at the controls, since the
+//! debug panel the request comes from holds the controllers while it is up; each second of it ticks
+//! on both hands, and at its end both hands buzz.
+//!
+//! The capture is saved into the cockpit table's file through the data write path
+//! ([`jc3vr_core::data::save`]), so it lands in `data/vehicles/cockpits.toml` and the watcher
+//! reloads the controls from there: they move at the next reload, not at the capture. A capture
+//! the file refuses (it changed on disk since it was loaded) is reported and changes nothing.
 
-use std::{
-    collections::BTreeMap,
-    fmt,
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use jc3vr_body::controllers::{grab::cockpit::ControlKind, haptics};
-use jc3vr_core::config::{paths, write};
+use jc3vr_core::data::{Edit, EditValue, Pick, Step, save};
 use jc3vr_input::{frame::Hand, haptics::cues::Event};
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
 
 use crate::vehicles::{
-    driving::physical::native::{CockpitAsset, YokeAsset},
+    driving::physical::{
+        cockpits::COCKPITS,
+        native::{CockpitAsset, YokeAsset},
+    },
     tuning::VEHICLES,
 };
 
-/// The calibration file's name, in the configuration directory.
-pub const FILE_NAME: &str = "cockpit_calibration.toml";
-
-/// The calibration's readout, for the debug UI.
+/// The capture's readout, for the debug UI.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct CalibrationStatus {
     /// Whether a capture waits for the player to sit at a cockpit's controls.
     pub waiting: bool,
     /// The seconds left before the hands are captured, once the countdown runs.
     pub countdown_s: Option<f32>,
-    /// The cockpit part and seat the last fit was in, as the file keys it.
+    /// The cockpit part and seat the last fit was in.
     pub current: Option<String>,
-    /// Whether the current cockpit has a calibration.
-    pub current_calibrated: bool,
-    /// How many cockpits the file holds.
-    pub entries: usize,
-    /// What the last capture or save did.
+    /// What the last capture did.
     pub last: Option<String>,
-    /// The file's path.
-    pub path: Option<PathBuf>,
 }
 
-/// The calibration's readout.
+/// The capture's readout.
 pub fn status() -> CalibrationStatus {
-    let mut state = STATE.lock();
-    let state = state.loaded();
+    let state = STATE.lock();
     CalibrationStatus {
         waiting: state.pending.is_some_and(|p| p.armed.is_none()),
         countdown_s: state
@@ -65,56 +54,36 @@ pub fn status() -> CalibrationStatus {
             .and_then(|p| p.armed)
             .map(|at| (countdown().saturating_sub(at.elapsed())).as_secs_f32()),
         current: state.current.clone(),
-        current_calibrated: state
-            .current
-            .as_ref()
-            .is_some_and(|key| state.file.cockpits.contains_key(key)),
-        entries: state.file.cockpits.len(),
         last: state.last.clone(),
-        path: paths::file(FILE_NAME),
     }
 }
 
 /// Ask to capture the hands as a cockpit's controls: the countdown starts once the player is
 /// seated at the controls with the controllers free.
 pub fn request() {
-    let mut state = STATE.lock();
-    state.loaded().pending = Some(Pending {
+    STATE.lock().pending = Some(Pending {
         requested: Instant::now(),
         armed: None,
         ticks: 0,
     });
     tracing::info!(
         target: "controllers",
-        "vehicles: cockpit calibration: requested; the countdown starts at the controls"
+        "vehicles: cockpit capture: requested; the countdown starts at the controls"
     );
 }
 
-/// Remove the current cockpit's calibration, back to the table's controls.
-pub fn clear_current() {
-    let mut guard = STATE.lock();
-    let state = guard.loaded();
-    let Some(key) = state.current.clone() else {
-        return;
-    };
-    if state.file.cockpits.remove(&key).is_some() {
-        let saved = state.save();
-        state.last = Some(match saved {
-            Ok(()) => format!("cleared {key}"),
-            Err(error) => error.to_string(),
-        });
-        tracing::info!(target: "controllers", key, "vehicles: cockpit calibration: cleared");
-    }
-}
-
-/// The fit's part of the calibration for the cockpit part `part` and the seat of `asset`: capture
-/// the hands `hands_in_part` (the left, then the right, in the part's own space) when a countdown
-/// has run out, then apply the cockpit's calibration to `asset`. Returns whether `asset` is
-/// calibrated, so its controls need not lie inside the part's bounds.
-pub(crate) fn fit(part: &str, asset: &mut CockpitAsset, hands_in_part: [Option<Vec3>; 2]) -> bool {
+/// The fit's part of the capture for the cockpit part `part` and the seat of `asset`, the table's
+/// entry: capture the hands `hands_in_part` (the left, then the right, in the part's own space)
+/// when a countdown has run out. A hand outside the part's `bounds` is not at its controls, and
+/// captures nothing.
+pub(crate) fn fit(
+    part: &str,
+    asset: &CockpitAsset,
+    hands_in_part: [Option<Vec3>; 2],
+    bounds: (Vec3, Vec3),
+) {
     let key = key(part, asset.seat);
-    let mut guard = STATE.lock();
-    let state = guard.loaded();
+    let mut state = STATE.lock();
     state.current = Some(key.clone());
     if let Some(pending) = state.pending.as_mut() {
         let now = Instant::now();
@@ -123,8 +92,8 @@ pub(crate) fn fit(part: &str, asset: &mut CockpitAsset, hands_in_part: [Option<V
                 target: "controllers",
                 key,
                 countdown_s = countdown().as_secs_f32(),
-                "vehicles: cockpit calibration: hold the left hand at the lever and the right at \
-                 the stick"
+                "vehicles: cockpit capture: hold the left hand at the lever and the right at the \
+                 stick"
             );
         }
         let armed = pending.arm(now);
@@ -136,55 +105,64 @@ pub(crate) fn fit(part: &str, asset: &mut CockpitAsset, hands_in_part: [Option<V
             }
         }
     }
-    if state
+    if !state
         .pending
         .and_then(|p| p.armed)
         .is_some_and(|at| at.elapsed() >= countdown())
     {
-        state.pending = None;
-        state.last = Some(match hands_in_part {
-            [Some(left), Some(right)] if left.is_finite() && right.is_finite() => {
-                state.file.cockpits.insert(
-                    key.clone(),
-                    Entry {
-                        stick: right.to_array(),
-                        lever: left.to_array(),
-                    },
-                );
-                haptics::play_hands(Hand::BOTH, Event::Take);
-                tracing::info!(
-                    target: "controllers",
-                    key,
-                    lever = ?left,
-                    stick = ?right,
-                    "vehicles: cockpit calibration: captured the hands"
-                );
-                match state.save() {
-                    Ok(()) => format!("captured {key}"),
-                    Err(error) => error.to_string(),
-                }
-            }
-            _ => {
+        return;
+    }
+    state.pending = None;
+    let inside = |point: Vec3| point.cmpge(bounds.0).all() && point.cmple(bounds.1).all();
+    state.last = Some(match hands_in_part {
+        [Some(left), Some(right)] if left.is_finite() && right.is_finite() => {
+            if inside(left) && inside(right) {
+                capture(&key, part, asset, left, right)
+            } else {
                 tracing::warn!(
                     target: "controllers",
                     key,
-                    "vehicles: cockpit calibration: a hand was not tracked; nothing captured"
+                    "vehicles: cockpit capture: a hand was outside the cockpit; nothing captured"
                 );
-                "a hand was not tracked; nothing captured".to_owned()
+                "a hand was outside the cockpit; nothing captured".to_owned()
             }
-        });
+        }
+        _ => {
+            tracing::warn!(
+                target: "controllers",
+                key,
+                "vehicles: cockpit capture: a hand was not tracked; nothing captured"
+            );
+            "a hand was not tracked; nothing captured".to_owned()
+        }
+    });
+}
+
+/// Saves the hands as the seat's controls, and says what happened.
+fn capture(key: &str, part: &str, asset: &CockpitAsset, left: Vec3, right: Vec3) -> String {
+    let captured = moved(asset, right, left);
+    match save(&COCKPITS, &edits(part, asset, &captured)) {
+        Ok(_) => {
+            haptics::play_hands(Hand::BOTH, Event::Take);
+            tracing::info!(
+                target: "controllers",
+                key,
+                lever = ?left,
+                stick = ?right,
+                "vehicles: cockpit capture: saved the hands into the cockpit table"
+            );
+            format!("captured {key} into the cockpit table")
+        }
+        Err(error) => {
+            tracing::warn!(target: "controllers", "vehicles: cockpit capture: {error}");
+            error.to_string()
+        }
     }
-    let Some(entry) = state.file.cockpits.get(&key) else {
-        return false;
-    };
-    apply(asset, entry);
-    true
 }
 
 /// Drop a request that found no cockpit's controls to count down at. Called each fit tick.
 pub(crate) fn expire() {
-    let mut guard = STATE.lock();
-    let state = guard.loaded();
+    let mut state = STATE.lock();
     if state.pending.is_some_and(|p| {
         p.armed.is_none() && p.requested.elapsed() >= VEHICLES.get().calibration.expire_after()
     }) {
@@ -192,7 +170,7 @@ pub(crate) fn expire() {
         state.last = Some("not seated at a cockpit's controls; nothing captured".to_owned());
         tracing::warn!(
             target: "controllers",
-            "vehicles: cockpit calibration: not seated at a cockpit's controls; nothing captured"
+            "vehicles: cockpit capture: not seated at a cockpit's controls; nothing captured"
         );
     }
 }
@@ -200,8 +178,7 @@ pub(crate) fn expire() {
 /// Forget the current cockpit, once the fit has none; a countdown under way waits for the controls
 /// again.
 pub(crate) fn leave() {
-    let mut guard = STATE.lock();
-    guard.loaded().leave();
+    STATE.lock().leave();
 }
 
 /// A capture asked for: when, and when its countdown began at the controls.
@@ -219,23 +196,13 @@ impl Pending {
     }
 }
 
-/// One cockpit seat's calibration, in the cockpit part's own space, metres.
-#[derive(Debug, Copy, Clone, PartialEq, Serialize, Deserialize)]
-struct Entry {
-    /// Where the right hand grips the stick: the cyclic's or the flight stick's grip, or the
-    /// yoke's right horn.
-    stick: [f32; 3],
-    /// Where the left hand grips the lever: the collective or the throttle.
-    lever: [f32; 3],
-}
-
-/// Apply `entry` to `asset`: the stick moved to the right hand's grip (a yoke moved whole, by its
-/// right horn), and the lever to the left hand's.
-fn apply(asset: &mut CockpitAsset, entry: &Entry) {
-    let stick = Vec3::from_array(entry.stick);
-    let delta = stick - stick_grip(asset);
-    asset.stick_grip += delta;
-    if let Some(yoke) = asset.yoke.as_mut() {
+/// `asset` with its stick moved to the right hand's grip (a yoke moved whole, by its right horn)
+/// and its lever to the left hand's.
+fn moved(asset: &CockpitAsset, right: Vec3, left: Vec3) -> CockpitAsset {
+    let mut moved = *asset;
+    let delta = right - stick_grip(asset);
+    moved.stick_grip += delta;
+    if let Some(yoke) = moved.yoke.as_mut() {
         yoke.hub += delta;
     }
     let lever_kind = asset
@@ -245,7 +212,8 @@ fn apply(asset: &mut CockpitAsset, entry: &Entry) {
             ControlKind::Cyclic => ControlKind::Collective,
             _ => ControlKind::Throttle,
         });
-    asset.lever = Some((lever_kind, Vec3::from_array(entry.lever)));
+    moved.lever = Some((lever_kind, left));
+    moved
 }
 
 /// Where the right hand grips the asset's stick: the stick's grip, or the yoke's right horn.
@@ -259,56 +227,77 @@ fn right_horn(yoke: YokeAsset) -> Vec3 {
     yoke.hub + yoke.right * yoke.half_span + up * yoke.grip_height
 }
 
-/// The file's key for a cockpit part and seat.
+/// The edits that turn the table's entry for `part` and the seat of `before` into `after`: the
+/// stick's grip, the yoke's hub, and the lever, which the entry gains when it had none.
+fn edits(part: &str, before: &CockpitAsset, after: &CockpitAsset) -> Vec<Edit> {
+    let seat = [
+        Step::from("cockpit"),
+        Step::Match(vec![
+            ("part".to_owned(), Pick::Text(part.to_owned())),
+            ("seat".to_owned(), Pick::Integer(i64::from(before.seat))),
+        ]),
+    ];
+    let at = |rest: &[&str]| -> Vec<Step> {
+        seat.iter()
+            .cloned()
+            .chain(rest.iter().copied().map(Step::from))
+            .collect()
+    };
+    let mut edits = vec![Edit {
+        path: at(&["stick_grip"]),
+        value: point(after.stick_grip),
+    }];
+    if let Some(yoke) = after.yoke {
+        edits.push(Edit {
+            path: at(&["yoke", "hub"]),
+            value: point(yoke.hub),
+        });
+    }
+    if let Some((kind, grip)) = after.lever {
+        edits.push(match before.lever {
+            Some(_) => Edit {
+                path: at(&["lever", "grip"]),
+                value: point(grip),
+            },
+            None => Edit {
+                path: at(&["lever"]),
+                value: EditValue::Record(vec![
+                    (
+                        "kind".to_owned(),
+                        EditValue::String(kind_name(kind).to_owned()),
+                    ),
+                    ("grip".to_owned(), point(grip)),
+                ]),
+            },
+        });
+    }
+    edits
+}
+
+/// A point as the table spells it: three numbers, to a tenth of a millimetre.
+fn point(point: Vec3) -> EditValue {
+    EditValue::Array(
+        point
+            .to_array()
+            .map(|v| EditValue::Float((f64::from(v) * 1e5).round() / 1e5 + 0.0))
+            .into(),
+    )
+}
+
+/// A lever's kind as the table spells it.
+fn kind_name(kind: ControlKind) -> &'static str {
+    match kind {
+        ControlKind::Throttle => "throttle",
+        _ => "collective",
+    }
+}
+
+/// The key a cockpit part and seat go by in the readout and the log.
 fn key(part: &str, seat: u8) -> String {
     format!("{part}#{seat}")
 }
 
-/// The calibration file: each cockpit seat's calibration by its key.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-struct CalibrationFile {
-    #[serde(default)]
-    cockpits: BTreeMap<String, Entry>,
-}
-
-/// Why the calibration file could not be read or written.
-#[derive(Debug)]
-enum CalibrationError {
-    NoDirectory,
-    Read(PathBuf, std::io::Error),
-    Parse(PathBuf, toml::de::Error),
-    Serialize(toml::ser::Error),
-    Write(write::WriteError),
-}
-
-impl fmt::Display for CalibrationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NoDirectory => write!(
-                f,
-                "cockpit calibration: there is no configuration directory to save to"
-            ),
-            Self::Read(path, error) => write!(
-                f,
-                "cockpit calibration: could not read {}: {error}",
-                path.display()
-            ),
-            Self::Parse(path, error) => write!(
-                f,
-                "cockpit calibration: could not parse {}: {error}",
-                path.display()
-            ),
-            Self::Serialize(error) => write!(f, "cockpit calibration: {error}"),
-            Self::Write(error) => write!(f, "cockpit calibration: {error}"),
-        }
-    }
-}
-
-impl std::error::Error for CalibrationError {}
-
 struct State {
-    file: CalibrationFile,
-    loaded: bool,
     pending: Option<Pending>,
     current: Option<String>,
     last: Option<String>,
@@ -322,54 +311,9 @@ impl State {
             pending.ticks = 0;
         }
     }
-
-    /// The state with the file loaded, on first use.
-    fn loaded(&mut self) -> &mut Self {
-        if !self.loaded {
-            self.loaded = true;
-            match load() {
-                Ok(file) => {
-                    tracing::info!(
-                        target: "controllers",
-                        cockpits = file.cockpits.len(),
-                        "vehicles: cockpit calibration: loaded"
-                    );
-                    self.file = file;
-                }
-                Err(error) => {
-                    tracing::warn!(target: "controllers", "{error}");
-                    self.last = Some(error.to_string());
-                }
-            }
-        }
-        self
-    }
-
-    fn save(&self) -> Result<(), CalibrationError> {
-        let path = paths::file(FILE_NAME).ok_or(CalibrationError::NoDirectory)?;
-        let text = toml::to_string_pretty(&self.file).map_err(CalibrationError::Serialize)?;
-        write::replace(&path, text.as_bytes()).map_err(CalibrationError::Write)
-    }
-}
-
-/// Read the calibration file; a missing file is an empty calibration.
-fn load() -> Result<CalibrationFile, CalibrationError> {
-    let path = paths::file(FILE_NAME).ok_or(CalibrationError::NoDirectory)?;
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(CalibrationFile::default());
-        }
-        Err(error) => return Err(CalibrationError::Read(path, error)),
-    };
-    toml::from_str(&text).map_err(|error| CalibrationError::Parse(path, error))
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
-    file: CalibrationFile {
-        cockpits: BTreeMap::new(),
-    },
-    loaded: false,
     pending: None,
     current: None,
     last: None,
@@ -382,14 +326,17 @@ fn countdown() -> Duration {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use jc3vr_core::data::preview;
+
     use super::*;
+    use crate::vehicles::driving::physical::cockpits::CockpitFile;
 
     #[test]
-    fn interrupted_calibration_starts_a_fresh_countdown() {
+    fn interrupted_capture_starts_a_fresh_countdown() {
         let requested = Instant::now();
         let mut state = State {
-            file: CalibrationFile::default(),
-            loaded: true,
             pending: Some(Pending {
                 requested,
                 armed: Some(requested),
@@ -421,18 +368,15 @@ mod tests {
     }
 
     #[test]
-    fn a_calibration_moves_the_stick_and_places_the_missing_lever() {
-        let mut asset = cyclic();
-        apply(
-            &mut asset,
-            &Entry {
-                stick: [-0.3, 1.4, -1.3],
-                lever: [-0.6, 1.2, -1.1],
-            },
+    fn a_capture_moves_the_stick_and_places_the_missing_lever() {
+        let moved = moved(
+            &cyclic(),
+            Vec3::new(-0.3, 1.4, -1.3),
+            Vec3::new(-0.6, 1.2, -1.1),
         );
-        assert_eq!(asset.stick_grip, Vec3::new(-0.3, 1.4, -1.3));
+        assert_eq!(moved.stick_grip, Vec3::new(-0.3, 1.4, -1.3));
         assert_eq!(
-            asset.lever,
+            moved.lever,
             Some((ControlKind::Collective, Vec3::new(-0.6, 1.2, -1.1)))
         );
     }
@@ -447,7 +391,7 @@ mod tests {
             half_span: 0.14,
             grip_height: 0.07,
         };
-        let mut asset = CockpitAsset {
+        let asset = CockpitAsset {
             yoke: Some(yoke),
             seat: 1,
             stick_kind: ControlKind::Yoke,
@@ -457,30 +401,70 @@ mod tests {
         let horn = right_horn(yoke);
         assert!(horn.distance(hub + Vec3::new(0.14, 0.07, 0.0)) < 1e-6);
         let target = horn + Vec3::new(0.0, 0.1, 0.2);
-        apply(
-            &mut asset,
-            &Entry {
-                stick: target.to_array(),
-                lever: [0.0, 1.3, -4.4],
-            },
-        );
-        assert!(right_horn(asset.yoke.unwrap()).distance(target) < 1e-6);
-        assert!(asset.stick_grip.distance(hub + Vec3::new(0.0, 0.1, 0.2)) < 1e-6);
-        assert_eq!(asset.lever.unwrap().0, ControlKind::Throttle);
+        let moved = moved(&asset, target, Vec3::new(0.0, 1.3, -4.4));
+        assert!(right_horn(moved.yoke.unwrap()).distance(target) < 1e-6);
+        assert!(moved.stick_grip.distance(hub + Vec3::new(0.0, 0.1, 0.2)) < 1e-6);
+        assert_eq!(moved.lever.unwrap().0, ControlKind::Throttle);
+    }
+
+    fn shipped_text() -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/vehicles/cockpits.toml");
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    /// The capture's edits against each shipped seat give a table the file still accepts, with the
+    /// hands where the controls now are.
+    #[test]
+    fn a_capture_saves_into_every_shipped_seat() {
+        let text = shipped_text();
+        let hands = (Vec3::new(-0.2, 1.1, -1.0), Vec3::new(0.2, 1.3, -1.2));
+        for entry in &COCKPITS.get().cockpit {
+            let before = entry.asset();
+            let after = moved(&before, hands.1, hands.0);
+            let edited = preview(&COCKPITS, &text, &edits(&entry.part, &before, &after)).unwrap();
+            let table: CockpitFile = toml::from_str(&edited).unwrap();
+            let saved = table
+                .cockpit
+                .iter()
+                .find(|e| e.part == entry.part && e.seat == entry.seat)
+                .unwrap()
+                .asset();
+            assert!(
+                stick_grip(&saved).distance(hands.1) < 1e-4,
+                "{}",
+                entry.part
+            );
+            assert!(saved.lever.unwrap().1.distance(hands.0) < 1e-4);
+            assert_eq!(
+                table.cockpit.len(),
+                COCKPITS.get().cockpit.len(),
+                "a capture adds no seat"
+            );
+        }
     }
 
     #[test]
-    fn the_file_keys_each_cockpit_seat() {
-        let mut file = CalibrationFile::default();
-        file.cockpits.insert(
-            key("utility_body", 0),
-            Entry {
-                stick: [1.0, 2.0, 3.0],
-                lever: [4.0, 5.0, 6.0],
-            },
-        );
-        let text = toml::to_string_pretty(&file).unwrap();
-        assert!(text.contains("utility_body#0"));
-        assert_eq!(toml::from_str::<CalibrationFile>(&text).unwrap(), file);
+    fn a_seat_without_a_lever_gains_one_of_the_kind_its_stick_implies() {
+        let text = shipped_text();
+        let entry = COCKPITS
+            .get()
+            .cockpit
+            .iter()
+            .find(|entry| entry.lever.is_none())
+            .expect("a seat without a lever");
+        let before = entry.asset();
+        let after = moved(&before, before.stick_grip, Vec3::new(0.1, 0.2, 0.3));
+        let edited = preview(&COCKPITS, &text, &edits(&entry.part, &before, &after)).unwrap();
+        assert!(edited.contains("grip = [0.1, 0.2, 0.3]"), "{edited}");
+        let table: CockpitFile = toml::from_str(&edited).unwrap();
+        let lever = table
+            .cockpit
+            .iter()
+            .find(|e| e.part == entry.part && e.seat == entry.seat)
+            .unwrap()
+            .lever
+            .as_ref()
+            .unwrap();
+        assert_eq!(lever.grip, Vec3::new(0.1, 0.2, 0.3));
     }
 }

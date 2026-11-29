@@ -1,7 +1,8 @@
 //! The cockpit table: `data/vehicles/cockpits.toml`, the measured grips in each seat of the merged
 //! aircraft cockpits ([`COCKPITS`]), which
-//! [`cockpit_asset`](crate::vehicles::driving::physical::native::cockpit_asset) reads. A seat is keyed by its cockpit part's name and its seat number, which is also how the
-//! player's own captures are keyed ([`crate::vehicles::driving::physical::calibration`]).
+//! [`cockpit_asset`](crate::vehicles::driving::physical::native::cockpit_asset) reads. A seat is
+//! keyed by its cockpit part's name and its seat number, which is also how a capture from the hands
+//! finds the seat to save into ([`crate::vehicles::driving::physical::calibration`]).
 
 use std::collections::HashSet;
 

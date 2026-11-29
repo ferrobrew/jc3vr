@@ -290,34 +290,22 @@ fn arms_readout(ui: &mut Ui, readout: &VehiclesReadout) {
         ui.label(format!("Skid last let go: {reason}"));
     }
     let c = calibration::status();
-    ui.horizontal(|ui| {
-        if ui
-            .button("Set the cockpit controls from the hands")
-            .on_hover_text(
-                "Press, close the panel, and sit at an aircraft's controls: a three-second \
-                 countdown ticks on both hands. Hold the left hand where the collective or \
-                 throttle should be and the right where the stick (or the yoke's right horn) \
-                 should be. Both hands buzz when they are captured; the controls move there at \
-                 once and are saved for this cockpit and seat.",
-            )
-            .clicked()
-        {
-            calibration::request();
-        }
-        if ui
-            .add_enabled(
-                c.current_calibrated,
-                egui::Button::new("Clear this cockpit's calibration"),
-            )
-            .clicked()
-        {
-            calibration::clear_current();
-        }
-    });
+    if ui
+        .button("Set the cockpit controls from the hands")
+        .on_hover_text(
+            "Press, close the panel, and sit at an aircraft's controls: a three-second \
+             countdown ticks on both hands. Hold the left hand where the collective or \
+             throttle should be and the right where the stick (or the yoke's right horn) \
+             should be. Both hands buzz when they are captured; the controls are saved for \
+             this cockpit and seat into the cockpit table (data/vehicles/cockpits.toml), and \
+             move there when the file reloads.",
+        )
+        .clicked()
+    {
+        calibration::request();
+    }
     if c.waiting {
-        ui.label(
-            "Cockpit calibration: close the panel and sit at the controls to start the countdown",
-        );
+        ui.label("Cockpit capture: close the panel and sit at the controls to start the countdown");
     }
     if let Some(countdown) = c.countdown_s {
         ui.label(format!(
@@ -325,20 +313,11 @@ fn arms_readout(ui: &mut Ui, readout: &VehiclesReadout) {
         ));
     }
     ui.label(format!(
-        "Cockpit calibration: {} ({}), {} saved",
-        c.current.as_deref().unwrap_or("no cockpit"),
-        if c.current_calibrated {
-            "calibrated"
-        } else {
-            "the table's"
-        },
-        c.entries
+        "Cockpit capture: {}",
+        c.current.as_deref().unwrap_or("no cockpit")
     ));
     if let Some(last) = &c.last {
-        ui.label(format!("Cockpit calibration last: {last}"));
-    }
-    if let Some(path) = &c.path {
-        ui.label(format!("Cockpit calibration file: {}", path.display()));
+        ui.label(format!("Cockpit capture last: {last}"));
     }
 }
 

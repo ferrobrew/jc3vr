@@ -380,7 +380,7 @@ fn fit_cockpit(
     }
     // The uncorrected character eyes select the actual pilot seat, independent of roomscale.
     let pilot = part_to_world.inverse().transform_point3(inputs.eyes?);
-    let mut asset = native::cockpit_asset(&part.name, pilot)?;
+    let asset = native::cockpit_asset(&part.name, pilot)?;
     let fits = match seat.class {
         VehicleClass::Helicopter => asset.stick_kind == ControlKind::Cyclic,
         VehicleClass::Plane => matches!(
@@ -396,12 +396,9 @@ fn fit_cockpit(
     let hands_in_part = inputs
         .hands
         .map(|hand| hand.map(|hand| to_part.transform_point3(hand)));
-    // A calibrated cockpit's controls are where the player's hands put them, inside or not.
-    let calibrated = calibration::fit(&part.name, &mut asset, hands_in_part);
+    calibration::fit(&part.name, &asset, hands_in_part, (min, max));
     let inside = |point: Vec3| point.cmpge(min).all() && point.cmple(max).all();
-    if !calibrated
-        && (!inside(asset.stick_grip) || asset.lever.is_some_and(|(_, grip)| !inside(grip)))
-    {
+    if !inside(asset.stick_grip) || asset.lever.is_some_and(|(_, grip)| !inside(grip)) {
         return None;
     }
     let xf = inputs.xf;
