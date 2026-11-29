@@ -2,10 +2,10 @@ use glam::Quat;
 use jc3vr_body::controllers::body::rig::frames::SkeletonLandmarks;
 
 use super::*;
-use crate::controllers::weapons::hold::tuning::HOLD;
+use crate::controllers::weapons::hold::tuning::HOLSTERS;
 
 fn tuning() -> &'static AttractionTuning {
-    &HOLD.get().docks.attraction
+    &HOLSTERS.get().docks.attraction
 }
 
 /// A standing body facing -Z: shoulders at 1.45 m, hips at 0.95 m, 0.4 m and 0.2 m wide.

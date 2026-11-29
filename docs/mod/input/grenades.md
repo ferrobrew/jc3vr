@@ -2,7 +2,7 @@
 
 Under the controller scheme the explosives are objects in the hands rather than throw animations. A grenade from the chest pouch is the game's own grenade from the draw to the detonation, inert until its pin is pulled; a C4 charge from its pouch is the game's own charge, thrown or pressed onto a surface by hand; and the detonator is held like a gun. Under the gamepad scheme none of this runs and the game's own throw and planting work as always.
 
-The code is `crates/jc3vr-weapons/src/controllers/weapons/{grenade,c4}/`, with the pouch returns in `pouch_return.rs`, the fingers' opening in `opening.rs`, and the pouches' models in `pouch_models/`. The tuning is `data/weapons/grenade.toml` and `c4.toml`, with the pouches in `hold.toml` and the opening thresholds in `handling.toml` ([tuning.md](../tuning.md)). The engine side is [aim-pipeline.md, "Grenades"](../../engine/gameplay/aim-pipeline.md#grenades) and [planted-explosives.md](../../engine/gameplay/planted-explosives.md).
+The code is `crates/jc3vr-weapons/src/controllers/weapons/{grenade,c4}/`, with the pouch returns in `pouch_return.rs`, the fingers' opening in `opening.rs`, and the pouches' models in `pouch_models/`. The tuning is `data/weapons/grenade.toml` and `c4.toml`, with the pouches in `holsters.toml` and the opening thresholds in `handling.toml` ([tuning.md](../tuning.md)). The engine side is [aim-pipeline.md, "Grenades"](../../engine/gameplay/aim-pipeline.md#grenades) and [planted-explosives.md](../../engine/gameplay/planted-explosives.md).
 
 ## The pouches
 

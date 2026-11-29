@@ -12,7 +12,7 @@ use crate::controllers::{
     loadout::{ItemId, Socket},
     weapons::{
         docks::{SocketPoint, SocketUse},
-        hold::tuning::HOLD,
+        hold::tuning::HOLSTERS,
     },
 };
 
@@ -195,7 +195,7 @@ pub(crate) fn socket_pose(
 ///
 /// [`DocksTuning::attachments_max_age_ms`]: crate::controllers::weapons::hold::tuning::DocksTuning::attachments_max_age_ms
 pub(crate) fn max_age() -> Duration {
-    HOLD.get().docks.attachments_max_age_ms.duration()
+    HOLSTERS.get().docks.attachments_max_age_ms.duration()
 }
 
 fn usable_transform(matrix: Mat4) -> bool {

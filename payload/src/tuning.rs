@@ -49,8 +49,12 @@ use jc3vr_ui::tuning::UI;
 use jc3vr_vehicles::vehicles::tuning::{MOUNTED, PARACHUTE, VEHICLES, WINGSUIT};
 use jc3vr_view::tuning::{DISPLAY, HAPTICS, PRESS, RECORDER_TUNING, VIEW};
 use jc3vr_weapons::controllers::weapons::{
-    c4::tuning::C4, grenade::tuning::GRENADE, handling_tuning::HANDLING, hold::tuning::HOLD,
-    inventory::tuning::INVENTORY, reload::tuning::RELOAD,
+    c4::tuning::C4,
+    grenade::tuning::GRENADE,
+    handling_tuning::HANDLING,
+    hold::tuning::{HOLD, HOLSTERS},
+    inventory::tuning::INVENTORY,
+    reload::tuning::RELOAD,
 };
 
 /// Loads every tuning file from the data directory under the install root and starts watching
@@ -115,6 +119,7 @@ static FILES: &[&dyn AnyTuningFile] = &[
     &GRENADE,
     &C4,
     &HOLD,
+    &HOLSTERS,
 ];
 
 #[cfg(test)]

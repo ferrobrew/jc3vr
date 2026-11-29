@@ -1,7 +1,8 @@
 //! The weapon handling's hold tuning, read from the shipped `data/weapons/hold.toml` ([`HOLD`]): the
 //! hold's slides, reaches, and windows, the takes from characters and racks, the grip targets'
-//! volumes and marks, the sockets' attraction, the body's grab volumes, the gun's regions, the
-//! dual-wield split's waits, the guns' bodies, the pouches' models, and the pouch returns.
+//! marks, the gun's regions, the dual-wield split's waits, and the guns' bodies; and from
+//! `data/weapons/holsters.toml` ([`HOLSTERS`]), the sockets' attraction, the body's grab volumes,
+//! the pouches' models, and the pouch returns.
 
 use glam::Vec3;
 use jc3vr_body::tuning::Millis;
@@ -21,34 +22,51 @@ jc3vr_core::tuning_file! {
     pub static HOLD: HoldFileTuning = "weapons/hold.toml";
 }
 
+jc3vr_core::tuning_file! {
+    /// The holsters' tuning file.
+    pub static HOLSTERS: HolstersTuning = "weapons/holsters.toml";
+}
+
+/// The holsters tuning file's root: where the body's sockets and pouches sit, how a gun or an
+/// item is drawn to them, and how a pouch's item is returned.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HolstersTuning {
+    pub docks: DocksTuning,
+    pub volumes: VolumesTuning,
+    pub pouch_models: PouchModelsTuning,
+    pub(crate) pouch_return: PouchReturnTuning,
+}
+
+impl Tuning for HolstersTuning {
+    fn validate(&self) -> Result<(), Invalid> {
+        self.docks.validate()?;
+        self.volumes.validate()?;
+        self.pouch_models.validate()?;
+        self.pouch_return.validate()
+    }
+}
+
 /// The hold tuning file's root, by subsystem.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HoldFileTuning {
     pub hold: HoldTuning,
     pub begin: BeginTuning,
-    pub docks: DocksTuning,
-    pub volumes: VolumesTuning,
     pub regions: RegionsTuning,
     pub dual_wield: DualWieldTuning,
     pub(crate) gun_bodies: GunBodiesTuning,
-    pub pouch_models: PouchModelsTuning,
-    pub(crate) pouch_return: PouchReturnTuning,
 }
 
 impl Tuning for HoldFileTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.hold.validate()?;
         self.begin.validate()?;
-        self.docks.validate()?;
-        self.volumes.validate()?;
         self.regions.validate()?;
         self.dual_wield.validate()?;
         self.gun_bodies
             .pinned_lately_ms
-            .validate("gun_bodies.pinned_lately_ms", 5_000)?;
-        self.pouch_models.validate()?;
-        self.pouch_return.validate()
+            .validate("gun_bodies.pinned_lately_ms", 5_000)
     }
 }
 
@@ -473,5 +491,6 @@ mod tests {
     #[test]
     fn the_shipped_file_loads_and_validates() {
         assert_eq!(HOLD.get().validate(), Ok(()));
+        assert_eq!(HOLSTERS.get().validate(), Ok(()));
     }
 }

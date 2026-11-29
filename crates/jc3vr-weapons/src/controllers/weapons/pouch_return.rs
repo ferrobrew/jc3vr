@@ -14,7 +14,7 @@ use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 use serde::Deserialize;
 
-use crate::controllers::{loadout::ItemId, weapons::hold::tuning::HOLD};
+use crate::controllers::{loadout::ItemId, weapons::hold::tuning::HOLSTERS};
 
 /// How a press onto a pouch is told from a hand passing by it.
 #[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
@@ -54,7 +54,7 @@ pub(crate) struct Inputs {
 
 /// Fold one begin tick into each hand's presses.
 pub(crate) fn observe(inputs: &Inputs) {
-    let tuning = &HOLD.get().pouch_return;
+    let tuning = &HOLSTERS.get().pouch_return;
     let mut state = STATE.lock();
     for hand in Hand::BOTH {
         let i = hand.index();
@@ -182,11 +182,11 @@ mod tests {
     use super::*;
 
     fn grenade_press() -> &'static PressTuning {
-        &HOLD.get().pouch_return.grenade
+        &HOLSTERS.get().pouch_return.grenade
     }
 
     fn c4_return() -> &'static PressTuning {
-        &HOLD.get().pouch_return.c4
+        &HOLSTERS.get().pouch_return.c4
     }
 
     const POUCH: Pouch = Pouch {

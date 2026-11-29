@@ -66,7 +66,7 @@ use serde::Deserialize;
 
 use crate::controllers::weapons::{
     c4::detonator::trigger_model,
-    hold::tuning::HOLD,
+    hold::tuning::HOLSTERS,
     inventory::slots,
     mirror::pouches_rendered,
     pouch_models::{
@@ -118,7 +118,7 @@ impl Prop {
 
     /// Where the prop's model sits on its pouch.
     pub fn placement(self) -> ModelPlacement {
-        let tuning = &HOLD.get().pouch_models;
+        let tuning = &HOLSTERS.get().pouch_models;
         match self {
             Prop::Charge => tuning.charge,
             Prop::Grenade | Prop::Magazine | Prop::Detonator => tuning.model,

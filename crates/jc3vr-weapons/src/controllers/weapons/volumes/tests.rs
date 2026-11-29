@@ -8,7 +8,7 @@ use super::*;
 use crate::test_support::grab_volume;
 
 fn pouches() -> &'static PouchTuning {
-    &HOLD.get().volumes.pouches
+    &HOLSTERS.get().volumes.pouches
 }
 
 const DIMS: BodyDimensions = BodyDimensions::CHARACTER_ESTIMATE;
@@ -511,7 +511,7 @@ fn the_back_sockets_reach_lower_and_further_out_than_their_weapons_sit() {
     let at = |socket: Socket, x: f32| Candidate {
         volume: GrabVolume::Socket(socket),
         centre: chest + Vec3::new(x, 0.2, 0.15),
-        radius: HOLD.get().volumes.sockets.shoulder_radius_m,
+        radius: HOLSTERS.get().volumes.sockets.shoulder_radius_m,
         hand: None,
     };
     let sockets = [

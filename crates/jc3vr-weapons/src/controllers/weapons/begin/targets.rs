@@ -30,7 +30,7 @@ use crate::controllers::{
         foregrip, grenade,
         grenade::tuning::GRENADE,
         hold,
-        hold::tuning::HOLD,
+        hold::tuning::{HOLD, HOLSTERS},
         pouch_models::{self as models, Prop, ShownPouch},
         pouch_return as returns, regions,
         regions::GunRegion,
@@ -131,7 +131,7 @@ pub(super) fn sockets(_game: &GameTick<'_>, b: &mut Begin) {
         &others,
         body.as_ref(),
         |p| place.xf.point_to_world(p),
-        &HOLD.get().docks.attraction,
+        &HOLSTERS.get().docks.attraction,
     );
     if let Some(snapshot) = &snapshot {
         b.attractors.extend(attract::swap_attractors(
@@ -139,7 +139,7 @@ pub(super) fn sockets(_game: &GameTick<'_>, b: &mut Begin) {
             |hand, socket| swaps(snapshot, hand, socket),
             body.as_ref(),
             |p| place.xf.point_to_world(p),
-            &HOLD.get().docks.attraction,
+            &HOLSTERS.get().docks.attraction,
         ));
     }
 }
@@ -150,7 +150,7 @@ pub(super) fn chest_pouches(_game: &GameTick<'_>, b: &mut Begin) {
     let Some(body) = b.body.as_ref().filter(|_| b.context.modes.pouches) else {
         return;
     };
-    let pouches = &HOLD.get().volumes.pouches;
+    let pouches = &HOLSTERS.get().volumes.pouches;
     let dominant = b.context.settings.dominant;
     // A hand holding anything takes nothing from the chest.
     let grabbers = ChestGrabbers::for_guns(b.free.map(|free| !free));
@@ -183,7 +183,7 @@ pub(super) fn pouch_return(_game: &GameTick<'_>, b: &mut Begin) {
             .and_then(|body| {
                 volumes::grenade_pouch(
                     body,
-                    &HOLD.get().volumes.pouches,
+                    &HOLSTERS.get().volumes.pouches,
                     dominant,
                     ChestGrabbers::Either,
                 )
@@ -193,7 +193,7 @@ pub(super) fn pouch_return(_game: &GameTick<'_>, b: &mut Begin) {
             .and_then(|body| {
                 volumes::c4_pouch(
                     body,
-                    &HOLD.get().volumes.pouches,
+                    &HOLSTERS.get().volumes.pouches,
                     dominant,
                     ChestGrabbers::Either,
                 )
@@ -264,7 +264,7 @@ pub(super) fn world_weapons(game: &GameTick<'_>, b: &mut Begin) {
 /// The reload's targets: the magazine pouch, the magazines in the world, the inserted magazine and
 /// the action on the gun in the other hand, and the belt pouches the gun is pushed onto.
 pub(super) fn reload(_game: &GameTick<'_>, b: &mut Begin) {
-    let pouches = &HOLD.get().volumes.pouches;
+    let pouches = &HOLSTERS.get().volumes.pouches;
     let reload_candidates = reloads::begin_tick(&reloads::BeginInputs {
         weapons: [b.ticked.weapon.as_ref(), b.ticked.beside.as_ref()],
         // The reload's own round leaves the hand free to the reload, which carries it on.
@@ -382,7 +382,7 @@ fn socket_candidates(
         ticked.sockets.as_ref(),
         active,
         ticked.character,
-        &HOLD.get().volumes.sockets,
+        &HOLSTERS.get().volumes.sockets,
         draw,
     )
 }
@@ -438,7 +438,7 @@ fn docked_candidates(ticked: &Ticked, active: &ActiveHands, free: [bool; 2]) -> 
 /// The pouches to draw their models on this tick: each pouch with something to give, wherever it
 /// is placed, whichever hands are free to take from it.
 fn shown_props(body: &BodyFrame, config: &WeaponSettings) -> Vec<ShownPouch> {
-    let pouches = &HOLD.get().volumes.pouches;
+    let pouches = &HOLSTERS.get().volumes.pouches;
     let dominant = config.dominant;
     let sides = volumes::chest_sides(dominant);
     let on_chest = |prop: Prop, pouch: Candidate, side: Hand| ShownPouch {

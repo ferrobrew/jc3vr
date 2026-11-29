@@ -97,7 +97,7 @@ use crate::controllers::weapons::{
     docks,
     dual_wield::single::magazine::Dealt,
     engine::{HeldWeapon, reserve},
-    hold::tuning::HOLD,
+    hold::tuning::HOLSTERS,
     inventory::engine::strong_to,
     pouch_models,
     reload::{
@@ -264,9 +264,14 @@ pub(super) fn begin_tick(inputs: &BeginInputs) -> Vec<Candidate> {
     // away from the gun being loaded.
     let pouch = body.map(|b| {
         let pouch = if gun_hands == [true; 2] {
-            volumes::magazine_pouch(b, &HOLD.get().volumes.pouches, pouch_side, Some(pouch_side))
+            volumes::magazine_pouch(
+                b,
+                &HOLSTERS.get().volumes.pouches,
+                pouch_side,
+                Some(pouch_side),
+            )
         } else {
-            volumes::centre_magazine_pouch(b, &HOLD.get().volumes.pouches, Some(pouch_side))
+            volumes::centre_magazine_pouch(b, &HOLSTERS.get().volumes.pouches, Some(pouch_side))
         };
         Candidate {
             hand: free,
@@ -287,7 +292,7 @@ pub(super) fn begin_tick(inputs: &BeginInputs) -> Vec<Candidate> {
                     position: pouch.centre,
                     orientation: body.pelvis,
                 },
-                &HOLD.get().pouch_models.model,
+                &HOLSTERS.get().pouch_models.model,
                 side,
                 tick.world_scale,
             );
@@ -301,7 +306,7 @@ pub(super) fn begin_tick(inputs: &BeginInputs) -> Vec<Candidate> {
         Hand::BOTH.map(|hand| {
             body.map(|b| {
                 displayed(
-                    volumes::magazine_pouch(b, &HOLD.get().volumes.pouches, hand, None),
+                    volumes::magazine_pouch(b, &HOLSTERS.get().volumes.pouches, hand, None),
                     hand,
                 )
             })

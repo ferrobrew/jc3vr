@@ -13,7 +13,7 @@ use jc3vr_body::controllers::body::rig::frames::SkeletonLandmarks;
 use jc3vr_core::config::{Invalid, positive};
 use serde::Deserialize;
 
-use crate::controllers::weapons::hold::tuning::HOLD;
+use crate::controllers::weapons::hold::tuning::HOLSTERS;
 
 /// How the belt is held steady through a stride.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
@@ -63,7 +63,7 @@ impl StrideFilter {
         moving: bool,
         dt: f32,
     ) -> SkeletonLandmarks {
-        let tuning = &HOLD.get().volumes.stride;
+        let tuning = &HOLSTERS.get().volumes.stride;
         let dt = if dt.is_finite() {
             dt.clamp(0.0, tuning.max_dt_s)
         } else {
@@ -152,6 +152,6 @@ mod tests {
         let mut filter = StrideFilter::new();
         filter.step(skeleton(0.95, 0.0), true, 1.0 / 60.0);
         let out = filter.step(skeleton(0.5, 0.0), true, 1.0 / 60.0);
-        assert!((out.hips[0].y - 0.5).abs() <= HOLD.get().volumes.stride.max_lag_m + 1e-5);
+        assert!((out.hips[0].y - 0.5).abs() <= HOLSTERS.get().volumes.stride.max_lag_m + 1e-5);
     }
 }

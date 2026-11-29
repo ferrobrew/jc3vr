@@ -1,6 +1,6 @@
 # Weapon sockets
 
-Every weapon on the body sits on one of the loadout table's four sockets, each hip and each shoulder ([two-handed-inventory.md](two-handed-inventory.md)). What a grab at a socket does is the table's decision (`loadout::grab`): an empty hand draws, and a hand holding a weapon docks it on a free socket that fits. This page is what the hands see and feel there; the rest of the hand-facing handling is in [physical-weapons.md](physical-weapons.md). The numbers are the hold tuning's `docks`, `volumes.sockets`, and `hold` sections (`data/weapons/hold.toml`).
+Every weapon on the body sits on one of the loadout table's four sockets, each hip and each shoulder ([two-handed-inventory.md](two-handed-inventory.md)). What a grab at a socket does is the table's decision (`loadout::grab`): an empty hand draws, and a hand holding a weapon docks it on a free socket that fits. This page is what the hands see and feel there; the rest of the hand-facing handling is in [physical-weapons.md](physical-weapons.md). The numbers are the `docks` and `volumes.sockets` sections of `data/weapons/holsters.toml` and the `hold` section of `data/weapons/hold.toml`.
 
 ## The volumes
 

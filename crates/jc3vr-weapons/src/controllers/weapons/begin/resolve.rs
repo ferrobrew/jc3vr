@@ -15,7 +15,7 @@ use crate::controllers::{
     weapons::{
         begin::{Begin, entered_body_volumes, hint},
         heft, hold,
-        hold::tuning::HOLD,
+        hold::tuning::HOLSTERS,
         reload,
         state::STATE,
         types::WieldedReadout,
@@ -103,7 +103,7 @@ pub(super) fn publish(game: &GameTick<'_>, b: &mut Begin) {
             hand,
             &tracked.attractors,
             grip,
-            &HOLD.get().docks.attraction,
+            &HOLSTERS.get().docks.attraction,
         )
     });
     let in_attraction = Hand::BOTH.map(|hand| tracked.zones.inside(hand));

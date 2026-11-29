@@ -50,7 +50,7 @@ use crate::controllers::{
         docks::attachments::{Attachment, Missing, Occupancy, Placement, PoseSource, Sample},
         engine::{grip_points, slot_of},
         grenade,
-        hold::{act, armed, tuning::HOLD},
+        hold::{act, armed, tuning::HOLSTERS},
         inventory::{carry, engine::ObjectKey, slots, sockets, sockets::Offsets},
     },
 };
@@ -486,7 +486,7 @@ pub(crate) unsafe fn socket_weapons(
 /// `None` for an offset longer than `docks.max_grip_offset_m`, which no socket gives, or a bad read.
 pub(crate) fn grip_on_bone(bone: Mat4, grip: Vec3) -> Option<Vec3> {
     let local = bone.inverse().transform_point3(grip);
-    (local.is_finite() && local.length() <= HOLD.get().docks.max_grip_offset_m).then_some(local)
+    (local.is_finite() && local.length() <= HOLSTERS.get().docks.max_grip_offset_m).then_some(local)
 }
 
 /// The transforms between the world and the cockpit frame on this input tick, with `character`

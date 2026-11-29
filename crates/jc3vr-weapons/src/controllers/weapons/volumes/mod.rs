@@ -43,7 +43,7 @@ use serde::Deserialize;
 pub(crate) use stride::StrideFilter;
 pub use stride::StrideTuning;
 
-use crate::controllers::{loadout::Socket, weapons::hold::tuning::HOLD};
+use crate::controllers::{loadout::Socket, weapons::hold::tuning::HOLSTERS};
 
 /// Where the body's grab volumes go: the sockets' reach, the pouches' volumes, and the landmarks of
 /// the skeleton they ride. Lengths that scale with the body are fractions of the skeleton's own
@@ -318,7 +318,7 @@ impl BodyFrame {
 /// player sees, a docked weapon stays where its socket puts it, and the attraction travels a weapon
 /// to the socket's own place.
 pub(crate) fn reach_back_sockets(candidates: &mut [Candidate], body: &BodyFrame) {
-    let back_reach = HOLD.get().volumes.back_reach_offset_m;
+    let back_reach = HOLSTERS.get().volumes.back_reach_offset_m;
     let midline = body.skeleton.chest();
     let right = body.chest * Vec3::X;
     for candidate in candidates {
@@ -502,7 +502,7 @@ struct Girdle {
 /// for a look down of up to [`VolumesTuning::look_down_start_rad`], all of it from
 /// [`VolumesTuning::look_down_full_rad`], eased between.
 fn look_down_share(head: Quat) -> f32 {
-    let tuning = &HOLD.get().volumes;
+    let tuning = &HOLSTERS.get().volumes;
     let down = (-(head * Vec3::NEG_Z).y).clamp(-1.0, 1.0).asin();
     smoothstep_between(tuning.look_down_start_rad, tuning.look_down_full_rad, down)
 }
@@ -512,7 +512,7 @@ fn look_down_share(head: Quat) -> f32 {
 /// the body, none past [`VolumesTuning::bend_none_rad`], where the body is lying or folded by more
 /// than a look explains.
 fn bend_share(up: Vec3) -> f32 {
-    let tuning = &HOLD.get().volumes;
+    let tuning = &HOLSTERS.get().volumes;
     let bend = up.y.clamp(-1.0, 1.0).acos();
     1.0 - smoothstep_between(tuning.bend_full_rad, tuning.bend_none_rad, bend)
 }
@@ -522,13 +522,13 @@ fn bend_share(up: Vec3) -> f32 {
 fn belt(frame: &BodyFrame, side: Hand) -> Vec3 {
     belt_at(
         frame,
-        frame.shoulder_width() * HOLD.get().volumes.belt_out_fraction * side_sign(side),
+        frame.shoulder_width() * HOLSTERS.get().volumes.belt_out_fraction * side_sign(side),
     )
 }
 
 /// The point on the belly's surface at the belt's height, `out` metres to the right of the midline.
 fn belt_at(frame: &BodyFrame, out: f32) -> Vec3 {
-    let tuning = &HOLD.get().volumes;
+    let tuning = &HOLSTERS.get().volumes;
     let rise = frame.torso() * tuning.belt_rise_fraction;
     let belly_front = tuning.belly_front_m + EYES_FORWARD_OF_SHOULDERS;
     frame.skeleton.hip_centre() + frame.pelvis * Vec3::new(out, rise, -belly_front)
@@ -537,7 +537,7 @@ fn belt_at(frame: &BodyFrame, out: f32) -> Vec3 {
 /// The chest pouch `volume` on `side`: on the chest's surface below and inside the shoulder joint,
 /// riding the pouches' chest ([`BodyFrame::looking`]).
 fn chest_pouch(volume: GrabVolume, frame: &BodyFrame, spec: &VolumeSpec, side: Hand) -> Candidate {
-    let tuning = &HOLD.get().volumes;
+    let tuning = &HOLSTERS.get().volumes;
     let out = frame.shoulder_width() * tuning.chest_pouch_out_fraction * side_sign(side);
     let chest = frame.pouch_chest;
     let landmark = chest.centre
