@@ -4,11 +4,11 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The rumble and haptic test's tuning file.
     pub static RUMBLE: RumbleFile = "haptics/rumble.toml";
 }
@@ -24,7 +24,7 @@ pub struct RumbleFile {
     pub(crate) haptics_test: HapticsTestTuning,
 }
 
-impl Tuning for RumbleFile {
+impl Data for RumbleFile {
     fn validate(&self) -> Result<(), Invalid> {
         let r = &self.rumble;
         range("rumble.min_amplitude", r.min_amplitude, 0.0, 1.0)?;

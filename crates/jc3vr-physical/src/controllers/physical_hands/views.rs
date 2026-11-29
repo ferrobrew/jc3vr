@@ -8,14 +8,14 @@ use std::{fmt, time::Duration};
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
+    data::Data,
     published::Window,
-    tuning::Tuning,
 };
 use serde::Deserialize;
 
 use crate::controllers::physical_hands::collider_view::draw::PRIMITIVE_CEILING;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The diagnostic views' tuning file.
     pub static VIEWS: ViewsTuning = "hands/diagnostic_views.toml";
 }
@@ -36,7 +36,7 @@ pub struct ViewsTuning {
     pub grab_view: GrabViewTuning,
 }
 
-impl Tuning for ViewsTuning {
+impl Data for ViewsTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.collider_view.validate()?;
         self.grab_view.validate()

@@ -4,7 +4,7 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
@@ -13,7 +13,7 @@ use crate::{
     tuning::Millis,
 };
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The locomotion's tuning file.
     pub static LOCOMOTION: LocomotionTuning = "locomotion/movement.toml";
 }
@@ -36,7 +36,7 @@ pub struct LocomotionTuning {
     pub(crate) speed_log: SpeedLogTuning,
 }
 
-impl Tuning for LocomotionTuning {
+impl Data for LocomotionTuning {
     fn validate(&self) -> Result<(), Invalid> {
         let s = &self.stick;
         positive(

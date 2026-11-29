@@ -8,12 +8,12 @@ use std::time::Duration;
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
+    data::Data,
     published::Window,
-    tuning::Tuning,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The body's freshness windows.
     pub static FRESHNESS: FreshnessTuning = "body/freshness.toml";
 }
@@ -68,7 +68,7 @@ pub struct FreshnessTuning {
     pub physics: PhysicsFreshness,
 }
 
-impl Tuning for FreshnessTuning {
+impl Data for FreshnessTuning {
     fn validate(&self) -> Result<(), Invalid> {
         const MAX_MS: u64 = 10_000;
         let windows = [

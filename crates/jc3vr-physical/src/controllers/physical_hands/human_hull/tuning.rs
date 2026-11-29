@@ -3,11 +3,11 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The human hull's tuning file.
     pub static HUMAN_HULL: HumanHullTuning = "body/human_hull.toml";
 }
@@ -29,7 +29,7 @@ pub struct HumanHullTuning {
     pub discovery: DiscoveryTuning,
 }
 
-impl Tuning for HumanHullTuning {
+impl Data for HumanHullTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.step_up.validate()?;
         self.restore.validate()?;

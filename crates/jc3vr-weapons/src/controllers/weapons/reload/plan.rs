@@ -401,6 +401,7 @@ mod tests {
             mouth_m: Some(Vec3::new(0.0, -0.05, -0.16)),
             insert_axis: Some(Vec3::Y * 2.0),
             magazine_part: true,
+            part_name: None,
             part_top_m: Some(0.05),
             part_length_m: Some(0.1),
             spare_top_m: Some(Vec3::new(0.0, 0.06, 0.01)),
@@ -411,6 +412,7 @@ mod tests {
             handle_m: Some(Vec3::new(0.0, 0.06, 0.1)),
             travel_m: Some(0.07),
             grade,
+            notes: None,
         }
     }
 
@@ -718,7 +720,7 @@ mod tests {
 
     /// Every weapon in the wells table, with what the game says about its reload: its class, its
     /// magazine size, and whether its reload is exempt (untimed, or of the unlimited ammunition
-    /// kind). `data/weapons/wells.json` is the wells table.
+    /// kind). `data/weapons/wells.toml` is the wells table.
     struct Audited {
         weapon: &'static str,
         class: WeaponClass,

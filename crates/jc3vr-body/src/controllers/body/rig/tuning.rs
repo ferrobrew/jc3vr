@@ -11,13 +11,13 @@
 use body_rig::{CoreTuning, height::WINDOW};
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
 use crate::tuning::Millis;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The body rig's tuning file.
     pub static RIG: BodyRigTuning = "body/rig.toml";
 }
@@ -46,7 +46,7 @@ pub struct BodyRigTuning {
     pub pushback: PushbackTuning,
 }
 
-impl Tuning for BodyRigTuning {
+impl Data for BodyRigTuning {
     fn validate(&self) -> Result<(), Invalid> {
         validate_core(&self.core)?;
         self.grounded.validate()?;

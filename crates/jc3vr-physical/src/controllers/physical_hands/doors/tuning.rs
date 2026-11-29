@@ -6,11 +6,11 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The vehicle doors' tuning file.
     pub static DOORS: DoorsTuning = "vehicles/doors.toml";
 }
@@ -37,7 +37,7 @@ pub struct DoorsTuning {
     pub tearing: TearTuning,
 }
 
-impl Tuning for DoorsTuning {
+impl Data for DoorsTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.grip.validate()?;
         self.handle.validate()?;

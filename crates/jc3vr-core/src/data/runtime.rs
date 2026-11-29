@@ -1,11 +1,13 @@
-//! The tuning's life in the payload: the startup load, the watcher that reloads edited files, the
-//! game thread's publication of what it reloaded, and the watcher's stop at shutdown.
+//! The data's life in the payload: the startup load, the watcher that reloads edited files, the
+//! game thread's publication of what it reloaded, the record of what each file last held, and the
+//! watcher's stop at shutdown.
 
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
     sync::{
-        OnceLock,
+        Arc, OnceLock,
         mpsc::{self, RecvTimeoutError, Sender},
     },
     thread::{self, JoinHandle},
@@ -14,23 +16,22 @@ use std::{
 
 use parking_lot::Mutex;
 
-use crate::tuning::{
-    error::{FileCause, StartupError, TuningError},
-    file::AnyTuningFile,
+use crate::data::{
+    error::{DataError, FileCause, StartupError},
+    file::{AnyDataFile, Location},
 };
 
 /// Loads every file in `files` from the data directory `root`, publishes them, and starts the
 /// watcher.
 ///
 /// Every file is read before any is published, and the error lists every file that failed, so a
-/// startup that stops says everything that stopped it. Called once, before anything reads the
-/// tuning.
-pub fn init(files: &'static [&'static dyn AnyTuningFile], root: &Path) -> Result<(), StartupError> {
+/// startup that stops says everything that stopped it. Called once, before anything reads a file.
+pub fn init(files: &'static [&'static dyn AnyDataFile], root: &Path) -> Result<(), StartupError> {
     let fail = |error| StartupError {
         errors: vec![error],
     };
     if !root.is_dir() {
-        return Err(fail(TuningError::MissingRoot {
+        return Err(fail(DataError::MissingRoot {
             path: root.display().to_string(),
         }));
     }
@@ -49,15 +50,16 @@ pub fn init(files: &'static [&'static dyn AnyTuningFile], root: &Path) -> Result
     }
     for watched in &watched {
         watched.file.commit();
-        tracing::info!(path = %watched.path.display(), "tuning: loaded {}", watched.file.location());
+        watched.record();
+        tracing::info!(path = %watched.path.display(), "data: loaded {}", watched.file.location());
     }
     FILES.set(files).ok();
 
     let (stop, stopped) = mpsc::channel();
     let handle = thread::Builder::new()
-        .name("jc3vr-tuning".into())
+        .name("jc3vr-data".into())
         .spawn(move || watch(watched, stopped))
-        .map_err(|error| fail(TuningError::Watcher(error)))?;
+        .map_err(|error| fail(DataError::Watcher(error)))?;
     *WATCHER.lock() = Some(Watcher { stop, handle });
     Ok(())
 }
@@ -70,7 +72,7 @@ pub fn tick() {
     };
     for file in *files {
         if file.commit() {
-            tracing::info!("tuning: applied the edit to {}", file.location());
+            tracing::info!("data: applied the edit to {}", file.location());
         }
     }
 }
@@ -87,7 +89,7 @@ pub fn shutdown() -> bool {
     while !handle.is_finished() {
         if Instant::now() >= deadline {
             tracing::error!(
-                "tuning: the watcher did not stop in time; keeping the payload mapped rather than \
+                "data: the watcher did not stop in time; keeping the payload mapped rather than \
                  unmapping under a live thread"
             );
             return false;
@@ -105,7 +107,8 @@ const POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// watcher can be in the middle of.
 const SHUTDOWN_BUDGET: Duration = Duration::from_secs(2);
 
-static FILES: OnceLock<&'static [&'static dyn AnyTuningFile]> = OnceLock::new();
+static FILES: OnceLock<&'static [&'static dyn AnyDataFile]> = OnceLock::new();
+static LOADED: Mutex<Option<HashMap<&'static str, Loaded>>> = Mutex::new(None);
 static WATCHER: Mutex<Option<Watcher>> = Mutex::new(None);
 
 struct Watcher {
@@ -114,11 +117,38 @@ struct Watcher {
     handle: JoinHandle<()>,
 }
 
+/// What a file last held when it was loaded: where it is and its text. The startup records it, and
+/// the watcher updates it whenever an edit loads, so it is always the text the current snapshot
+/// came from, or the text staged for the next tick.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Loaded {
+    pub path: PathBuf,
+    pub text: Arc<str>,
+}
+
+/// What `location`'s file last held when it was loaded, or none before the startup loaded it (and
+/// always in a test, which reads the repository's file without one).
+pub fn loaded(location: &Location) -> Option<Loaded> {
+    LOADED.lock().as_ref()?.get(location.relative_path).cloned()
+}
+
 /// A file the watcher looks at, and what it saw there last.
 pub(crate) struct Watched {
-    file: &'static dyn AnyTuningFile,
+    file: &'static dyn AnyDataFile,
     path: PathBuf,
     seen: Seen,
+}
+
+impl Watched {
+    fn record(&self) {
+        LOADED.lock().get_or_insert_with(HashMap::new).insert(
+            self.file.location().relative_path,
+            Loaded {
+                path: self.path.clone(),
+                text: Arc::from(self.seen.text.as_str()),
+            },
+        );
+    }
 }
 
 /// What the watcher last saw of a file: its stamp, to notice a change without reading it, and its
@@ -144,7 +174,7 @@ fn stamp(path: &PathBuf) -> Option<Stamp> {
 }
 
 /// Reads and stages `file` from `path` at startup.
-fn load(file: &dyn AnyTuningFile, path: &PathBuf) -> Result<Seen, TuningError> {
+fn load(file: &dyn AnyDataFile, path: &PathBuf) -> Result<Seen, DataError> {
     let stamp = stamp(path);
     let text = fs::read_to_string(path).map_err(|error| FileCause::read(error).at(path))?;
     file.stage(&text).map_err(|cause| cause.at(path))?;
@@ -164,7 +194,7 @@ fn watch(mut watched: Vec<Watched>, stopped: mpsc::Receiver<()>) {
 }
 
 /// Looks at one file and stages its text when it changed. A file that cannot be read or does not
-/// hold valid tuning keeps the values already published; the next change is tried again.
+/// hold valid data keeps the values already published; the next change is tried again.
 fn poll(watched: &mut Watched) {
     let stamp = stamp(&watched.path);
     if stamp == watched.seen.stamp {
@@ -187,10 +217,11 @@ fn poll(watched: &mut Watched) {
     match watched.file.stage(&text) {
         Ok(()) => {
             tracing::info!(
-                "tuning: reloaded {}; it applies on the next frame",
+                "data: reloaded {}; it applies on the next frame",
                 watched.file.location()
             );
             watched.seen.text = text;
+            watched.record();
         }
         Err(cause) => tracing::warn!("{}; keeping the previous values", cause.at(&watched.path)),
     }
@@ -201,9 +232,11 @@ pub(crate) mod tests {
     use super::*;
 
     /// A file as the startup leaves it for the watcher: loaded and staged.
-    pub(crate) fn watched(file: &'static dyn AnyTuningFile, path: PathBuf) -> Watched {
+    pub(crate) fn watched(file: &'static dyn AnyDataFile, path: PathBuf) -> Watched {
         let seen = load(file, &path).unwrap();
-        Watched { file, path, seen }
+        let watched = Watched { file, path, seen };
+        watched.record();
+        watched
     }
 
     /// Polls as though the file's stamp changed, which a rewrite within the file system's stamp

@@ -6,10 +6,10 @@ use serde::Deserialize;
 
 use crate::{
     config::{Invalid, positive},
-    tuning::Tuning,
+    data::Data,
 };
 
-crate::tuning_file! {
+crate::data_file! {
     /// The core crate's tuning file.
     pub static CORE: CoreTuning = "core/lifecycle.toml";
 }
@@ -27,7 +27,7 @@ pub struct CoreTuning {
     pub teardown: TeardownTuning,
 }
 
-impl Tuning for CoreTuning {
+impl Data for CoreTuning {
     fn validate(&self) -> Result<(), Invalid> {
         let save = &self.settings_save;
         millis("settings_save.quiet_ms", save.quiet_ms)?;

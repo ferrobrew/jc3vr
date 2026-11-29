@@ -4,13 +4,13 @@
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
 use crate::tuning::Millis;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The body's tuning file.
     pub static BODY: BodyTuning = "body/estimator.toml";
 }
@@ -26,7 +26,7 @@ pub struct BodyTuning {
     pub estimator: EstimatorTuning,
 }
 
-impl Tuning for BodyTuning {
+impl Data for BodyTuning {
     fn validate(&self) -> Result<(), Invalid> {
         let c = &self.calibration;
         c.countdown_ms

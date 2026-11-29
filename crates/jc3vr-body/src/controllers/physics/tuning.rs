@@ -4,11 +4,11 @@ use std::f32::consts::PI;
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The physics substrate's tuning file.
     pub static PHYSICS: PhysicsTuning = "body/physics.toml";
 }
@@ -24,7 +24,7 @@ pub struct PhysicsTuning {
     pub release: ReleaseTuning,
 }
 
-impl Tuning for PhysicsTuning {
+impl Data for PhysicsTuning {
     fn validate(&self) -> Result<(), Invalid> {
         range(
             "rig.unannounced_turn_rad",

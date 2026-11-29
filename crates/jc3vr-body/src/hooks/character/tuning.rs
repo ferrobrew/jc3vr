@@ -3,13 +3,13 @@
 
 use jc3vr_core::{
     config::{Invalid, positive},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
 use crate::hooks::character::body_ik::tuning::BodyIkTuning;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The character hooks' tuning file.
     pub static CHARACTER: CharacterTuning = "body/upper_body_ik.toml";
 }
@@ -25,7 +25,7 @@ pub struct CharacterTuning {
     pub neck: NeckTuning,
 }
 
-impl Tuning for CharacterTuning {
+impl Data for CharacterTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.body_ik.validate()?;
         positive("neck.twist_start_deg", self.neck.twist_start_deg, 180.0)?;

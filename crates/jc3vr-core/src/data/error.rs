@@ -1,25 +1,25 @@
-//! Why the tuning could not be loaded.
+//! Why the data could not be loaded.
 
 use std::{fmt, io, path::Path};
 
 use crate::config::Invalid;
 
-/// Why one tuning file, or the directory the files are read from, could not be used.
+/// Why one data file, or the directory the files are read from, could not be used.
 #[derive(Debug)]
-pub enum TuningError {
+pub enum DataError {
     /// The injector did not hand the payload an install root.
     NoRoot,
     /// The data directory under the install root is not a directory.
     MissingRoot { path: String },
-    /// A file could not be read or did not hold valid tuning.
+    /// A file could not be read or did not hold valid data.
     File { path: String, cause: FileCause },
     /// The watcher thread could not be started.
     Watcher(io::Error),
 }
 
-impl fmt::Display for TuningError {
+impl fmt::Display for DataError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "tuning: ")?;
+        write!(f, "data: ")?;
         match self {
             Self::NoRoot => write!(f, "the injector did not pass an install root"),
             Self::MissingRoot { path } => write!(f, "{path}: the data directory is missing"),
@@ -29,7 +29,7 @@ impl fmt::Display for TuningError {
     }
 }
 
-impl std::error::Error for TuningError {
+impl std::error::Error for DataError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::NoRoot | Self::MissingRoot { .. } => None,
@@ -39,7 +39,7 @@ impl std::error::Error for TuningError {
     }
 }
 
-/// Why a tuning file's text could not be used.
+/// Why a data file's text could not be used.
 #[derive(Debug)]
 pub enum FileCause {
     /// No file is there.
@@ -62,8 +62,8 @@ impl FileCause {
         }
     }
 
-    pub(crate) fn at(self, path: &Path) -> TuningError {
-        TuningError::File {
+    pub(crate) fn at(self, path: &Path) -> DataError {
+        DataError::File {
             path: path.display().to_string(),
             cause: self,
         }
@@ -77,7 +77,7 @@ impl fmt::Display for FileCause {
             Self::Read(error) => write!(f, "could not read the file: {error}"),
             // The TOML error spans several lines (the position, the offending line, and a caret),
             // so it starts on its own.
-            Self::Syntax(error) => write!(f, "the file does not match its tuning:\n{error}"),
+            Self::Syntax(error) => write!(f, "the file does not parse:\n{error}"),
             Self::Invalid(Invalid(message)) => write!(f, "invalid value: {message}"),
         }
     }
@@ -93,10 +93,10 @@ impl std::error::Error for FileCause {
     }
 }
 
-/// Why the payload's startup stopped: every tuning file that could not be loaded.
+/// Why the payload's startup stopped: every data file that could not be loaded.
 #[derive(Debug)]
 pub struct StartupError {
-    pub errors: Vec<TuningError>,
+    pub errors: Vec<DataError>,
 }
 
 impl fmt::Display for StartupError {

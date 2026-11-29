@@ -4,13 +4,13 @@
 use glam::Vec3;
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
 use crate::controllers::weapons::{grenade::tuning::hold_placement, in_hand::HoldPlacement};
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The C4's tuning file.
     pub static C4: C4Tuning = "weapons/c4.toml";
 }
@@ -51,7 +51,7 @@ pub struct C4Tuning {
     pub(crate) wheel: WheelTuning,
 }
 
-impl Tuning for C4Tuning {
+impl Data for C4Tuning {
     fn validate(&self) -> Result<(), Invalid> {
         hold_placement("hold", &self.hold)?;
         hold_placement("detonator_hold", &self.detonator_hold)?;

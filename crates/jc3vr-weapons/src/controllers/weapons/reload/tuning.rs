@@ -4,7 +4,7 @@
 use glam::Vec3;
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range, vec3},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
@@ -13,7 +13,7 @@ use crate::controllers::weapons::reload::{
     plan::{LoadKind, ReloadPlan},
 };
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The true reload's tuning file.
     pub static RELOAD: ReloadTuning = "weapons/reload.toml";
 }
@@ -127,7 +127,7 @@ pub struct Reload<S = bool> {
     pub gate: GateTuning,
 }
 
-impl Tuning for ReloadTuning {
+impl Data for ReloadTuning {
     fn validate(&self) -> Result<(), Invalid> {
         positive("tap_s", self.tap_s, 2.0)?;
         positive("double_tap_gap_s", self.double_tap_gap_s, 2.0)?;

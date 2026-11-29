@@ -5,7 +5,7 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range, vec3},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
@@ -20,7 +20,7 @@ use crate::controllers::weapons::{
     scope::ScopeTuning,
 };
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The gun handling's tuning file.
     pub static HANDLING: HandlingTuning = "weapons/handling.toml";
 }
@@ -51,7 +51,7 @@ pub struct HandlingTuning {
     pub opening: OpeningTuning,
 }
 
-impl Tuning for HandlingTuning {
+impl Data for HandlingTuning {
     fn validate(&self) -> Result<(), Invalid> {
         validate_heft(&self.heft)?;
         validate_recoil(&self.recoil)?;

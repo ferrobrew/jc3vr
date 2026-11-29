@@ -203,12 +203,12 @@ impl Crates {
         ))
     }
 
-    /// The root struct a `TuningFile<Root>` static names.
-    pub fn tuning_file_root(&self, item: ItemRef) -> Option<ItemRef> {
+    /// The root struct a `DataFile<Root>` static names.
+    pub fn data_file_root(&self, item: ItemRef) -> Option<ItemRef> {
         let value = self.item(item)?;
         let ty = value["inner"].get("static")?.get("type")?;
         let resolved = ty.get("resolved_path")?;
-        if !resolved["path"].as_str()?.ends_with("TuningFile") {
+        if !resolved["path"].as_str()?.ends_with("DataFile") {
             return None;
         }
         let arg = &resolved["args"]["angle_bracketed"]["args"][0]["type"];

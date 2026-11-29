@@ -501,9 +501,17 @@ mod tests {
             vehicle: "testcar".into(),
             part: "testcar_door_f_l".into(),
             part_hash: 1,
+            slot: "FrontLeftDoor".into(),
             handle_m,
             normal,
             grade: HandleGrade::Clip,
+            entity: "v0000_testcar".into(),
+            entry: None,
+            clip: None,
+            hand: None,
+            open_s: None,
+            palm_m: None,
+            notes: String::new(),
         }
     }
 

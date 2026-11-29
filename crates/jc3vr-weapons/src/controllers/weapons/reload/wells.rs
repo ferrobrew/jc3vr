@@ -1,11 +1,10 @@
-//! The wells table: `data/weapons/wells.json`, derived offline from the game's weapon models by
+//! The wells table: `data/weapons/wells.toml`, derived offline from the game's weapon models by
 //! `tools/sights/extract_wells.py` and loaded at startup ([`WELLS`]). Each entry gives, in
 //! the gun's model frame (+Y up, -Z toward the muzzle, metres), where a weapon takes its rounds
 //! and how its action is worked.
 
-use std::fmt;
-
 use glam::Vec3;
+use jc3vr_core::data::Data;
 use serde::Deserialize;
 
 use crate::controllers::weapons::reload::chamber::ActionKind;
@@ -92,106 +91,102 @@ impl WellGrade {
 
 /// One weapon's entry.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WellEntry {
+    /// The weapon's internal name.
     pub weapon: String,
-    /// The weapon type's name hash, the table's key.
+    /// The weapon's name hash, which identifies it in the game.
     pub weapon_hash: u32,
+    /// What the weapon loads.
     pub kind: WellKind,
-    /// Where a round enters the gun, on its surface; `None` for a weapon with nothing to load.
+    /// Where a round enters the gun, on its surface: right, up, and forward from the model's
+    /// origin, in metres. Absent for a weapon with nothing to load.
     pub(crate) mouth_m: Option<Vec3>,
-    /// The direction a round travels into the gun, unit length.
+    /// The direction a round travels into the gun, as a unit vector. Absent for a weapon with
+    /// nothing to load.
     pub(crate) insert_axis: Option<Vec3>,
-    /// Whether the weapon draws its magazine as a separate model part.
+    /// Whether the weapon draws its magazine as a separate part of its model.
     pub(crate) magazine_part: bool,
-    /// The top of the magazine part's mesh along the insertion axis, from the part's origin.
+    /// The name of the model part that is the magazine. Absent when the magazine is not a part.
+    pub part_name: Option<String>,
+    /// How far the top of the magazine part reaches along the direction a round travels, measured
+    /// from the part's own origin, in metres.
     pub part_top_m: Option<f32>,
-    /// The magazine part's extent along the insertion axis; without a part, the visible length of
-    /// a magazine modelled below the receiver, or `None` for one inside the grip.
+    /// How long the magazine is along the direction a round travels, in metres. Without a part, the
+    /// visible length of a magazine that hangs below the receiver; absent for one inside the grip.
     pub(crate) part_length_m: Option<f32>,
-    /// The top of the gun's spare magazine model along the insertion axis, centred across it, in
-    /// that model's own frame; `None` when the gun has no spare magazine model that depicts the
-    /// magazine a hand loads.
-    #[serde(default)]
+    /// Where the top of a spare magazine sits, centred across the direction a round travels and in
+    /// the spare magazine model's own space, in metres. Absent when the gun has no spare magazine
+    /// model that shows the magazine a hand loads.
     pub spare_top_m: Option<Vec3>,
-    /// For a gun whose magazine is modelled into its body with no spare magazine prop, the spawn tag
-    /// of the spare magazine prop it borrows from another weapon, whose model matches the built-in
-    /// magazine best; [`spare_top_m`](Self::spare_top_m) is then that prop's.
-    #[serde(default)]
+    /// The name of the spare magazine prop borrowed from another weapon, for a gun whose magazine
+    /// is built into its body and has no prop of its own. The borrowed prop is the one whose size
+    /// matches the built-in magazine best.
     pub(crate) spare_from: Option<String>,
-    /// Where the borrowed prop's model origin sits in the gun's frame with the magazine seated:
-    /// where a borrowed magazine is dropped from.
-    #[serde(default)]
+    /// Where the borrowed magazine prop's origin sits on the gun with the magazine seated, in
+    /// metres: the point a borrowed magazine falls from when it is dropped.
     pub(crate) spare_origin_m: Option<Vec3>,
-    /// The stand-in model a round in the hand is drawn with, for a gun with no model of its own
-    /// for a loose round.
-    #[serde(flatten)]
+    /// The stand-in for a loose round held in the hand, for a gun whose model has none. Absent for
+    /// a gun that needs none.
+    #[serde(default)]
     pub round: RoundEntry,
+    /// How the weapon's action is worked.
     pub action: TableAction,
-    /// Where the hand grabs the action.
+    /// Where the hand grabs to work the action, in metres. Absent when there is no action to work.
     pub handle_m: Option<Vec3>,
-    /// The action's travel along the barrel, metres.
+    /// How far the action travels along the barrel, in metres.
     pub travel_m: Option<f32>,
+    /// How far the entry can be trusted, which decides whether it is used.
     pub grade: WellGrade,
+    /// What the extraction noted about the entry: what it assumed and what it doubted.
+    pub notes: Option<String>,
 }
 
-/// The stand-in model of a round in the hand for a shell-fed gun or a revolver: the casing the gun's
-/// casing-ejection effect throws out. Every field is `None` for any other gun, and for one whose
-/// casing the tool could not resolve.
+/// The stand-in for a loose round held in the hand, for a shell-fed gun or a revolver: the casing
+/// the gun's ejection throws out. Every key is absent for any other gun, and for one whose casing
+/// could not be found.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RoundEntry {
-    /// The casing model's `.lod` path, under whose `hashlittle` the game's model cache holds it.
+    /// The path of the casing's model in the game's files.
     pub(crate) round_model: Option<String>,
-    /// The casing's feed end on its axis, in the model's own frame.
+    /// Where the casing's feed end sits on its axis, in the model's own space, in metres.
     pub(crate) round_top_m: Option<Vec3>,
-    /// The direction the round travels into the gun, in the model's own frame, unit length.
+    /// The direction the round travels into the gun, in the model's own space, as a unit vector.
     pub(crate) round_axis: Option<Vec3>,
-    /// The casing's radius across its axis.
+    /// The casing's radius across its axis, in metres.
     pub(crate) round_radius_m: Option<f32>,
-    /// How many rounds one push loads: one shell, or a revolver's cylinder.
+    /// How many rounds one push loads: one shell, or a revolver's whole cylinder.
     pub(crate) round_count: Option<u32>,
-    /// The ring the rounds of a group stand on, from the group's axis to each round's; zero for
-    /// one round.
+    /// The radius of the ring the rounds of a group stand on, from the group's axis to each
+    /// round's, in metres. Zero for a single round.
     pub(crate) round_ring_m: Option<f32>,
 }
 
-jc3vr_core::data_table! {
-    /// The wells table's entries.
-    pub static WELLS: Vec<WellEntry> = "weapons/wells.json", parse_text;
+/// How each gun takes its rounds and how its action is worked, found from the game's weapon models.
+/// Generated by tools/sights/extract_wells.py.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WellFile {
+    /// One weapon's well.
+    pub well: Vec<WellEntry>,
+}
+
+impl Data for WellFile {}
+
+jc3vr_core::data_file! {
+    /// The wells table.
+    pub static WELLS: WellFile = "weapons/wells.toml";
 }
 
 /// The table's entries.
 pub fn entries() -> &'static [WellEntry] {
-    WELLS.get()
-}
-
-fn parse_text(text: &str) -> Result<Vec<WellEntry>, String> {
-    parse(text).map_err(|error| error.to_string())
+    &WELLS.get().well
 }
 
 /// The entry for the weapon type `weapon_hash`.
 pub fn lookup(weapon_hash: u32) -> Option<&'static WellEntry> {
     entries().iter().find(|e| e.weapon_hash == weapon_hash)
-}
-
-/// Parse a table in the tool's format: a JSON array of entries.
-pub fn parse(json: &str) -> Result<Vec<WellEntry>, WellsTableError> {
-    serde_json::from_str(json).map_err(WellsTableError)
-}
-
-/// The wells table does not parse.
-#[derive(Debug)]
-pub struct WellsTableError(serde_json::Error);
-
-impl fmt::Display for WellsTableError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "wells table: the table does not parse: {}", self.0)
-    }
-}
-
-impl std::error::Error for WellsTableError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.0)
-    }
 }
 
 #[cfg(test)]
@@ -220,11 +215,35 @@ mod tests {
 
     #[test]
     fn an_entry_reads_the_tool_line_format() {
-        let json = r#"[
-  {"weapon": "w000_test_pistol", "weapon_hash": 1, "kind": "magazine", "mouth_m": [0.0, -0.1, 0.05], "insert_axis": [0.0, 1.0, 0.0], "magazine_part": false, "part_name": null, "part_top_m": null, "part_length_m": 0.1, "action": "slide", "handle_m": [0.0, 0.03, 0.08], "travel_m": 0.025, "grade": "mesh"},
-  {"weapon": "w001_test_launcher", "weapon_hash": 2, "kind": "rocket", "mouth_m": [0.0, 0.1, -0.6], "insert_axis": [0.0, 0.0, 1.0], "magazine_part": true, "part_name": "model.rpg", "part_top_m": 0.3, "part_length_m": 0.6, "action": "none", "handle_m": null, "travel_m": null, "grade": "default", "notes": "x"}
-]"#;
-        let entries = parse(json).unwrap();
+        let text = r#"
+[[well]]
+weapon = "w000_test_pistol"
+weapon_hash = 1
+kind = "magazine"
+mouth_m = [0.0, -0.1, 0.05]
+insert_axis = [0.0, 1.0, 0.0]
+magazine_part = false
+part_length_m = 0.1
+action = "slide"
+handle_m = [0.0, 0.03, 0.08]
+travel_m = 0.025
+grade = "mesh"
+
+[[well]]
+weapon = "w001_test_launcher"
+weapon_hash = 2
+kind = "rocket"
+mouth_m = [0.0, 0.1, -0.6]
+insert_axis = [0.0, 0.0, 1.0]
+magazine_part = true
+part_name = "model.rpg"
+part_top_m = 0.3
+part_length_m = 0.6
+action = "none"
+grade = "default"
+notes = "x"
+"#;
+        let entries = toml::from_str::<WellFile>(text).unwrap().well;
         assert_eq!(entries[0].kind, WellKind::Magazine);
         assert_eq!(ActionKind::from(entries[0].action), ActionKind::Slide);
         assert_eq!(entries[0].travel_m, Some(0.025));

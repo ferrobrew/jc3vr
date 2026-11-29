@@ -53,7 +53,7 @@ pub mod fire_hold;
 pub mod frames;
 pub(super) mod gate;
 mod guide;
-pub(crate) use guide::MEASURED;
+pub use guide::MEASURED;
 mod infinite;
 pub mod insert;
 pub(crate) mod knock;

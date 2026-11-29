@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
@@ -45,22 +45,22 @@ pub use crate::vehicles::tuning::{
     },
 };
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The wingsuit's tuning file.
     pub static WINGSUIT: WingsuitFile = "wingsuit/wingsuit.toml";
 }
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The parachute's handles' and ripcord's tuning file.
     pub static PARACHUTE: ParachuteFile = "parachute/handles.toml";
 }
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The mounted guns' tuning file.
     pub static MOUNTED: MountedFile = "vehicles/mounted_guns.toml";
 }
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The vehicles' tuning file.
     pub static VEHICLES: VehiclesTuning = "vehicles/driving.toml";
 }
@@ -101,7 +101,7 @@ pub struct VehiclesTuning {
     pub calibration: CalibrationTuning,
 }
 
-impl Tuning for VehiclesTuning {
+impl Data for VehiclesTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.physical.validate()?;
         self.steering.validate()?;
@@ -133,7 +133,7 @@ pub struct WingsuitFile {
     pub take_off: TakeOffTuning,
 }
 
-impl Tuning for WingsuitFile {
+impl Data for WingsuitFile {
     fn validate(&self) -> Result<(), Invalid> {
         self.arm_steering.validate()?;
         self.wingsuit_gestures.validate()?;
@@ -156,7 +156,7 @@ pub struct ParachuteFile {
     pub ripcord: RipcordTuning,
 }
 
-impl Tuning for ParachuteFile {
+impl Data for ParachuteFile {
     fn validate(&self) -> Result<(), Invalid> {
         self.parachute_handles.validate()?;
         self.parachute_rig.validate()?;
@@ -177,7 +177,7 @@ pub struct MountedFile {
     pub(crate) gunner_seat: GunnerSeatTuning,
 }
 
-impl Tuning for MountedFile {
+impl Data for MountedFile {
     fn validate(&self) -> Result<(), Invalid> {
         self.mounted.validate()?;
         self.gunner_seat.validate()

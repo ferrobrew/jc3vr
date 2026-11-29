@@ -146,15 +146,15 @@ pub(super) fn sight_tuning(ui: &mut Ui, c: &mut ControllersConfig) {
             tracing::warn!(target: "controllers", "aim: the sight table is full");
         }
         if ui
-            .button("Copy as JSON")
+            .button("Copy as TOML")
             .on_hover_text(
-                "Copy the weapon's entry in the line format of data/weapons/sights.json, graded \
+                "Copy the weapon's entry in the table format of data/weapons/sights.toml, graded \
                  tuned. Local tuning is saved with the settings; copy this entry to update the \
                  embedded table.",
             )
             .clicked()
         {
-            let line = tuning::json_line(&sight);
+            let line = tuning::toml_entry(&sight);
             match clipboard_win::set_clipboard_string(&line) {
                 Ok(()) => tracing::info!(target: "controllers", "sight tuning: copied {line}"),
                 Err(e) => tracing::warn!(

@@ -16,7 +16,7 @@ use crate::controllers::weapons::reload::{
 
 mod geometry;
 
-pub(crate) use geometry::MEASURED;
+pub use geometry::MEASURED;
 
 impl State {
     pub(super) fn insertion_guide(&self, tick: &Tick, reload: &Reload) {

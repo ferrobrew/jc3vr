@@ -24,7 +24,6 @@ mod eject_gpu;
 mod hooks;
 mod native_callbacks;
 mod teardown;
-mod tuning;
 
 #[unsafe(no_mangle)]
 #[allow(non_snake_case)]
@@ -43,7 +42,7 @@ pub extern "system" fn DllMain(module: HMODULE, reason: u32, _unk: *mut c_void) 
 ///
 /// `install_root` points, in this process, at the root's path as a NUL-terminated UTF-16 string the
 /// injector wrote there and frees once this call returns, so the payload copies it before anything
-/// else. When the startup cannot continue (the root or a tuning file is missing or invalid), the
+/// else. When the startup cannot continue (the root or a data file is missing or invalid), the
 /// payload logs why and unloads itself from this thread, so the injector finds it gone once the call
 /// returns.
 ///
@@ -119,18 +118,11 @@ fn initialize_startup() -> bool {
         tracing::error!("startup: {error}; the payload unloads itself");
         return false;
     }
-    // Before anything that reads the tuning, and before anything that would need undoing: a
-    // payload without its tuning stops here and unloads.
-    if let Err(error) = tuning::init() {
-        tracing::error!("{error}");
-        tracing::error!("startup: stopped; the payload unloads itself");
-        return false;
-    }
-    // The data tables are read the same way: a payload without one stops here and unloads.
+    // Before anything that reads the data, and before anything that would need undoing: a payload
+    // without one of its data files stops here and unloads.
     if let Err(error) = data::init() {
         tracing::error!("{error}");
         tracing::error!("startup: stopped; the payload unloads itself");
-        undo_startup_before_hooks();
         return false;
     }
     crash::install();
@@ -150,13 +142,13 @@ fn initialize_startup() -> bool {
 }
 
 /// Undo what `initialize_startup` started before the composition refused to install the hooks: the
-/// tuning watcher's and the settings writers' threads, and the crash handler's process-wide
+/// data watcher's and the settings writers' threads, and the crash handler's process-wide
 /// registration, each of which would outlive the unmapped image. A thread that does not stop pins
 /// the image instead.
 fn undo_startup_before_hooks() {
-    let tuning_stopped = tuning::shutdown();
+    let data_stopped = data::shutdown();
     let config_stopped = config::shutdown();
-    if !(tuning_stopped && config_stopped) {
+    if !(data_stopped && config_stopped) {
         module::pin();
     }
     crash::uninstall();
@@ -301,8 +293,8 @@ fn update() {
             return;
         }
 
-        // First, so the whole frame reads one version of each tuning file.
-        tuning::tick();
+        // First, so the whole frame reads one version of each data file.
+        data::tick();
 
         // The directing tools' reconciliation pass (time scale, god mode, heat, queued teleports and
         // spawns) runs before the debug UI so a hotkey and a panel click in the same frame land in

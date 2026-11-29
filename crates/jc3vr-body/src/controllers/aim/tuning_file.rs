@@ -6,11 +6,11 @@
 use glam::Vec3;
 use jc3vr_core::{
     config::{Invalid, positive, range, vec3},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The aim's tuning file.
     pub static AIM: AimTuning = "body/aim.toml";
 }
@@ -31,7 +31,7 @@ pub struct AimTuning {
     pub(crate) sight_tool: SightToolTuning,
 }
 
-impl Tuning for AimTuning {
+impl Data for AimTuning {
     fn validate(&self) -> Result<(), Invalid> {
         positive("ray.length_m", self.ray.length_m, 10_000.0)?;
         vec3("ray.grapple_origin_m", self.ray.grapple_origin_m, 0.5)?;

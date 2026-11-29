@@ -9,8 +9,8 @@
 //!
 //! The solve keeps the angles, so an offset captured with a wrong pitch is right at the marker's
 //! distance only; the offset is the point on the line directly above or below the muzzle, the
-//! embedded table's convention. A tuned entry is saved with the settings, and [`json_line`] renders
-//! it in the table's line format for pasting back into `data/weapons/sights.json`.
+//! embedded table's convention. A tuned entry is saved with the settings, and [`toml_entry`] renders
+//! it as a table entry for pasting back into `data/weapons/sights.toml`.
 //!
 //! Requests from the UI and the chord are serviced on the next aim update ([`service`]), which has
 //! the gun's fire point and the head in the world; a request that waits longer than a few ticks
@@ -116,9 +116,9 @@ pub fn status() -> TuningStatus {
     STATE.lock().status
 }
 
-/// The weapon's entry in the sight table's line format (`data/weapons/sights.json`), graded
-/// `tuned`, named from the embedded table.
-pub fn json_line(sight: &SightOverride) -> String {
+/// The weapon's entry as the sight table spells it (`data/weapons/sights.toml`), graded `tuned`,
+/// named from the embedded table.
+pub fn toml_entry(sight: &SightOverride) -> String {
     let hash = sight.weapon_hash;
     let name = sights::table_entry(hash)
         .map_or_else(|| format!("unknown_{hash:08x}"), |e| e.weapon.clone());
@@ -126,8 +126,8 @@ pub fn json_line(sight: &SightOverride) -> String {
     let [x, y, z] = sight.offset_m.to_array().map(|v| round(v, 4));
     let [pitch, yaw] = sight.angles_deg.to_array().map(|v| round(v, 3));
     format!(
-        "{{\"weapon\": {name}, \"weapon_hash\": {hash}, \"offset_m\": [{x:?}, {y:?}, {z:?}], \
-         \"angles_deg\": [{pitch:?}, {yaw:?}], \"grade\": \"tuned\"}}"
+        "[[sight]]\nweapon = {name}\nweapon_hash = {hash}\noffset_m = [{x:?}, {y:?}, {z:?}]\n\
+         angles_deg = [{pitch:?}, {yaw:?}]\ngrade = \"tuned\"\n"
     )
 }
 
@@ -182,7 +182,7 @@ pub(crate) fn service(
     });
     match &result {
         Ok(sight) => {
-            tracing::info!(target: "controllers", "sight tuning: captured {}", json_line(sight))
+            tracing::info!(target: "controllers", "sight tuning: captured {}", toml_entry(sight))
         }
         Err(e) => tracing::warn!(target: "controllers", "{e}"),
     }
@@ -352,27 +352,27 @@ mod tests {
     }
 
     #[test]
-    fn the_json_line_reads_back_as_a_tuned_entry() {
+    fn the_toml_entry_reads_back_as_a_tuned_entry() {
         let sight = SightOverride {
             weapon_hash: 4_000_000_000,
             offset_m: Vec3::new(-0.00001, 0.08694, 0.0),
             angles_deg: Vec2::new(1.2345, 0.0),
         };
-        let line = json_line(&sight);
-        let entries = table::parse(&format!("[{line}]")).unwrap();
+        let text = toml_entry(&sight);
+        let entries = toml::from_str::<table::SightFile>(&text).unwrap().sight;
         let entry = &entries[0];
         assert_eq!(entry.weapon, "unknown_ee6b2800");
         assert_eq!(entry.weapon_hash, sight.weapon_hash);
         assert_eq!(entry.grade, table::SightGrade::Tuned);
         assert_eq!(entry.offset_m, Vec3::new(0.0, 0.0869, 0.0));
         assert_eq!(entry.angles_deg, Vec2::new(1.235, 0.0));
-        assert!(line.contains("\"offset_m\": [0.0, 0.0869, 0.0]"), "{line}");
+        assert!(text.contains("offset_m = [0.0, 0.0869, 0.0]"), "{text}");
     }
 
     #[test]
-    fn the_json_line_names_a_weapon_from_the_embedded_table() {
+    fn the_toml_entry_names_a_weapon_from_the_embedded_table() {
         let entry = &table::entries()[0];
-        let line = json_line(&entry.sight());
-        assert!(line.starts_with(&format!("{{\"weapon\": \"{}\"", entry.weapon)));
+        let text = toml_entry(&entry.sight());
+        assert!(text.contains(&format!("weapon = \"{}\"", entry.weapon)));
     }
 }

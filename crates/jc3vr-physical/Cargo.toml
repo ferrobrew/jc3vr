@@ -25,9 +25,9 @@ tracing = "0.1"
 parking_lot = "0.12.5"
 arc-swap = "1.8"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 
 [dev-dependencies]
 jc3vr-core = { path = "../jc3vr-core", features = ["test-support"] }
 pretty_assertions = "1.4.1"
 test-case = "3.3.1"
+toml = "1.1.6"

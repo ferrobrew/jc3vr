@@ -32,7 +32,6 @@
 //! ([`recorder::RECORDER_CONFIG`], [`director::DIRECTOR_CONFIG`], and [`testing::TESTING_CONFIG`])
 //! sits beside the group's type, and the payload binds them to its aggregate.
 
-pub mod data;
 pub mod diagnostics;
 pub mod director;
 pub mod recorder;

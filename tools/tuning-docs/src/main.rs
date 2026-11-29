@@ -2,7 +2,7 @@
 //! structs that read them.
 //!
 //! The docs are read from rustdoc's JSON output (`scripts/tuning_docs.sh` generates it). Each file is
-//! tied to its root struct through the `tuning_file!` declarations, and the walk goes down the
+//! tied to its root struct through the `data_file!` declarations, and the walk goes down the
 //! struct's fields beside the file's tables and keys. The first paragraph of a doc is the comment
 //! the file carries: the file's header is the root struct's, a table's is the field's (or, without
 //! one, its struct's), and a key's is its field's. `check` reports every drift and every missing
@@ -70,7 +70,7 @@ fn run() -> Result<ExitCode, String> {
         }
     }
     for file in files_on_disk(&args.data_dir)? {
-        if file.ends_with(".toml") && !seen_files.contains(&file) {
+        if !seen_files.contains(&file) {
             run.problem(Problem::NoRoot { file });
         }
     }

@@ -5,7 +5,7 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
@@ -14,7 +14,7 @@ use crate::{
     tuning::Millis,
 };
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The finger curls' tuning file.
     pub static FINGERS_TUNING: FingersTuning = "hands/fingers.toml";
 }
@@ -37,7 +37,7 @@ pub struct FingersTuning {
     pub diameters: SourceDiametersTuning,
 }
 
-impl Tuning for FingersTuning {
+impl Data for FingersTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.curls.validate()?;
         self.tracked.validate()?;

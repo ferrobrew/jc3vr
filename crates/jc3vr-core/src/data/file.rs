@@ -1,4 +1,4 @@
-//! A tuning file's typed root, its location, and the published values a read returns.
+//! A data file's typed root, its location, and the published snapshot a read returns.
 
 use std::{
     fmt,
@@ -9,20 +9,24 @@ use std::{
 
 use serde::de::DeserializeOwned;
 
-use crate::{config::Invalid, tuning::error::FileCause};
+use crate::{config::Invalid, data::error::FileCause};
 
-/// A tuning file's root: the values one file holds.
+/// A data file's root: the values one file holds.
 ///
 /// The root derives `Deserialize` with `#[serde(deny_unknown_fields)]` on it and every struct
 /// beneath it, and without `#[serde(default)]`, so a file that misses a key or names one the code
-/// does not know fails to load rather than silently taking a value from somewhere else.
-pub trait Tuning: DeserializeOwned + Send + Sync + 'static {
-    /// Checks what the types admit but the code cannot use: a value out of range, or two values
-    /// inconsistent with each other. The message names the value by its path in the file.
-    fn validate(&self) -> Result<(), Invalid>;
+/// does not know fails to load rather than silently taking a value from somewhere else. A key a
+/// record may leave out is an `Option`.
+pub trait Data: DeserializeOwned + Send + Sync + 'static {
+    /// Checks what the types admit but the code cannot use: a value out of range, two values
+    /// inconsistent with each other, or a key that repeats. The message names the value by its path
+    /// in the file. A file the types fully constrain accepts the default.
+    fn validate(&self) -> Result<(), Invalid> {
+        Ok(())
+    }
 }
 
-/// Where a tuning file lives: its path under the data root, as `<directory>/<file>.toml`. The
+/// Where a data file lives: its path under the data root, as `<directory>/<file>.toml`. The
 /// directory names the file's subject, which may span crates, so it need not match the owning
 /// crate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,22 +50,22 @@ impl fmt::Display for Location {
     }
 }
 
-/// A tuning file's published values.
+/// A data file's published snapshot.
 ///
-/// The values are published by pointer: a read is one acquiring load, and a reload swaps the
-/// pointer. A replaced value is never freed, so the reference a read returns is valid for the rest
-/// of the run whatever reloads follow; the cost is one root's size per applied edit, and edits are
-/// made by hand.
-pub struct TuningFile<T: Tuning> {
+/// The snapshot is published by pointer: a read is one acquiring load, and a reload swaps the
+/// pointer. A replaced snapshot is never freed, so the reference a read returns is valid for the
+/// rest of the run whatever reloads follow; the cost is one root's size per applied edit, and edits
+/// are made by hand.
+pub struct DataFile<T: Data> {
     location: Location,
-    /// The values reads return; null until [`crate::tuning::init`] publishes the first.
+    /// The snapshot reads return; null until [`crate::data::init`] publishes the first.
     current: AtomicPtr<T>,
-    /// Values the watcher parsed and validated, waiting for the game thread's next tick.
+    /// A snapshot the watcher parsed and validated, waiting for the game thread's next tick.
     pending: AtomicPtr<T>,
 }
 
-impl<T: Tuning> TuningFile<T> {
-    /// A file with nothing published yet. Declared through [`crate::tuning_file!`].
+impl<T: Data> DataFile<T> {
+    /// A file with nothing published yet. Declared through [`crate::data_file!`].
     pub const fn new(location: Location) -> Self {
         Self {
             location,
@@ -74,10 +78,11 @@ impl<T: Tuning> TuningFile<T> {
         &self.location
     }
 
-    /// The published values.
+    /// The current snapshot.
     ///
-    /// Reading before startup published them is a programming error and panics, except in a build
-    /// with the `test-support` feature, where the first read loads the file from the repository's `data/`.
+    /// Reading before startup published it is a programming error and panics, except in a build
+    /// with the `test-support` feature, where the first read loads the file from the repository's
+    /// `data/`.
     #[inline]
     pub fn get(&'static self) -> &'static T {
         let current = self.current.load(Ordering::Acquire);
@@ -98,14 +103,14 @@ impl<T: Tuning> TuningFile<T> {
         #[cfg(not(any(test, feature = "test-support")))]
         {
             panic!(
-                "tuning: {}: read before startup loaded the tuning",
+                "data: {}: read before startup loaded the data",
                 self.location
             )
         }
     }
 
-    /// Loads the file from the repository's `data/` and publishes it, for tests, which read the tuning the
-    /// repository holds without a startup.
+    /// Loads the file from the repository's `data/` and publishes it, for tests, which read the
+    /// data the repository holds without a startup.
     #[cfg(any(test, feature = "test-support"))]
     fn load_for_tests(&'static self) -> &'static T {
         let path = self.location.path(&crate::paths::test_data_dir());
@@ -135,23 +140,28 @@ impl<T: Tuning> TuningFile<T> {
     }
 }
 
-/// A tuning file whatever its root's type: what the startup and the watcher need to load one.
-pub trait AnyTuningFile: Sync {
+/// A data file whatever its root's type: what the startup and the watcher need to load one.
+pub trait AnyDataFile: Sync {
     fn location(&self) -> &Location;
-    /// Parses and validates `text` and holds the values for the next [`AnyTuningFile::commit`],
-    /// replacing any values still waiting.
+    /// Parses and validates `text` and holds the snapshot for the next [`AnyDataFile::commit`],
+    /// replacing any snapshot still waiting.
     fn stage(&self, text: &str) -> Result<(), FileCause>;
-    /// Publishes the staged values, if any. Returns whether it published.
+    /// Publishes the staged snapshot, if any. Returns whether it published.
     fn commit(&self) -> bool;
 }
 
-impl<T: Tuning> AnyTuningFile for TuningFile<T> {
-    fn location(&self) -> &Location {
-        &self.location
+impl<T: Data> DataFile<T> {
+    /// Replaces the snapshot with `value`, once it passes validation, at the game thread's next
+    /// [`crate::data::tick`], as an edit to the file would. A value that fails validation changes
+    /// nothing. The file on disk is not written, and the next edit to it
+    /// replaces the snapshot again.
+    pub fn replace(&self, value: T) -> Result<(), Invalid> {
+        value.validate()?;
+        self.stage_value(value);
+        Ok(())
     }
 
-    fn stage(&self, text: &str) -> Result<(), FileCause> {
-        let value = parse::<T>(text)?;
+    fn stage_value(&self, value: T) {
         let staged = Box::into_raw(Box::new(value));
         let replaced = self.pending.swap(staged, Ordering::AcqRel);
         if !replaced.is_null() {
@@ -159,6 +169,16 @@ impl<T: Tuning> AnyTuningFile for TuningFile<T> {
             // out of `pending` first, so the one this swap returned was never shared.
             drop(unsafe { Box::from_raw(replaced) });
         }
+    }
+}
+
+impl<T: Data> AnyDataFile for DataFile<T> {
+    fn location(&self) -> &Location {
+        &self.location
+    }
+
+    fn stage(&self, text: &str) -> Result<(), FileCause> {
+        self.stage_value(parse::<T>(text)?);
         Ok(())
     }
 
@@ -170,14 +190,14 @@ impl<T: Tuning> AnyTuningFile for TuningFile<T> {
         if staged.is_null() {
             return false;
         }
-        // The replaced values stay allocated: readers may still hold references to them.
+        // The replaced snapshot stays allocated: readers may still hold references to it.
         self.current.store(staged, Ordering::Release);
         true
     }
 }
 
 /// Parses and validates a file's text.
-pub(crate) fn parse<T: Tuning>(text: &str) -> Result<T, FileCause> {
+pub(crate) fn parse<T: Data>(text: &str) -> Result<T, FileCause> {
     let value: T = toml::from_str(text).map_err(FileCause::Syntax)?;
     value.validate().map_err(FileCause::Invalid)?;
     Ok(value)

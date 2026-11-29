@@ -5,14 +5,14 @@ use glam::Vec3;
 use jc3vr_body::tuning::Millis;
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range, vec3},
-    tuning::Tuning,
+    data::Data,
 };
 use jc3vr_view::controllers::overlay::primitive::Rgba;
 use serde::Deserialize;
 
 use crate::controllers::weapons::in_hand::HoldPlacement;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The grenades' tuning file.
     pub static GRENADE: GrenadeTuning = "weapons/grenade.toml";
 }
@@ -55,7 +55,7 @@ pub struct GrenadeTuning {
     pub(crate) world: WorldTuning,
 }
 
-impl Tuning for GrenadeTuning {
+impl Data for GrenadeTuning {
     fn validate(&self) -> Result<(), Invalid> {
         hold_placement("hold", &self.hold)?;
         self.warning.validate()?;

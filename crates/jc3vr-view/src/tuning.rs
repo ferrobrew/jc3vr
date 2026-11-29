@@ -15,7 +15,7 @@ use std::ops::Deref;
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use jc3vr_input::{
     frame::PressThresholds,
@@ -27,27 +27,27 @@ use jc3vr_input::{
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The view crate's tuning file.
     pub static VIEW: ViewTuning = "view/view.toml";
 }
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The haptics' tuning file.
     pub static HAPTICS: HapticsFile = "haptics/cues.toml";
 }
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The tracking recorder's tuning file.
     pub static RECORDER_TUNING: RecorderFile = "tooling/recorder.toml";
 }
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The foveation's and the desktop mirror's tuning file.
     pub static DISPLAY: DisplayFile = "render/display.toml";
 }
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The presses' tuning file.
     pub static PRESS: PressFile = "input/press.toml";
 }
@@ -329,7 +329,7 @@ pub struct RecorderFile {
     pub recorder: RecorderTuning,
 }
 
-impl Tuning for RecorderFile {
+impl Data for RecorderFile {
     fn validate(&self) -> Result<(), Invalid> {
         let recorder = &self.recorder;
         positive(
@@ -370,7 +370,7 @@ pub struct DisplayFile {
     pub mirror: MirrorTuning,
 }
 
-impl Tuning for DisplayFile {
+impl Data for DisplayFile {
     fn validate(&self) -> Result<(), Invalid> {
         let foveation = &self.foveation;
         positive("foveation.inner_fraction", foveation.inner_fraction, 1.0)?;
@@ -435,7 +435,7 @@ pub struct PressFile {
     pub press: PressTuning,
 }
 
-impl Tuning for PressFile {
+impl Data for PressFile {
     fn validate(&self) -> Result<(), Invalid> {
         let press = &self.press;
         thresholds("press.trigger", press.trigger)?;
@@ -492,7 +492,7 @@ pub struct PressTuning {
     pub trackpad_half_margin: f32,
 }
 
-impl Tuning for ViewTuning {
+impl Data for ViewTuning {
     fn validate(&self) -> Result<(), Invalid> {
         let turn = &self.turn;
         positive("turn.mouse_turn_scale", turn.mouse_turn_scale, 100.0)?;
@@ -620,7 +620,7 @@ impl Deref for HapticsFile {
     }
 }
 
-impl Tuning for HapticsFile {
+impl Data for HapticsFile {
     fn validate(&self) -> Result<(), Invalid> {
         let tuning = &self.0;
         for primitive in Primitive::ALL {

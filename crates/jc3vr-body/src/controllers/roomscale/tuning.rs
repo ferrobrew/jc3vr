@@ -5,7 +5,7 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
@@ -13,7 +13,7 @@ use crate::controllers::roomscale::{
     fade::FadeTuning, posture::AutoPostureTuning, seated::SeatedReferenceTuning,
 };
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The roomscale's tuning file.
     pub static ROOMSCALE: RoomscaleTuning = "locomotion/roomscale.toml";
 }
@@ -39,7 +39,7 @@ pub struct RoomscaleTuning {
     pub driving_view: DrivingViewTuning,
 }
 
-impl Tuning for RoomscaleTuning {
+impl Data for RoomscaleTuning {
     fn validate(&self) -> Result<(), Invalid> {
         let p = &self.posture;
         nonnegative("posture.stand_after_s", p.stand_after_s, 600.0)?;

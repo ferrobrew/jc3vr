@@ -4,11 +4,11 @@
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The grip model's tuning file.
     pub static GRAB: GrabTuning = "hands/grab.toml";
 }
@@ -25,7 +25,7 @@ pub struct GrabTuning {
     pub markers: MarkersTuning,
 }
 
-impl Tuning for GrabTuning {
+impl Data for GrabTuning {
     fn validate(&self) -> Result<(), Invalid> {
         let r = &self.reach;
         positive("reach.fist_window_s", r.fist_window_s, 5.0)?;

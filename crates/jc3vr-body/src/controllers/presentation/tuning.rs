@@ -4,11 +4,11 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The presentation layer's tuning file.
     pub static PRESENTATION: PresentationTuning = "hands/arms.toml";
 }
@@ -25,7 +25,7 @@ pub struct PresentationTuning {
     pub solve: SolveTuning,
 }
 
-impl Tuning for PresentationTuning {
+impl Data for PresentationTuning {
     fn validate(&self) -> Result<(), Invalid> {
         let e = &self.elbow;
         nonnegative("elbow.palm_weight", e.palm_weight, 10.0)?;

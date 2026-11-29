@@ -4,11 +4,11 @@
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The UI's tuning file.
     pub static UI: UiTuning = "ui/debug_ui.toml";
 }
@@ -30,7 +30,7 @@ pub struct UiTuning {
     pub controls: ControlsTuning,
 }
 
-impl Tuning for UiTuning {
+impl Data for UiTuning {
     fn validate(&self) -> Result<(), Invalid> {
         positive("banner.startup_s", self.banner.startup_s, 600.0)?;
         positive(

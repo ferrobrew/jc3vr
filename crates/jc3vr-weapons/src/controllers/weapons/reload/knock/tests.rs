@@ -181,6 +181,7 @@ fn a_magazine_part_hangs_its_length_and_a_grip_magazine_none() {
         mouth_m: Some(Vec3::ZERO),
         insert_axis: Some(Vec3::Y),
         magazine_part: part,
+        part_name: None,
         part_top_m: part.then_some(0.07),
         part_length_m: length,
         spare_top_m: None,
@@ -191,6 +192,7 @@ fn a_magazine_part_hangs_its_length_and_a_grip_magazine_none() {
         handle_m: None,
         travel_m: None,
         grade: WellGrade::Mesh,
+        notes: None,
     };
     assert_eq!(below_m(Some(&entry(true, Some(0.14)))), 0.14);
     assert_eq!(below_m(Some(&entry(false, Some(0.19)))), 0.0);

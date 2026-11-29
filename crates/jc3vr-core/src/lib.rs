@@ -8,12 +8,10 @@
 //! - [`config`]: the configuration engine, which holds the settings as an erased root behind one
 //!   lock, loads and saves `settings.toml`, and hands each subsystem a typed slot. The settings
 //!   aggregate itself lives in the payload.
-//! - [`tuning`]: the tuning loader, which reads each crate's shipped TOML files at startup,
-//!   publishes them for lock-free reads, and reloads an edited file live; [`core_tuning`] is this
-//!   crate's own file.
-//! - [`data`]: the data tables, the shipped files that are data rather than tuning (the tables
-//!   extracted from the game and the lists the directing tools offer), which are read once at
-//!   startup and refuse to start the payload when one is missing or does not parse.
+//! - [`data`]: the data loader, which reads every shipped TOML file (the tuning, the tables
+//!   extracted from the game, and the lists the directing tools offer) at startup, publishes each
+//!   as a snapshot for lock-free reads, refuses to start the payload when one is missing or invalid,
+//!   and reloads an edited file live; [`core_tuning`] is this crate's own file.
 //! - [`hooks`]: the hook plumbing, which installs a composed hook library under thread suspension
 //!   and removes it, the shared `Patcher`, the installation and removal steps other layers
 //!   register, and the gameplay predicate.
@@ -54,6 +52,5 @@ pub mod registration;
 pub mod render_frame;
 pub mod session;
 pub mod thread_role;
-pub mod tuning;
 
 pub use crate::lifecycle::is_shutting_down;

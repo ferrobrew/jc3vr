@@ -5,13 +5,13 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
 use crate::controllers::physical_hands::physics::tuning::PHYSICS;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The pickups' tuning file.
     pub static PICKUP: PickupTuning = "hands/pickup.toml";
 }
@@ -171,7 +171,7 @@ impl HandStrength {
     }
 }
 
-impl Tuning for PickupTuning {
+impl Data for PickupTuning {
     fn validate(&self) -> Result<(), Invalid> {
         positive("reach_m", self.reach_m, 2.0)?;
         positive("max_mass_kg", self.max_mass_kg, 1.0e6)?;

@@ -3,6 +3,10 @@
 //! A key's comment is the block of `#` lines directly above it, and a table's is the block directly
 //! above its header. The file's header is the block above the first item, kept apart from that
 //! item's own comment by a blank line. A comment is compared as text, whatever its wrapping.
+//!
+//! The records of an array of tables are the exception: the comment above the first record's header
+//! is the doc, and nothing inside a record carries one, so a long generated list is not buried in
+//! repeated comments and a generator writes only the two comments it can know.
 
 use toml_edit::{Decor, DocumentMut, Item, Table};
 
@@ -22,6 +26,7 @@ pub fn sync(file: &str, text: &str, expected: &Expected, run: &mut Run) -> Resul
         file,
         header: expected.header.as_deref(),
         first: true,
+        bare: false,
         run,
     };
     sync.table(doc.as_table_mut(), &expected.children, "");
@@ -37,6 +42,9 @@ struct Sync<'a> {
     header: Option<&'a str>,
     /// Whether the next item written is the file's first, which carries the header.
     first: bool,
+    /// Whether the table being walked is inside a record of an array of tables, whose keys and
+    /// tables carry no comment.
+    bare: bool,
     run: &'a mut Run,
 }
 
@@ -85,7 +93,7 @@ impl Sync<'_> {
             if !is_value {
                 continue;
             }
-            let slot = if first_key && !path.is_empty() {
+            let slot = if (first_key && !path.is_empty()) || self.bare {
                 Slot::FirstKey
             } else {
                 Slot::Key
@@ -93,8 +101,13 @@ impl Sync<'_> {
             first_key = false;
             let at = join(path, key);
             let at = format!("{at} ({})", child.at);
+            let doc = if self.bare {
+                None
+            } else {
+                child.doc.as_deref()
+            };
             if let Some(mut key_mut) = table.key_mut(key) {
-                self.apply(key_mut.leaf_decor_mut(), child.doc.as_deref(), slot, &at);
+                self.apply(key_mut.leaf_decor_mut(), doc, slot, &at);
             }
         }
     }
@@ -118,20 +131,32 @@ impl Sync<'_> {
             let shown = format!("{at} ({})", child.at);
             match (item, &child.shape) {
                 (Item::Table(sub), ChildShape::Table(grand)) => {
-                    if sub.is_implicit() && child.doc.is_some() {
+                    let doc = if self.bare {
+                        None
+                    } else {
+                        child.doc.as_deref()
+                    };
+                    if sub.is_implicit() && doc.is_some() {
                         sub.set_implicit(false);
                     }
                     if !sub.is_implicit() {
-                        self.apply(sub.decor_mut(), child.doc.as_deref(), Slot::Header, &shown);
+                        self.apply(sub.decor_mut(), doc, Slot::Header, &shown);
                     }
                     self.table(sub, grand, &at);
                 }
                 (Item::ArrayOfTables(array), ChildShape::ArrayOfTables(grand)) => {
+                    let outer = self.bare;
                     for (i, entry) in array.iter_mut().enumerate() {
-                        let doc = if i == 0 { child.doc.as_deref() } else { None };
+                        let doc = if i == 0 && !outer {
+                            child.doc.as_deref()
+                        } else {
+                            None
+                        };
                         self.apply(entry.decor_mut(), doc, Slot::Header, &shown);
+                        self.bare = true;
                         self.table(entry, grand, &at);
                     }
+                    self.bare = outer;
                 }
                 (Item::Table(sub), _) => {
                     // A table the struct side cannot walk: its type is missing from the rustdoc
@@ -140,7 +165,12 @@ impl Sync<'_> {
                         file: self.file.to_owned(),
                         at: shown.clone(),
                     });
-                    self.apply(sub.decor_mut(), child.doc.as_deref(), Slot::Header, &shown);
+                    let doc = if self.bare {
+                        None
+                    } else {
+                        child.doc.as_deref()
+                    };
+                    self.apply(sub.decor_mut(), doc, Slot::Header, &shown);
                 }
                 _ => {}
             }
@@ -385,6 +415,47 @@ mod tests {
         let mut again = Run::default();
         let stable = sync("x/y.toml", &out, &expected, &mut again).unwrap();
         assert_eq!(stable, out);
+        assert!(again.is_clean(), "{:?}", again.unfixable());
+    }
+
+    #[test]
+    fn the_records_of_an_array_carry_no_key_comments() {
+        let leaf = |key: &str, doc: &str| Child {
+            key: key.into(),
+            doc: Some(doc.into()),
+            at: key.into(),
+            shape: ChildShape::Leaf,
+            required: true,
+        };
+        let expected = Expected {
+            header: Some("A list.".into()),
+            children: vec![Child {
+                key: "item".into(),
+                doc: Some("One item.".into()),
+                at: "item".into(),
+                shape: ChildShape::ArrayOfTables(vec![
+                    leaf("name", "The name."),
+                    Child {
+                        key: "inner".into(),
+                        doc: Some("The inner table.".into()),
+                        at: "inner".into(),
+                        shape: ChildShape::Table(vec![leaf("gain", "The gain.")]),
+                        required: false,
+                    },
+                ]),
+                required: true,
+            }],
+        };
+        let text = "[[item]]\n# Stale.\nname = \"a\"\n\n[item.inner]\ngain = 1\n\n[[item]]\nname = \"b\"\n";
+        let mut run = Run::default();
+        let out = sync("x/y.toml", text, &expected, &mut run).unwrap();
+        assert_eq!(
+            out,
+            "# A list.\n\n# One item.\n[[item]]\nname = \"a\"\n\n[item.inner]\ngain = 1\n\n[[item]]\nname = \"b\"\n"
+        );
+        assert!(!run.is_clean(), "a comment inside a record is drift");
+        let mut again = Run::default();
+        assert_eq!(sync("x/y.toml", &out, &expected, &mut again).unwrap(), out);
         assert!(again.is_clean(), "{:?}", again.unfixable());
     }
 }

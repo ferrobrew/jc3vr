@@ -6,12 +6,12 @@ use std::{f32::consts::PI, time::Duration};
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
+    data::Data,
     published::Window,
-    tuning::Tuning,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The hand bodies' tuning file.
     pub static PHYSICS: PhysicsTuning = "hands/bodies.toml";
 }
@@ -46,7 +46,7 @@ pub struct PhysicsTuning {
     pub(crate) drawn_body: DrawnBodyTuning,
 }
 
-impl Tuning for PhysicsTuning {
+impl Data for PhysicsTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.hand_bodies.validate()?;
         self.step.validate()?;

@@ -5,7 +5,7 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range, vec3},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
@@ -18,7 +18,7 @@ use crate::{
     },
 };
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The grapple's tuning file.
     pub static GRAPPLE: GrappleTuning = "grapple/grapple.toml";
 }
@@ -179,7 +179,7 @@ pub struct YankTuning {
     pub(crate) outward_share: f32,
 }
 
-impl Tuning for GrappleTuning {
+impl Data for GrappleTuning {
     fn validate(&self) -> Result<(), Invalid> {
         let comfort = &self.comfort;
         nonnegative("comfort.release_s", comfort.release_s, 10.0)?;

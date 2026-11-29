@@ -5,11 +5,11 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The controls' tuning file.
     pub static CONTROLS: ControlsTuning = "input/controls.toml";
 }
@@ -26,7 +26,7 @@ pub struct ControlsTuning {
     pub mode: ModeTuning,
 }
 
-impl Tuning for ControlsTuning {
+impl Data for ControlsTuning {
     fn validate(&self) -> Result<(), Invalid> {
         let b = &self.bindings;
         range("bindings.trigger_deadzone", b.trigger_deadzone, 0.0, 0.99)?;

@@ -7,13 +7,13 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
 use crate::tuning::Millis;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The procedural body's tuning file.
     pub static PROCEDURAL: ProceduralTuning = "body/procedural.toml";
 }
@@ -41,7 +41,7 @@ pub struct ProceduralTuning {
     pub(crate) firm_ragdoll: FirmRagdollTuning,
 }
 
-impl Tuning for ProceduralTuning {
+impl Data for ProceduralTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.blend.validate()?;
         self.torso.validate()?;

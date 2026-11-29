@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use jc3vr_core::{
     config::{Invalid, positive, range, vec3},
-    tuning::Tuning,
+    data::Data,
 };
 use jc3vr_view::controllers::overlay::primitive::Rgba;
 use serde::Deserialize;
@@ -16,7 +16,7 @@ use crate::controllers::weapons::{
     wheel::tuning::WheelTuning,
 };
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The inventory's tuning file.
     pub static INVENTORY: InventoryTuning = "weapons/inventory.toml";
 }
@@ -49,7 +49,7 @@ pub struct InventoryTuning {
     pub wheel: WheelTuning,
 }
 
-impl Tuning for InventoryTuning {
+impl Data for InventoryTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.pins.validate()?;
         self.lost.validate()?;

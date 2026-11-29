@@ -6,13 +6,13 @@
 use glam::Vec3;
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range, vec3},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
 pub use crate::controllers::hands::reach::ReachTuning;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The hands' tuning file.
     pub static HANDS: HandsTuning = "hands/placement.toml";
 }
@@ -32,7 +32,7 @@ pub struct HandsTuning {
     pub grip: RigidGripTuning,
 }
 
-impl Tuning for HandsTuning {
+impl Data for HandsTuning {
     fn validate(&self) -> Result<(), Invalid> {
         let t = &self.tiers;
         positive("tiers.yield_blend_s", t.yield_blend_s, 5.0)?;

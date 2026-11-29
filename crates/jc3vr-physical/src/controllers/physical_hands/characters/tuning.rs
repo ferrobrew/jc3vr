@@ -6,14 +6,14 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
+    data::Data,
     published::Window,
-    tuning::Tuning,
 };
 use serde::Deserialize;
 
 use crate::controllers::physical_hands::stunt::solve::Tuning as TrackerTuning;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The characters' tuning file.
     pub static CHARACTERS: CharactersTuning = "hands/character_grips.toml";
 }
@@ -238,7 +238,7 @@ pub struct FeedbackTuning {
     pub(crate) repeat_s: f64,
 }
 
-impl Tuning for CharactersTuning {
+impl Data for CharactersTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.characters.validate()?;
         self.stunt.validate()?;

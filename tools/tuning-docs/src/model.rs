@@ -8,17 +8,6 @@ use crate::{
     rustdoc::{Bindings, Crates, Field, ItemRef, Shape},
 };
 
-/// Files that are not tuning but are TOML with a struct behind them: `data_table!` hides the root
-/// type, so these are named here.
-const EXTRA_ROOTS: &[(&str, &str, &str)] = &[
-    ("spawn/spawn_presets.toml", "jc3vr_weapons", "PresetFile"),
-    (
-        "tooling/rule_state_names.toml",
-        "jc3vr_tooling",
-        "NamesFile",
-    ),
-];
-
 /// One file and the struct that reads it.
 pub struct Root {
     /// The file under the data directory, as `<directory>/<file>`.
@@ -31,7 +20,7 @@ pub struct Roots {
 }
 
 impl Roots {
-    /// Every `tuning_file!` declaration in the crates, and the extra roots.
+    /// Every `data_file!` declaration in the crates.
     pub fn discover(crates: &Crates, repo: &Path) -> Result<Self, String> {
         let mut roots = Vec::new();
         let names: Vec<(usize, String)> = crates
@@ -43,7 +32,7 @@ impl Roots {
                 if value["inner"].get("static").is_none() {
                     continue;
                 }
-                let Some(root) = crates.tuning_file_root(item) else {
+                let Some(root) = crates.data_file_root(item) else {
                     continue;
                 };
                 let (filename, begin, end) = crates
@@ -62,15 +51,6 @@ impl Roots {
                     })?;
                 roots.push(Root { file, item: root });
             }
-        }
-        for (file, crate_name, name) in EXTRA_ROOTS {
-            let item = crates
-                .find_named(crate_name, name)
-                .ok_or_else(|| format!("{crate_name}::{name}: not in the rustdoc JSON"))?;
-            roots.push(Root {
-                file: (*file).to_owned(),
-                item,
-            });
         }
         roots.sort_by(|a, b| a.file.cmp(&b.file));
         for pair in roots.windows(2) {

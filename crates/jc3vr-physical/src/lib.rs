@@ -42,7 +42,6 @@
 
 pub mod contributions;
 pub mod controllers;
-pub mod data;
 
 pub use controllers::physical_hands::register_body::register;
 

@@ -3,12 +3,12 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
+    data::Data,
     published::{StepWindow, Window},
-    tuning::Tuning,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The hand climbing's and the push-up's tuning file.
     pub static CLIMB: ClimbTuning = "hands/climb.toml";
 }
@@ -28,7 +28,7 @@ pub struct ClimbTuning {
     pub vault: VaultTuning,
 }
 
-impl Tuning for ClimbTuning {
+impl Data for ClimbTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.climb.validate()?;
         self.vault.validate()

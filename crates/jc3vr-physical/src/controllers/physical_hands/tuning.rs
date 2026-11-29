@@ -7,13 +7,13 @@
 use glam::Vec3;
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range, vec3},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
 use crate::controllers::physical_hands::{shove::ShoveTuning, sounds::SoundsTuning};
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The physical hands' tuning file.
     pub static PHYSICAL_HANDS: HandsTuning = "hands/physical.toml";
 }
@@ -51,7 +51,7 @@ pub struct HandsTuning {
     pub targets: TargetsTuning,
 }
 
-impl Tuning for HandsTuning {
+impl Data for HandsTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.palms.validate()?;
         self.state.validate()?;

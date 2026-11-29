@@ -21,7 +21,7 @@ use jc3vr_ui::ui;
 use jc3vr_view::{recorder as tracking, vr};
 use jc3vr_weapons::controllers::weapons;
 
-use crate::{config, tuning};
+use crate::{config, data};
 
 /// Register every worker's stop with the lifecycle, in [`WORKERS`] order.
 pub(crate) fn register() -> Result<(), WorkerRegistrationError> {
@@ -42,7 +42,7 @@ const WORKERS: &[(&str, StopWorker)] = &[
     ("the tracking recorder", tracking::shutdown),
     ("the test tools", testing::shutdown),
     ("the UI layout writer", ui::layout::shutdown),
-    ("the tuning watcher", tuning::shutdown),
+    ("the data watcher", data::shutdown),
     ("the settings writers", config::shutdown),
     (
         "the inventory sidecar writer",

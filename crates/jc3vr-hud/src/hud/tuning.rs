@@ -11,30 +11,30 @@ use std::time::Duration;
 use glam::Vec3;
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range, vec3},
+    data::Data,
     published::Window,
-    tuning::Tuning,
 };
 use jc3vr_gameplay::controllers::summary::config::{GlanceConfig, WristPlacement};
 use serde::Deserialize;
 
 use crate::hud::lost_weapons::MAX_TEXTURES;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The HUD's tuning file.
     pub static HUD: HudTuning = "hud/panel.toml";
 }
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The hand-anchored widgets' tuning file.
     pub static HAND_ANCHORED: HandAnchoredFile = "hud/hand_anchored.toml";
 }
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The world markers' tuning file.
     pub static WORLD_MARKERS: WorldMarkersFile = "hud/world_markers.toml";
 }
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The debug panel's placement tuning file.
     pub static EGUI_PANEL_TUNING: EguiPanelFile = "ui/panel.toml";
 }
@@ -52,7 +52,7 @@ pub struct HandAnchoredFile {
     pub summary: SummaryTuning,
 }
 
-impl Tuning for HandAnchoredFile {
+impl Data for HandAnchoredFile {
     fn validate(&self) -> Result<(), Invalid> {
         self.anchored.validate()?;
         self.summary.validate()
@@ -77,7 +77,7 @@ pub struct WorldMarkersFile {
     pub grab_hint: GrabHintTuning,
 }
 
-impl Tuning for WorldMarkersFile {
+impl Data for WorldMarkersFile {
     fn validate(&self) -> Result<(), Invalid> {
         self.world_markers.validate()?;
         self.mark_labels.validate()?;
@@ -96,7 +96,7 @@ pub struct EguiPanelFile {
     pub egui_panel: EguiPanelTuning,
 }
 
-impl Tuning for EguiPanelFile {
+impl Data for EguiPanelFile {
     fn validate(&self) -> Result<(), Invalid> {
         self.egui_panel.validate()
     }
@@ -124,7 +124,7 @@ pub struct HudTuning {
     pub(crate) restart_notice: RestartNoticeTuning,
 }
 
-impl Tuning for HudTuning {
+impl Data for HudTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.panel.validate()?;
         positive("cursor.size", self.cursor.size, 1.0)?;

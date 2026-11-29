@@ -20,7 +20,7 @@
 //! # The public surface
 //!
 //! Only the payload names this crate, so an item is `pub` exactly when the payload's frame driver,
-//! shutdown, composition, or tuning loader names it: the debug window and the banners
+//! shutdown, composition, or data loader names it: the debug window and the banners
 //! ([`ui::egui_debug_window`], [`ui::startup_banner`], and [`ui::restart_banner`]), the layout
 //! writer's shutdown ([`ui::layout::shutdown`]), the pause menu's detours
 //! ([`pause_menu::hook_library`]), which the payload enables in its own order with the other

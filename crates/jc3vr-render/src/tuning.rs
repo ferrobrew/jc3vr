@@ -5,11 +5,11 @@
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The render layer's tuning file.
     pub static RENDER: RenderTuning = "render/render.toml";
 }
@@ -37,7 +37,7 @@ pub struct RenderTuning {
     pub(crate) fog_volume: FogVolumeTuning,
 }
 
-impl Tuning for RenderTuning {
+impl Data for RenderTuning {
     fn validate(&self) -> Result<(), Invalid> {
         if !(1..=1000).contains(&self.scope_lens.max_copy_age_ms) {
             return Err(Invalid(format!(

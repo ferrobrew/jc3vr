@@ -6,22 +6,22 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use jc3vr_view::controllers::overlay::primitive::Rgba;
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The gameplay layer's tuning file.
     pub static GAMEPLAY: GameplayTuning = "gameplay/bindings.toml";
 }
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The controller pointer's tuning file.
     pub static POINTER: PointerFile = "hud/pointer.toml";
 }
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The controls summary's layout tuning file.
     pub static SUMMARY_ROWS: SummaryFile = "hud/summary_rows.toml";
 }
@@ -36,7 +36,7 @@ pub struct PointerFile {
     pub pointer: PointerTuning,
 }
 
-impl Tuning for PointerFile {
+impl Data for PointerFile {
     fn validate(&self) -> Result<(), Invalid> {
         self.pointer.validate()
     }
@@ -52,7 +52,7 @@ pub struct SummaryFile {
     pub summary: SummaryTuning,
 }
 
-impl Tuning for SummaryFile {
+impl Data for SummaryFile {
     fn validate(&self) -> Result<(), Invalid> {
         self.summary.validate()
     }
@@ -71,7 +71,7 @@ pub struct GameplayTuning {
     pub online: OnlineTuning,
 }
 
-impl Tuning for GameplayTuning {
+impl Data for GameplayTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.bindings.validate()?;
         self.online.validate()

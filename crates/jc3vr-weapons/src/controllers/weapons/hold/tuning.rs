@@ -8,7 +8,7 @@ use glam::Vec3;
 use jc3vr_body::tuning::Millis;
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range, vec3},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
@@ -17,12 +17,12 @@ use crate::controllers::weapons::{
     volumes::VolumesTuning,
 };
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The hold tuning file.
     pub static HOLD: HoldFileTuning = "weapons/hold.toml";
 }
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The holsters' tuning file.
     pub static HOLSTERS: HolstersTuning = "weapons/holsters.toml";
 }
@@ -48,7 +48,7 @@ pub struct HolstersTuning {
     pub(crate) pouch_return: PouchReturnTuning,
 }
 
-impl Tuning for HolstersTuning {
+impl Data for HolstersTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.docks.validate()?;
         self.volumes.validate()?;
@@ -77,7 +77,7 @@ pub struct HoldFileTuning {
     pub(crate) gun_bodies: GunBodiesTuning,
 }
 
-impl Tuning for HoldFileTuning {
+impl Data for HoldFileTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.hold.validate()?;
         self.begin.validate()?;

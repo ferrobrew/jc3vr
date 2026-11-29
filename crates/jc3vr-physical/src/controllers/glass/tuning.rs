@@ -3,11 +3,11 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// Breaking glass's tuning file.
     pub static GLASS: GlassTuning = "hands/glass.toml";
 }
@@ -25,7 +25,7 @@ pub struct GlassTuning {
     pub panes: PanesTuning,
 }
 
-impl Tuning for GlassTuning {
+impl Data for GlassTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.strike.validate()?;
         self.panes.validate()

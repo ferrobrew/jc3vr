@@ -8,11 +8,11 @@
 use body_rig::{brace::BraceTuning, fk::FkTuning};
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The IK body's tuning file.
     pub static IK_BODY: IkBodyTuning = "body/lower_body_ik.toml";
 }
@@ -41,7 +41,7 @@ pub struct IkBodyTuning {
     pub effectors: EffectorsTuning,
 }
 
-impl Tuning for IkBodyTuning {
+impl Data for IkBodyTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.gate.validate()?;
         positive("fk.smooth_s", self.fk.smooth_s, 5.0)?;

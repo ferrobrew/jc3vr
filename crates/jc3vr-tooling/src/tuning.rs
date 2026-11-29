@@ -7,11 +7,11 @@ use std::fmt::Display;
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The tooling's tuning file.
     pub static TOOLING: ToolingTuning = "tooling/tooling.toml";
 }
@@ -35,7 +35,7 @@ pub struct ToolingTuning {
     pub stage: StageTuning,
 }
 
-impl Tuning for ToolingTuning {
+impl Data for ToolingTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.director.validate()?;
         self.bodies.validate()?;

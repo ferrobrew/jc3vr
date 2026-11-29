@@ -3,11 +3,11 @@
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The world overlay's tuning file.
     pub static OVERLAY: OverlayFile = "overlay/world.toml";
 }
@@ -21,7 +21,7 @@ pub struct OverlayFile {
     pub overlay: OverlayTuning,
 }
 
-impl Tuning for OverlayFile {
+impl Data for OverlayFile {
     fn validate(&self) -> Result<(), Invalid> {
         let o = &self.overlay;
         nonnegative("overlay.min_line_px", o.min_line_px, 100.0)?;

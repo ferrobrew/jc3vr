@@ -4,13 +4,13 @@
 use jc3vr_body::controllers::overlay::config::OverlayConfig;
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
 use crate::controllers::{snatch::landing::LandingTuning, yank::YankConfig};
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The grapple snatch's tuning file.
     pub static SNATCH: SnatchTuning = "grapple/snatch.toml";
 }
@@ -330,7 +330,7 @@ pub struct SnatchTuning {
     pub(crate) latch: LatchTuning,
 }
 
-impl Tuning for SnatchTuning {
+impl Data for SnatchTuning {
     fn validate(&self) -> Result<(), Invalid> {
         nonnegative("brace_take_m", self.brace_take_m, 1.0)?;
         range("brace_break_m", self.brace_break_m, self.brace_take_m, 2.0)?;

@@ -4,16 +4,16 @@
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
-    tuning::Tuning,
+    data::Data,
 };
 use serde::Deserialize;
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The input detours' tuning file.
     pub static INPUT_HOOKS: InputHooksTuning = "locomotion/input.toml";
 }
 
-jc3vr_core::tuning_file! {
+jc3vr_core::data_file! {
     /// The parachute alignment's tuning file.
     pub static PARACHUTE_ALIGNMENT: ParachuteAlignmentFile = "parachute/alignment.toml";
 }
@@ -31,7 +31,7 @@ pub struct InputHooksTuning {
     pub swim: SwimTuning,
 }
 
-impl Tuning for InputHooksTuning {
+impl Data for InputHooksTuning {
     fn validate(&self) -> Result<(), Invalid> {
         positive("air.carry_s", self.air.carry_s, 30.0)?;
         let l = &self.locomotion;
@@ -60,7 +60,7 @@ pub struct ParachuteAlignmentFile {
     pub parachute: ParachuteTuning,
 }
 
-impl Tuning for ParachuteAlignmentFile {
+impl Data for ParachuteAlignmentFile {
     fn validate(&self) -> Result<(), Invalid> {
         let p = &self.parachute;
         range("parachute.align_hold_s", p.align_hold_s, 0.0, 10.0)?;
