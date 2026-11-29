@@ -1,5 +1,5 @@
-//! The core stereo widgets: the anti-aliasing, the shadow fit, and the shader reload that applies
-//! the shader patches.
+//! The core stereo widgets: the temporal resolves' inputs and TAA's tuning, the shadow fit, and the
+//! shader reload that applies the shader patches.
 
 use jc3vr_core::config::Parts;
 use jc3vr_render::hooks::graphics_engine::{shader, shadow_fit_gap_m};
@@ -9,31 +9,8 @@ use jc3vr_view::{
 };
 
 pub(super) fn section(ui: &mut egui::Ui, cfg: &mut impl Parts) {
-    ui.horizontal(|ui| {
-        ui.label("Anti-aliasing");
-        for (choice, label, hover) in [
-            (
-                AntiAliasing::Fsr,
-                "FSR",
-                "FSR 2 at 1:1 in place of the engine's SMAA",
-            ),
-            (
-                AntiAliasing::Taa,
-                "TAA",
-                "The mod's own single-pass temporal resolve in place of the engine's SMAA: \
-                 reprojected, variance-clipped history from the same jitter and motion vectors \
-                 FSR uses",
-            ),
-            (
-                AntiAliasing::Engine,
-                "Engine",
-                "The engine's own anti-aliasing (SMAA 1x in stereo), without the jitter",
-            ),
-        ] {
-            ui.selectable_value(&mut cfg.part_mut(&FSR_CONFIG).antialiasing, choice, label)
-                .on_hover_text(hover);
-        }
-    });
+    // The anti-aliasing itself is chosen on the pause menu's `VR: DISPLAY` page; TAA's tuning
+    // shows here while it is the choice.
     if cfg.part_mut(&FSR_CONFIG).antialiasing == AntiAliasing::Taa {
         let taa = &mut cfg.part_mut(&FSR_CONFIG).taa;
         ui.add(egui::Slider::new(&mut taa.history_weight, 0.0..=0.98).text("TAA history at rest"))
