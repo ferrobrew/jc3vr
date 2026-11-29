@@ -304,6 +304,7 @@ impl Walk<'_> {
             EditValue::String(value) => ui
                 .add(egui::TextEdit::singleline(value).desired_width(220.0))
                 .changed(),
+            EditValue::Array(_) | EditValue::Record(_) => false,
         };
         if changed {
             self.changes.push(Change {

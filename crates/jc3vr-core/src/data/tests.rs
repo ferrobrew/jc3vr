@@ -323,8 +323,8 @@ fn a_value_of_the_wrong_type_is_refused() {
 #[test]
 fn an_edit_of_a_place_with_no_value_is_refused() {
     for path in [
-        vec![Step::from("missing")],
         vec![Step::from("inner")],
+        vec![Step::from("missing"), Step::from("deeper")],
         vec![Step::from("radius_m"), Step::Index(0)],
     ] {
         let (result, _) = saved_in(
@@ -333,6 +333,20 @@ fn an_edit_of_a_place_with_no_value_is_refused() {
         );
         assert!(matches!(result, Err(SaveError::NoSuchValue { .. })));
     }
+}
+
+#[test]
+fn a_key_the_root_does_not_read_is_created_and_then_refused() {
+    let edits = [Edit::new([Step::from("missing")], EditValue::Float(1.0))];
+    let (result, on_disk) = saved_in("jc3vr-data-save-unknown", &edits);
+    assert!(matches!(
+        result,
+        Err(SaveError::Rejected {
+            cause: FileCause::Syntax(_),
+            ..
+        })
+    ));
+    assert_eq!(on_disk, COMMENTED);
 }
 
 #[test]
@@ -385,4 +399,78 @@ fn records_and_array_elements_are_edited_by_index() {
     )
     .unwrap_err();
     assert!(error.to_string().contains("repeats"), "{error}");
+}
+
+#[test]
+fn a_record_is_picked_by_its_keys_and_a_missing_key_is_created() {
+    let file: &'static DataFile<Rows> = Box::leak(Box::new(DataFile::new(LOCATION)));
+    let text = "# The rows.\n\n[[row]]\nname = \"a\"\n\n[[row]]\nname = \"b\"\n";
+    let pick = Step::Match(vec![("name".into(), Pick::Text("b".into()))]);
+    let edited = preview(
+        file,
+        text,
+        &[Edit::new(
+            [Step::from("row"), pick.clone(), Step::from("note")],
+            EditValue::String("y".into()),
+        )],
+    )
+    .unwrap();
+    assert_eq!(edited, format!("{text}note = \"y\"\n"));
+
+    let missing = Step::Match(vec![("name".into(), Pick::Text("c".into()))]);
+    let error = preview(
+        file,
+        text,
+        &[Edit::new(
+            [Step::from("row"), missing, Step::from("note")],
+            EditValue::String("y".into()),
+        )],
+    )
+    .unwrap_err();
+    assert!(matches!(error, SaveError::NoSuchValue { .. }));
+}
+
+#[test]
+fn a_record_is_appended_and_an_array_is_replaced_whole() {
+    let file: &'static DataFile<Rows> = Box::leak(Box::new(DataFile::new(LOCATION)));
+    let text = "[[row]]\nname = \"a\"\n";
+    let edited = preview(
+        file,
+        text,
+        &[Edit::new(
+            [Step::from("row"), Step::Append],
+            EditValue::Record(vec![
+                ("name".into(), EditValue::String("b".into())),
+                ("note".into(), EditValue::String("new".into())),
+            ]),
+        )],
+    )
+    .unwrap();
+    assert_eq!(
+        edited,
+        "[[row]]\nname = \"a\"\n\n[[row]]\nname = \"b\"\nnote = \"new\"\n"
+    );
+
+    let rewritten = EditValue::Array(vec![EditValue::Float(0.25), EditValue::Float(-1.5)]);
+    let mut document: toml_edit::DocumentMut = "pair = [0.0, 0.0] # note\n".parse().unwrap();
+    save::apply(&mut document, &Edit::new([Step::from("pair")], rewritten)).unwrap();
+    assert_eq!(document.to_string(), "pair = [0.25, -1.5] # note\n");
+}
+
+#[test]
+fn a_table_is_created_under_a_record() {
+    let text = "[[row]]\nname = \"a\"\n\n[[row]]\nname = \"b\"\n";
+    let mut document: toml_edit::DocumentMut = text.parse().unwrap();
+    let pick = Step::Match(vec![("name".into(), Pick::Text("a".into()))]);
+    save::apply(
+        &mut document,
+        &Edit::new(
+            [Step::from("row"), pick, Step::from("extra")],
+            EditValue::Record(vec![("gain".into(), EditValue::Float(1.5))]),
+        ),
+    )
+    .unwrap();
+    let edited = document.to_string();
+    assert!(edited.contains("[row.extra]\ngain = 1.5\n"), "{edited}");
+    assert!(edited.find("[row.extra]").unwrap() < edited.find("name = \"b\"").unwrap());
 }

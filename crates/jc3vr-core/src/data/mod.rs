@@ -34,7 +34,7 @@ pub use crate::data::{
     error::{DataError, FileCause, StartupError},
     file::{AnyDataFile, Data, DataFile, Location},
     runtime::{Loaded, files, init, loaded, shutdown, tick},
-    save::{Edit, EditValue, SaveError, Step, preview, save},
+    save::{Edit, EditValue, Pick, SaveError, Step, preview, save},
 };
 
 /// Declares a static [`DataFile`] for a file under the data root, named by its

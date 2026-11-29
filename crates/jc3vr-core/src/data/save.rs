@@ -4,7 +4,9 @@
 
 use std::{fmt, fs, io, path::Path};
 
-use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, TableLike, TomlError, Value};
+use toml_edit::{
+    Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, TomlError, Value,
+};
 
 use crate::{
     config::write::{self, WriteError},
@@ -22,6 +24,19 @@ pub enum Step {
     Key(String),
     /// An element of an array, or a record of an array of tables.
     Index(usize),
+    /// The record of an array of tables whose keys all hold these values, for a caller that knows
+    /// which record it means but not where it sits in the file.
+    Match(Vec<(String, Pick)>),
+    /// A new element after the last of an array, or a new record after the last of an array of
+    /// tables. Only the last step of a path may be this one.
+    Append,
+}
+
+/// A key's value that picks a record out of an array of tables.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Pick {
+    Integer(i64),
+    Text(String),
 }
 
 impl From<&str> for Step {
@@ -41,18 +56,36 @@ impl fmt::Display for Step {
         match self {
             Self::Key(key) => f.write_str(key),
             Self::Index(index) => write!(f, "[{index}]"),
+            Self::Match(keys) => {
+                write!(f, "[")?;
+                for (i, (key, pick)) in keys.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    match pick {
+                        Pick::Integer(value) => write!(f, "{key} = {value}")?,
+                        Pick::Text(value) => write!(f, "{key} = {value:?}")?,
+                    }
+                }
+                write!(f, "]")
+            }
+            Self::Append => write!(f, "[new]"),
         }
     }
 }
 
-/// A value a data file can be given: the scalars a key holds. An array is edited element by
-/// element and a table key by key, through [`Step`]s.
+/// A value a data file can be given.
 #[derive(Clone, Debug, PartialEq)]
 pub enum EditValue {
     Bool(bool),
     Integer(i64),
     Float(f64),
     String(String),
+    /// An array, written whole.
+    Array(Vec<EditValue>),
+    /// A table of keys: a standalone table where a key or a record is created, an inline table
+    /// where a value is replaced.
+    Record(Vec<(String, EditValue)>),
 }
 
 impl EditValue {
@@ -62,11 +95,32 @@ impl EditValue {
             Self::Integer(value) => Value::from(value),
             Self::Float(value) => Value::from(value),
             Self::String(value) => Value::from(value),
+            Self::Array(elements) => {
+                let mut array: Array = elements.into_iter().map(Self::into_value).collect();
+                array.fmt();
+                Value::Array(array)
+            }
+            Self::Record(fields) => {
+                let mut table = InlineTable::new();
+                for (key, value) in fields {
+                    table.insert(&key, value.into_value());
+                }
+                Value::InlineTable(table)
+            }
         }
+    }
+
+    fn into_table(fields: Vec<(String, Self)>) -> Table {
+        let mut table = Table::new();
+        for (key, value) in fields {
+            table.insert(&key, Item::Value(value.into_value()));
+        }
+        table
     }
 }
 
-/// A change of one value: where it is in the file, and what it becomes.
+/// A change of one value: where it is in the file, and what it becomes. A key a table lacks is
+/// created, and a record or element is added with [`Step::Append`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Edit {
     pub path: Vec<Step>,
@@ -94,7 +148,7 @@ pub enum SaveError {
     ChangedOnDisk { file: String },
     /// The text the mod loaded does not parse as a document, which loading it would have refused.
     Unparsed { file: String, source: TomlError },
-    /// An edit names a place the file has no scalar value at.
+    /// An edit names a place the file has no value to change or room to add one at.
     NoSuchValue { file: String, path: String },
     /// The edited file would not load: a value is of the wrong type, out of range, or
     /// inconsistent with another.
@@ -118,7 +172,7 @@ impl fmt::Display for SaveError {
             ),
             Self::Unparsed { file, source } => write!(f, "{file}: the loaded text: {source}"),
             Self::NoSuchValue { file, path } => {
-                write!(f, "{file}: there is no value to edit at {path}")
+                write!(f, "{file}: there is no place to put a value at {path}")
             }
             Self::Rejected { file, cause } => write!(f, "{file}: {cause}"),
             Self::Write { file, source } => write!(f, "{file}: {source}"),
@@ -217,7 +271,7 @@ enum Cursor<'a> {
     Table(&'a mut dyn TableLike),
     Array(&'a mut Array),
     Records(&'a mut ArrayOfTables),
-    Scalar(&'a mut Value),
+    Scalar,
 }
 
 impl<'a> Cursor<'a> {
@@ -234,7 +288,7 @@ impl<'a> Cursor<'a> {
         match value {
             Value::InlineTable(table) => Self::Table(table),
             Value::Array(array) => Self::Array(array),
-            scalar => Self::Scalar(scalar),
+            _ => Self::Scalar,
         }
     }
 
@@ -245,21 +299,70 @@ impl<'a> Cursor<'a> {
             (Self::Records(records), Step::Index(index)) => {
                 records.get_mut(*index).map(|table| Self::Table(table))
             }
+            (Self::Records(records), Step::Match(keys)) => records
+                .iter_mut()
+                .find(|record| matches(*record, keys))
+                .map(|table| Self::Table(table)),
             _ => None,
         }
     }
 }
 
-/// Replaces the scalar at the edit's path, keeping the comment and spacing around the old value.
-fn apply(document: &mut DocumentMut, edit: &Edit) -> Option<()> {
+fn matches(record: &dyn TableLike, keys: &[(String, Pick)]) -> bool {
+    keys.iter().all(
+        |(key, pick)| match (record.get(key).and_then(Item::as_value), pick) {
+            (Some(Value::Integer(value)), Pick::Integer(wanted)) => value.value() == wanted,
+            (Some(Value::String(value)), Pick::Text(wanted)) => value.value() == wanted,
+            _ => false,
+        },
+    )
+}
+
+/// Sets the value the edit's path names: replaces a value, keeping the comment and spacing around
+/// the old one, creates a key a table lacks, or appends an element or a record.
+pub(crate) fn apply(document: &mut DocumentMut, edit: &Edit) -> Option<()> {
+    let (last, parents) = edit.path.split_last()?;
     let mut cursor = Cursor::Table(document.as_table_mut());
-    for step in &edit.path {
+    for step in parents {
         cursor = cursor.step(step)?;
     }
-    let Cursor::Scalar(old) = cursor else {
-        return None;
-    };
-    let mut new = edit.value.clone().into_value();
+    let value = edit.value.clone();
+    match (cursor, last) {
+        (Cursor::Table(table), Step::Key(key)) => match table.get_mut(key) {
+            Some(Item::Value(old)) => replace(old, value),
+            Some(_) => None,
+            None => {
+                let item = match value {
+                    EditValue::Record(fields) => Item::Table(EditValue::into_table(fields)),
+                    value => Item::Value(value.into_value()),
+                };
+                table.insert(key, item);
+                Some(())
+            }
+        },
+        (Cursor::Array(array), Step::Index(index)) => replace(array.get_mut(*index)?, value),
+        (Cursor::Array(array), Step::Append) => {
+            array.push(value.into_value());
+            array.fmt();
+            Some(())
+        }
+        (Cursor::Records(records), Step::Append) => {
+            let EditValue::Record(fields) = value else {
+                return None;
+            };
+            let mut table = EditValue::into_table(fields);
+            if !records.is_empty() {
+                table.decor_mut().set_prefix("\n");
+            }
+            records.push(table);
+            Some(())
+        }
+        _ => None,
+    }
+}
+
+fn replace(old: &mut Value, value: EditValue) -> Option<()> {
+    let mut new = value.into_value();
     *new.decor_mut() = old.decor().clone();
     *old = new;
     Some(())
