@@ -1,9 +1,9 @@
-//! The embedded wells table: `tools/sights/wells.json`, derived offline from the game's weapon
-//! models by `tools/sights/extract_wells.py` and compiled into the payload. Each entry gives, in
+//! The wells table: `data/weapons/wells.json`, derived offline from the game's weapon models by
+//! `tools/sights/extract_wells.py` and loaded at startup ([`WELLS`]). Each entry gives, in
 //! the gun's model frame (+Y up, -Z toward the muzzle, metres), where a weapon takes its rounds
 //! and how its action is worked.
 
-use std::{fmt, sync::OnceLock};
+use std::fmt;
 
 use glam::Vec3;
 use serde::Deserialize;
@@ -154,16 +154,18 @@ pub struct RoundEntry {
     pub(crate) round_ring_m: Option<f32>,
 }
 
-/// The embedded table's entries. A table that does not parse is logged once and treated as empty,
-/// which leaves every weapon on the class defaults and the configured well.
+jc3vr_core::data_table! {
+    /// The wells table's entries.
+    pub static WELLS: Vec<WellEntry> = "weapons/wells.json", parse_text;
+}
+
+/// The table's entries.
 pub fn entries() -> &'static [WellEntry] {
-    static TABLE: OnceLock<Vec<WellEntry>> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        parse(WELLS_JSON).unwrap_or_else(|e| {
-            tracing::error!(target: "controllers", "{e}");
-            Vec::new()
-        })
-    })
+    WELLS.get()
+}
+
+fn parse_text(text: &str) -> Result<Vec<WellEntry>, String> {
+    parse(text).map_err(|error| error.to_string())
 }
 
 /// The entry for the weapon type `weapon_hash`.
@@ -192,19 +194,13 @@ impl std::error::Error for WellsTableError {
     }
 }
 
-/// The shipped table; regenerate with `tools/sights/extract_wells.py`.
-const WELLS_JSON: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../tools/sights/wells.json"
-));
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_embedded_table_parses_with_unit_axes() {
-        let entries = parse(WELLS_JSON).unwrap();
+    fn the_shipped_table_parses_with_unit_axes() {
+        let entries = entries();
         assert!(!entries.is_empty());
         for e in entries.iter().filter(|e| e.kind != WellKind::None) {
             assert!(e.mouth_m.is_some(), "{}: no mouth", e.weapon);
@@ -240,7 +236,7 @@ mod tests {
 
     #[test]
     fn only_the_automat_12_borrows_a_spare_magazine_lined_up_with_its_own() {
-        let entries = parse(WELLS_JSON).unwrap();
+        let entries = entries();
         let borrowers: Vec<&WellEntry> =
             entries.iter().filter(|e| e.spare_from.is_some()).collect();
         assert_eq!(borrowers.len(), 1);
@@ -265,8 +261,8 @@ mod tests {
 
     #[test]
     fn the_shell_fed_guns_and_the_revolvers_name_their_ejected_casing() {
-        let entries = parse(WELLS_JSON).unwrap();
-        for e in &entries {
+        let entries = entries();
+        for e in entries {
             let round = &e.round;
             let fed = matches!(e.kind, WellKind::Shell | WellKind::Cylinder);
             assert_eq!(round.round_model.is_some(), fed, "{}", e.weapon);

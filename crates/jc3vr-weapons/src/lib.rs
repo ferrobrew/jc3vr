@@ -26,6 +26,7 @@
 
 pub mod contributions;
 pub mod controllers;
+pub mod data;
 
 pub use controllers::weapons::register_body::register;
 

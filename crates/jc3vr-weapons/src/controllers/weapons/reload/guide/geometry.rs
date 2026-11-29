@@ -1,5 +1,3 @@
-use std::sync::OnceLock;
-
 use glam::{Quat, Vec3};
 use serde::Deserialize;
 
@@ -52,16 +50,24 @@ pub(super) fn shape(name_hash: u32, plan: &ReloadPlan) -> Shape {
 }
 
 #[derive(Deserialize)]
-struct Measured {
+pub(crate) struct Measured {
     weapon_hash: u32,
     kind: WellKind,
     axis: Vec3,
     segments: Vec<[Vec3; 2]>,
 }
 
+jc3vr_core::data_table! {
+    /// The guide shapes measured from the weapon models, by `measure.py`.
+    pub(crate) static MEASURED: Vec<Measured> = "weapons/reload_guide.json", parse_measured;
+}
+
+fn parse_measured(text: &str) -> Result<Vec<Measured>, String> {
+    serde_json::from_str(text).map_err(|error| error.to_string())
+}
+
 fn templates() -> &'static [Measured] {
-    static TABLE: OnceLock<Vec<Measured>> = OnceLock::new();
-    TABLE.get_or_init(|| serde_json::from_str(include_str!("measured.json")).unwrap())
+    MEASURED.get()
 }
 
 #[cfg(test)]

@@ -16,7 +16,7 @@ import wells
 logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
 arc = GameArchives(Path(os.environ["JC3_GAME_DIR"]))
 props = spares.SpareMagazines(arc)
-table = json.load(open(ROOT / "tools/sights/wells.json"))
+table = json.load(open(ROOT / "data/weapons/wells.json"))
 paths = {
     weapon.name_hash(p): p
     for p in _player_weapon_entities(
@@ -143,6 +143,6 @@ for e in table:
         )
     )
     logging.info("%s %s %d %s", e["weapon"], e["kind"], len(segments), source)
-Path(__file__).with_name("measured.json").write_text(
+(ROOT / "data/weapons/reload_guide.json").write_text(
     "[\n" + ",\n".join(json.dumps(e, separators=(",", ":")) for e in out) + "\n]\n"
 )
