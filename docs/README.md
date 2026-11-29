@@ -69,7 +69,7 @@ Code and docs cite [engine/rendering/rendering.md](engine/rendering/rendering.md
 - [vr-runtime.md](mod/vr-runtime.md): the OpenXR session, frame loop, projection, per-eye resolution, and desktop mirror.
 - [threading.md](mod/threading.md): threads, the VR runtime's lock rules and guard, and the game tick.
 - [lifecycle.md](mod/lifecycle.md): startup order, shutdown preparation, hook removal, and teardown.
-- [tuning.md](mod/tuning.md): the shipped TOML data files (the tuning, the extracted tables, and the lists), their loading and hot reload, the docs check, and what counts as tuning.
+- [tuning.md](mod/tuning.md): the shipped TOML data files (the tuning, the extracted tables, and the lists), their loading and hot reload, saving them from the game and the editor, the docs check, and what counts as tuning.
 - [settings.md](mod/settings.md): the settings aggregate, its slots, and how the file is loaded, migrated, and saved.
 - [hud.md](mod/hud.md): the floating HUD panel, world markers, HUD depth, the debug panel, the clean view, and the UI pointer.
 - [pause-menu.md](mod/pause-menu.md): the VR pages in the game's pause menu and the body calibration.

@@ -4,7 +4,7 @@ The debug UI is an egui window drawn on the desktop and, in the headset, on the 
 
 ## Navigation
 
-The nine pages are Status, Body/tracking, Hands/interaction, Weapons, Movement/vehicles, Rendering, Input/bindings, Tools, and Experimental, each holding features (`ui/catalog.rs`). Each feature renders its controls, then a collapsible live readout that runs after the controls return, so it holds no configuration edit guard. `ui::dispatch` routes every feature with an exhaustive match, so a new feature does not compile without a renderer. Tools holds the session checklist, the captures ([render trace](rendering/render-trace.md)), the director ([trailer-tooling.md](trailer-tooling.md)), the [environment controls](#environment-controls), and the presets; Experimental holds the render RE window (`ui::diagnostics`).
+The nine pages are Status, Body/tracking, Hands/interaction, Weapons, Movement/vehicles, Rendering, Input/bindings, Tools, and Experimental, each holding features (`ui/catalog.rs`). Each feature renders its controls, then a collapsible live readout that runs after the controls return, so it holds no configuration edit guard. `ui::dispatch` routes every feature with an exhaustive match, so a new feature does not compile without a renderer. Tools holds the session checklist, the captures ([render trace](rendering/render-trace.md)), the director ([trailer-tooling.md](trailer-tooling.md)), the [environment controls](#environment-controls), the [data files](#data-files), and the presets; Experimental holds the render RE window (`ui::diagnostics`).
 
 ## Status rows
 
@@ -21,6 +21,10 @@ Opening the panel requests editing: the panel takes the controls, the game's inp
 ## Visualizations
 
 Show visualizations opens a drawer of the overlay's view switches (the body views, the grab and collider views, the docked guns), each with how many primitives it drew at the last snapshot. Hide registered views masks their output until Restore, without writing the configuration.
+
+## Data files
+
+Tools > Data files (`crates/jc3vr-ui/src/ui/data_files/`) lists every file under `data/` by directory, each opening as a tree of its tables and keys. A value is edited in place, a comment in the file shows as its key's tooltip, and an edited key is marked until the file's Save writes it. The editor checks the pending edits as they change and shows the reason before a save, shows the refusal when the file changed on disk since it was loaded, and has a Revert. The write path and its rules are in [tuning.md](tuning.md#saving-and-the-editor); this page only draws them. The files are data, not settings ([settings.md](settings.md#settings-and-data)), so none of this is saved with the settings.
 
 ## Environment controls
 

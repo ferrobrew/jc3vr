@@ -1,6 +1,12 @@
 # Settings file
 
-The runtime configuration (`Config` in `payload/src/config/`) is saved to one TOML file and loaded from it at startup. It holds every setting the debug UI, the pause menu, and the hotkeys change, and the player's body dimensions. Numbers that set how a feature feels are tuning, not settings ([tuning.md](tuning.md)).
+The runtime configuration (`Config` in `payload/src/config/`) is saved to one TOML file and loaded from it at startup. It holds every setting the debug UI, the pause menu, and the hotkeys change, and the player's body dimensions. What is the same for every player is data, not a setting ([Settings and data](#settings-and-data)).
+
+## Settings and data
+
+A setting is the player's own choice: comfort, display, the body calibration, the dominant hand, the bindings, the director's keys and teleports, and the preferences of a tool. It is saved per user, under the configuration directory, and a feature's switch is a setting. Data is what is the same for every player: how a feature feels, the measured and extracted tables, and the lists the mod offers. It lives in `data/` in the install root, is versioned with the code, and is edited on the debug UI's Data files page and saved there ([tuning.md](tuning.md)). A number that sets how something behaves is data even when it was once a slider, and a value that depends on the controller model or the game's own files is data keyed by that. The player's speed is a comfort choice and stays a setting; the acceleration it is reached at is data.
+
+What moved out of the settings: the per-weapon sight lines (into the sight table), TAA's weights (into the render file), the body rig's pelvis, step, and yaw tuning (into the rig file), and the wrist's place in the controller's grip pose (into the hands file, for each controller profile). The hand strength setting was deleted, since the strongest pull and twist it scaled were already data. A settings file that still holds any of them loads with the key reported as unknown and skipped, as for any removed setting, so no migration is needed.
 
 ## The aggregate and its slots
 
@@ -26,7 +32,7 @@ The load (`jc3vr_core::config::load`) is tolerant, so a file from another build 
 
 ## The file's format
 
-A save writes only the settings that differ from their defaults, under a `version` key (`jc3vr_core::config::format`, with the payload's migrations in `config::format`), so a setting the player never changed follows a later build's new default. A file without a version, from a build that wrote every setting, is migrated once: numeric settings that hold a since-replaced default (`format::SUPERSEDED`) are removed so they take the current default, and the single-pass stereo switches reset as a group ([stereo/single-pass-stereo.md](stereo/single-pass-stereo.md#turning-on-and-off)). The old file is kept as `settings.toml.v0-<session stamp>`.
+A save writes only the settings that differ from their defaults, under a `version` key (`jc3vr_core::config::format`, with the payload's migrations in `config::format`), so a setting the player never changed follows a later build's new default. A file without a version, from a build that wrote every setting, is migrated once: the director's stock key layout of an older build and the numeric settings in `format::SUPERSEDED` (none at present) that hold a since-replaced default are removed so they take the current default, and the single-pass stereo switches reset as a group ([stereo/single-pass-stereo.md](stereo/single-pass-stereo.md#turning-on-and-off)). The old file is kept as `settings.toml.v0-<session stamp>`.
 
 ## Saving
 
