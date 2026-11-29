@@ -89,6 +89,14 @@ class VariantTests(unittest.TestCase):
         self.assertEqual({v.name.split("-")[0] for v in variants[1:]},
                          {"fsr", "taa", "smaa", "none"})
 
+    def test_the_taa_equal_cost_suite_loads(self):
+        scenes = {scene.name: scene for scene in load_suite(ROOT / "suites/taa_equal_cost.toml")}
+        self.assertIn("meadow-translation", scenes)
+        variants = scenes["town-translation"].config.fsr_variants
+        self.assertEqual((variants[0].name, variants[0].resolution_scale), ("reference", 2.0))
+        weighted = [v for v in variants if v.motion_history_weight is not None]
+        self.assertTrue(weighted and all(v.taa for v in weighted))
+
     def test_the_motion_phase_can_be_swept(self):
         scene = next(scene for scene in load_suite(ROOT / "suites/taa.toml")
                      if scene.name == "taa-translation")

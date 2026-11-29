@@ -1,0 +1,52 @@
+# TAA against FSR at equal GPU cost in motion: FSR at the headset's size, the mod's TAA at that size
+# and at the render scale that costs FSR's GPU time in each scene (from the benchmark), no
+# anti-aliasing at its equal-cost scale, and TAA's history share in motion at two other values,
+# against a reference at twice the size on each side. Each scene is run once per pair of motion
+# phases with `--next-frame-repeat` (15 and 17 for the 120-frame motions, 5 and 7 for the fast
+# swing), one scene per session for video memory, and `fsr-quality --display-offset 0.25` averages
+# the two reports. See docs/mod/rendering/taa.md, "Against FSR".
+#
+#   python3 -m tools.rendering fast --session N --suite tools/rendering/suites/taa_equal_cost.toml \
+#       --only town-translation --planes final --save --next-frame-repeat --motion-phase 15
+
+[[scene]]
+name = "town-translation"
+config = "taa_equal_town_translation.toml"
+
+[[scene]]
+name = "meadow-translation"
+config = "taa_equal_meadow_translation.toml"
+
+[[scene]]
+name = "town-slow"
+config = "taa_equal_town_slow.toml"
+
+[[scene]]
+name = "meadow-slow"
+config = "taa_equal_meadow_slow.toml"
+
+[[scene]]
+name = "town-fast"
+config = "taa_equal_town_fast.toml"
+
+# The motion weight's check at rest and in rotation (the still scenes without the repeat), and below
+# 0.2 in the meadow's translation.
+[[scene]]
+name = "town-static"
+config = "taa_equal_town_static.toml"
+
+[[scene]]
+name = "town-rotation"
+config = "taa_equal_town_rotation.toml"
+
+[[scene]]
+name = "meadow-static"
+config = "taa_equal_meadow_static.toml"
+
+[[scene]]
+name = "meadow-rotation"
+config = "taa_equal_meadow_rotation.toml"
+
+[[scene]]
+name = "meadow-translation-low"
+config = "taa_equal_meadow_translation_low.toml"

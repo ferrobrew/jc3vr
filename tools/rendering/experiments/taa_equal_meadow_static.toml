@@ -1,0 +1,78 @@
+# TAA against FSR at equal cost: the meadow at midday, camera still. FSR as shipped (the mode's own
+# snapshots), the mod's TAA at the headset's size and at the scale that costs FSR's GPU time, no
+# anti-aliasing at its equal-cost scale, TAA's history share in motion at two other values, and a
+# reference at twice the size on each side, all in one schedule at one clock and pose. Run with
+# `fast --planes final --save`, with `--next-frame-repeat` when the camera moves, and read with
+# `fsr-quality --display-offset 0.25`. See docs/mod/rendering/taa.md.
+name = "taa-equal-meadow-static"
+warmup_frames = 120
+# FSR's history settles about 64 frames after a reset at a still camera (docs/mod/rendering/fsr.md).
+samples = 3
+
+[visual_overrides]
+fsr = "enabled"
+
+[scene.environment]
+hour = 13.0
+weather = "sunny"
+
+[scene.stage]
+settle_seconds = 20.0
+
+[scene.stage.location]
+position = [4620.3, 1563.5, -3213.5]
+yaw_deg = 0.0
+
+[motion]
+period_frames = 120
+phase = 15
+
+[[configurations]]
+mode = "left_only"
+
+[[configurations]]
+mode = "single_pass"
+
+# The reference first, while the most video memory is free: four times the pixels (each side
+# scaled by two) with no anti-aliasing, downsampled offline by area, so it favours no
+# anti-aliasing method.
+[[fsr_variants]]
+name = "reference"
+fsr = false
+antialiasing = false
+resolution_scale = 2.0
+modes = ["left_only"]
+
+[[fsr_variants]]
+name = "taa-100"
+taa = true
+modes = ["single_pass"]
+
+# TAA and no anti-aliasing at the render scale that costs FSR's GPU time at 1.0 here.
+[[fsr_variants]]
+name = "taa-113"
+taa = true
+modes = ["single_pass"]
+resolution_scale = 1.13
+
+[[fsr_variants]]
+name = "none-121"
+fsr = false
+antialiasing = false
+modes = ["single_pass"]
+resolution_scale = 1.21
+
+# TAA's history share in motion, against the shipped value, at the equal-cost scale.
+[[fsr_variants]]
+name = "taa-113-m20"
+taa = true
+motion_history_weight = 0.2
+modes = ["single_pass"]
+resolution_scale = 1.13
+
+[[fsr_variants]]
+name = "taa-113-m0"
+taa = true
+motion_history_weight = 0.0
+modes = ["single_pass"]
+resolution_scale = 1.13
