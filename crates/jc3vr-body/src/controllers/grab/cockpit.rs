@@ -2,10 +2,13 @@
 //! physical control a seat offers and the buttons a palm presses. The vehicle handling places and
 //! works them (`vehicles::physical`). Pure.
 
+use serde::Deserialize;
+
 use crate::controllers::mode::VehicleClass;
 
 /// A physical control.
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ControlKind {
     Wheel,
     Handlebars,

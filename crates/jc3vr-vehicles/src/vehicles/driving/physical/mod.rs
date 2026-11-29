@@ -41,6 +41,7 @@
 
 pub mod buttons;
 pub mod calibration;
+pub mod cockpits;
 pub mod cues;
 mod handlebars;
 mod held_wheel;

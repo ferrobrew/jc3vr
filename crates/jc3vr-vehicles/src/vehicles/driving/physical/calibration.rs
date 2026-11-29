@@ -1,6 +1,6 @@
 //! The cockpit controls' calibration from the player's hands.
 //!
-//! The cockpit table ([`cockpit_asset`](crate::vehicles::driving::physical::native::cockpit_asset)) holds
+//! The cockpit table ([`COCKPITS`](crate::vehicles::driving::physical::cockpits::COCKPITS)) holds
 //! each merged aircraft cockpit's controls, measured from the meshes where they are modelled and
 //! placed where they are not, and a placed control can sit out of reach. So the player can set a
 //! cockpit's controls from the hands: a request starts a countdown ([`request`]), and when it runs

@@ -1,0 +1,85 @@
+# Where the controls sit in each aircraft's cockpit, measured from the aircraft's own model where it
+# has them and placed by hand where it does not.
+
+# One seat of one cockpit.
+[[cockpit]]
+part = "utility_body"
+seat = 0
+stick_kind = "cyclic"
+stick_grip = [-0.383725, 1.472375, -1.39084]
+
+[[cockpit]]
+part = "utility_body"
+seat = 1
+stick_kind = "cyclic"
+stick_grip = [0.383715, 1.472375, -1.39084]
+
+[[cockpit]]
+part = "heavytroop_body"
+seat = 0
+stick_kind = "cyclic"
+stick_grip = [-0.5955, 1.93665, -2.4956]
+
+[[cockpit]]
+part = "heavytroop_body"
+seat = 1
+stick_kind = "cyclic"
+stick_grip = [0.59715, 1.93665, -2.4956]
+
+[cockpit.lever]
+kind = "collective"
+grip = [0.1458, 1.69964, -2.67578]
+
+[[cockpit]]
+part = "privatepropeller_body"
+seat = 0
+stick_kind = "yoke"
+stick_grip = [-0.3555, 1.4625, -4.494]
+
+[cockpit.yoke]
+hub = [-0.3555, 1.4625, -4.494]
+axis = [0.0, 0.257, 0.966]
+right = [1.0, 0.0, 0.0]
+half_span = 0.142
+grip_height = 0.07
+
+[cockpit.lever]
+kind = "throttle"
+grip = [-0.06, 1.3, -4.55]
+
+[[cockpit]]
+part = "privatepropeller_body"
+seat = 1
+stick_kind = "yoke"
+stick_grip = [0.3375, 1.4625, -4.494]
+
+[cockpit.yoke]
+hub = [0.3375, 1.4625, -4.494]
+axis = [0.0, 0.257, 0.966]
+right = [1.0, 0.0, 0.0]
+half_span = 0.142
+grip_height = 0.07
+
+[cockpit.lever]
+kind = "throttle"
+grip = [0.04, 1.3, -4.55]
+
+[[cockpit]]
+part = "fighterjet_body"
+seat = 0
+stick_kind = "flight_stick"
+stick_grip = [0.0, 1.99, -2.927423]
+
+[cockpit.lever]
+kind = "throttle"
+grip = [-0.235, 1.910038, -2.872874]
+
+[[cockpit]]
+part = "fighterbomber_body"
+seat = 0
+stick_kind = "flight_stick"
+stick_grip = [0.005481, 2.607, -3.095483]
+
+[cockpit.lever]
+kind = "throttle"
+grip = [-0.245, 2.511149, -3.057425]

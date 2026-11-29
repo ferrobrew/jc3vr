@@ -1,8 +1,12 @@
 use glam::{Mat4, Quat, Vec2, Vec3};
 use jc3vr_body::controllers::grab::cockpit::ControlKind;
+use serde::Deserialize;
 
 use crate::vehicles::{
-    driving::{physical::yoke::YokeFrame, wheel_render::RenderWheel},
+    driving::{
+        physical::{cockpits::COCKPITS, yoke::YokeFrame},
+        wheel_render::RenderWheel,
+    },
     tuning::{PhysicalControlsTuning, VEHICLES},
 };
 
@@ -61,7 +65,8 @@ pub struct CockpitAsset {
 }
 
 /// A control wheel measured in its part's own space.
-#[derive(Debug, Copy, Clone, PartialEq)]
+#[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct YokeAsset {
     /// Where the column meets the wheel.
     pub hub: Vec3,
@@ -179,92 +184,31 @@ impl CockpitFit {
     }
 }
 
-/// Measure the merged cockpit in its part's coordinates. The pilot selects a physical seat;
-/// controller handedness does not change which seat's controls are offered.
+/// The merged cockpit's measured controls in its part's coordinates, from the cockpit table
+/// ([`COCKPITS`]). The pilot selects a physical seat; controller handedness does not change which
+/// seat's controls are offered. A part the table holds one seat of is that seat whichever side the
+/// pilot sits on; a part with two takes the pilot's side of the centre line.
 pub(crate) fn cockpit_asset(name: &str, pilot_in_part: Vec3) -> Option<CockpitAsset> {
     if !pilot_in_part.is_finite() {
         return None;
     }
-    match name {
-        "utility_body" => {
-            let right = pilot_in_part.x > 0.0;
-            Some(CockpitAsset {
-                yoke: None,
-                seat: u8::from(right),
-                stick_kind: ControlKind::Cyclic,
-                // The grip shell's center comes from the connected components of the body mesh.
-                stick_grip: Vec3::new(
-                    if right { 0.383715 } else { -0.383725 },
-                    1.472375,
-                    -1.390_84,
-                ),
-                lever: None,
-            })
-        }
-        "heavytroop_body" => {
-            // The heavy troop helicopter's controls are separate parts with identity offsets, so
-            // their meshes are in the body's space: each seat's cyclic is the grip shell's centre
-            // from the connected components of its joystick part, and the one collective is the
-            // lever's tube below its head, on the centre console at the right seat's left. The
-            // left seat has no collective within reach, so it takes the one placed from its
-            // cyclic.
-            let right = pilot_in_part.x > 0.0;
-            Some(CockpitAsset {
-                yoke: None,
-                seat: u8::from(right),
-                stick_kind: ControlKind::Cyclic,
-                stick_grip: Vec3::new(if right { 0.59715 } else { -0.5955 }, 1.93665, -2.4956),
-                lever: right.then_some((
-                    ControlKind::Collective,
-                    Vec3::new(0.1458, 1.69964, -2.67578),
-                )),
-            })
-        }
-        "privatepropeller_body" => {
-            // The two seats' yokes are measured from the body mesh's connected components: the
-            // hub where the column enters the wheel, the column's run, and the horns' grips. The
-            // throttle is not modelled; it stands by the centre pedestal, inboard of the yoke.
-            let right = pilot_in_part.x > 0.0;
-            let hub = Vec3::new(if right { 0.3375 } else { -0.3555 }, 1.4625, -4.494);
-            Some(CockpitAsset {
-                yoke: Some(YokeAsset {
-                    hub,
-                    axis: Vec3::new(0.0, 0.257, 0.966),
-                    right: Vec3::X,
-                    half_span: 0.142,
-                    grip_height: 0.07,
-                }),
-                seat: u8::from(right),
-                stick_kind: ControlKind::Yoke,
-                stick_grip: hub,
-                lever: Some((
-                    ControlKind::Throttle,
-                    Vec3::new(if right { 0.04 } else { -0.06 }, 1.30, -4.55),
-                )),
-            })
-        }
-        "fighterjet_body" => Some(CockpitAsset {
-            yoke: None,
-            seat: 0,
-            stick_kind: ControlKind::FlightStick,
-            stick_grip: Vec3::new(0.0, 1.99, -2.927423),
-            lever: Some((
-                ControlKind::Throttle,
-                Vec3::new(-0.235000, 1.910038, -2.872874),
-            )),
-        }),
-        "fighterbomber_body" => Some(CockpitAsset {
-            yoke: None,
-            seat: 0,
-            stick_kind: ControlKind::FlightStick,
-            stick_grip: Vec3::new(0.005481, 2.607, -3.095483),
-            lever: Some((
-                ControlKind::Throttle,
-                Vec3::new(-0.245000, 2.511149, -3.057425),
-            )),
-        }),
-        _ => None,
-    }
+    let seat = u8::from(pilot_in_part.x > 0.0);
+    let mut seats = COCKPITS
+        .get()
+        .cockpit
+        .iter()
+        .filter(|entry| entry.part == name);
+    let first = seats.next()?;
+    let entry = if seats.next().is_none() {
+        first
+    } else {
+        COCKPITS
+            .get()
+            .cockpit
+            .iter()
+            .find(|entry| entry.part == name && entry.seat == seat)?
+    };
+    Some(entry.asset())
 }
 
 pub fn asset(name: &str) -> Option<(ControlKind, Vec3, Vec3)> {
@@ -544,6 +488,33 @@ mod tests {
         }
         assert!(cockpit_asset("utility_body", Vec3::splat(f32::NAN)).is_none());
         assert!(cockpit_asset("unknown_body", Vec3::ZERO).is_none());
+    }
+
+    #[test]
+    fn the_table_gives_each_cockpit_its_seats_and_controls() {
+        let at = |name: &str, x: f32| cockpit_asset(name, Vec3::new(x, 1.0, -1.0)).unwrap();
+        let (left, right) = (at("heavytroop_body", -0.5), at("heavytroop_body", 0.5));
+        assert_eq!((left.seat, right.seat), (0, 1));
+        assert!(left.lever.is_none());
+        assert_eq!(
+            right.lever.map(|(kind, _)| kind),
+            Some(ControlKind::Collective)
+        );
+        for (x, seat) in [(-0.3, 0), (0.3, 1)] {
+            let asset = at("privatepropeller_body", x);
+            let yoke = asset.yoke.unwrap();
+            assert_eq!((asset.seat, asset.stick_kind), (seat, ControlKind::Yoke));
+            assert_eq!(yoke.hub, asset.stick_grip);
+            assert_eq!(
+                asset.lever.map(|(kind, _)| kind),
+                Some(ControlKind::Throttle)
+            );
+        }
+        // A cockpit the table holds one seat of is that seat from either side.
+        for x in [-0.4, 0.0, 0.4] {
+            assert_eq!(at("fighterjet_body", x).seat, 0);
+            assert_eq!(at("fighterbomber_body", x).seat, 0);
+        }
     }
 
     #[test]

@@ -51,7 +51,10 @@ use jc3vr_physical::controllers::{
 use jc3vr_render::tuning::RENDER;
 use jc3vr_tooling::{diagnostics::NAMES, tuning::TOOLING};
 use jc3vr_ui::tuning::UI;
-use jc3vr_vehicles::vehicles::tuning::{MOUNTED, PARACHUTE, VEHICLES, WINGSUIT};
+use jc3vr_vehicles::vehicles::{
+    driving::physical::cockpits::COCKPITS,
+    tuning::{MOUNTED, PARACHUTE, VEHICLES, WINGSUIT},
+};
 use jc3vr_view::tuning::{DISPLAY, HAPTICS, PRESS, RECORDER_TUNING, VIEW};
 use jc3vr_weapons::controllers::{
     spawn::{PRESET_TABLE, SPAWN_DEFS},
@@ -133,6 +136,7 @@ static FILES: &[&dyn AnyDataFile] = &[
     &C4,
     &HOLD,
     &HOLSTERS,
+    &COCKPITS,
     &SIGHTS,
     &WELLS,
     &MEASURED,
