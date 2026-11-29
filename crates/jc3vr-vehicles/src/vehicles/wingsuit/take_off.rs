@@ -33,7 +33,7 @@ use jc3vr_core::hash::StateSet;
 use jc3vr_view::headpose;
 use parking_lot::Mutex;
 
-use crate::vehicles::tuning::VEHICLES;
+use crate::vehicles::tuning::WINGSUIT;
 
 /// The head's heading relative to the view that the body follows in place of the torso's while
 /// the take-off holds it, or `None`: the head pose's participant. [`tick`] is its one writer.
@@ -132,7 +132,7 @@ impl Tracker {
         self.phase = match (taking_off, holding, was) {
             (true, _, _) => Phase::TakingOff,
             (false, true, Phase::Pressed(since))
-                if now.saturating_duration_since(since) >= VEHICLES.get().take_off.turn_after() =>
+                if now.saturating_duration_since(since) >= WINGSUIT.get().take_off.turn_after() =>
             {
                 Phase::Held
             }
@@ -165,7 +165,7 @@ unsafe fn use_held() -> bool {
         return false;
     };
     unsafe { map.GetActionEffector(Action::OPEN_WINGSUIT).as_ref() }
-        .is_some_and(|effector| effector.m_Value >= VEHICLES.get().take_off.held_value)
+        .is_some_and(|effector| effector.m_Value >= WINGSUIT.get().take_off.held_value)
 }
 
 /// The rule states of the take-off from the ground.
@@ -203,7 +203,7 @@ mod tests {
             tracker.step(
                 true,
                 false,
-                after(start, 0.11 + VEHICLES.get().take_off.turn_after_s)
+                after(start, 0.11 + WINGSUIT.get().take_off.turn_after_s)
             ),
             Some(Edge::Held)
         );
@@ -235,7 +235,7 @@ mod tests {
             tracker.step(
                 true,
                 false,
-                after(start, 1.01 + VEHICLES.get().take_off.turn_after_s)
+                after(start, 1.01 + WINGSUIT.get().take_off.turn_after_s)
             ),
             Some(Edge::Held)
         );

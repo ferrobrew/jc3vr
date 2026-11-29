@@ -1,8 +1,8 @@
 use super::*;
-use crate::vehicles::tuning::VEHICLES;
+use crate::vehicles::tuning::WINGSUIT;
 
 fn config() -> &'static WingsuitEvadeTuning {
-    &VEHICLES.get().wingsuit_evade
+    &WINGSUIT.get().wingsuit_evade
 }
 
 const DT: f32 = 1.0 / 90.0;

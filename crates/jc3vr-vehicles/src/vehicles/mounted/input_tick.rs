@@ -11,7 +11,7 @@ use jc3vr_input::frame::Hand;
 use jc3vr_view::controllers::cockpit::CockpitTransform;
 
 use crate::vehicles::{
-    mounted, mounted::MountedTarget, state::STATE, tuning::VEHICLES, types::MountedReadout,
+    mounted, mounted::MountedTarget, state::STATE, tuning::MOUNTED, types::MountedReadout,
 };
 
 /// What the mounted-gun half of the input tick produced.
@@ -53,7 +53,7 @@ pub(crate) fn mounted_tick(
             .as_ref()
             .and_then(|owner| mounted::read(owner.character()))
     })
-    .or_else(|| unsafe { mounted::nearby(hands_world, VEHICLES.get().mounted.nearby_reach_m) }) else {
+    .or_else(|| unsafe { mounted::nearby(hands_world, MOUNTED.get().mounted.nearby_reach_m) }) else {
         let mut state = STATE.lock();
         state.mounted_reference = None;
         state.mounted_last = None;
@@ -83,7 +83,7 @@ pub(crate) fn mounted_tick(
                 to_cockpit(gun.pivot),
                 handles_mid,
                 body.inverse() * gun.barrel,
-                VEHICLES.get().mounted.min_lever_m,
+                MOUNTED.get().mounted.min_lever_m,
             )
         });
         state.mounted_reference = reference;

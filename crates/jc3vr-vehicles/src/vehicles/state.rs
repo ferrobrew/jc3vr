@@ -27,7 +27,7 @@ use crate::vehicles::{
     mounted::{MountedTarget, Reference, grip::MountedGrip},
     parachute,
     parachute::handles::{HandleEvent, HandleHold, HandleState},
-    tuning::VEHICLES,
+    tuning::{MOUNTED, PARACHUTE},
     types::VehiclesStatus,
     wingsuit::arm_steering as arm,
 };
@@ -178,7 +178,7 @@ pub fn apply(hands: &mut [Option<CockpitHand>; 2]) {
             .filter(|_| state.anchor_weights[i] > 0.0)
             .map(|hold| {
                 let point = parachute::handles::anchor_point(
-                    &VEHICLES.get().parachute_handles,
+                    &PARACHUTE.get().parachute_handles,
                     hold,
                     h.grip.position,
                 );
@@ -367,7 +367,7 @@ pub(super) static MOUNTED_WEAPON: AtomicUsize = AtomicUsize::new(0);
 pub(super) static MOUNTED_TARGET: Published<MountedTarget> = Published::new(Stage::InputGame);
 
 fn fresh_mounted_target() -> Option<MountedTarget> {
-    MOUNTED_TARGET.fresh(VEHICLES.get().mounted.max_age())
+    MOUNTED_TARGET.fresh(MOUNTED.get().mounted.max_age())
 }
 
 pub(super) fn log_handle_events(events: &[HandleEvent]) {

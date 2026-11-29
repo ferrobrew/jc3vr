@@ -33,7 +33,7 @@ use crate::vehicles::{
     parachute,
     parachute::handle_tick::handles_tick,
     state::{STATE, log_handle_events, publish_mounted_holds, push_events},
-    tuning::{PhysicalControlsTuning, VEHICLES},
+    tuning::{PARACHUTE, PhysicalControlsTuning},
     wingsuit,
     wingsuit::arm_tick::arm_tick,
     write_outputs,
@@ -142,7 +142,7 @@ pub fn finish_tick(
     let pulls = state.handles_on.then(|| {
         parachute::handles::step(
             &mut state.handles,
-            &VEHICLES.get().parachute_handles,
+            &PARACHUTE.get().parachute_handles,
             &parachute::handles::StepInputs {
                 grips,
                 held,
@@ -229,7 +229,7 @@ pub fn finish_tick(
             pulls,
             controls,
             desired,
-            &VEHICLES.get().parachute_handles,
+            &PARACHUTE.get().parachute_handles,
         )
     });
     state.status.holds = state.controls.holds.map(|h| h.map(|h| h.kind));

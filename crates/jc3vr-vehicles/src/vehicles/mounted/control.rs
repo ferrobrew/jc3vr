@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use jc3vr_physical::controllers::physical_hands::pickup::HeldReport;
 
-use crate::vehicles::tuning::VEHICLES;
+use crate::vehicles::tuning::MOUNTED;
 
 /// Which weapon and body the grips belong to, so a recycled address is not mistaken for the gun
 /// the record was made for.
@@ -61,7 +61,7 @@ impl Tear {
             self.pull_s = 0.0;
             return false;
         }
-        let tuning = &VEHICLES.get().mounted;
+        let tuning = &MOUNTED.get().mounted;
         if lag_m >= tuning.tear_lag_m && load >= tuning.tear_load {
             self.pull_s += dt;
         } else {
@@ -78,11 +78,11 @@ mod tests {
     use super::*;
 
     fn tear_lag() -> f32 {
-        VEHICLES.get().mounted.tear_lag_m
+        MOUNTED.get().mounted.tear_lag_m
     }
 
     fn tear_load() -> f32 {
-        VEHICLES.get().mounted.tear_load
+        MOUNTED.get().mounted.tear_load
     }
 
     fn report(lag_m: f32, load: f32) -> HeldReport {

@@ -46,7 +46,7 @@ use jc3vr_physical::controllers::{
 use jc3vr_render::tuning::RENDER;
 use jc3vr_tooling::tuning::TOOLING;
 use jc3vr_ui::tuning::UI;
-use jc3vr_vehicles::vehicles::tuning::VEHICLES;
+use jc3vr_vehicles::vehicles::tuning::{MOUNTED, PARACHUTE, VEHICLES, WINGSUIT};
 use jc3vr_view::tuning::{DISPLAY, HAPTICS, PRESS, RECORDER_TUNING, VIEW};
 use jc3vr_weapons::controllers::weapons::{
     c4::tuning::C4, grenade::tuning::GRENADE, handling_tuning::HANDLING, hold::tuning::HOLD,
@@ -65,6 +65,9 @@ pub(crate) fn init() -> Result<(), StartupError> {
 /// The tuning files, in no particular order: each loads on its own.
 static FILES: &[&dyn AnyTuningFile] = &[
     &VEHICLES,
+    &WINGSUIT,
+    &PARACHUTE,
+    &MOUNTED,
     &GAMEPLAY,
     &UI,
     &TOOLING,

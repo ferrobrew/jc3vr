@@ -27,7 +27,7 @@ use crate::vehicles::{
     config::VehicleSettings,
     grip_sources, parachute,
     parachute::ripcord::{RipcordEvent, RipcordState, StepInputs},
-    tuning::VEHICLES,
+    tuning::PARACHUTE,
 };
 
 /// Whether the ripcord acts in `mode`.
@@ -64,7 +64,7 @@ pub(crate) fn targets(
     let placed = parachute::ripcord::candidate(&state.ripcord, centre, side, grips);
     let mark = Mark::ring(
         MarkAt::Cockpit(placed.centre),
-        VEHICLES.get().ripcord.radius_m,
+        PARACHUTE.get().ripcord.radius_m,
     )
     .styled(MarkStyle::Handle)
     .showing(Shown::Always);
@@ -105,7 +105,7 @@ pub fn finish(
         grips: active.hands.map(|h| h.map(|h| h.grip.position)),
         held: Hand::BOTH.map(|hand| controls.hand(hand).hold.held()),
         grabs: grabs.map(|g| g == Some(GrabVolume::Ripcord)),
-        pull_m: VEHICLES.get().ripcord.pull_m,
+        pull_m: PARACHUTE.get().ripcord.pull_m,
     };
     let mut events = Vec::new();
     let pulled = parachute::ripcord::step(&mut state.ripcord, &inputs, &mut events);

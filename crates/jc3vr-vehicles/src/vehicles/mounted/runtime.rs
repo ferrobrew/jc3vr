@@ -47,7 +47,7 @@ use crate::vehicles::{
         vehicle_hold::VehicleHold,
     },
     state::mounted_holds,
-    tuning::VEHICLES,
+    tuning::MOUNTED,
 };
 
 /// Record a mounted weapon the late weapon update saw, so the next input tick can find it.
@@ -448,7 +448,7 @@ unsafe fn tear_off(
                     weapon,
                     admitted,
                     pickup::TakeOptions {
-                        slide_s: VEHICLES.get().mounted.take_slide_s,
+                        slide_s: MOUNTED.get().mounted.take_slide_s,
                         source: TakeSource::World,
                         delivery: Delivery::Local,
                     },
@@ -555,13 +555,13 @@ unsafe fn finish_seat_tear(local: &mut Character, desired: &mut Vec<Desired>) {
         return;
     };
     if seated {
-        if asked.elapsed() >= VEHICLES.get().mounted.seat_exit_timeout() {
+        if asked.elapsed() >= MOUNTED.get().mounted.seat_exit_timeout() {
             *slot = None;
             tracing::info!(
                 target: "controllers",
                 "mounted gun: the player did not leave the gunner seat; the tear is given up"
             );
-        } else if !retried && asked.elapsed() >= VEHICLES.get().mounted.seat_exit_retry() {
+        } else if !retried && asked.elapsed() >= MOUNTED.get().mounted.seat_exit_retry() {
             if let Some(tear) = slot.as_mut() {
                 tear.exit = Some((asked, hand, true));
             }

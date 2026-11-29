@@ -10,7 +10,7 @@ use jc3vr_body::controllers::{
 use jc3vr_input::frame::ActionSetKind;
 use jc3vr_vehicles::vehicles::{
     grip_sources as vehicle_grips,
-    tuning::{VEHICLES, WingsuitGesturesTuning},
+    tuning::{WINGSUIT, WingsuitGesturesTuning},
     wingsuit::gestures::{FlightPose, SuitTransition},
 };
 use jc3vr_view::vr::input::flight_pose::GestureSample;
@@ -26,7 +26,7 @@ static CONFIG: LazyLock<WingsuitGesturesTuning> = LazyLock::new(|| WingsuitGestu
     close_dwell_s: 0.25,
     brake_dwell_s: 0.125,
     max_sample_gap_s: 0.5,
-    ..VEHICLES.get().wingsuit_gestures
+    ..WINGSUIT.get().wingsuit_gestures
 });
 const FLIGHT: FlightPose = FlightPose {
     lateral: [0.30; 2],
@@ -353,7 +353,7 @@ fn missing_packets_clear_pose_history_and_a_lowered_pose_does_not_deploy() {
     let tick = Tick {
         frame: &frame,
         grip_offset: config.hands.grip,
-        gestures: &VEHICLES.get().wingsuit_gestures,
+        gestures: &WINGSUIT.get().wingsuit_gestures,
         dimensions: &dimensions,
         detection: Detection {
             mode: SUIT,
@@ -505,7 +505,7 @@ fn a_body_slot_claims_the_hand_only_while_its_grip_is_squeezed() {
         let tick = Tick {
             frame: &frame,
             grip_offset: config.hands.grip,
-            gestures: &VEHICLES.get().wingsuit_gestures,
+            gestures: &WINGSUIT.get().wingsuit_gestures,
             dimensions: &dimensions,
             detection: Detection {
                 mode: Mode::Airborne(AirborneVariant::Falling),

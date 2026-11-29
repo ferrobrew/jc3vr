@@ -36,7 +36,7 @@ use glam::{Quat, Vec2, Vec3};
 
 use crate::vehicles::{
     config::{ArmPitch, ArmSteeringConfig},
-    tuning::VEHICLES,
+    tuning::WINGSUIT,
 };
 
 /// One hand, as the arm steering reads it.
@@ -130,7 +130,7 @@ pub fn steer(pose: &ArmPose, config: &ArmSteeringConfig, engaged: bool) -> Optio
     if pose.spread.is_nan() || pose.spread < needed_spread(engaged) {
         return None;
     }
-    let tuning = &VEHICLES.get().arm_steering;
+    let tuning = &WINGSUIT.get().arm_steering;
     let bank = past_deadzone(pose.bank_m, tuning.deadzone_m, tuning.full_bank_m);
     let pitch = match pitch_input(pose, config) {
         PitchInput::Height(height) => {
@@ -148,7 +148,7 @@ pub fn steer(pose: &ArmPose, config: &ArmSteeringConfig, engaged: bool) -> Optio
 /// The spread, as a share of the arm span, the arms need to steer: the engaging spread, or the
 /// narrower one while they already steer (`engaged`).
 pub fn needed_spread(engaged: bool) -> f32 {
-    let tuning = &VEHICLES.get().arm_steering;
+    let tuning = &WINGSUIT.get().arm_steering;
     if engaged {
         tuning.min_spread - tuning.spread_hysteresis
     } else {
@@ -197,7 +197,7 @@ mod tests {
     use crate::vehicles::tuning::ArmSteeringTuning;
 
     fn tuning() -> &'static ArmSteeringTuning {
-        &VEHICLES.get().arm_steering
+        &WINGSUIT.get().arm_steering
     }
 
     const CONFIG: ArmSteeringConfig = ArmSteeringConfig::new();

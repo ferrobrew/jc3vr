@@ -7,7 +7,7 @@
 
 use glam::Vec3;
 
-use crate::vehicles::tuning::VEHICLES;
+use crate::vehicles::tuning::MOUNTED;
 
 /// A mounted weapon a hand can take: its own game object, the object holding it, and a point on
 /// the gun the hand's body must be near when it holds a part of the holder's vehicle.
@@ -60,7 +60,7 @@ pub(crate) fn matches(
         return false;
     };
     mount.centre.is_finite()
-        && centre.distance(mount.centre) <= VEHICLES.get().mounted.handle_reach_m
+        && centre.distance(mount.centre) <= MOUNTED.get().mounted.handle_reach_m
 }
 
 #[cfg(test)]

@@ -561,7 +561,7 @@ fn flight_tick<'a>(
     flight::Tick {
         frame: &hands.filtered.original,
         grip_offset: settings.grip_offset,
-        gestures: &vehicles::tuning::VEHICLES.get().wingsuit_gestures,
+        gestures: &vehicles::tuning::WINGSUIT.get().wingsuit_gestures,
         dimensions: &settings.dimensions,
         detection,
         airborne: read.airborne,

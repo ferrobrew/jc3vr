@@ -1,10 +1,12 @@
-//! The vehicles' tuning, read from the shipped `data/vehicles/driving.toml` ([`VEHICLES`]): the physical
-//! controls' placement and motion, with the wheel settings they take from the configuration
-//! ([`crate::vehicles::config::PhysicalControlsConfig`]), the wheel and handlebars fit, the
-//! steering, and the cues ([`physical`]); the wingsuit's arm steering, gestures, evade, and
-//! take-off, the parachute's handles and rig, and the ripcord ([`airborne`]); the mounted guns, the
-//! gunner's seat, the driving view, and the cockpit calibration ([`seats`]); and the helicopter's
-//! skid.
+//! The vehicles' tuning, split by subject across four files: `data/vehicles/driving.toml`
+//! ([`VEHICLES`]), the physical controls' placement and motion, with the wheel settings they take
+//! from the configuration ([`crate::vehicles::config::PhysicalControlsConfig`]), the wheel and
+//! handlebars fit, the steering, the cues ([`physical`]), the driving view, the cockpit
+//! calibration, and the helicopter's skid; `data/wingsuit/wingsuit.toml` ([`WINGSUIT`]), the
+//! wingsuit's arm steering, gestures, evade, and take-off; `data/parachute/handles.toml`
+//! ([`PARACHUTE`]), the parachute's handles and rig and the ripcord ([`airborne`]); and
+//! `data/vehicles/mounted_guns.toml` ([`MOUNTED`]), the mounted guns and the gunner's seat
+//! ([`seats`]).
 //!
 //! The physical controls are placed in the seated character's body frame (+X right, +Y up, +Z back,
 //! metres) with the character's eyes at the origin: the cockpit frame, whose origin the head pose
@@ -44,6 +46,21 @@ pub use crate::vehicles::tuning::{
 };
 
 jc3vr_core::tuning_file! {
+    /// The wingsuit's tuning file.
+    pub static WINGSUIT: WingsuitFile = "wingsuit/wingsuit.toml";
+}
+
+jc3vr_core::tuning_file! {
+    /// The parachute's handles' and ripcord's tuning file.
+    pub static PARACHUTE: ParachuteFile = "parachute/handles.toml";
+}
+
+jc3vr_core::tuning_file! {
+    /// The mounted guns' tuning file.
+    pub static MOUNTED: MountedFile = "vehicles/mounted_guns.toml";
+}
+
+jc3vr_core::tuning_file! {
     /// The vehicles' tuning file.
     pub static VEHICLES: VehiclesTuning = "vehicles/driving.toml";
 }
@@ -58,19 +75,10 @@ pub struct VehiclesTuning {
     pub controls: ControlMotionTuning,
     pub cues: ControlCuesTuning,
     pub(crate) wheel_fit: WheelFitTuning,
-    pub arm_steering: ArmSteeringTuning,
-    pub wingsuit_gestures: WingsuitGesturesTuning,
-    pub wingsuit_evade: WingsuitEvadeTuning,
-    pub take_off: TakeOffTuning,
-    pub parachute_handles: ParachuteHandlesTuning,
-    pub parachute_rig: ParachuteRigTuning,
-    pub ripcord: RipcordTuning,
     pub rail: RailTuning,
     pub(crate) guides: GuidesTuning,
     pub driving_view: DrivingViewTuning,
     pub calibration: CalibrationTuning,
-    pub mounted: MountedTuning,
-    pub(crate) gunner_seat: GunnerSeatTuning,
 }
 
 impl Tuning for VehiclesTuning {
@@ -80,17 +88,59 @@ impl Tuning for VehiclesTuning {
         self.controls.validate()?;
         self.cues.validate()?;
         self.wheel_fit.validate()?;
-        self.arm_steering.validate()?;
-        self.wingsuit_gestures.validate()?;
-        self.wingsuit_evade.validate()?;
-        self.take_off.validate()?;
-        self.parachute_handles.validate()?;
-        self.parachute_rig.validate()?;
-        self.ripcord.validate()?;
         self.rail.validate()?;
         self.guides.validate()?;
         self.driving_view.validate()?;
-        self.calibration.validate()?;
+        self.calibration.validate()
+    }
+}
+
+/// The wingsuit tuning file's root.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WingsuitFile {
+    pub arm_steering: ArmSteeringTuning,
+    pub wingsuit_gestures: WingsuitGesturesTuning,
+    pub wingsuit_evade: WingsuitEvadeTuning,
+    pub take_off: TakeOffTuning,
+}
+
+impl Tuning for WingsuitFile {
+    fn validate(&self) -> Result<(), Invalid> {
+        self.arm_steering.validate()?;
+        self.wingsuit_gestures.validate()?;
+        self.wingsuit_evade.validate()?;
+        self.take_off.validate()
+    }
+}
+
+/// The parachute tuning file's root.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParachuteFile {
+    pub parachute_handles: ParachuteHandlesTuning,
+    pub parachute_rig: ParachuteRigTuning,
+    pub ripcord: RipcordTuning,
+}
+
+impl Tuning for ParachuteFile {
+    fn validate(&self) -> Result<(), Invalid> {
+        self.parachute_handles.validate()?;
+        self.parachute_rig.validate()?;
+        self.ripcord.validate()
+    }
+}
+
+/// The mounted guns tuning file's root.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MountedFile {
+    pub mounted: MountedTuning,
+    pub(crate) gunner_seat: GunnerSeatTuning,
+}
+
+impl Tuning for MountedFile {
+    fn validate(&self) -> Result<(), Invalid> {
         self.mounted.validate()?;
         self.gunner_seat.validate()
     }
@@ -184,5 +234,8 @@ mod tests {
     fn the_shipped_file_loads_and_validates() {
         let tuning = VEHICLES.get();
         assert_eq!(tuning.validate(), Ok(()));
+        assert_eq!(WINGSUIT.get().validate(), Ok(()));
+        assert_eq!(PARACHUTE.get().validate(), Ok(()));
+        assert_eq!(MOUNTED.get().validate(), Ok(()));
     }
 }

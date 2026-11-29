@@ -46,7 +46,7 @@ use jc3vr_input::frame::Hand;
 
 use crate::vehicles::{
     driving::physical::Release,
-    tuning::{ParachuteHandlesTuning, VEHICLES},
+    tuning::{PARACHUTE, ParachuteHandlesTuning},
 };
 
 /// A held handle.
@@ -112,7 +112,7 @@ pub(crate) fn reach_candidates(
     state: &HandleState,
     centres: [Vec3; 2],
 ) -> impl Iterator<Item = Candidate> {
-    let radius = VEHICLES.get().parachute_handles.reach_m;
+    let radius = PARACHUTE.get().parachute_handles.reach_m;
     Hand::BOTH
         .into_iter()
         .filter(move |hand| state.holds[hand.index()].is_none())
@@ -227,7 +227,7 @@ mod tests {
     use crate::{test_support::grab_volume, vehicles::wingsuit::arm_steering::combine};
 
     fn config() -> &'static ParachuteHandlesTuning {
-        &VEHICLES.get().parachute_handles
+        &PARACHUTE.get().parachute_handles
     }
 
     /// The handles' centres: above, ahead of, and outside the shoulders.

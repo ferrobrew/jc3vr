@@ -13,7 +13,7 @@ use jc3vr_body::controllers::{
 };
 use jc3vr_input::frame::Hand;
 
-use crate::vehicles::{driving::physical::Release, tuning::VEHICLES};
+use crate::vehicles::{driving::physical::Release, tuning::MOUNTED};
 
 /// The hands' hold on the handles.
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
@@ -74,7 +74,7 @@ pub fn candidates(handles: [Option<Vec3>; 2]) -> Vec<Candidate> {
             Some(Candidate {
                 volume: GrabVolume::MountedHandle(hand),
                 centre: handles[hand.index()]?,
-                radius: VEHICLES.get().mounted.grab_radius_m,
+                radius: MOUNTED.get().mounted.grab_radius_m,
                 hand: Some(hand),
             })
         })

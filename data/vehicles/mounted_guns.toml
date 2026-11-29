@@ -1,0 +1,27 @@
+[mounted]
+max_age_ms = 250
+grab_radius_m = 0.12
+handle_reach_m = 1.5
+min_lever_m = 0.4
+nearby_reach_m = 2.0
+tear_lag_m = 0.3
+tear_load = 0.8
+tear_hold_s = 0.4
+take_slide_s = 0.15
+seat_exit_retry_ms = 1500
+seat_exit_timeout_ms = 4000
+
+[mounted.recoil]
+kick_back_m = 0.02
+kick_dip_m = 0.008
+stiffness = 900.0
+damping_ratio = 0.6
+max_shots = 3.0
+max_speed_per_s = 40.0
+
+[gunner_seat]
+spot_behind_m = 0.35
+spot_radius_m = 0.4
+spot_below_m = 0.3
+dwell_ms = 400
+hold_timeout_ms = 1500

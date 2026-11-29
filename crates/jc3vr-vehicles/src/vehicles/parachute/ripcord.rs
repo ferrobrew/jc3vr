@@ -23,7 +23,7 @@ use jc3vr_body::controllers::{
 };
 use jc3vr_input::frame::Hand;
 
-use crate::vehicles::{driving::physical::Release, tuning::VEHICLES};
+use crate::vehicles::{driving::physical::Release, tuning::PARACHUTE};
 
 /// The ripcord's hold, while a hand has it.
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -78,7 +78,7 @@ pub fn centre(shoulders: [Vec3; 2], torso: Quat, body: &BodyDimensions, side: Ha
     let shoulder = shoulders[side.index()];
     let drop = (body.shoulder_height - body.height * HIP_HEIGHT_SHARE).max(0.0);
     let hip = shoulder - Vec3::Y * drop;
-    hip + torso * side.mirror_from_right(VEHICLES.get().ripcord.from_hip_m)
+    hip + torso * side.mirror_from_right(PARACHUTE.get().ripcord.from_hip_m)
 }
 
 /// The ripcord's grab volume, for its side's hand only: at `centre` while it is free, and on the
@@ -96,7 +96,7 @@ pub fn candidate(
     Candidate {
         volume: GrabVolume::Ripcord,
         centre: held.unwrap_or(centre),
-        radius: VEHICLES.get().ripcord.radius_m,
+        radius: PARACHUTE.get().ripcord.radius_m,
         hand: Some(side),
     }
 }
@@ -106,7 +106,7 @@ pub(crate) fn reach_candidate(state: &RipcordState, centre: Vec3, side: Hand) ->
     state.hold.is_none().then_some(Candidate {
         volume: GrabVolume::Ripcord,
         centre,
-        radius: VEHICLES.get().ripcord.reach_m,
+        radius: PARACHUTE.get().ripcord.reach_m,
         hand: Some(side),
     })
 }
@@ -244,8 +244,8 @@ mod tests {
             Some(GrabVolume::Ripcord)
         );
         assert_eq!(grab_volume(at, Hand::Left, &placed), None);
-        let near =
-            at + Vec3::X * (VEHICLES.get().ripcord.radius_m + VEHICLES.get().ripcord.reach_m) * 0.5;
+        let near = at
+            + Vec3::X * (PARACHUTE.get().ripcord.radius_m + PARACHUTE.get().ripcord.reach_m) * 0.5;
         assert_eq!(grab_volume(near, Hand::Right, &placed), None);
         let reach: Vec<_> = reach_candidate(&state, at, Hand::Right)
             .into_iter()

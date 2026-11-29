@@ -26,7 +26,7 @@ use jc3vr_input::{frame::Hand, haptics::cues::Event};
 use jc3vr_weapons::controllers::weapons::recoil::Spring;
 use parking_lot::Mutex;
 
-use crate::vehicles::tuning::VEHICLES;
+use crate::vehicles::tuning::MOUNTED;
 
 /// Kick the handles by one shot of the mounted gun, and pulse the hands holding them.
 pub fn on_shot() {
@@ -35,7 +35,7 @@ pub fn on_shot() {
         let mut kick = KICK.lock();
         let now = Instant::now();
         advance(&mut kick, now);
-        let recoil = &VEHICLES.get().mounted.recoil;
+        let recoil = &MOUNTED.get().mounted.recoil;
         let peak = Vec3::new(recoil.kick_back_m, recoil.kick_dip_m, 0.0);
         kick.spring.kick(peak, recoil.stiffness);
         let cap = peak * recoil.max_shots;
@@ -102,7 +102,7 @@ static SHOTS: Counter = Counter::new();
 
 fn advance(kick: &mut Kick, now: Instant) {
     if let Some(at) = kick.at {
-        let recoil = &VEHICLES.get().mounted.recoil;
+        let recoil = &MOUNTED.get().mounted.recoil;
         kick.spring.step(
             now.duration_since(at).as_secs_f32(),
             recoil.stiffness,
@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn a_kick_settles() {
-        let recoil = &VEHICLES.get().mounted.recoil;
+        let recoil = &MOUNTED.get().mounted.recoil;
         let mut spring = Spring::default();
         spring.kick(Vec3::new(0.02, 0.01, 0.0), recoil.stiffness);
         let mut peak: f32 = 0.0;

@@ -48,7 +48,7 @@ use crate::vehicles::{
         MOUNTED_TARGET, MOUNTED_WEAPON, MountedHandWeight, STATE, State, log_handle_events,
         mounted_hand_weight, push_events,
     },
-    tuning::{PhysicalControlsTuning, VEHICLES},
+    tuning::{MOUNTED, PARACHUTE, PhysicalControlsTuning, VEHICLES},
     types::TickVolumes,
     wingsuit,
     wingsuit::arm_tick::arms_act,
@@ -174,7 +174,7 @@ pub fn begin_tick(game: &GameTick<'_>, mode: Mode) -> TickVolumes {
                 handle_target(
                     GrabVolume::MountedHandle(hand),
                     mounted.handle_points[i].unwrap_or(point),
-                    VEHICLES.get().mounted.grab_radius_m,
+                    MOUNTED.get().mounted.grab_radius_m,
                     hand,
                 )
                 .held(hand),
@@ -277,7 +277,7 @@ pub fn begin_tick(game: &GameTick<'_>, mode: Mode) -> TickVolumes {
     if handles_on {
         let centres = native_centres.map(|point| point.unwrap_or(Vec3::ZERO));
         let placed = parachute::handles::candidates(
-            &VEHICLES.get().parachute_handles,
+            &PARACHUTE.get().parachute_handles,
             &state.handles,
             centres,
             grips,

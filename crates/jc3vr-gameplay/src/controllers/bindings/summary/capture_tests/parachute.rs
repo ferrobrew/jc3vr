@@ -6,7 +6,7 @@ use jc3vr_body::controllers::{
 use jc3vr_vehicles::vehicles::{
     parachute,
     parachute::handles::{HandleState, StepInputs},
-    tuning::VEHICLES,
+    tuning::PARACHUTE,
 };
 use jc3vr_view::vr::input::semantic::bound::SourceTable;
 
@@ -55,7 +55,7 @@ impl Capture {
         let i = hand.index();
         parachute::handles::step(
             &mut self.after,
-            &VEHICLES.get().parachute_handles,
+            &PARACHUTE.get().parachute_handles,
             &StepInputs {
                 grips: Hand::BOTH.map(|h| if h == hand { grip } else { None }),
                 held: Hand::BOTH.map(|h| h == hand && held),
@@ -69,7 +69,7 @@ impl Capture {
 
     fn targets(&self, hand: Hand) -> Vec<GripTarget> {
         let candidate = parachute::handles::candidates(
-            &VEHICLES.get().parachute_handles,
+            &PARACHUTE.get().parachute_handles,
             &self.before,
             [Vec3::ZERO; 2],
             [Some(Vec3::ZERO); 2],

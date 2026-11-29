@@ -1,0 +1,15 @@
+[parachute_handles]
+full_pull_m = 0.30
+brake_threshold = 0.2
+radius_m = 0.20
+reach_m = 0.43
+deadzone_m = 0.03
+
+[parachute_rig]
+stale_after_ms = 250
+
+[ripcord]
+pull_m = 0.15
+from_hip_m = [0.06, 0.06, 0.12]
+radius_m = 0.12
+reach_m = 0.22

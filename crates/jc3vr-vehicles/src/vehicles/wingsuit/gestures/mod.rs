@@ -31,7 +31,7 @@ use jc3vr_input::frame::{ControllerFrame, Hand, Pose};
 use jc3vr_view::vr::input::flight_pose::{FlightPacket, GestureHead, GestureSample};
 
 use crate::vehicles::{
-    tuning::{VEHICLES, WingsuitGesturesTuning},
+    tuning::{WINGSUIT, WingsuitGesturesTuning},
     wingsuit::arm_steering::wrist_tilt,
 };
 
@@ -845,7 +845,7 @@ impl HandClaims {
 /// [`WingsuitGesturesTuning::max_arms_from_head_deg`] of the head's heading, and the head's heading
 /// otherwise (wrists together, crossed, or behind the player).
 fn flight_heading(wrists: [Pose; 2], head: Pose) -> Quat {
-    let tuning = &VEHICLES.get().wingsuit_gestures;
+    let tuning = &WINGSUIT.get().wingsuit_gestures;
     let head_heading = Quat::from_rotation_y(heading(head.orientation));
     let across = (wrists[1].position - wrists[0].position).with_y(0.0);
     if across.length() < tuning.min_arms_separation_m {

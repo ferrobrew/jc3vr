@@ -9,10 +9,10 @@ use jc3vr_body::controllers::mode::{OnFootVariant, VehicleClass, VehicleSeat};
 use jc3vr_input::frame::{ActionSetKind, HandFrame, TrackedPose};
 
 use super::*;
-use crate::vehicles::tuning::VEHICLES;
+use crate::vehicles::tuning::WINGSUIT;
 
 fn config() -> &'static WingsuitGesturesTuning {
-    &VEHICLES.get().wingsuit_gestures
+    &WINGSUIT.get().wingsuit_gestures
 }
 
 const FALLING: Mode = Mode::Airborne(AirborneVariant::Falling);

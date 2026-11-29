@@ -29,7 +29,7 @@ use parking_lot::Mutex;
 
 use crate::vehicles::{
     mounted::{handle, pivot_and_barrel},
-    tuning::VEHICLES,
+    tuning::MOUNTED,
 };
 
 /// Where the gunner of an unmanned vehicle gun stands: behind the handles' midpoint, along the
@@ -47,7 +47,7 @@ impl GunnerSpot {
     /// of the point `gunner_seat.spot_behind_m` behind the handles on the level, and not below
     /// them.
     pub(super) fn holds(&self, head: Vec3) -> bool {
-        let tuning = &VEHICLES.get().gunner_seat;
+        let tuning = &MOUNTED.get().gunner_seat;
         let spot =
             Vec2::new(self.handles_mid.x, self.handles_mid.z) - self.forward * tuning.spot_behind_m;
         let flat = Vec2::new(head.x, head.z);
@@ -98,7 +98,7 @@ pub(super) fn decide(entry: &mut Entry, seen: Observation, now: Instant) -> (boo
                 *entry = Entry::Spent { weapon };
                 return (false, Change::Seated);
             }
-            if now.duration_since(since) >= VEHICLES.get().gunner_seat.hold_timeout() {
+            if now.duration_since(since) >= MOUNTED.get().gunner_seat.hold_timeout() {
                 *entry = Entry::Spent { weapon };
                 return (false, Change::TimedOut);
             }
@@ -111,7 +111,7 @@ pub(super) fn decide(entry: &mut Entry, seen: Observation, now: Instant) -> (boo
             (false, Change::None)
         }
         Entry::Standing { weapon, since } if seen.spot == Some(weapon) && !seen.manning => {
-            if seen.offered && now.duration_since(since) >= VEHICLES.get().gunner_seat.dwell() {
+            if seen.offered && now.duration_since(since) >= MOUNTED.get().gunner_seat.dwell() {
                 *entry = Entry::Holding { weapon, since: now };
                 return (true, Change::Started);
             }
@@ -176,7 +176,7 @@ pub(super) unsafe fn step(
         ),
         Change::TimedOut => tracing::info!(
             target: "controllers",
-            timeout_s = VEHICLES.get().gunner_seat.hold_timeout().as_secs_f32(),
+            timeout_s = MOUNTED.get().gunner_seat.hold_timeout().as_secs_f32(),
             "gunner seat: the entry did not seat the player"
         ),
     }
@@ -236,7 +236,7 @@ mod tests {
     use crate::vehicles::tuning::GunnerSeatTuning;
 
     fn seat() -> &'static GunnerSeatTuning {
-        &VEHICLES.get().gunner_seat
+        &MOUNTED.get().gunner_seat
     }
 
     fn seen(spot: Option<usize>, offered: bool, manning: bool) -> Observation {

@@ -25,7 +25,7 @@ use jc3vr_view::controllers::cockpit::CockpitTransform;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
-use crate::vehicles::tuning::VEHICLES;
+use crate::vehicles::tuning::PARACHUTE;
 
 pub(crate) fn hook_library() -> HookLibrary {
     HookLibrary::new()
@@ -439,7 +439,7 @@ thread_local! {
 
 /// How old the rig's published holds and native samples may be and still stand.
 fn stale_after() -> Window {
-    VEHICLES.get().parachute_rig.stale_after()
+    PARACHUTE.get().parachute_rig.stale_after()
 }
 
 #[cfg(test)]

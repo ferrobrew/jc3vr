@@ -261,7 +261,7 @@ pub fn bank_deg(bank_m: f32, spread: f32, arm_span: f32) -> Option<f32> {
     let separation = across.hypot(bank_m) / span;
     (bank_m.is_finite()
         && spread.is_finite()
-        && separation >= tuning::VEHICLES.get().wingsuit_evade.min_separation)
+        && separation >= tuning::WINGSUIT.get().wingsuit_evade.min_separation)
         .then(|| bank_m.atan2(across).to_degrees())
 }
 
@@ -322,7 +322,7 @@ pub(crate) fn tick(
     };
     let mut outcome = state
         .recognizer
-        .step(input, &tuning::VEHICLES.get().wingsuit_evade);
+        .step(input, &tuning::WINGSUIT.get().wingsuit_evade);
     if let Outcome::Throw(throw) = outcome
         && !flying_boost_suit(game)
     {
