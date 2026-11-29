@@ -8,11 +8,9 @@
 //! once its entity streams in. The request state records submission, not entity completion.
 //!
 //! The picker's definitions come from the game's own spawn definition files, extracted once into
-//! `spawn_defs.json` (see `tools/spawn_defs/extract_spawn_defs.py`) and embedded, so what it
+//! `data/spawn/spawn_defs.json` (see `tools/spawn_defs/extract_spawn_defs.py`) and loaded at startup, so what it
 //! offers is exactly what the spawn system can match: a definition's full tag set selects it
 //! outright, where a single broad tag (`vehicle`) picks a weighted random member of the pool.
-
-use std::sync::OnceLock;
 
 use jc3gi::{spawn_system::SpawnSystem, types::math::Matrix4};
 use jc3vr_core::hash::hashlittle;
@@ -46,48 +44,36 @@ impl Default for SpawnConfig {
 }
 
 /// A named tag set for the debug tab's preset buttons.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SpawnPreset {
-    pub label: &'static str,
-    pub tags: &'static str,
+    pub label: String,
+    pub tags: String,
 }
 
-/// Quick presets: the full tag set of one shipped definition each, so the spawn system's
-/// tag match lands on that definition (or an identically tagged sibling) rather than on a random
-/// member of a broad pool. Taken from [`definitions`].
-pub const PRESETS: &[SpawnPreset] = &[
-    SpawnPreset {
-        label: "Exploding barrel",
-        tags: "prop,barrel,explosive,timed",
-    },
-    SpawnPreset {
-        label: "Vintage sports car",
-        tags: "vehicle,ground,car,civilian,vintage,mugello,sports,unarmed,unarmored,ambient,liberated,highend",
-    },
-    SpawnPreset {
-        label: "Sport bike",
-        tags: "vehicle,ground,bike,civilian,modern,sport,mugello,unarmed,unarmored,ambient,liberated",
-    },
-    SpawnPreset {
-        label: "Rebel patrol boat",
-        tags: "vehicle,water,boat,heavy,patrol,rebel,capstone,mounted,machinegun,armored,r02_outpost,r03_outpost",
-    },
-    SpawnPreset {
-        label: "Rebel attack helicopter",
-        tags: "vehicle,air,helicopter,rebel,light,assault,machinegun,unarmored,urga,heat3,heat4,r01_outpost,r02_outpost,r03_outpost",
-    },
-    SpawnPreset {
-        label: "Rebel fighter jet",
-        tags: "vehicle,air,plane,jet,capstone,rebel,fighter,machinegun,missiles,armored",
-    },
-    SpawnPreset {
-        label: "Rebel tank",
-        tags: "vehicle,ground,tank,rebel,armored,capstone,cannon,machinegun,not_shielded,r03_outpost",
-    },
-    SpawnPreset {
-        label: "Enemy soldier",
-        tags: "character,military,enemy,machinegunner,heat4,heat5",
-    },
-];
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PresetFile {
+    preset: Vec<SpawnPreset>,
+}
+
+jc3vr_core::data_table! {
+    /// Quick presets: the full tag set of one shipped definition each, so the spawn system's tag
+    /// match lands on that definition (or an identically tagged sibling) rather than on a random
+    /// member of a broad pool. Taken from [`definitions`].
+    pub static PRESET_TABLE: Vec<SpawnPreset> = "spawn/spawn_presets.toml", parse_presets;
+}
+
+fn parse_presets(text: &str) -> Result<Vec<SpawnPreset>, String> {
+    toml::from_str::<PresetFile>(text)
+        .map(|file| file.preset)
+        .map_err(|error| error.to_string())
+}
+
+/// The quick presets, in file order.
+pub fn presets() -> &'static [SpawnPreset] {
+    PRESET_TABLE.get()
+}
 
 /// One shipped spawn definition, from the game's `settings/spawn_*_defs.bin` files as extracted
 /// by `tools/spawn_defs/extract_spawn_defs.py`.
@@ -103,8 +89,7 @@ pub struct SpawnDefinition {
     pub pool: String,
     /// The `hashlittle` hash of the definition's entity name, which is a weapon's name hash
     /// ([`WeaponBase::m_WeaponNameHash`](jc3gi::equipment::weapon::WeaponBase::m_WeaponNameHash)).
-    /// Absent from the embedded table, which was extracted before the tool wrote it; see
-    /// [`Self::name_hash`].
+    /// Absent from a table extracted before the tool wrote it; see [`Self::name_hash`].
     #[serde(default)]
     pub(crate) entity_hash: Option<u32>,
 }
@@ -119,15 +104,19 @@ impl SpawnDefinition {
     }
 }
 
-/// Every shipped definition the picker offers, parsed once from the embedded table.
+jc3vr_core::data_table! {
+    /// Every shipped definition the picker offers, from the game's own spawn definition files and
+    /// extracted by `tools/spawn_defs/extract_spawn_defs.py`.
+    pub static SPAWN_DEFS: Vec<SpawnDefinition> = "spawn/spawn_defs.json", parse_defs;
+}
+
+fn parse_defs(text: &str) -> Result<Vec<SpawnDefinition>, String> {
+    serde_json::from_str(text).map_err(|error| error.to_string())
+}
+
+/// Every shipped definition the picker offers.
 pub fn definitions() -> &'static [SpawnDefinition] {
-    static TABLE: OnceLock<Vec<SpawnDefinition>> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        serde_json::from_str(SPAWN_DEFS_JSON).unwrap_or_else(|e| {
-            tracing::error!("director: the embedded spawn definition table does not parse: {e}");
-            Vec::new()
-        })
-    })
+    SPAWN_DEFS.get()
 }
 
 /// The distinct pools in [`definitions`], in table order.
@@ -140,9 +129,6 @@ pub fn pools() -> Vec<&'static str> {
     }
     pools
 }
-
-/// The shipped definition table; regenerate with `tools/spawn_defs/extract_spawn_defs.py`.
-const SPAWN_DEFS_JSON: &str = include_str!("spawn_defs.json");
 
 /// The last request-processing result; submission does not confirm an object has spawned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -387,11 +373,11 @@ mod tests {
     }
 
     #[test]
-    fn the_embedded_definition_table_parses_and_has_the_barrel() {
+    fn the_shipped_definition_table_parses_and_has_the_barrel() {
         let defs = definitions();
         assert!(defs.len() > 400, "{} definitions", defs.len());
         assert!(defs.iter().any(|d| d.tags == "prop,barrel,explosive,timed"));
-        for preset in PRESETS {
+        for preset in presets() {
             assert!(
                 defs.iter().any(|d| d.tags == preset.tags),
                 "preset {} has no matching definition",

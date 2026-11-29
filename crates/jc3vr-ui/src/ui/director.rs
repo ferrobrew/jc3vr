@@ -380,13 +380,13 @@ fn spawn_ui(ui: &mut egui::Ui) {
         }
     });
     ui.horizontal_wrapped(|ui| {
-        for preset in spawn::PRESETS {
+        for preset in spawn::presets() {
             if ui
-                .button(preset.label)
+                .button(&preset.label)
                 .on_hover_text(format!("tags: {}", preset.tags))
                 .clicked()
             {
-                s.tags = preset.tags.to_owned();
+                s.tags = preset.tags.clone();
                 spawn::request();
             }
         }

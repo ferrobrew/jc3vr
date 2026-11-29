@@ -1,0 +1,31 @@
+[[preset]]
+label = "Exploding barrel"
+tags = "prop,barrel,explosive,timed"
+
+[[preset]]
+label = "Vintage sports car"
+tags = "vehicle,ground,car,civilian,vintage,mugello,sports,unarmed,unarmored,ambient,liberated,highend"
+
+[[preset]]
+label = "Sport bike"
+tags = "vehicle,ground,bike,civilian,modern,sport,mugello,unarmed,unarmored,ambient,liberated"
+
+[[preset]]
+label = "Rebel patrol boat"
+tags = "vehicle,water,boat,heavy,patrol,rebel,capstone,mounted,machinegun,armored,r02_outpost,r03_outpost"
+
+[[preset]]
+label = "Rebel attack helicopter"
+tags = "vehicle,air,helicopter,rebel,light,assault,machinegun,unarmored,urga,heat3,heat4,r01_outpost,r02_outpost,r03_outpost"
+
+[[preset]]
+label = "Rebel fighter jet"
+tags = "vehicle,air,plane,jet,capstone,rebel,fighter,machinegun,missiles,armored"
+
+[[preset]]
+label = "Rebel tank"
+tags = "vehicle,ground,tank,rebel,armored,capstone,cannon,machinegun,not_shielded,r03_outpost"
+
+[[preset]]
+label = "Enemy soldier"
+tags = "character,military,enemy,machinegunner,heat4,heat5"
