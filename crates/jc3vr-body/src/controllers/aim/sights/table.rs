@@ -1,8 +1,8 @@
-//! The embedded sight table: `tools/sights/sights.json`, derived offline from the game's weapon
-//! models by `tools/sights/extract_sights.py` and compiled into the payload. Each entry carries the
+//! The sight table: `data/weapons/sights.json`, derived offline from the game's weapon models by
+//! `tools/sights/extract_sights.py` and loaded at startup ([`SIGHTS`]). Each entry carries the
 //! tool's confidence in it ([`SightGrade`]); only the trusted grades correct a sight line.
 
-use std::{fmt, sync::OnceLock};
+use std::fmt;
 
 use glam::{Vec2, Vec3};
 use serde::Deserialize;
@@ -72,16 +72,18 @@ impl TableEntry {
     }
 }
 
-/// The embedded table's entries, of every grade. An embedded table that does not parse is logged
-/// once and treated as empty, which leaves every weapon on its fire point.
+jc3vr_core::data_table! {
+    /// The sight table's entries, of every grade.
+    pub static SIGHTS: Vec<TableEntry> = "weapons/sights.json", parse_text;
+}
+
+/// The table's entries, of every grade.
 pub fn entries() -> &'static [TableEntry] {
-    static TABLE: OnceLock<Vec<TableEntry>> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        parse(SIGHTS_JSON).unwrap_or_else(|e| {
-            tracing::error!(target: "controllers", "{e}");
-            Vec::new()
-        })
-    })
+    SIGHTS.get()
+}
+
+fn parse_text(text: &str) -> Result<Vec<TableEntry>, String> {
+    parse(text).map_err(|error| error.to_string())
 }
 
 /// Parse a table in the tool's format: a JSON array of entries.
@@ -105,19 +107,13 @@ impl std::error::Error for SightTableError {
     }
 }
 
-/// The shipped table; regenerate with `tools/sights/extract_sights.py`.
-const SIGHTS_JSON: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../tools/sights/sights.json"
-));
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_embedded_table_parses_and_grades_its_entries() {
-        let entries = parse(SIGHTS_JSON).unwrap();
+    fn the_shipped_table_parses_and_grades_its_entries() {
+        let entries = entries();
         assert!(!entries.is_empty());
         let scoped: Vec<_> = entries
             .iter()

@@ -10,7 +10,7 @@
 //! The solve keeps the angles, so an offset captured with a wrong pitch is right at the marker's
 //! distance only; the offset is the point on the line directly above or below the muzzle, the
 //! embedded table's convention. A tuned entry is saved with the settings, and [`json_line`] renders
-//! it in the table's line format for pasting back into `tools/sights/sights.json`.
+//! it in the table's line format for pasting back into `data/weapons/sights.json`.
 //!
 //! Requests from the UI and the chord are serviced on the next aim update ([`service`]), which has
 //! the gun's fire point and the head in the world; a request that waits longer than a few ticks
@@ -116,7 +116,7 @@ pub fn status() -> TuningStatus {
     STATE.lock().status
 }
 
-/// The weapon's entry in the sight table's line format (`tools/sights/sights.json`), graded
+/// The weapon's entry in the sight table's line format (`data/weapons/sights.json`), graded
 /// `tuned`, named from the embedded table.
 pub fn json_line(sight: &SightOverride) -> String {
     let hash = sight.weapon_hash;

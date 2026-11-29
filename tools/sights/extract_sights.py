@@ -13,7 +13,7 @@ Usage::
     extract_sights.py [--game DIR] [--gibbed-tools DIR] [--output FILE] [--dump DIR] [--plots DIR]
 
 ``--game`` defaults to ``$JC3_GAME_DIR``, then to the default Steam library path. ``--gibbed-tools``
-defaults to ``$JC3_GIBBED_TOOLS``. ``--output`` defaults to ``sights.json`` beside this script.
+defaults to ``$JC3_GIBBED_TOOLS``. ``--output`` defaults to ``data/weapons/sights.json``.
 ``--dump`` writes each entity's embedded files and the ``.epe`` in use under ``DIR/<weapon>/``.
 ``--plots`` writes a side view per weapon with the derived line (requires matplotlib).
 """
@@ -108,7 +108,7 @@ def _parse_args():
     env_tools = os.environ.get("JC3_GIBBED_TOOLS")
     parser.add_argument("--game", type=_path, default=_path(env_game) if env_game else DEFAULT_GAME_DIR, help="the game install directory")
     parser.add_argument("--gibbed-tools", type=_path, default=_path(env_tools) if env_tools else None, help="the Gibbed Just Cause 3 tools checkout")
-    parser.add_argument("--output", type=_path, default=Path(__file__).resolve().parent / "sights.json")
+    parser.add_argument("--output", type=_path, default=Path(__file__).resolve().parents[2] / "data" / "weapons" / "sights.json")
     parser.add_argument("--dump", type=_path, help="write each entity's files under this directory")
     parser.add_argument("--plots", type=_path, help="write side-view PNGs under this directory")
     return parser.parse_args()

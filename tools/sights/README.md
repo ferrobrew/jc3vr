@@ -1,6 +1,6 @@
 # Weapon sight lines
 
-`extract_sights.py` derives each player weapon's sight line from the game's own models and writes it as a table of sight overrides, `sights.json`. Each entry gives the sight line's origin and direction relative to the weapon's fire point, which is the frame the payload's `SightOverride` (`crates/jc3vr-body/src/controllers/aim/sights/config.rs`) is expressed in. The engine facts behind the tool (where the files are, the weapon object, fire points, and model parts) are in [`docs/engine/gameplay/weapon-data.md`](../../docs/engine/gameplay/weapon-data.md).
+`extract_sights.py` derives each player weapon's sight line from the game's own models and writes it as a table of sight overrides, `data/weapons/sights.json`. Each entry gives the sight line's origin and direction relative to the weapon's fire point, which is the frame the payload's `SightOverride` (`crates/jc3vr-body/src/controllers/aim/sights/config.rs`) is expressed in. The engine facts behind the tool (where the files are, the weapon object, fire points, and model parts) are in [`docs/engine/gameplay/weapon-data.md`](../../docs/engine/gameplay/weapon-data.md).
 
 The tool reads the archives directly and uses only the Python standard library. Plots are the exception and need matplotlib.
 
@@ -16,7 +16,7 @@ The paths follow the same environment variables as the reverse-engineering skill
 ## Usage
 
 ```sh
-# Regenerate the table beside the script.
+# Regenerate the table in data/.
 python3 extract_sights.py
 
 # Explicit paths, side views for review, and the extracted entity files for inspection.
@@ -26,9 +26,9 @@ python3 extract_sights.py \
   --plots /tmp/sights/png --dump /tmp/sights/files
 ```
 
-`--game` defaults to `$JC3_GAME_DIR`, then to the default Steam library path. `--gibbed-tools` defaults to `$JC3_GIBBED_TOOLS`. `--output` defaults to `sights.json` beside the script. `--dump DIR` writes every file embedded in each entity archive, plus the `.epe` in use, under `DIR/<weapon>/`. `--plots DIR` writes a side view and a top view per weapon: centreline vertices in red, the bore in blue, and the derived sight line and its two defining points in green. The run takes a couple of seconds and logs one line per weapon to stderr, including the reason for each doubtful or failed result.
+`--game` defaults to `$JC3_GAME_DIR`, then to the default Steam library path. `--gibbed-tools` defaults to `$JC3_GIBBED_TOOLS`. `--output` defaults to `data/weapons/sights.json`. `--dump DIR` writes every file embedded in each entity archive, plus the `.epe` in use, under `DIR/<weapon>/`. `--plots DIR` writes a side view and a top view per weapon: centreline vertices in red, the bore in blue, and the derived sight line and its two defining points in green. The run takes a couple of seconds and logs one line per weapon to stderr, including the reason for each doubtful or failed result.
 
-`sights.json` is generated but kept in the repository, like `crates/jc3vr-weapons/src/controllers/spawn/spawn_defs.json`: it is small, it is derived from game data that does not change, and regenerating it needs the game install. The payload embeds it at build time (`crates/jc3vr-body/src/controllers/aim/sights/table.rs`), so a change to it takes effect on the next payload build. The `--dump` and `--plots` outputs are game content and review material, so write them outside the repository.
+`sights.json` is generated but kept in the repository, like `data/spawn/spawn_defs.json`: it is small, it is derived from game data that does not change, and regenerating it needs the game install. The payload loads it from `data/` at startup (`crates/jc3vr-body/src/controllers/aim/sights/table.rs`) and refuses to start when it is missing or invalid, so a change takes effect on the next start. The `--dump` and `--plots` outputs are game content and review material, so write them outside the repository.
 
 ## Output
 
@@ -92,19 +92,19 @@ Two refinements would help the iron-sight cases: take the front sight as the tal
 
 ## Magazine wells
 
-`extract_wells.py` derives each player weapon's reload geometry from the same models and writes it as `wells.json`: where the magazine, shell, or round goes in, which way it travels, and where the hand grabs to chamber. It covers the same weapons as `sights.json`, reads the archives the same way, and has the same prerequisites. The payload embeds the table at build time (`crates/jc3vr-weapons/src/controllers/weapons/reload/wells.rs`), so a change to it takes effect on the next payload build.
+`extract_wells.py` derives each player weapon's reload geometry from the same models and writes it as `data/weapons/wells.json`: where the magazine, shell, or round goes in, which way it travels, and where the hand grabs to chamber. It covers the same weapons as `sights.json`, reads the archives the same way, and has the same prerequisites. The payload embeds the table at build time (`crates/jc3vr-weapons/src/controllers/weapons/reload/wells.rs`), so a change to it takes effect on the next payload build.
 
 ### Usage
 
 ```sh
-# Regenerate the table beside the script.
+# Regenerate the table in data/.
 python3 extract_wells.py
 
 # Review views and the extracted entity files.
 python3 extract_wells.py --plots /tmp/wells/png --dump /tmp/wells/files
 ```
 
-`--game`, `--gibbed-tools`, and `--dump` behave as for `extract_sights.py`, and `--output` defaults to `wells.json` beside the script. `--plots DIR` writes a side, a top, and a front view per weapon: the gun's triangles in grey, the magazine or round part in red, the fire point as a blue cross, the mouth as a green circle with the insertion axis as an arrow ending at it, and the handle as a magenta cross. A run takes a couple of seconds (about 15 with plots) and logs one line per weapon to stderr, at warning level with the reasons when a result is doubtful.
+`--game`, `--gibbed-tools`, and `--dump` behave as for `extract_sights.py`, and `--output` defaults to `data/weapons/wells.json`. `--plots DIR` writes a side, a top, and a front view per weapon: the gun's triangles in grey, the magazine or round part in red, the fire point as a blue cross, the mouth as a green circle with the insertion axis as an arrow ending at it, and the handle as a magenta cross. A run takes a couple of seconds (about 15 with plots) and logs one line per weapon to stderr, at warning level with the reasons when a result is doubtful.
 
 ### Frame
 

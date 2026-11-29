@@ -148,7 +148,7 @@ pub(super) fn sight_tuning(ui: &mut Ui, c: &mut ControllersConfig) {
         if ui
             .button("Copy as JSON")
             .on_hover_text(
-                "Copy the weapon's entry in the line format of tools/sights/sights.json, graded \
+                "Copy the weapon's entry in the line format of data/weapons/sights.json, graded \
                  tuned. Local tuning is saved with the settings; copy this entry to update the \
                  embedded table.",
             )

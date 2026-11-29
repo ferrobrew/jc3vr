@@ -7,7 +7,7 @@
 //! 2. the embedded sight table ([`table`]), for an entry of a trusted grade;
 //! 3. none: the line runs from the fire point.
 //!
-//! - [`table`]: the embedded table from `tools/sights/sights.json`;
+//! - [`table`]: the embedded table from `data/weapons/sights.json`;
 //! - [`tuning`]: the line-up marker and the capture that solves a weapon's offset from it.
 //!
 //! [`AimConfig::sights`]: crate::controllers::aim::config::AimConfig::sights
