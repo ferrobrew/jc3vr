@@ -1,4 +1,4 @@
-//! The finger curls' tuning, read from the shipped `data/body/fingers.toml` ([`FINGERS_TUNING`]): the
+//! The finger curls' tuning, read from the shipped `data/hands/fingers.toml` ([`FINGERS_TUNING`]): the
 //! curl-to-bend mapping, the splay, and the smoothing ([`FingerTuning`]), the curls measured from
 //! tracked joints and estimated from the inputs, the grip poses' shapes, the contact fit, and the
 //! bar diameters of the sources that hold one.
@@ -16,7 +16,7 @@ use crate::{
 
 jc3vr_core::tuning_file! {
     /// The finger curls' tuning file.
-    pub static FINGERS_TUNING: FingersTuning = "fingers.toml";
+    pub static FINGERS_TUNING: FingersTuning = "hands/fingers.toml";
 }
 
 /// The finger curls' tuning file's root.

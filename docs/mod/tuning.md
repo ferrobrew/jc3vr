@@ -10,12 +10,12 @@ A number is tuning when changing it changes how something feels or behaves and n
 
 ## Where the files live
 
-Each layer crate owns its files in a directory of `data/` named for the crate without its `jc3vr-` prefix (`data/vehicles/vehicles.toml` for `jc3vr-vehicles`), so the layout mirrors the crate hierarchy without living inside it, and the crate reads only its own files and those of crates below it. A file is declared once with `jc3vr_core::tuning_file!`, which makes a static `TuningFile<T>`:
+Files are grouped by subject, not by crate: `data/<subject>/<file>.toml`, where the directory is what a tuner would look for (`hands/` holds the body crate's hand placement, fingers, and grip and the physical crate's hand bodies, climbing, and glass; `vehicles/` holds the driving controls and the doors). A layer crate owns the files whose roots it declares and reads only its own files and those of crates below it, so a file's directory says nothing about which crate reads it. A file is declared once with `jc3vr_core::tuning_file!`, which takes the path under the data root and makes a static `TuningFile<T>`:
 
 ```rust
 jc3vr_core::tuning_file! {
     /// The vehicles' tuning file.
-    pub static VEHICLES: VehiclesTuning = "vehicles.toml";
+    pub static VEHICLES: VehiclesTuning = "vehicles/driving.toml";
 }
 ```
 
@@ -25,7 +25,7 @@ A pure crate shared with the offline tools (`body-rig`) takes its values as para
 
 ## Packaging and startup
 
-`data/` is the tuning's whole package: it sits in the install root beside the injector, and each file is `data/<crate>/<file>.toml`. The root, how the injector hands it to the payload, and the module that derives the paths from it are described once in [the architecture's install layout](../architecture.md#install-layout). The payload lists every file in `payload/src/tuning.rs` and loads exactly that list; a test fails when a file on disk is unlisted. The scripts in `scripts/` pass the checkout as the root, so the files are read in place, edits apply live, and a worktree reads its own worktree.
+`data/` is the tuning's whole package: it sits in the install root beside the injector, and each file is `data/<subject>/<file>.toml`. The root, how the injector hands it to the payload, and the module that derives the paths from it are described once in [the architecture's install layout](../architecture.md#install-layout). The payload lists every file in `payload/src/tuning.rs` and loads exactly that list; a test fails when a file on disk is unlisted. The scripts in `scripts/` pass the checkout as the root, so the files are read in place, edits apply live, and a worktree reads its own worktree.
 
 The payload loads the tuning before the crash handler, the settings, and the hooks ([lifecycle.md](lifecycle.md#startup)). Each failure is logged as `tuning: <path>: <cause>`. Any failure stops startup and unloads the payload; there is no fallback to compiled-in values.
 

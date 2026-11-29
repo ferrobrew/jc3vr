@@ -1,4 +1,4 @@
-//! The presentation layer's tuning, read from the shipped `data/body/presentation.toml`
+//! The presentation layer's tuning, read from the shipped `data/hands/arms.toml`
 //! ([`PRESENTATION`]): the elbow pole's rule and smoothing, and the render-time re-solve's spine
 //! shares, head residual, chain passes, clavicle turn, and drawn-elbow confidence.
 
@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The presentation layer's tuning file.
-    pub static PRESENTATION: PresentationTuning = "presentation.toml";
+    pub static PRESENTATION: PresentationTuning = "hands/arms.toml";
 }
 
 /// The presentation layer's tuning file's root.

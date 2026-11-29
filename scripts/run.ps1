@@ -19,5 +19,5 @@ if (-not (Test-Path "./target/x86_64-pc-windows-msvc/debug/ffmpeg.exe")) {
 }
 
 # The payload loads its shipped files from the injector's current directory, the workspace root
-# here, so editing a data/<crate>/*.toml file applies live; see docs/mod/tuning.md.
+# here, so editing a data/<subject>/*.toml file applies live; see docs/mod/tuning.md.
 & "./target/x86_64-pc-windows-msvc/debug/jc3vr_injector.exe" @args

@@ -1,4 +1,4 @@
-//! The grip model's tuning, read from the shipped `data/body/grab.toml` ([`GRAB`]): the fist's take
+//! The grip model's tuning, read from the shipped `data/hands/grab.toml` ([`GRAB`]): the fist's take
 //! window and speed, the body slots' recall, the low reach, and the markers' sizes, opacities, and
 //! colours.
 
@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The grip model's tuning file.
-    pub static GRAB: GrabTuning = "grab.toml";
+    pub static GRAB: GrabTuning = "hands/grab.toml";
 }
 
 /// The grip model's tuning file's root.

@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The render layer's tuning file.
-    pub static RENDER: RenderTuning = "render.toml";
+    pub static RENDER: RenderTuning = "render/render.toml";
 }
 
 /// The render layer's tuning file's root.

@@ -1,4 +1,4 @@
-//! The UI's tuning, read from the shipped `data/ui/ui.toml` ([`UI`]): how long the startup banner
+//! The UI's tuning, read from the shipped `data/ui/debug_ui.toml` ([`UI`]): how long the startup banner
 //! stays up, how the frame-time chart reads, how long the debug readouts count as live, and how far
 //! from flat the controls page may capture the wingsuit's neutral tilt.
 
@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The UI's tuning file.
-    pub static UI: UiTuning = "ui.toml";
+    pub static UI: UiTuning = "ui/debug_ui.toml";
 }
 
 /// The UI's tuning file's root.

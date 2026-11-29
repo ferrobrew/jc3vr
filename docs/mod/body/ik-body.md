@@ -2,7 +2,7 @@
 
 While Rico stands on foot, his lower body is posed from the learned body estimate rather than the game's idle clip: the pelvis goes where forward kinematics on the estimate puts the player's, the feet stay planted through HumanIK and move only by explicit steps, and the root follows the floor point under the pelvis. In the air the pelvis hangs under the head with relaxed legs; hand-climbing, the feet brace on the face. On the walk the clip keeps the body, with a share of the IK pelvis turning its hips. The torso, arms, and head are the procedural body's as everywhere else.
 
-The pure parts are in `body-rig` (`fk`, `contact`, `brace`, `ik_weight`) and the game-facing parts in `crates/jc3vr-body/src/controllers/body/ik_body/`. The settings are `controllers.body.ik` (the firm ragdoll's target switch and the contacts' tuning); the rest is `data/body/ik_body.toml`.
+The pure parts are in `body-rig` (`fk`, `contact`, `brace`, `ik_weight`) and the game-facing parts in `crates/jc3vr-body/src/controllers/body/ik_body/`. The settings are `controllers.body.ik` (the firm ragdoll's target switch and the contacts' tuning); the rest is `data/body/lower_body_ik.toml`.
 
 ## The FK pelvis
 

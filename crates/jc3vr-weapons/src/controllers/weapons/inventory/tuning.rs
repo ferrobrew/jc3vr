@@ -18,7 +18,7 @@ use crate::controllers::weapons::{
 
 jc3vr_core::tuning_file! {
     /// The inventory's tuning file.
-    pub static INVENTORY: InventoryTuning = "inventory.toml";
+    pub static INVENTORY: InventoryTuning = "weapons/inventory.toml";
 }
 
 /// The inventory's tuning file's root.

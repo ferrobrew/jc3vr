@@ -1,4 +1,4 @@
-//! The vehicle doors' tuning, read from the shipped `data/physical/doors.toml` ([`DOORS`]): the grip's
+//! The vehicle doors' tuning, read from the shipped `data/vehicles/doors.toml` ([`DOORS`]): the grip's
 //! reach and unlatching pull, the box guess for a handle, the handle scan, the hinges of the doors
 //! the hands opened, the palm's pressure on a door, and the tearing of a door off its hinge.
 //! Distances are metres of the player's hand, scaled by the VR world scale where the code acts in
@@ -12,7 +12,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The vehicle doors' tuning file.
-    pub static DOORS: DoorsTuning = "doors.toml";
+    pub static DOORS: DoorsTuning = "vehicles/doors.toml";
 }
 
 /// The vehicle doors' tuning file's root.

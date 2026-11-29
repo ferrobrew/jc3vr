@@ -1,4 +1,4 @@
-//! The vehicles' tuning, read from the shipped `data/vehicles/vehicles.toml` ([`VEHICLES`]): the physical
+//! The vehicles' tuning, read from the shipped `data/vehicles/driving.toml` ([`VEHICLES`]): the physical
 //! controls' placement and motion, with the wheel settings they take from the configuration
 //! ([`crate::vehicles::config::PhysicalControlsConfig`]), the wheel and handlebars fit, the
 //! steering, and the cues ([`physical`]); the wingsuit's arm steering, gestures, evade, and
@@ -45,7 +45,7 @@ pub use crate::vehicles::tuning::{
 
 jc3vr_core::tuning_file! {
     /// The vehicles' tuning file.
-    pub static VEHICLES: VehiclesTuning = "vehicles.toml";
+    pub static VEHICLES: VehiclesTuning = "vehicles/driving.toml";
 }
 
 /// The vehicles' tuning file's root.

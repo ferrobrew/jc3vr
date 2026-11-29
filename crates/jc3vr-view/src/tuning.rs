@@ -27,12 +27,12 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The view crate's tuning file.
-    pub static VIEW: ViewTuning = "view.toml";
+    pub static VIEW: ViewTuning = "view/view.toml";
 }
 
 jc3vr_core::tuning_file! {
     /// The haptics' tuning file.
-    pub static HAPTICS: HapticsFile = "haptics.toml";
+    pub static HAPTICS: HapticsFile = "haptics/cues.toml";
 }
 
 /// The view crate's tuning file's root.

@@ -1,4 +1,4 @@
-//! The body's tuning, read from the shipped `data/body/body.toml` ([`BODY`]): the calibration flow's
+//! The body's tuning, read from the shipped `data/body/estimator.toml` ([`BODY`]): the calibration flow's
 //! capture, the firm ragdoll's blends, and the learned estimator's submission rate. The procedural
 //! body and the IK body keep their own files, beside their code.
 
@@ -12,7 +12,7 @@ use crate::tuning::Millis;
 
 jc3vr_core::tuning_file! {
     /// The body's tuning file.
-    pub static BODY: BodyTuning = "body.toml";
+    pub static BODY: BodyTuning = "body/estimator.toml";
 }
 
 /// The body's tuning file's root.

@@ -1,4 +1,4 @@
-//! The pickups' tuning, read from the shipped `data/physical/pickup.toml` ([`PICKUP`]): the reach, the
+//! The pickups' tuning, read from the shipped `data/hands/pickup.toml` ([`PICKUP`]): the reach, the
 //! weight limits, the drive toward the hand, the tearing away, the carry along with the
 //! character, and the floor scan. The hand's strength on what it holds is the hand bodies'
 //! ([`HandStrength`]).
@@ -13,7 +13,7 @@ use crate::controllers::physical_hands::physics::tuning::PHYSICS;
 
 jc3vr_core::tuning_file! {
     /// The pickups' tuning file.
-    pub static PICKUP: PickupTuning = "pickup.toml";
+    pub static PICKUP: PickupTuning = "hands/pickup.toml";
 }
 
 /// The pickups' tuning file's root.

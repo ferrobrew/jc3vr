@@ -36,7 +36,7 @@
 #
 # The payload loads its shipped files (data/, the OpenXR loader, the estimator's
 # weights) from this checkout, passed to the injector as its install root; see
-# docs/mod/tuning.md, "Install layout". Editing a data/<crate>/*.toml file applies
+# docs/mod/tuning.md, "Install layout". Editing a data/<subject>/*.toml file applies
 # live.
 set -euo pipefail
 

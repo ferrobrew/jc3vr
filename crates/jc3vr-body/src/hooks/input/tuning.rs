@@ -1,4 +1,4 @@
-//! The input detours' tuning, read from the shipped `data/body/input.toml` ([`INPUT_HOOKS`]): the
+//! The input detours' tuning, read from the shipped `data/locomotion/input.toml` ([`INPUT_HOOKS`]): the
 //! carried air speed, the on-foot heading pin, the parachute's yaw alignment, and the swim heading
 //! and dive.
 
@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The input detours' tuning file.
-    pub static INPUT_HOOKS: InputHooksTuning = "input.toml";
+    pub static INPUT_HOOKS: InputHooksTuning = "locomotion/input.toml";
 }
 
 /// The input detours' tuning file's root.

@@ -1,4 +1,4 @@
-//! The hand bodies' tuning, read from the shipped `data/physical/physics.toml` ([`PHYSICS`]): the bodies
+//! The hand bodies' tuning, read from the shipped `data/hands/bodies.toml` ([`PHYSICS`]): the bodies
 //! and their drive, their hits, the held guns' bodies, the readers' staleness and the drawn
 //! offset, the rig's carry, the bodies' remaking, and the drawn torso's capsules.
 
@@ -13,7 +13,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The hand bodies' tuning file.
-    pub static PHYSICS: PhysicsTuning = "physics.toml";
+    pub static PHYSICS: PhysicsTuning = "hands/bodies.toml";
 }
 
 /// The hand bodies' tuning file's root.

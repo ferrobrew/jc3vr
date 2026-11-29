@@ -1,4 +1,4 @@
-//! The hand climbing's and the push-up's tuning, read from the shipped `data/physical/climb.toml`
+//! The hand climbing's and the push-up's tuning, read from the shipped `data/hands/climb.toml`
 //! ([`CLIMB`]).
 
 use jc3vr_core::{
@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The hand climbing's and the push-up's tuning file.
-    pub static CLIMB: ClimbTuning = "climb.toml";
+    pub static CLIMB: ClimbTuning = "hands/climb.toml";
 }
 
 /// The climbing tuning file's root.

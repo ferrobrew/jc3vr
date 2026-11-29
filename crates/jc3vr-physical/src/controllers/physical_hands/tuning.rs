@@ -1,4 +1,4 @@
-//! The physical hands' tuning, read from the shipped `data/physical/hands.toml` ([`PHYSICAL_HANDS`]): the
+//! The physical hands' tuning, read from the shipped `data/hands/physical.toml` ([`PHYSICAL_HANDS`]): the
 //! palm box, the push off surfaces and the knock of a fast hit, how long a tick's results stay
 //! current, the soft contact with loose bodies, the impact sounds, the hold's solver, the strain's
 //! acquisition, the pressure haptics, the carried bodies' collision, the snatch's side, the
@@ -15,7 +15,7 @@ use crate::controllers::physical_hands::{shove::ShoveTuning, sounds::SoundsTunin
 
 jc3vr_core::tuning_file! {
     /// The physical hands' tuning file.
-    pub static PHYSICAL_HANDS: HandsTuning = "hands.toml";
+    pub static PHYSICAL_HANDS: HandsTuning = "hands/physical.toml";
 }
 
 /// The physical hands' tuning file's root.

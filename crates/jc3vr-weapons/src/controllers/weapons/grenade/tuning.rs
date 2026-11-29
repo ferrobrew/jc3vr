@@ -14,7 +14,7 @@ use crate::controllers::weapons::in_hand::HoldPlacement;
 
 jc3vr_core::tuning_file! {
     /// The grenades' tuning file.
-    pub static GRENADE: GrenadeTuning = "grenade.toml";
+    pub static GRENADE: GrenadeTuning = "weapons/grenade.toml";
 }
 
 /// The grenades' tuning file's root: the physical grenade throw, its hold, its release, its fuse

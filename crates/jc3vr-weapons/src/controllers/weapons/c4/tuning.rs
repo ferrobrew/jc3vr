@@ -12,7 +12,7 @@ use crate::controllers::weapons::{grenade::tuning::hold_placement, in_hand::Hold
 
 jc3vr_core::tuning_file! {
     /// The C4's tuning file.
-    pub static C4: C4Tuning = "c4.toml";
+    pub static C4: C4Tuning = "weapons/c4.toml";
 }
 
 /// The C4's tuning file's root: the throw of a charge from the C4 pouch (see

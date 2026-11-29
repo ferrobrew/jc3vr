@@ -1,4 +1,4 @@
-//! The IK body's tuning, read from the shipped `data/body/ik_body.toml` ([`IK_BODY`]): the gate's
+//! The IK body's tuning, read from the shipped `data/body/lower_body_ik.toml` ([`IK_BODY`]): the gate's
 //! blend and hand-overs, the FK pelvis's follower, the seeded pose, the climbing feet's casts and
 //! braces, the feet's ground probes, the supports' prediction, and the HumanIK targets' gains.
 //!
@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The IK body's tuning file.
-    pub static IK_BODY: IkBodyTuning = "ik_body.toml";
+    pub static IK_BODY: IkBodyTuning = "body/lower_body_ik.toml";
 }
 
 /// The IK body's tuning file's root.

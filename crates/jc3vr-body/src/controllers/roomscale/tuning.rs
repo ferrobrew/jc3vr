@@ -1,4 +1,4 @@
-//! The roomscale's tuning, read from the shipped `data/body/roomscale.toml` ([`ROOMSCALE`]): the
+//! The roomscale's tuning, read from the shipped `data/locomotion/roomscale.toml` ([`ROOMSCALE`]): the
 //! automatic posture's detection and the seated crouch, the seated eye reference, the crouch's
 //! hysteresis, the comfort fade's timing, the seat fade's hold, the stick's deflection that counts
 //! as moving, and the driver's view correction's ease.
@@ -15,7 +15,7 @@ use crate::controllers::roomscale::{
 
 jc3vr_core::tuning_file! {
     /// The roomscale's tuning file.
-    pub static ROOMSCALE: RoomscaleTuning = "roomscale.toml";
+    pub static ROOMSCALE: RoomscaleTuning = "locomotion/roomscale.toml";
 }
 
 /// The roomscale tuning file's root.

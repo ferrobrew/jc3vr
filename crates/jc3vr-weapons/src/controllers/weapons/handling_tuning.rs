@@ -22,7 +22,7 @@ use crate::controllers::weapons::{
 
 jc3vr_core::tuning_file! {
     /// The gun handling's tuning file.
-    pub static HANDLING: HandlingTuning = "handling.toml";
+    pub static HANDLING: HandlingTuning = "weapons/handling.toml";
 }
 
 /// The gun handling's tuning file's root.

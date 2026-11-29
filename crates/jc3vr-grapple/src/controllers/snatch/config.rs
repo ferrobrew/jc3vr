@@ -12,7 +12,7 @@ use crate::controllers::{snatch::landing::LandingTuning, yank::YankConfig};
 
 jc3vr_core::tuning_file! {
     /// The grapple snatch's tuning file.
-    pub static SNATCH: SnatchTuning = "snatch.toml";
+    pub static SNATCH: SnatchTuning = "grapple/snatch.toml";
 }
 
 /// The settings one snatch tick reads: the fields of the groups it consults. The bindings fill it

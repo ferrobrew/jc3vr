@@ -15,7 +15,7 @@ use crate::controllers::weapons::reload::{
 
 jc3vr_core::tuning_file! {
     /// The true reload's tuning file.
-    pub static RELOAD: ReloadTuning = "reload.toml";
+    pub static RELOAD: ReloadTuning = "weapons/reload.toml";
 }
 
 /// The true reload as the tuning file holds it: everything short of the switch, which the

@@ -1,6 +1,6 @@
 //! Every layer crate's tuning file, which the startup loads before anything reads the tuning
-//! (`docs/mod/tuning.md`). A file added to a crate's directory under `data/` is listed here; the test
-//! below fails until it is.
+//! (`docs/mod/tuning.md`). A file added under `data/` is listed here; the test below fails until it
+//! is.
 
 use jc3vr_body::{
     controllers::{
@@ -111,10 +111,10 @@ mod tests {
 
     use super::*;
 
-    /// The files sit under the data root in a directory named for the crate without its `jc3vr-`
-    /// prefix, which is how the payload resolves each listed file.
+    /// Every `<directory>/<file>.toml` under the data root is listed once, which is how the payload
+    /// resolves each file.
     #[test]
-    fn every_shipped_file_is_listed_under_its_crates_directory() {
+    fn every_shipped_file_is_listed() {
         let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
         let mut on_disk = BTreeSet::new();
         for entry in fs::read_dir(&data).unwrap() {

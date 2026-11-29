@@ -15,7 +15,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The body's freshness windows.
-    pub static FRESHNESS: FreshnessTuning = "freshness.toml";
+    pub static FRESHNESS: FreshnessTuning = "body/freshness.toml";
 }
 
 /// A wall-clock duration in whole milliseconds, as the tuning files write one.

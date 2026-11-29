@@ -19,7 +19,7 @@ use crate::tuning::Millis;
 
 jc3vr_core::tuning_file! {
     /// The body rig's tuning file.
-    pub static RIG: BodyRigTuning = "rig.toml";
+    pub static RIG: BodyRigTuning = "body/rig.toml";
 }
 
 /// The body rig's tuning file's root.

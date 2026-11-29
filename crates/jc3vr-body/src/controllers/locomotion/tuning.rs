@@ -1,4 +1,4 @@
-//! The locomotion's tuning, read from the shipped `data/body/locomotion.toml` ([`LOCOMOTION`]): the
+//! The locomotion's tuning, read from the shipped `data/locomotion/movement.toml` ([`LOCOMOTION`]): the
 //! stick's integrator and its stillness thresholds, the act filter's watchdog, the stable view
 //! anchor, its height smoothing, the held view's head follow, and the arm strokes.
 
@@ -15,7 +15,7 @@ use crate::{
 
 jc3vr_core::tuning_file! {
     /// The locomotion's tuning file.
-    pub static LOCOMOTION: LocomotionTuning = "locomotion.toml";
+    pub static LOCOMOTION: LocomotionTuning = "locomotion/movement.toml";
 }
 
 /// The locomotion tuning file's root.

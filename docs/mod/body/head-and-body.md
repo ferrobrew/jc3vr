@@ -69,7 +69,7 @@ The anchor is captured earlier, in the pre-IK hook, from the freshly animated jo
 
 ## Body IK via HumanIK
 
-The body hangs from the head through the engine's HumanIK solver ([humanik.md](../../engine/character/humanik.md)), so the spine and neck bend toward the gaze as the game's aim IK bends them. The code is `crates/jc3vr-body/src/hooks/character/body_ik/`, tuned by the `body_ik` table of `data/body/character.toml`; the debug UI's Animation and IK status and a once-per-second debug log line show the targets and name the gate when nothing is queued. On foot and in the cases the procedural torso takes ([procedural-body.md](procedural-body.md), [procedural-states.md](procedural-states.md)), the torso targets below stand down once it has full weight; this construction poses the torso everywhere else.
+The body hangs from the head through the engine's HumanIK solver ([humanik.md](../../engine/character/humanik.md)), so the spine and neck bend toward the gaze as the game's aim IK bends them. The code is `crates/jc3vr-body/src/hooks/character/body_ik/`, tuned by the `body_ik` table of `data/body/upper_body_ik.toml`; the debug UI's Animation and IK status and a once-per-second debug log line show the targets and name the gate when nothing is queued. On foot and in the cases the procedural torso takes ([procedural-body.md](procedural-body.md), [procedural-states.md](procedural-states.md)), the torso targets below stand down once it has full weight; this construction poses the torso everywhere else.
 
 ### The head target
 

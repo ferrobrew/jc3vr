@@ -1,4 +1,4 @@
-//! The human hull's tuning, read from the shipped `data/physical/human_hull.toml` ([`HUMAN_HULL`]): the
+//! The human hull's tuning, read from the shipped `data/body/human_hull.toml` ([`HUMAN_HULL`]): the
 //! step-up, and the pacing and budgets of the native passes that discover and restore the hulls.
 
 use jc3vr_core::{
@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The human hull's tuning file.
-    pub static HUMAN_HULL: HumanHullTuning = "human_hull.toml";
+    pub static HUMAN_HULL: HumanHullTuning = "body/human_hull.toml";
 }
 
 /// The human hull tuning file's root.

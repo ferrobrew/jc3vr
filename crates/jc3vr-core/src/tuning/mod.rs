@@ -2,10 +2,9 @@
 //! distances, angles, masses, and budgets), read from TOML files the mod ships rather than written
 //! into the code. `docs/mod/tuning.md` has the design; this module is its loader.
 //!
-//! Each layer crate owns its files, kept in its directory of the repository's top-level `data/`
-//! (`data/<crate without the jc3vr- prefix>/`), and declares
-//! each with [`tuning_file!`](crate::tuning_file) as a static [`TuningFile`] of a typed root that
-//! implements [`Tuning`]. The payload lists every file and hands the list to [`init`] at startup,
+//! Each layer crate owns its files, kept in the repository's top-level `data/` in a directory named
+//! for the files' subject, and declares each with [`tuning_file!`](crate::tuning_file) as a static
+//! [`TuningFile`] of a typed root that implements [`Tuning`]. The payload lists every file and hands the list to [`init`] at startup,
 //! which reads them all and refuses to start when any is missing or invalid. A file is strict: it
 //! must name every key of its root and nothing else, since the files are versioned with the code
 //! that reads them. Tuning is not the player's settings: nothing writes it back, and it has no UI.
@@ -29,25 +28,22 @@ pub use crate::tuning::{
     runtime::{init, shutdown, tick},
 };
 
-/// Declares a static [`TuningFile`] for a file in the calling crate's directory under the data root.
+/// Declares a static [`TuningFile`] for a file under the data root, named by its `<directory>/<file>`
+/// path.
 ///
 /// ```text
 /// jc3vr_core::tuning_file! {
 ///     /// The vehicles' tuning.
-///     pub static VEHICLES: VehiclesTuning = "vehicles.toml";
+///     pub static VEHICLES: VehiclesTuning = "vehicles/driving.toml";
 /// }
 /// ```
-///
-/// The file's owner comes from the calling crate's package name, so the macro must be invoked in the
-/// crate that owns the file.
 #[macro_export]
 macro_rules! tuning_file {
     ($(#[$meta:meta])* $vis:vis static $name:ident: $ty:ty = $file:literal;) => {
         $(#[$meta])*
         $vis static $name: $crate::tuning::TuningFile<$ty> =
             $crate::tuning::TuningFile::new($crate::tuning::Location {
-                crate_name: env!("CARGO_PKG_NAME"),
-                file_name: $file,
+                relative_path: $file,
             });
     };
 }

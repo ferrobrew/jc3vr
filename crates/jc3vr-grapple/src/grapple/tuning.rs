@@ -20,7 +20,7 @@ use crate::{
 
 jc3vr_core::tuning_file! {
     /// The grapple's tuning file.
-    pub static GRAPPLE: GrappleTuning = "grapple.toml";
+    pub static GRAPPLE: GrappleTuning = "grapple/grapple.toml";
 }
 
 /// The grapple's tuning file's root.

@@ -26,8 +26,7 @@ impl Tuning for Sample {
 }
 
 const LOCATION: Location = Location {
-    crate_name: "jc3vr-sample",
-    file_name: "sample.toml",
+    relative_path: "sample/sample.toml",
 };
 
 const VALID: &str = "radius_m = 0.5\n[inner]\ngain = 2.0\n";
@@ -111,17 +110,12 @@ fn a_rejected_edit_leaves_the_published_values() {
 }
 
 #[test]
-fn a_file_sits_in_its_crates_directory_under_the_root() {
+fn a_file_sits_in_its_subjects_directory_under_the_root() {
     assert_eq!(
         LOCATION.path(Path::new("C:\\mod\\data")),
         Path::new("C:\\mod\\data\\sample\\sample.toml")
     );
     assert_eq!(LOCATION.to_string(), "sample/sample.toml");
-    let unprefixed = Location {
-        crate_name: "body-rig",
-        ..LOCATION
-    };
-    assert_eq!(unprefixed.directory(), "body-rig");
 }
 
 #[test]

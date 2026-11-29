@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The physics substrate's tuning file.
-    pub static PHYSICS: PhysicsTuning = "physics.toml";
+    pub static PHYSICS: PhysicsTuning = "body/physics.toml";
 }
 
 /// The physics substrate's tuning file's root.

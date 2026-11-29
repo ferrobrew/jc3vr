@@ -1,4 +1,4 @@
-//! The two in-world diagnostic views' tuning, read from the shipped `data/physical/views.toml`
+//! The two in-world diagnostic views' tuning, read from the shipped `data/hands/diagnostic_views.toml`
 //! ([`VIEWS`]): the collider view's reach, budgets, and geometry
 //! ([`crate::controllers::physical_hands::collider_view`]), and the grab view's
 //! ([`crate::controllers::physical_hands::grab_view`]). Their colours are their identity, not
@@ -17,7 +17,7 @@ use crate::controllers::physical_hands::collider_view::draw::PRIMITIVE_CEILING;
 
 jc3vr_core::tuning_file! {
     /// The diagnostic views' tuning file.
-    pub static VIEWS: ViewsTuning = "views.toml";
+    pub static VIEWS: ViewsTuning = "hands/diagnostic_views.toml";
 }
 
 /// The diagnostic views' tuning file's root.

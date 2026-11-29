@@ -1,4 +1,4 @@
-//! The core crate's tuning, read from the shipped `data/core/core.toml` ([`CORE`]): when the settings
+//! The core crate's tuning, read from the shipped `data/core/lifecycle.toml` ([`CORE`]): when the settings
 //! file is saved after a change, and how long the eject lets the engine's frames run between its
 //! teardown steps.
 
@@ -11,7 +11,7 @@ use crate::{
 
 crate::tuning_file! {
     /// The core crate's tuning file.
-    pub static CORE: CoreTuning = "core.toml";
+    pub static CORE: CoreTuning = "core/lifecycle.toml";
 }
 
 /// The core crate's tuning file's root.

@@ -1,4 +1,4 @@
-//! The gameplay layer's tuning, read from the shipped `data/gameplay/gameplay.toml` ([`GAMEPLAY`]): the
+//! The gameplay layer's tuning, read from the shipped `data/gameplay/bindings.toml` ([`GAMEPLAY`]): the
 //! bindings' press thresholds, hysteresis, and holds, the controller pointer's aim hold, scroll,
 //! click slop, and laser, the controls summary's layout, and the online hooks' stall threshold.
 
@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The gameplay layer's tuning file.
-    pub static GAMEPLAY: GameplayTuning = "gameplay.toml";
+    pub static GAMEPLAY: GameplayTuning = "gameplay/bindings.toml";
 }
 
 /// The gameplay layer's tuning file's root.

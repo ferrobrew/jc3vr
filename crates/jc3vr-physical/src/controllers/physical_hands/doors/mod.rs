@@ -5,7 +5,7 @@
 //! parts in a vehicle's door controller work the same way. The design is in
 //! `docs/mod/input/vehicle-doors.md`, the engine side in `docs/engine/gameplay/vehicle-doors.md`.
 //!
-//! - [`tuning`]: the tuning, from the shipped `data/physical/doors.toml`;
+//! - [`tuning`]: the tuning, from the shipped `data/vehicles/doors.toml`;
 //! - [`geometry`]: a door's box, its handle area, its handle, and the pull on its latch, pure;
 //! - [`table`]: the door handle table derived offline from the game's files;
 //! - [`engine`]: a vehicle's doors as its door controller keeps them, and the latch;

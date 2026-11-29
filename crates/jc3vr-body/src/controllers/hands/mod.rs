@@ -22,7 +22,7 @@
 //! - [`palette`]: the pure palette-entry math of the late update;
 //! - [`stages`]: the hand composition's stage table, filled by the systems that own its poses;
 //! - [`config`]: the hands' settings, the wrist-to-grip offset;
-//! - [`tuning`]: the tuning, read from the shipped `data/body/hands.toml`.
+//! - [`tuning`]: the tuning, read from the shipped `data/hands/placement.toml`.
 //!
 //! Everything here is inert unless the controller scheme is in effect and the hand's controller is
 //! tracked ([`active_hands`]).

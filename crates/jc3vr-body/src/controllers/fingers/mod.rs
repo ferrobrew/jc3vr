@@ -8,7 +8,7 @@
 //! - [`grip`]: what each hand holds, as its sources declare it, and the pose for it;
 //! - [`target`]: a hand's target shape for the tick, from its curls and its grip;
 //! - [`pose`]: the shape turned into joint angles and the angles into model-space finger joints;
-//! - [`tuning`]: the tuning, read from the shipped `data/body/fingers.toml`.
+//! - [`tuning`]: the tuning, read from the shipped `data/hands/fingers.toml`.
 //!
 //! The curls are written once per sim tick, at the end of the pose-finalization pass (the post-call
 //! `UpdatePropEffects` detour), with `AnimationController::SetJoint` over the finalized model-space

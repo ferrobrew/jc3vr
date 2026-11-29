@@ -1,4 +1,4 @@
-//! Breaking glass's tuning, read from the shipped `data/physical/glass.toml` ([`GLASS`]): how strikes on
+//! Breaking glass's tuning, read from the shipped `data/hands/glass.toml` ([`GLASS`]): how strikes on
 //! glass are measured and what they do, and how long a pane's strikes are remembered.
 
 use jc3vr_core::{
@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// Breaking glass's tuning file.
-    pub static GLASS: GlassTuning = "glass.toml";
+    pub static GLASS: GlassTuning = "hands/glass.toml";
 }
 
 /// Breaking glass's tuning file's root.

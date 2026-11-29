@@ -19,7 +19,7 @@ use crate::hud::lost_weapons::MAX_TEXTURES;
 
 jc3vr_core::tuning_file! {
     /// The HUD's tuning file.
-    pub static HUD: HudTuning = "hud.toml";
+    pub static HUD: HudTuning = "hud/hud.toml";
 }
 
 /// The HUD's tuning file's root.

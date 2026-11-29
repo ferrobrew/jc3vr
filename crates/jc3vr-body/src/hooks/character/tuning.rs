@@ -1,4 +1,4 @@
-//! The character hooks' tuning, read from the shipped `data/body/character.toml` ([`CHARACTER`]): the
+//! The character hooks' tuning, read from the shipped `data/body/upper_body_ik.toml` ([`CHARACTER`]): the
 //! body IK ([`BodyIkTuning`]) and the neck's twist under the head override.
 
 use jc3vr_core::{
@@ -11,7 +11,7 @@ use crate::hooks::character::body_ik::tuning::BodyIkTuning;
 
 jc3vr_core::tuning_file! {
     /// The character hooks' tuning file.
-    pub static CHARACTER: CharacterTuning = "character.toml";
+    pub static CHARACTER: CharacterTuning = "body/upper_body_ik.toml";
 }
 
 /// The character hooks' tuning file's root.

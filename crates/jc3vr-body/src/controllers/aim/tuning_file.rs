@@ -12,7 +12,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The aim's tuning file.
-    pub static AIM: AimTuning = "aim.toml";
+    pub static AIM: AimTuning = "body/aim.toml";
 }
 
 /// The aim's tuning file's root.

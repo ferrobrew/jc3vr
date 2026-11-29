@@ -1,5 +1,5 @@
 //! The tuning of what the hands do to characters and with the vehicles they ride, read from the
-//! shipped `data/physical/characters.toml` ([`CHARACTERS`]): the grips on characters
+//! shipped `data/hands/character_grips.toml` ([`CHARACTERS`]): the grips on characters
 //! ([`crate::controllers::physical_hands::characters`]), the stunt positions
 //! ([`crate::controllers::physical_hands::stunt`]), and the held objects' impacts
 //! ([`crate::controllers::physical_hands::impacts`]).
@@ -15,7 +15,7 @@ use crate::controllers::physical_hands::stunt::solve::Tuning as TrackerTuning;
 
 jc3vr_core::tuning_file! {
     /// The characters' tuning file.
-    pub static CHARACTERS: CharactersTuning = "characters.toml";
+    pub static CHARACTERS: CharactersTuning = "hands/character_grips.toml";
 }
 
 /// The characters' tuning file's root.

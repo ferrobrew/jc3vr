@@ -14,7 +14,7 @@ use crate::tuning::Millis;
 
 jc3vr_core::tuning_file! {
     /// The procedural body's tuning file.
-    pub static PROCEDURAL: ProceduralTuning = "procedural.toml";
+    pub static PROCEDURAL: ProceduralTuning = "body/procedural.toml";
 }
 
 /// The procedural body's tuning file's root.

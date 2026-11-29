@@ -22,35 +22,27 @@ pub trait Tuning: DeserializeOwned + Send + Sync + 'static {
     fn validate(&self) -> Result<(), Invalid>;
 }
 
-/// Where a tuning file lives: its owning crate and its name. The file sits at
-/// `<data root>/<directory>/<file>`, where the directory is the crate's name without its `jc3vr-`
-/// prefix.
+/// Where a tuning file lives: its path under the data root, as `<directory>/<file>.toml`. The
+/// directory names the file's subject, which may span crates, so it need not match the owning
+/// crate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Location {
-    /// The owning crate's package name.
-    pub crate_name: &'static str,
-    /// The file's name in the owning crate's directory under the data root.
-    pub file_name: &'static str,
+    /// The file's path relative to the data root, with `/` between its directory and its name.
+    pub relative_path: &'static str,
 }
 
 impl Location {
-    /// The owning crate's directory under the data root: its package name without the `jc3vr-`
-    /// prefix the layer crates share.
-    pub fn directory(&self) -> &'static str {
-        self.crate_name
-            .strip_prefix("jc3vr-")
-            .unwrap_or(self.crate_name)
-    }
-
-    /// The file under a data root: `<root>/<directory>/<file>`.
+    /// The file under a data root.
     pub fn path(&self, root: &Path) -> PathBuf {
-        root.join(self.directory()).join(self.file_name)
+        self.relative_path
+            .split('/')
+            .fold(root.to_path_buf(), |path, part| path.join(part))
     }
 }
 
 impl fmt::Display for Location {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}/{}", self.directory(), self.file_name)
+        f.write_str(self.relative_path)
     }
 }
 

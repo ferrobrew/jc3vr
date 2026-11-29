@@ -18,7 +18,7 @@ use crate::controllers::weapons::{
 
 jc3vr_core::tuning_file! {
     /// The hold tuning file.
-    pub static HOLD: HoldFileTuning = "hold.toml";
+    pub static HOLD: HoldFileTuning = "weapons/hold.toml";
 }
 
 /// The hold tuning file's root, by subsystem.

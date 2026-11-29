@@ -13,7 +13,7 @@ use serde::Deserialize;
 
 jc3vr_core::tuning_file! {
     /// The tooling's tuning file.
-    pub static TOOLING: ToolingTuning = "tooling.toml";
+    pub static TOOLING: ToolingTuning = "tooling/tooling.toml";
 }
 
 /// The tooling's tuning file's root.

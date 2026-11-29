@@ -1,4 +1,4 @@
-//! The hands' tuning, read from the shipped `data/body/hands.toml` ([`HANDS`]): the blends between the
+//! The hands' tuning, read from the shipped `data/hands/placement.toml` ([`HANDS`]): the blends between the
 //! controller and the animation, the grapple hand's anchor and hang swing, the palm's centre, the
 //! arm reach and the rendered hand's detach, the wrist targets' reaches, and the rigid grip's
 //! automatic choice.
@@ -14,7 +14,7 @@ pub use crate::controllers::hands::reach::ReachTuning;
 
 jc3vr_core::tuning_file! {
     /// The hands' tuning file.
-    pub static HANDS: HandsTuning = "hands.toml";
+    pub static HANDS: HandsTuning = "hands/placement.toml";
 }
 
 /// The hands' tuning file's root.
