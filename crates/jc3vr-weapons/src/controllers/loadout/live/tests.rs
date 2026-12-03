@@ -4,7 +4,9 @@ use jc3gi::{character::inventory::WeaponSlot, equipment::weapon::WeaponClass};
 use pretty_assertions::assert_eq;
 
 use super::*;
-use crate::controllers::loadout::{Departure, item::WeaponType, safe_items::ItemLeaseId};
+use crate::controllers::loadout::{
+    Departure, item::WeaponType, reset::ResetKind, safe_items::ItemLeaseId, transition::Release,
+};
 
 fn object(n: usize) -> ObjectAddress {
     ObjectAddress::new(NonZeroUsize::MIN.saturating_add(n * 0x10))

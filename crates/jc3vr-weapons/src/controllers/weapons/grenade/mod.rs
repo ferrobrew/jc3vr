@@ -19,9 +19,11 @@ mod fuse_log;
 mod locker;
 mod native;
 mod pin;
+mod pouch;
 pub(crate) mod safe;
 pub mod stock;
 pub mod tuning;
+mod warning;
 mod world;
 
 use std::{cell::Cell, num::NonZeroUsize, time::Duration};
@@ -57,30 +59,29 @@ use jc3vr_input::{
     haptics::cues::Event,
     motion,
 };
-use jc3vr_view::controllers::overlay::{
-    primitive::{Anchor, DepthMode, Facing, HandPose, Primitive, Shape, Source, SpriteSize},
-    store,
-};
+use jc3vr_view::controllers::overlay::{primitive::Source, store};
 pub use locker::collection::active_entries as locker_active_entries;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 pub use safe::pin_in;
 
 use crate::controllers::{
-    loadout::{ItemId, Place, TakeSource, contents::HeldGrenade, live, safe_items::SafeItemView},
+    loadout::{ItemId, TakeSource, contents::HeldGrenade, safe_items::SafeItemView},
     weapons::{
         docks, engine,
         grenade::{
             catch::{CatchCounts, Caught, Sighting},
             native::PinPull,
             pin::{PinSource, TeethPull, TeethTick},
+            pouch::{draw_from_pouch, return_to_pouch},
             stock::Stock,
             tuning::{GRENADE, GrenadeTuning},
+            warning::{most_urgent, warning},
         },
         in_hand,
         in_hand::{Held, Slot},
         inventory::engine::weapon_of,
-        pouch_return, reload,
+        pouch_return,
     },
 };
 
@@ -658,76 +659,6 @@ pub(super) fn report_native_throw(hand: Hand, release: Release) {
     });
 }
 
-/// Draw a grenade from the pouch: one from the game's stock, as an item in `hand`. The stock is
-/// read before the item is made and taken after, so a refused allocation takes nothing and an empty
-/// stock makes nothing.
-///
-/// In the input tick's game stage.
-fn draw_from_pouch(game: &GameTick<'_>, hand: Hand, tuning: &GrenadeTuning) -> bool {
-    match stock::refresh(game) {
-        Ok(stock) if stock.may_draw() => {}
-        Ok(_) => {
-            tracing::info!(target: "controllers", hand = hand.label(), "grenade: the pouch is empty");
-            return false;
-        }
-        Err(error) => {
-            tracing::info!(target: "controllers", hand = hand.label(), %error, "grenade: the pouch gave nothing");
-            return false;
-        }
-    }
-    if !safe::draw(game, hand, tuning) {
-        return false;
-    }
-    if let Err(error) = stock::take(game) {
-        // The stock changed between the read and the take: the item goes back as it came.
-        tracing::warn!(target: "controllers", hand = hand.label(), %error, "grenade: the stock changed during the draw; the grenade goes back");
-        safe::return_held(hand);
-        return false;
-    }
-    true
-}
-
-/// Put the grenade `hand` holds back into the pouch: its item and actor retire, and the stock goes
-/// up by one. A full stock refuses with the pouch's buzz and leaves the grenade in the hand; a
-/// grenade whose pin is out never goes back.
-///
-/// In the input tick's game stage.
-fn return_to_pouch(game: &GameTick<'_>, hand: Hand) {
-    if returnable(hand).is_none() {
-        return;
-    }
-    if let Err(error) = stock::may_give_back(game) {
-        tracing::info!(target: "controllers", hand = hand.label(), %error, "grenade: the pouch refused the grenade");
-        STATE.lock().status.returns_refused += 1;
-        // A brief buzz alone goes unnoticed.
-        haptics::play(hand, Event::PouchFull);
-        // A click as well, the dry fire of the gun the other hand holds, or else of a gun carried
-        // on the body, so the refusal is heard.
-        let carried = live::bound()
-            .into_iter()
-            .filter(|(_, place)| !matches!(place, Place::World(_)))
-            .map(|(object, _)| object.get());
-        let clicked = live::in_hand(hand.other())
-            .into_iter()
-            .chain(carried)
-            .any(|gun| unsafe { reload::refusal_click(gun) });
-        tracing::debug!(target: "controllers", clicked, "grenade: the full pouch's click");
-        return;
-    }
-    if !safe::return_held(hand) {
-        tracing::debug!(target: "controllers", hand = hand.label(), "grenade: the held grenade could not be put away");
-        return;
-    }
-    if let Err(error) = stock::give_back(game) {
-        // Read a moment ago as having room, on the same thread: only a change from elsewhere in the
-        // game between the two reads lands here.
-        tracing::warn!(target: "controllers", hand = hand.label(), %error, "grenade: the stock filled while the grenade was put away");
-    }
-    STATE.lock().status.returned += 1;
-    haptics::play(hand, Event::PouchReturn);
-    tracing::info!(target: "controllers", hand = hand.label(), "grenade: put the grenade back into the pouch");
-}
-
 struct State {
     thrown: [bool; 2],
     /// The inert grenades the snatch brought to each hand, for the next input tick to take.
@@ -818,63 +749,6 @@ fn at_mouth(inputs: &BeginInputs, tuning: &GrenadeTuning) -> [Option<Mouth>; 2] 
 /// The held grenade's model in `hand`'s grip frame.
 fn hold_local(hand: Hand, tuning: &GrenadeTuning) -> Pose {
     tuning.hold.in_hand(hand)
-}
-
-fn warning(
-    state: &mut State,
-    caught: Option<(Hand, Fuse)>,
-    dt: f32,
-) -> Option<(Vec<Primitive>, Option<Hand>)> {
-    let tuning = GRENADE.get();
-    let warning = &tuning.warning;
-    let Some((hand, fuse)) = caught else {
-        state.next_pulse_s = 0.0;
-        return None;
-    };
-    let urgency = fuse_urgency(fuse.remaining_s, fuse.total_s);
-    let (calm, urgent) = (warning.calm_rgba, warning.urgent_rgba);
-    let primitives = vec![Primitive::Sprite {
-        at: Anchor::Hand {
-            hand,
-            pose: HandPose::Grip,
-            offset: hold_local(hand, tuning).position,
-        },
-        size: SpriteSize::World(warning.ring_size_m + warning.ring_size_growth_m * urgency),
-        facing: Facing::Billboard,
-        shape: Shape::Ring {
-            thickness: warning.ring_thickness + warning.ring_thickness_growth * urgency,
-        },
-        color: std::array::from_fn(|index| calm[index] + (urgent[index] - calm[index]) * urgency),
-        depth: DepthMode::XRay {
-            occluded_alpha: warning.occluded_alpha,
-        },
-    }];
-    let mut pulse = None;
-    state.next_pulse_s -= dt;
-    if state.next_pulse_s <= 0.0 {
-        let [slow, fast] = warning.interval_s;
-        state.next_pulse_s = slow + (fast - slow) * urgency;
-        pulse = Some(hand);
-    }
-    Some((primitives, pulse))
-}
-
-/// The fuse in a hand nearest to running out, of a caught grenade's and the held items' whose pins
-/// are out: the one the warning shows.
-fn most_urgent(fuses: impl Iterator<Item = (Hand, Fuse)>) -> Option<(Hand, Fuse)> {
-    fuses
-        .filter(|(_, fuse)| fuse.remaining_s.is_finite())
-        .min_by(|a, b| a.1.remaining_s.total_cmp(&b.1.remaining_s))
-}
-
-/// How near a running fuse is to its end: the share of its `total_s` that has burnt, from zero when
-/// it was lit to one when it runs out, so that the warning rises from the pin on whatever the
-/// fuse's length.
-pub(crate) fn fuse_urgency(remaining_s: f32, total_s: f32) -> f32 {
-    if !remaining_s.is_finite() || !total_s.is_finite() || total_s <= 0.0 {
-        return 0.0;
-    }
-    (1.0 - remaining_s / total_s).clamp(0.0, 1.0)
 }
 
 #[detour(address = jc3gi::equipment::weapon::ThrownGrenadeWeapon::UpdateFromUserPostSim_Parallel_ADDRESS)]
@@ -1020,40 +894,6 @@ mod tests {
 
     /// The radius of the grenade model's round body, metres.
     const GRENADE_BODY_RADIUS_M: f32 = 0.034;
-
-    #[test]
-    fn the_fuse_warning_rises_from_the_pin() {
-        assert_eq!(fuse_urgency(8.0, 8.0), 0.0);
-        assert!((fuse_urgency(6.0, 8.0) - 0.25).abs() < 1e-6);
-        assert!((fuse_urgency(1.0, 8.0) - 0.875).abs() < 1e-6);
-        assert_eq!(fuse_urgency(-0.1, 8.0), 1.0);
-        assert_eq!(fuse_urgency(9.0, 8.0), 0.0);
-    }
-
-    #[test]
-    fn a_fuse_without_usable_timings_does_not_warn() {
-        assert_eq!(fuse_urgency(f32::NAN, 8.0), 0.0);
-        assert_eq!(fuse_urgency(1.0, 0.0), 0.0);
-        assert_eq!(fuse_urgency(1.0, f32::NAN), 0.0);
-    }
-
-    #[test]
-    fn the_warning_shows_the_fuse_nearest_to_running_out() {
-        let fuse = |remaining_s| Fuse {
-            remaining_s,
-            total_s: 4.0,
-        };
-        assert_eq!(most_urgent(std::iter::empty()), None);
-        let fuses = [
-            (Hand::Left, fuse(3.0)),
-            (Hand::Right, fuse(1.5)),
-            (Hand::Left, fuse(f32::NAN)),
-        ];
-        assert_eq!(
-            most_urgent(fuses.into_iter()),
-            Some((Hand::Right, fuse(1.5)))
-        );
-    }
 
     #[test]
     fn the_held_grenade_stands_upright_with_its_lever_on_the_palm() {

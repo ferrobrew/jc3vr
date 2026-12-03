@@ -122,7 +122,7 @@ pub struct HeldTuning {
 /// ticks that speed up, as the fuse runs down.
 ///
 /// Each value that changes with the fuse is given when the fuse is lit and grows by its growth as
-/// the fuse runs out ([`crate::controllers::weapons::grenade::fuse_urgency`]). The ticks start when
+/// the fuse runs out ([`crate::controllers::weapons::grenade::warning::fuse_urgency`]). The ticks start when
 /// the pin is pulled.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]

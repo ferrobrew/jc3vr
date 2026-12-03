@@ -43,9 +43,10 @@ use jc3vr_input::frame::Hand;
 
 use crate::controllers::weapons::{
     c4::{
-        STATE, State, primed_charge, stage,
+        STATE, State, stage,
         stage::{InputEvent, Refusal, Stage, WeaponView},
         tuning::C4,
+        weapon::primed_charge,
     },
     docks,
 };

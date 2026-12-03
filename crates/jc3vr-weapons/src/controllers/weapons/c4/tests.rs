@@ -1,8 +1,11 @@
-use glam::Quat;
+use glam::{Mat4, Quat};
 
 use super::*;
 use crate::controllers::weapons::{
-    c4::tuning::{CHARGE_CENTRE_M, CHARGE_TOP_M},
+    c4::{
+        tuning::{CHARGE_CENTRE_M, CHARGE_TOP_M},
+        weapon::{held_matrix, settle_detonation},
+    },
     in_hand::away_from_palm,
 };
 

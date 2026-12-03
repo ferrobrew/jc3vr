@@ -38,7 +38,7 @@ use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 
 use crate::controllers::weapons::{
-    c4::{slot_c4, tuning::C4},
+    c4::{tuning::C4, weapon::slot_c4},
     in_hand,
     pouch_models::owned::OwnedModel,
 };
