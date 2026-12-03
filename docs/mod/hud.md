@@ -61,7 +61,7 @@ A hand grabs it by gripping with its aim ray on the panel (`crates/jc3vr-gamepla
 
 ### Pointing with the controllers
 
-Either controller points at the panel (`pointer/egui_controller.rs`): the input tick intersects each aim ray with the corners the panel published. The pointing hand's trigger is the primary button, its upper face button the secondary, and its stick the wheel. The pointer passes between hands on a trigger pull, never mid-press. A press clicks only after a released sample and only if it begins on the panel.
+Either controller points at the panel (`pointer/egui_controller/mod.rs`): the input tick intersects each aim ray with the corners the panel published. The pointing hand's trigger is the primary button, its upper face button the secondary, and its stick the wheel. The pointer passes between hands on a trigger pull, never mid-press. A press clicks only after a released sample and only if it begins on the panel.
 
 Every controller pointer (the panel's, the game UI's, and the map's) has an aim hold (`pointer/aim_hold.rs`): a light pull past `pointer.aim_hold.pin_press` pins the cursor, and only a full pull past `pointer.aim_hold.click_press` presses at the pinned point. A held press stays a click until it leaves `pointer.click_slop`, so tremor never turns it into a drag.
 

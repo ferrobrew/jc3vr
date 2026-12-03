@@ -39,7 +39,7 @@ Each tick the current mode's table is evaluated over the tick's semantic actions
 
 A table names actions, never hands or buttons, so it follows the player's rebinding. Where one input means different things by context, each meaning is its own action with the same default binding (`retract_tethers` and `retract_tethers_alt`, for example), and the table reads the one that fits.
 
-What the mod claims of a hand is masked from the actions bound there, matched through each action's bound sources, and a masked action reads as released: a grip press latched to a grab, a trigger reserved by a held gun (`bindings/trigger_ownership.rs`, with vehicle fire routed in `bindings/gun_fire.rs`), the UI pointer's trigger in a menu, a consumed chord member until release, and a hand in recovery. Where sources are unread, failed, or all opaque paths, the action's default binding stands in; Monado names every source with an opaque path (`semantic::bound::opaque`), so there a rebinding is invisible to the masks and the chord arbiter.
+What the mod claims of a hand is masked from the actions bound there, matched through each action's bound sources, and a masked action reads as released: a grip press latched to a grab, a trigger reserved by a held gun (`bindings/trigger_ownership/mod.rs`, with vehicle fire routed in `bindings/gun_fire.rs`), the UI pointer's trigger in a menu, a consumed chord member until release, and a hand in recovery. Where sources are unread, failed, or all opaque paths, the action's default binding stands in; Monado names every source with an opaque path (`semantic::bound::opaque`), so there a rebinding is invisible to the masks and the chord arbiter.
 
 ## Overloads
 
