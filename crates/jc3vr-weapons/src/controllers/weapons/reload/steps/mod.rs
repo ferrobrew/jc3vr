@@ -1,61 +1,49 @@
-//! The reload's input tick over the hands' guns, each with its own weapon: the tick's read, and
-//! the step that runs the tick's stages in order. The shots folded in, the ejects, the two-handed
-//! load, the belt pushes, and the fire hold are here; the knocks, the extraction, the deferred
-//! drops, the cylinders, and the action's work are their sibling modules'.
+//! The reload's input tick over the hands' guns, each with its own weapon: the tick's read
+//! ([`read`]), and the step that runs the tick's stages in order. The shots folded in, the ejects,
+//! the two-handed load, and the fire hold are here, and the belt pushes in [`belt_push`]; the
+//! knocks, the extraction, the deferred drops, the cylinders, and the action's work are their
+//! sibling modules'.
+
+mod belt_push;
+mod read;
 
 use glam::Vec3;
 use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{
-    grab::{Candidate, GrabVolume, resolve::nearest_within},
-    hands::{ActiveHands, ik},
+    grab::{GrabVolume, resolve::nearest_within},
     haptics, mode,
     mode::Mode,
 };
 use jc3vr_core::game_tick::GameTick;
 use jc3vr_input::{
-    frame::{self, Hand, Pose},
+    frame::{Hand, Pose},
     haptics::cues::Event,
 };
 
-use crate::controllers::{
-    loadout::live::item_of,
-    weapons,
-    weapons::{
-        config::WeaponSettings,
-        engine::{HeldWeapon, reserve},
-        foregrip::set_pump_slide,
-        inventory::engine::strong_to,
-        pouch_models,
-        regions::{action_back, action_volume},
-        reload::{
-            BeltFinish, BeltGate, FinishInputs, GunTick, HandBelt, State, Tick, WeaponReadout,
-            WeaponTick,
-            action::locks_back,
-            ammo,
-            ammo::{NativeAmmo, Observation},
-            belt,
-            belt::{BeltPush, PushInputs},
-            chamber,
-            chamber::{ActionKind, Chamber},
-            cylinders, eject, engine,
-            extraction::{DetachKind, MagazineId},
-            fire_hold::{FireFacts, FireHold, fire_hold},
-            frames,
-            frames::GunFrame,
-            gate, guide, infinite, insert,
-            insert::{InsertEvent, InsertInputs, InsertStage, InsertionSource, Well},
-            knock, loose, plan,
-            plan::{LoadKind, ReloadPlan, WeaponFacts},
-            records::RecordKey,
-            retained,
-            retained::SeatOutcome,
-            serial,
-            travel::ActionTravel,
-            tuning::{LooseTuning, Reload},
-            wells,
-        },
-        sounds::GunSound,
+use crate::controllers::weapons::{
+    config::WeaponSettings,
+    foregrip::set_pump_slide,
+    pouch_models,
+    reload::{
+        FinishInputs, GunTick, State, Tick, WeaponReadout, WeaponTick,
+        action::locks_back,
+        ammo,
+        belt::BeltPush,
+        chamber,
+        chamber::{ActionKind, Chamber},
+        eject, engine,
+        extraction::DetachKind,
+        fire_hold::{FireFacts, FireHold, fire_hold},
+        frames, gate, guide, insert,
+        insert::{InsertEvent, InsertInputs, InsertStage, InsertionSource},
+        loose,
+        plan::{LoadKind, ReloadPlan},
+        retained,
+        retained::SeatOutcome,
+        travel::ActionTravel,
+        tuning::{LooseTuning, Reload},
     },
+    sounds::GunSound,
 };
 
 trait MagazineInsertion {
@@ -126,191 +114,6 @@ impl MagazineInsertion for NativeMagazine {
 }
 
 impl State {
-    /// Read the hands' weapons, their plans, and their guns' frames.
-    ///
-    /// # Safety
-    ///
-    /// The game thread, before the world update, with `weapons` read this tick.
-    pub(super) unsafe fn read_tick(
-        &mut self,
-        weapons: [Option<&HeldWeapon>; 2],
-        active: &ActiveHands,
-        config: &WeaponSettings,
-    ) -> Option<Tick> {
-        // The guns as they are shown: turned onto the line between the hands by the two-handed pose
-        // and by their weight, so the wells and the handles are where the player sees them.
-        let posed = weapons::weighted_hands(active);
-        let targets = ik::tick_records().current;
-        let mut read = [None; 2];
-        let mut guns = [None; 2];
-        let mut marked = [false; 2];
-        for (slot, weapon) in weapons.into_iter().enumerate() {
-            let Some(weapon) = weapon else {
-                continue;
-            };
-            let Some(base) = (unsafe { (weapon.address as *const WeaponBase).as_ref() }) else {
-                continue;
-            };
-            let Some(mut weapon_tick) = (unsafe { weapon_tick(weapon, base, config) }) else {
-                continue;
-            };
-            // SAFETY: tick construction runs on the input thread with this weapon read this tick.
-            unsafe { engine::borrow_spare(weapon.address, weapon_tick.reading.name_hash) };
-            // Before the partition adopts the native total, so a gun first seen short, such as one
-            // taken from a character, is adopted full with its chamber loaded.
-            // A revolver's swung-out cylinder stays as dumped until a speedloader fills it.
-            if !self.cylinder_out(weapon.address) {
-                // SAFETY: tick construction runs on the input thread with this weapon read this
-                // tick.
-                weapon_tick.reading =
-                    unsafe { infinite::top_up(weapon.address, weapon_tick.reading) };
-            }
-            let mut cylinder_tick = None;
-            for hand in Hand::BOTH {
-                let i = hand.index();
-                // A hand holds one gun; the wielded weapon's comes first.
-                if !weapon.wielded.hands[i] || marked[i] {
-                    continue;
-                }
-                marked[i] = true;
-                let Some(cockpit) = posed[i] else {
-                    continue;
-                };
-                let Some(index) = (unsafe { engine::gun_index(base, hand) }) else {
-                    continue;
-                };
-                let fresh = targets[i].and_then(|target| unsafe {
-                    engine::measure_gun(base, index, target, active.world_scale)
-                });
-                if let Some(fresh) = fresh {
-                    self.measured[i] = Some((weapon.address, fresh));
-                }
-                let in_wrist = self.measured[i]
-                    .filter(|(address, _)| *address == weapon.address)
-                    .map(|(_, pose)| pose);
-                let plan = &weapon_tick.plan;
-                // SAFETY: tick construction runs on the input thread with this weapon read this
-                // tick.
-                let cylinder = unsafe { self.cylinder_for(hand, plan, weapon.address, index) };
-                cylinder_tick = cylinder.as_ref().map(cylinders::reading).or(cylinder_tick);
-                let frame = in_wrist.map(|p| GunFrame::of(cockpit.wrist, p, active.world_scale));
-                let well = frames::well(
-                    cylinders::well(plan.well, cylinder.as_ref()),
-                    frame.as_ref(),
-                    cockpit.wrist,
-                    hand,
-                )
-                .map(|(mouth, axis)| Well { mouth, axis });
-                let handle = frame
-                    .zip(plan.handle)
-                    .map(|(f, h)| (f.point(h), f.rearward()));
-                guns[i] = Some(GunTick {
-                    weapon: slot,
-                    index,
-                    // SAFETY: tick construction reads the live inventory on the input thread.
-                    magazine: unsafe {
-                        serial::capture(MagazineId {
-                            weapon: weapon.address,
-                            gun: index,
-                            holder: hand,
-                        })
-                    },
-                    wrist: cockpit.wrist,
-                    frame,
-                    well,
-                    handle,
-                });
-            }
-            weapon_tick.cylinder = cylinder_tick;
-            if let Some(owner) = unsafe { strong_to(base) } {
-                let record = self.records.get(weapon_tick.key);
-                let topology = unsafe { engine::gun_topology(base) };
-                let gun_map = Hand::BOTH.map(|hand| {
-                    let gun = guns[hand.index()].filter(|gun| gun.weapon == slot)?;
-                    Some((gun.entry(), weapon_tick.plan.action.manual()))
-                });
-                let partition = ammo::observe(
-                    weapon.address,
-                    owner,
-                    base.m_User[1] as usize,
-                    Observation {
-                        native: NativeAmmo {
-                            total: weapon_tick.reading.magazine,
-                            out: weapon_tick.reading.out,
-                        },
-                        chambers: record.chambers,
-                        topology,
-                        guns: gun_map,
-                        active: chambering(&weapon_tick.plan),
-                    },
-                );
-                weapon_tick.ammo_owned = partition.is_some();
-                if let Some(partition) = partition {
-                    record.chambers = partition.chambers;
-                }
-                weapon_tick.reading.chambers = ammo::protected_rounds(weapon.address);
-            }
-            read[slot] = Some(weapon_tick);
-        }
-        for hand in Hand::BOTH {
-            if !marked[hand.index()] {
-                self.measured[hand.index()] = None;
-            }
-        }
-        if read.iter().all(Option::is_none) {
-            return None;
-        }
-        Some(Tick {
-            sequence: frame::with_latest(|frame| frame.sequence),
-            weapons: read,
-            dominant: config.dominant,
-            guns,
-            hands: active.hands,
-            world_scale: active.world_scale,
-        })
-    }
-
-    /// The other hand's action handle, including a ready slide or bolt with physical actions on.
-    pub(super) fn handle_candidate(
-        &mut self,
-        tick: &Tick,
-        free: Option<Hand>,
-        reload: &Reload,
-    ) -> Option<Candidate> {
-        let free = free?;
-        let action = &reload.action;
-        if self.status.insertion.holding()
-            || self.extraction_hand().is_some()
-            || self.pending_ejects[free.other().index()].is_some()
-            || self.extraction_blocks_belt[free.other().index()]
-        {
-            return None;
-        }
-        let (weapon, gun) = tick.gun(free.other())?;
-        if !chambering(&weapon.plan) || weapon.plan.action == ActionKind::Pump {
-            return None;
-        }
-        let record = *self.records.get(weapon.key);
-        let e = gun.entry();
-        let wanted = record.chambers[e] == Chamber::Empty
-            || weapon.plan.action.ready_rack()
-            || !record.travels[e].in_battery(action);
-        if !wanted {
-            return None;
-        }
-        let (handle, rearward) = gun.handle?;
-        // The handle rides the part, so a slide held back is taken where it is.
-        let travel = &record.travels[gun.entry()];
-        let back = action_back(travel.position, weapon.plan.travel_m, tick.world_scale);
-        Some(action_volume(
-            handle,
-            rearward,
-            back,
-            action.grab_radius_m,
-            free,
-        ))
-    }
-
     /// The tick's steps; returns why each hand's gun may not fire, by [`Hand::index`].
     pub(super) fn step(
         &mut self,
@@ -807,106 +610,6 @@ impl State {
         }
     }
 
-    /// The belt pushes of each hand's gun, and the pouches shown as ready for one.
-    pub(super) fn belt(&mut self, tick: &Tick, config: &WeaponSettings) {
-        let reload = &Reload::of(&config.weapons.reload);
-        let belt = &reload.belt;
-        self.belt_rings = [None; 2];
-        for hand in Hand::BOTH {
-            let i = hand.index();
-            let target = tick.gun(hand);
-            let pushed = target.and_then(|(weapon, gun)| {
-                let well = gun.well?;
-                Some((belt_point(weapon, well, tick.world_scale), well.axis))
-            });
-            if self.extraction_hand() == Some(hand.other())
-                || self.pending_ejects[i].is_some()
-                || self.extraction_blocks_belt[i]
-            {
-                self.belts[i] = BeltPush::new();
-                continue;
-            }
-            let eligible = self.belt_gate(tick, hand).allows(reload);
-            let pouch = self.pouches[i];
-            if eligible
-                && let (Some((point, axis)), Some(centre)) = (pushed, pouch)
-                && belt::approaching(point, axis, centre, belt.radius_m, belt.approach_m, belt)
-            {
-                self.belt_rings[i] = Some(centre);
-            }
-            let inputs = pushed.zip(pouch).map(|((point, axis), centre)| PushInputs {
-                point,
-                axis,
-                pouch_centre: centre,
-                pouch_radius: belt.radius_m,
-                eligible,
-            });
-            if !self.belts[i].step(inputs, belt) {
-                continue;
-            }
-            let Some((weapon, gun)) = target else {
-                continue;
-            };
-            // A magazine still in drops as the fresh one goes in, and the game's reload returns
-            // its rounds.
-            if weapon.occupied() && weapon.plan.load.ejects() {
-                if !self.queue_eject(weapon, gun, hand, DetachKind::Belt) {
-                    // A refused drop must not leave the gun held as reloaded, which reads as a
-                    // dead trigger until the gun leaves the pouch.
-                    self.belts[i].refuse();
-                    self.event(format!(
-                        "the {hand:?} gun's belt push could not drop its magazine"
-                    ));
-                    haptics::play(hand, Event::PouchRefused);
-                    // SAFETY: the game stage, on the game thread; the weapon was read this tick.
-                    unsafe { refuse_sound(weapon.address, gun.index) };
-                }
-                continue;
-            }
-            if !self.load(weapon, gun) {
-                self.event(format!("the {hand:?} gun's belt push loaded nothing"));
-            } else {
-                self.status.counts.belt_reloads += 1;
-                self.event(format!("{hand:?} belt reload"));
-                let record = self.records.get(weapon.key);
-                record.chambers[gun.entry()] =
-                    engine::feed_chamber(weapon.address, gun.entry()).unwrap_or(Chamber::Chambered);
-                record.travels[gun.entry()].close();
-                // SAFETY: game thread before the world update; the weapon was read this tick.
-                unsafe { seat_sound(weapon.address, gun.index) };
-                self.seated(weapon, gun, hand, Event::BeltSeat, reload);
-            }
-        }
-    }
-
-    pub(super) fn belt_finish(&self, tick: &Tick) -> BeltFinish {
-        BeltFinish {
-            sequence: tick.sequence,
-            dominant: tick.dominant,
-            dual: tick.gun_hands() == [true; 2],
-            hands: Hand::BOTH.map(|hand| HandBelt {
-                weapon: tick.gun(hand).map(|(weapon, _)| weapon.address),
-                gate: self.belt_gate(tick, hand),
-                well: tick.gun(hand).is_some_and(|(_, gun)| gun.well.is_some()),
-                pouch: self.pouches[hand.index()].is_some(),
-            }),
-        }
-    }
-
-    fn belt_gate(&self, tick: &Tick, hand: Hand) -> BeltGate {
-        BeltGate {
-            holding: self.status.insert_hands.is_some_and(|(_, gun)| gun == hand),
-            extracting: self.extraction_hand() == Some(hand.other())
-                || self.pending_ejects[hand.index()].is_some(),
-            blocked: self.extraction_blocks_belt[hand.index()],
-            since_draw_s: self.since_draw_s,
-            has_ammo: tick.gun(hand).is_some_and(|(weapon, _)| weapon.has_ammo()),
-            can_belt: tick
-                .gun(hand)
-                .is_some_and(|(weapon, _)| self.can_belt(weapon)),
-        }
-    }
-
     /// Whether `weapon`'s gun in `gun_hand` can take a round from the hand now: a magazine at any
     /// time, held until the one still in leaves ([`State::knock`]), and a shell, a rocket, a
     /// revolver's cylinder of rounds, or a one-round launcher's round while it has space or its
@@ -922,13 +625,6 @@ impl State {
         weapon.has_ammo()
             && self.can_take(weapon)
             && (!weapon.reading.unlimited || weapon.reading.out || weapon.reading.has_space())
-    }
-
-    /// Whether `weapon`'s gun can be reloaded from the belt now: anything short of a full, seated
-    /// magazine.
-    fn can_belt(&self, weapon: &WeaponTick) -> bool {
-        let reading = &weapon.reading;
-        (reading.out || reading.has_space()) && weapon.cylinder.is_none_or(|c| c.shut)
     }
 
     /// A round seated in `gun` of `weapon`, in `gun_hand`: the seat's thud (`cue`) on the gun hand,
@@ -1108,55 +804,6 @@ pub(super) unsafe fn gun_sound(weapon: usize, gun: usize, sound: GunSound) {
         played = usage.is_some(),
         "reload: played the gun's sound"
     );
-}
-
-/// The point of `weapon`'s gun pushed onto the belt pouch, its well at `well`: the base of a
-/// magazine still in, its visible length below the mouth from the wells table, or the mouth.
-fn belt_point(weapon: &WeaponTick, well: Well, world_scale: f32) -> Vec3 {
-    let below = if weapon.occupied() && world_scale.is_finite() && world_scale > 0.0 {
-        knock::below_m(wells::lookup(weapon.reading.name_hash)) / world_scale
-    } else {
-        0.0
-    };
-    belt::push_point(well.mouth, well.axis, below)
-}
-
-/// The tick's view of `weapon`, which `base` is, and its plan. `None` for a weapon the reload
-/// leaves to the game, or one with no gun in a hand.
-///
-/// # Safety
-///
-/// As [`State::read_tick`].
-unsafe fn weapon_tick(
-    weapon: &HeldWeapon,
-    base: &WeaponBase,
-    config: &WeaponSettings,
-) -> Option<WeaponTick> {
-    let reload = &Reload::of(&config.weapons.reload);
-    weapon.holder?;
-    let reading = unsafe { engine::read(base) };
-    let entry = wells::lookup(reading.name_hash);
-    let plan = plan::plan(
-        WeaponFacts {
-            class: reading.class,
-            capacity: reading.capacity,
-            exempt: reading.exempt,
-        },
-        entry,
-        reload.well_offset_m,
-        reload.action.default_travel_m,
-    )?
-    .with_action_switch(config.weapons.reload.hand_worked_action);
-    Some(WeaponTick {
-        address: weapon.address,
-        ammo_owned: false,
-        key: RecordKey::new(item_of(weapon.address), weapon.address),
-        plan,
-        cylinder: None,
-        from_table: entry.is_some(),
-        reading,
-        reserve: unsafe { reserve(base) },
-    })
 }
 
 #[cfg(test)]

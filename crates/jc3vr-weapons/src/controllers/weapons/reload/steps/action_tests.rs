@@ -4,6 +4,7 @@ use jc3vr_body::controllers::{hands::pose::CockpitHand, intent::controls::Button
 use super::*;
 use crate::controllers::weapons::reload::{
     action::ActionEngine,
+    frames::GunFrame,
     tuning::{RELOAD, Reload},
 };
 

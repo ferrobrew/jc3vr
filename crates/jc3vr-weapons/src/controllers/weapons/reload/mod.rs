@@ -37,6 +37,7 @@
 
 mod action;
 mod ammo;
+mod begin;
 pub mod belt;
 mod bones;
 mod casings;
@@ -49,6 +50,7 @@ mod engine;
 #[cfg(test)]
 mod engine_tests;
 mod extraction;
+mod finish;
 pub mod fire_hold;
 pub mod frames;
 pub(super) mod gate;
@@ -75,32 +77,26 @@ pub mod wells;
 pub(crate) mod zones;
 
 pub(crate) use ammo::protected_rounds;
+pub use begin::pouch_note;
+pub(super) use begin::{BeginInputs, StockedPouch, begin_tick, belt_marks, stocked_pouch};
+pub(crate) use begin::{BeltSpeedloader, belt_speedloaders};
+pub use finish::BeltEligibility;
+pub(super) use finish::{FinishInputs, FinishResult, finish_tick};
 use glam::Vec3;
 use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{
     body::rig::frames::Frames,
-    grab::{Candidate, GrabVolume, GripTarget},
-    hands::{ActiveHands, pose::CockpitHand},
-    intent::{
-        controls::ButtonControl,
-        rows::{Control, Effect, Gesture, ModAction, Row},
-    },
-    telemetry,
+    grab::{GrabVolume, GripTarget},
+    hands::pose::CockpitHand,
 };
-use jc3vr_core::{game_tick::GameTick, published::EventLog};
+use jc3vr_core::published::EventLog;
 use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::controllers::weapons::{
-    capabilities::{GunHand, GunOwner},
-    config::WeaponSettings,
-    docks,
     dual_wield::single::magazine::Dealt,
-    engine::{HeldWeapon, reserve},
-    hold::tuning::HOLSTERS,
     inventory::engine::strong_to,
-    pouch_models,
     reload::{
         belt::{BeltPush, PushStage},
         chamber::Chamber,
@@ -114,10 +110,8 @@ use crate::controllers::weapons::{
         plan::ReloadPlan,
         records::{RecordKey, Records, gun_entry},
         travel::ActionTravel,
-        tuning::{RELOAD, Reload},
+        tuning::Reload,
     },
-    volumes,
-    volumes::BodyFrame,
 };
 
 /// The reload's hooks, aggregated by [`crate::controllers::weapons::hook_library`].
@@ -205,188 +199,6 @@ pub fn status() -> ReloadStatus {
     status.counts.refused = gate::refused();
     status.serial = serial::status();
     status
-}
-
-/// What the first half of the weapon handling's input tick hands the reload.
-pub(super) struct BeginInputs<'a> {
-    /// The weapons in the hands: the wielded weapon, then the one beside it. Each one's guns are
-    /// reloaded in the hands its [`Wielded::hands`] marks.
-    ///
-    /// [`Wielded::hands`]: crate::controllers::weapons::engine::Wielded::hands
-    pub weapons: [Option<&'a HeldWeapon>; 2],
-    /// The hands holding anything but the reload's own round, by [`Hand::index`].
-    pub occupied: [bool; 2],
-    pub active: &'a ActiveHands,
-    pub config: &'a WeaponSettings,
-    /// The character's body the pouch rides, when its skeleton could be read.
-    pub body: Option<&'a BodyFrame>,
-    /// The hand the pouches are laid out around ([`volumes::gun_side`]).
-    pub(crate) gun_side: Hand,
-    /// Whether the tick's mode is one the weapon handling acts in.
-    pub gameplay: bool,
-}
-
-/// The first half of the reload's input tick: read the hands' weapons and their plans, carry their
-/// guns into the cockpit frame, and place the pouch and the action's handle. Returns the volumes to
-/// place.
-pub(super) fn begin_tick(inputs: &BeginInputs) -> Vec<Candidate> {
-    let BeginInputs {
-        weapons,
-        occupied,
-        active,
-        config,
-        body,
-        gun_side,
-        gameplay,
-    } = *inputs;
-    let reload = &Reload::of(&config.weapons.reload);
-    // SAFETY: bounded world-record maintenance runs on the input thread before eligibility exits.
-    unsafe { loose::maintain(&reload.loose) };
-    let mut state = STATE.lock();
-    if !(reload.enabled && gameplay) {
-        state.clear_tick();
-        return Vec::new();
-    }
-    // SAFETY: the game stage runs on the game thread before the world update, and the weapons
-    // were read this tick.
-    let Some(tick) = (unsafe { state.read_tick(weapons, active, config) }) else {
-        state.clear_tick();
-        return Vec::new();
-    };
-    let mut candidates = Vec::new();
-    let gun_hands = tick.gun_hands();
-    let free = Hand::BOTH.into_iter().find(|h| {
-        !gun_hands[h.index()] && !occupied[h.index()] && active.hands[h.index()].is_some()
-    });
-    let loading_hand = insert::loading_hand(gun_hands, free, tick.dominant);
-    let pouch_side = loading_hand.map_or(gun_side.other(), Hand::other);
-    // With one gun or none the pouch is at the middle of the belt, where both the free hand and the
-    // gun's push reach it without crossing the body; with a gun in each hand, it is on the side
-    // away from the gun being loaded.
-    let pouch = body.map(|b| {
-        let pouch = if gun_hands == [true; 2] {
-            volumes::magazine_pouch(
-                b,
-                &HOLSTERS.get().volumes.pouches,
-                pouch_side,
-                Some(pouch_side),
-            )
-        } else {
-            volumes::centre_magazine_pouch(b, &HOLSTERS.get().volumes.pouches, Some(pouch_side))
-        };
-        Candidate {
-            hand: free,
-            ..pouch
-        }
-    });
-    // The displayed source stays on the loading gun's opposite side while its taker is occupied.
-    let loaded = loading_hand
-        .and_then(|hand| tick.gun(hand))
-        .map(|(weapon, _)| weapon);
-    // A pouch with nothing to give is not offered: no round comes out of it.
-    let stocked = loaded.is_some_and(WeaponTick::has_ammo);
-    // The pouch where its model is drawn, on `side` of the body.
-    let displayed = |mut pouch: Candidate, side: Hand| {
-        if let Some(body) = body {
-            pouch.centre = pouch_models::display_centre(
-                Pose {
-                    position: pouch.centre,
-                    orientation: body.pelvis,
-                },
-                &HOLSTERS.get().pouch_models.model,
-                side,
-                tick.world_scale,
-            );
-        }
-        pouch
-    };
-    let target_pouch = pouch.map(|pouch| displayed(pouch, pouch_side));
-    // With a gun in each hand, each is pushed onto a pouch on its own side of the belt, so neither
-    // reaches across the body for the one pouch.
-    let belt_pouches = if gun_hands == [true; 2] {
-        Hand::BOTH.map(|hand| {
-            body.map(|b| {
-                displayed(
-                    volumes::magazine_pouch(b, &HOLSTERS.get().volumes.pouches, hand, None),
-                    hand,
-                )
-            })
-            .map(|pouch| pouch.centre)
-        })
-    } else {
-        [target_pouch.map(|pouch| pouch.centre); 2]
-    };
-    let pouch_refusal = pouch::refusal(pouch::PouchFacts {
-        placed: target_pouch.is_some(),
-        free: free.is_some(),
-        gun: loaded.is_some(),
-        stocked,
-        takes: loaded.is_some_and(|weapon| state.can_take_from_pouch(weapon)),
-        holding: state.status.insertion.holding(),
-    });
-    // The pouch going unplaced is a failure worth a note; its other refusals follow the hands.
-    if pouch_refusal == Some(pouch::PouchRefusal::NoBody) && state.pouch_refusal != pouch_refusal {
-        telemetry::report("pouch", None, pouch::PouchRefusal::NoBody.label(), || None);
-    }
-    state.pouch_refusal = pouch_refusal;
-    if let Some(pouch) = target_pouch
-        && state.pouch_refusal.is_none()
-    {
-        candidates.push(pouch);
-    }
-    if let Some(handle) = state.handle_candidate(&tick, free, reload) {
-        candidates.push(handle);
-    }
-    // SAFETY: as above.
-    let (seen, frames) = unsafe { loose_sightings(&tick, free, active, reload) };
-    state.loose_seen = seen;
-    state.frames = frames;
-    if state.frames.is_some()
-        && let Some(magazine) = state.extraction_candidate(&tick, free, reload)
-    {
-        candidates.push(magazine);
-    }
-    if let Some(hand) = free {
-        candidates.extend(loose::candidates(
-            &state.loose_seen,
-            reload.loose.radius_m,
-            hand,
-        ));
-    }
-    // A revolver is pushed onto a speedloader standing on its belt pouch.
-    state.speedloaders = Hand::BOTH.map(|hand| {
-        let (weapon, _) = tick.gun(hand)?;
-        let round = weapon
-            .plan
-            .round
-            .filter(|_| weapon.plan.load == plan::LoadKind::Cylinder && weapon.has_ammo())?;
-        let side = if gun_hands == [true; 2] {
-            hand
-        } else {
-            pouch_side
-        };
-        Some(BeltSpeedloader {
-            pouch: Pose {
-                position: belt_pouches[hand.index()]?,
-                orientation: body?.pelvis,
-            },
-            side,
-            weapon: weapon.address,
-            round,
-        })
-    });
-    state.tick = Some(tick);
-    state.pouches = belt_pouches;
-    state.stocked_pouch = pouch
-        .zip(loaded)
-        .filter(|_| stocked)
-        .map(|(p, weapon)| StockedPouch {
-            centre: p.centre,
-            side: pouch_side,
-            weapon: weapon.address,
-        });
-    state.free = free;
-    candidates
 }
 
 /// The hands participating in the current physical action, before ordinary release routing.
@@ -477,65 +289,6 @@ pub(super) fn prioritize_extraction(targets: &mut Vec<GripTarget>, grips: [Optio
     extraction::prioritize(targets, grips);
 }
 
-/// The magazine pouch on a tick it has a round to give: its centre in the cockpit frame, the side
-/// of the body it is on, and the weapon of the gun a round from it is for (a `WeaponBase`
-/// address).
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub(super) struct StockedPouch {
-    pub centre: Vec3,
-    pub side: Hand,
-    pub weapon: usize,
-}
-
-/// The belt pouches a gun is being brought down onto for the belt reload, as of the last tick: the
-/// gun's push is eligible and the point it pushes is near. Each is a volume for the gun's hand, to
-/// mark the pouch; the push reloads, not a squeeze.
-pub(super) fn belt_marks() -> Vec<Candidate> {
-    let state = STATE.lock();
-    if state.tick.is_none() {
-        return Vec::new();
-    }
-    let radius = RELOAD.get().belt.radius_m;
-    Hand::BOTH
-        .into_iter()
-        .filter_map(|hand| {
-            let centre = state.belt_rings[hand.index()]?;
-            Some(Candidate {
-                volume: GrabVolume::MagazinePouch,
-                centre,
-                radius,
-                hand: Some(hand),
-            })
-        })
-        .collect()
-}
-
-/// The magazine pouch on this tick, while it has a round to give.
-pub(super) fn stocked_pouch() -> Option<StockedPouch> {
-    STATE.lock().stocked_pouch
-}
-
-/// A speedloader on the belt pouch a revolver is pushed onto: the pouch's centre and the
-/// orientation of the girdle it rides, in the cockpit frame, the side of the body it is on, the
-/// revolver's weapon (a `WeaponBase` address), and the stand-in round it is drawn with.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub(crate) struct BeltSpeedloader {
-    pub pouch: Pose,
-    pub side: Hand,
-    pub weapon: usize,
-    pub round: plan::RoundModel,
-}
-
-/// Each gun hand's speedloader on its belt pouch this tick, by [`Hand::index`]: a revolver
-/// reloaded by hand with rounds to load, whose pouch is placed.
-pub(crate) fn belt_speedloaders() -> [Option<BeltSpeedloader>; 2] {
-    let state = STATE.lock();
-    if state.tick.is_none() {
-        return [None; 2];
-    }
-    state.speedloaders
-}
-
 /// Play the refusal's click, the dry-fire sound of the first gun of the weapon at `address`, for a
 /// refusal that is not a gun's own (a full pouch). Returns whether it played.
 ///
@@ -544,248 +297,6 @@ pub(crate) fn belt_speedloaders() -> [Option<BeltSpeedloader>; 2] {
 /// The game thread before the world update; the weapon is the local player's.
 pub(crate) unsafe fn refusal_click(address: usize) -> bool {
     unsafe { engine::play_refuse_sound(address, 0) }.is_some()
-}
-
-/// Why the magazine pouch is not a grab target this tick, for the grip press's log; `None` while
-/// it is, or while the reload is not acting.
-pub fn pouch_note() -> Option<&'static str> {
-    let state = STATE.lock();
-    state
-        .tick
-        .and(state.pouch_refusal)
-        .map(pouch::PouchRefusal::label)
-}
-
-/// What the bindings hand the second half of the reload's input tick.
-pub(super) struct FinishInputs {
-    /// The grab volume each hand grabbed this tick, by [`Hand::index`].
-    pub grabs: [Option<GrabVolume>; 2],
-    pub grips: [ButtonControl; 2],
-    /// The reload action's press over the tick.
-    pub reload_button: ButtonControl,
-    /// Each hand's fire press for the gun it holds, over the tick, by [`Hand::index`]: in a
-    /// vehicle seat a double tap of it on a dry gun drops the magazine.
-    pub fire_presses: [ButtonControl; 2],
-    /// The tick's length, real seconds: the player's taps, flicks, grips, and the rounds and the
-    /// action in the player's hands.
-    pub dt: f32,
-    /// The tick's length, game seconds: a loose round carried as a body in the world.
-    pub game_dt: f32,
-}
-
-/// The second half of the reload's input tick: eject, load, push, and work the action, and decide
-/// which guns may fire. The copied finish facts are consumed after weapon ownership settles.
-pub(super) fn finish_tick(
-    game: &GameTick<'_>,
-    inputs: &FinishInputs,
-    config: &WeaponSettings,
-) -> FinishResult {
-    let mut state = STATE.lock();
-    let Some(tick) = state.tick else {
-        state.stand_down();
-        drop(state);
-        gate::publish(None);
-        return FinishResult {
-            held: [None; 2],
-            belt: None,
-        };
-    };
-    let held = state.step(game, &tick, inputs, config);
-    for hand in Hand::BOTH {
-        let (before, after) = (state.status.fire_held[hand.index()], held[hand.index()]);
-        if before != after {
-            tracing::info!(
-                target: "controllers",
-                hand = ?hand,
-                was = before.map_or("nothing", FireHold::label),
-                now = after.map_or("nothing", FireHold::label),
-                "reload: what holds the gun from firing changed"
-            );
-        }
-    }
-    state.status.fire_held = held;
-    state.status.active = true;
-    let belt = state.belt_finish(&tick);
-    drop(state);
-    let weapons = Hand::BOTH.map(|hand| tick.gun(hand).map(|(weapon, _)| weapon));
-    gate::publish(Some(gate::Published {
-        weapons: weapons.map(|w| w.map_or(0, |w| w.address)),
-        self_cycling: weapons.map(|w| w.is_some()),
-        held: held.map(|h| h.is_some()),
-    }));
-    FinishResult {
-        held,
-        belt: Some(belt),
-    }
-}
-
-/// The reload's fire hold and copied post-step belt facts, not its persistent debug readout.
-pub(super) struct FinishResult {
-    /// Why the reload keeps each hand's gun from firing, by [`Hand::index`].
-    pub held: [Option<FireHold>; 2],
-    belt: Option<BeltFinish>,
-}
-
-/// A same-input-tick offer of the belt reload motion: the dominant hand's gun, and with a gun in
-/// each hand, each.
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub struct BeltEligibility {
-    sequence: u64,
-    /// The hands offered the push, by [`Hand::index`].
-    hands: [bool; 2],
-    guns: [Option<GunOwner>; 2],
-}
-
-impl BeltEligibility {
-    /// The offer, on input tick `sequence`, of the push to `hands` (by [`Hand::index`]) for
-    /// `guns`.
-    pub const fn new(sequence: u64, hands: [bool; 2], guns: [Option<GunOwner>; 2]) -> Self {
-        Self {
-            sequence,
-            hands,
-            guns,
-        }
-    }
-
-    /// The row of `hand`'s push. Final claims and hand readiness can revoke the offer without
-    /// another engine query.
-    pub fn row(
-        self,
-        sequence: u64,
-        hand: Hand,
-        guns: [Option<GunOwner>; 2],
-        ready: [bool; 2],
-    ) -> Option<Row> {
-        (self.sequence == sequence
-            && self.hands[hand.index()]
-            && self.guns == guns
-            && ready[hand.index()])
-        .then_some(Row {
-            control: Control::Motion(hand),
-            gesture: Gesture::Press,
-            effect: Effect::Mod(ModAction::BeltReload),
-        })
-    }
-}
-
-/// The reload owner's final read, after all weapon actions, while matching gun claims prove life.
-impl FinishResult {
-    pub(super) fn belt_eligibility(
-        self,
-        sequence: u64,
-        config: &WeaponSettings,
-        source_guns: [Option<GunOwner>; 2],
-        guns: [Option<GunOwner>; 2],
-    ) -> Option<BeltEligibility> {
-        let finish = self.belt?;
-        finish.eligibility_with(sequence, config, source_guns, guns, |address| {
-            // SAFETY: the matching current firing grip or native pair owns this tick's weapon.
-            let weapon =
-                unsafe { (address as *const jc3gi::equipment::weapon::WeaponBase).as_ref() }?;
-            let reading = unsafe { engine::read(weapon) };
-            if reading.exempt {
-                return None;
-            }
-            Some((reading, unsafe { reserve(weapon) }))
-        })
-    }
-}
-
-#[derive(Debug, Copy, Clone)]
-struct BeltFinish {
-    sequence: Option<u64>,
-    dominant: Hand,
-    /// Whether both hands hold guns of the tick, which offers each its own push.
-    dual: bool,
-    /// Each hand's gun, by [`Hand::index`].
-    hands: [HandBelt; 2],
-}
-
-/// One hand's gun as the belt's offer reads it.
-#[derive(Debug, Copy, Clone)]
-struct HandBelt {
-    weapon: Option<usize>,
-    gate: BeltGate,
-    well: bool,
-    pouch: bool,
-}
-
-impl BeltFinish {
-    fn eligibility_with(
-        self,
-        sequence: u64,
-        config: &WeaponSettings,
-        source_guns: [Option<GunOwner>; 2],
-        guns: [Option<GunOwner>; 2],
-        mut read: impl FnMut(usize) -> Option<(Reading, i32)>,
-    ) -> Option<BeltEligibility> {
-        if source_guns != guns
-            || !config.weapons.reload.enabled
-            || self.sequence != Some(sequence)
-            || self.dominant != config.dominant
-        {
-            return None;
-        }
-        let reload = Reload::of(&config.weapons.reload);
-        let hands = Hand::BOTH.map(|hand| {
-            (hand == self.dominant || self.dual)
-                && self.hand_eligible(hand, &reload, guns, &mut read)
-        });
-        hands
-            .contains(&true)
-            .then_some(BeltEligibility::new(sequence, hands, guns))
-    }
-
-    fn hand_eligible(
-        &self,
-        hand: Hand,
-        reload: &Reload,
-        guns: [Option<GunOwner>; 2],
-        read: &mut impl FnMut(usize) -> Option<(Reading, i32)>,
-    ) -> bool {
-        let belt = self.hands[hand.index()];
-        let (Some(address), Some(current)) = (belt.weapon, guns[hand.index()]) else {
-            return false;
-        };
-        if current.weapon != address
-            || !matches!(current.role, GunHand::Grip | GunHand::NativePair(_))
-            || !belt.well
-            || !belt.pouch
-        {
-            return false;
-        }
-        let Some((reading, reserve)) = read(address) else {
-            return false;
-        };
-        BeltGate {
-            has_ammo: reading.unlimited || reserve > 0,
-            can_belt: reading.out || reading.has_space(),
-            ..belt.gate
-        }
-        .allows(reload)
-    }
-}
-
-/// The exact non-motion gate shared by belt execution and its current offer.
-#[derive(Debug, Copy, Clone)]
-struct BeltGate {
-    holding: bool,
-    extracting: bool,
-    blocked: bool,
-    since_draw_s: f32,
-    has_ammo: bool,
-    can_belt: bool,
-}
-
-impl BeltGate {
-    fn allows(self, reload: &Reload) -> bool {
-        !self.holding
-            && !self.extracting
-            && !self.blocked
-            && self.since_draw_s >= reload.belt.after_draw_s
-            && self.has_ammo
-            && self.can_belt
-    }
 }
 
 /// Cancel only physical magazine manipulation on a mode boundary. Other weapon holds remain.
@@ -805,42 +316,6 @@ pub(super) fn stand_down() {
     // SAFETY: the weapon handling stands down in the game stage, on the game thread before the
     // world update.
     unsafe { casings::release() };
-}
-
-/// The magazines in the world that fit the gun the free hand would load (the gun in the other
-/// hand), while its magazine is out.
-///
-/// # Safety
-///
-/// The game thread, before the world update, with the tick's weapons read this tick.
-unsafe fn loose_sightings(
-    tick: &Tick,
-    free: Option<Hand>,
-    active: &ActiveHands,
-    reload: &Reload,
-) -> (Vec<loose::Sighting>, Option<Frames>) {
-    let Some((weapon, gun)) = free.and_then(|free| tick.gun(free.other())) else {
-        return (Vec::new(), None);
-    };
-    let wants = weapon.plan.load == plan::LoadKind::Magazine;
-    if !wants {
-        return (Vec::new(), None);
-    }
-    let Some(tag) = (unsafe { engine::magazine_tag(weapon.address, gun.index) }) else {
-        return (Vec::new(), None);
-    };
-    let Some(player) = (unsafe { engine::local_player_matrix() }) else {
-        return (Vec::new(), None);
-    };
-    let Some(frames) = docks::cockpit_frames(active, player) else {
-        return (Vec::new(), None);
-    };
-    let seen = if weapon.reading.out {
-        unsafe { loose::sightings(player.w_axis.truncate(), tag, &frames, &reload.loose) }
-    } else {
-        Vec::new()
-    };
-    (seen, Some(frames))
 }
 
 /// The hand holding the gun, the well's mouth and the capture radius its round catches at, and

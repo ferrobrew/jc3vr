@@ -12,9 +12,10 @@ use crate::controllers::weapons::{
         BeltEligibility, ReloadStatus,
         eject::{DoubleTapDetector, TapDetector},
         extraction::Pull,
+        insert::Well,
         knock::Knocks,
         plan::WellFrame,
-        records::Records,
+        records::{RecordKey, Records},
         tuning::RELOAD,
     },
 };

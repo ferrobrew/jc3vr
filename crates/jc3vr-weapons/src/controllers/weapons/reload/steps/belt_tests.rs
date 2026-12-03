@@ -5,6 +5,7 @@ use crate::controllers::weapons::{
     capabilities::{GunHand, GunOwner, NativePair},
     reload::{
         belt::PushStage,
+        cylinders,
         steps::test_support::{self, SEQUENCE, fixture, offer},
         tuning::{RELOAD, Reload},
     },
