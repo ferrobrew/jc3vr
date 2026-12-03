@@ -1,11 +1,12 @@
 use std::num::NonZeroUsize;
 
+use body_rig::math::constants::GRAVITY_MPS2;
 use glam::Quat;
 use jc3gi::vehicle::vehicle::DoorSlot;
 use jc3vr_body::controllers::{
     clock::TimeScale,
-    grab::world_reach::{CharacterTarget, DoorTarget},
-    physics::{rigid::BodyPose, tuning::PHYSICS},
+    grab::world_reach::{CharacterTarget, DoorTarget, Reach},
+    physics::{release::ReleaseSource, rigid::BodyPose, tuning::PHYSICS},
 };
 use jc3vr_core::published::Stamp;
 use jc3vr_input::frame::Pose;
@@ -13,8 +14,16 @@ use tracking_format::event::WorldMotion;
 
 use super::*;
 use crate::controllers::physical_hands::{
-    carry_collision::Assembly, characters::tuning::CHARACTERS, doors::tuning::DOORS,
-    grasp::GripTarget, pickup::PICKUP,
+    carry_collision::Assembly,
+    characters::tuning::CHARACTERS,
+    doors::tuning::DOORS,
+    grasp,
+    grasp::{Grip, GripTarget},
+    hold::HoldTuning,
+    pickup::{
+        PICKUP,
+        tick::letting_go::{can_throw, release_velocities},
+    },
 };
 
 struct FakeBodies {

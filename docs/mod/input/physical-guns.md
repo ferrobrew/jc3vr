@@ -30,7 +30,7 @@ Each step gives the gun body the hand's rigid velocity at its centre of mass, so
 
 ## Drawing the gun and the hands
 
-The hands are drawn at their bodies ([physical-hands.md, "Drawing the hand at its body"](physical-hands.md#drawing-the-hand-at-its-body)) with no turn deadband on a gun hand. The rigid grip (`crates/jc3vr-body/src/controllers/hands/grip.rs`) pins the gun's attach bone at the canonical grip and carries it by the body's clamped deviation from its seat, so the drawn gun, its muzzle effects and shot origin, the sight line, and the reload's wells all agree with the body. The support and weight composition (`gun_bodies::apply`) supplies both the palm targets and the drawn reference hands, so the weight is not applied twice; the `keep_physical` stage puts the physical gun hands back after the synthetic recoil and wall probe.
+The hands are drawn at their bodies ([physical-hands.md, "Drawing the hand at its body"](physical-hands.md#drawing-the-hand-at-its-body)) with no turn deadband on a gun hand. The rigid grip (`crates/jc3vr-body/src/controllers/hands/grip/mod.rs`) pins the gun's attach bone at the canonical grip and carries it by the body's clamped deviation from its seat, so the drawn gun, its muzzle effects and shot origin, the sight line, and the reload's wells all agree with the body. The support and weight composition (`gun_bodies::apply`) supplies both the palm targets and the drawn reference hands, so the weight is not applied twice; the `keep_physical` stage puts the physical gun hands back after the synthetic recoil and wall probe.
 
 ## Weight, collision, and strikes
 

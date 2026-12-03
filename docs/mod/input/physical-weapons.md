@@ -16,7 +16,7 @@ A single gun on the other hand's bone moves to its counterpart; the game's pair 
 
 ## The right hand's grip
 
-The skeleton relates its left and right bones with every local axis flipped rather than mirrored, so the right hand's own canonical grip holds a gun backwards. The right hand therefore takes the left hand's grip mirrored across the body's lateral axis whenever its own is more than `grip.auto_turn_deg` away from it (`hands::grip::pick_right_grip` in `crates/jc3vr-body/src/controllers/hands/grip.rs`, [hands-and-aiming.md, "The rigid grip"](hands-and-aiming.md#the-rigid-grip)). The Status page's `Right hand grip` row shows the choice.
+The skeleton relates its left and right bones with every local axis flipped rather than mirrored, so the right hand's own canonical grip holds a gun backwards. The right hand therefore takes the left hand's grip mirrored across the body's lateral axis whenever its own is more than `grip.auto_turn_deg` away from it (`hands::grip::pick_right_grip` in `crates/jc3vr-body/src/controllers/hands/grip/mod.rs`, [hands-and-aiming.md, "The rigid grip"](hands-and-aiming.md#the-rigid-grip)). The Status page's `Right hand grip` row shows the choice.
 
 ## Firing
 

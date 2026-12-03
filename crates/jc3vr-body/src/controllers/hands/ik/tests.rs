@@ -1,10 +1,10 @@
-use glam::Mat4;
+use glam::{Mat4, Quat};
 use jc3gi::{
     animation::{
         pose_producer::{PoseProducer, QsTransform},
         skeleton::{HkArray, HkaBone, HkaPose, HkaSkeleton, Skeleton},
     },
-    character::character::{CharacterInitializationFlags, DamageStateFlags},
+    character::character::{AnimationController, CharacterInitializationFlags, DamageStateFlags},
 };
 use jc3vr_core::thread_role::{self, ThreadRole};
 use jc3vr_view::{
@@ -13,7 +13,10 @@ use jc3vr_view::{
 };
 
 use super::*;
-use crate::controllers::{body::config::BodyRemapConfig, hands::HandSettings};
+use crate::controllers::{
+    body::config::BodyRemapConfig,
+    hands::{CockpitHand, HandSettings},
+};
 
 fn array<T>(values: &mut [T]) -> HkArray<T> {
     HkArray {

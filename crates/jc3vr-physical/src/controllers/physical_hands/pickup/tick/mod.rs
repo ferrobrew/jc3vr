@@ -3,18 +3,11 @@
 
 use std::num::NonZeroUsize;
 
-use body_rig::math::constants::GRAVITY_MPS2;
 use glam::Vec3;
 use jc3gi::vehicle::vehicle::DoorSlot;
 use jc3vr_body::controllers::{
-    grab::world_reach::{Reach, TargetKind},
-    physics::{
-        bodies,
-        error::PhysicsError,
-        release,
-        release::{ReleaseMotion, ReleaseSource},
-        rigid::Velocities,
-    },
+    grab::world_reach::TargetKind,
+    physics::{bodies, error::PhysicsError, release, release::ReleaseMotion, rigid::Velocities},
     telemetry::{Released, Thrown, note_release, note_throw},
 };
 use jc3vr_core::published::Stamp;
@@ -22,15 +15,14 @@ use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::physical_hands::{
     carry_collision, characters,
-    characters::{Regrip, Seize, tuning::CHARACTERS},
+    characters::{Regrip, Seize},
     doors,
     doors::Latch,
-    grasp,
-    grasp::{Grip, PalmMotion, StrainSample},
+    grasp::{PalmMotion, StrainSample},
     hold,
-    hold::{HandHold, HoldTuning, PlayerKeepOut},
+    hold::{HandHold, PlayerKeepOut},
     physics,
-    physics::{HoldTarget, Shove, ShoveForce, drawn_body},
+    physics::{HoldTarget, drawn_body},
     pickup::{
         HandStrength, HeldReport, PickupTuning, damping, diagnostics,
         diagnostics::{ConsumerResult, DriveRecord},
@@ -39,10 +31,27 @@ use crate::controllers::physical_hands::{
         state::{GripSubject, Held, HeldKind, PickupState, Request},
         tearing,
         tearing::{Frame as TearFrame, Observation},
+        tick::{
+            carry::{
+                assembly_hands, assembly_mass_share, carrier_change, lifts_count, record_drive,
+            },
+            grab::topple,
+            letting_go::{lose, throw},
+        },
         transport::Transport,
     },
     stale_after,
 };
+
+mod carry;
+mod grab;
+mod letting_go;
+
+#[cfg(test)]
+mod tests;
+
+pub(super) use carry::{carry_tuning, held_mass, joined_mass_kg};
+pub(super) use grab::{BodyGrab, take_body};
 
 /// What the hand bodies tell a pickup tick about the joints.
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
@@ -907,331 +916,4 @@ impl BodyEngine for NativeBodies {
         }
         Ok(())
     }
-}
-
-#[cfg(test)]
-mod tests;
-
-pub(super) struct BodyGrab {
-    pub hand: Hand,
-    pub reach: Reach,
-    pub palm: PalmMotion,
-    pub joined: bool,
-}
-
-pub(super) fn take_body(
-    state: &mut PickupState,
-    grab: BodyGrab,
-    body: Result<bodies::BodyState, PhysicsError>,
-    config: &PickupTuning,
-    strength: HandStrength,
-    outcome: &mut TickOutcome,
-) -> ConsumerResult {
-    let BodyGrab {
-        hand,
-        reach,
-        palm,
-        joined,
-    } = grab;
-    let i = hand.index();
-    match body {
-        Ok(body) => match body
-            .mass_kg
-            .filter(|&m| grasp::can_take(&reach.kind, m, config))
-        {
-            Some(bone_kg) => {
-                let mass_kg = held_mass(&reach.kind, bone_kg);
-                let (kind, joined) =
-                    state.body_mode(reach.object, reach.body, HeldKind::of(&reach.kind), joined);
-                state.set_held(
-                    i,
-                    Some(Held {
-                        object: reach.object,
-                        body: reach.body,
-                        grip: Grip::of(palm.pose, body.pose, reach.point),
-                        mass_kg,
-                        ragdoll: match reach.kind {
-                            TargetKind::Character(target) if target.ragdoll => {
-                                Some(target.character)
-                            }
-                            _ => None,
-                        },
-                        joined,
-                        kind,
-                    }),
-                );
-                if !state.held[hand.other().index()]
-                    .is_some_and(|other| state.held[i].is_some_and(|held| other.same(&held)))
-                {
-                    let relative =
-                        body.rigid().point_velocity(reach.point) - palm.point_velocity(reach.point);
-                    let strain = grasp::Strain::acquired(
-                        relative.length(),
-                        mass_kg,
-                        carry_force_n(kind, strength),
-                    );
-                    if let Some(held) = state.held[i] {
-                        state.set_strain(hand, &held, strain);
-                    }
-                }
-                outcome.taken[i] = true;
-                if let TargetKind::Character(target) = reach.kind {
-                    tracing::info!(
-                        hand = hand.label(),
-                        body = reach.body,
-                        bone_kg,
-                        mass_kg,
-                        hostile = target.hostile,
-                        joined,
-                        "physical hands: characters: a hand took hold of a ragdoll"
-                    );
-                }
-                if matches!(reach.kind, TargetKind::Articulated { .. }) {
-                    tracing::info!(
-                        hand = hand.label(),
-                        body = reach.body,
-                        mass_kg,
-                        joined,
-                        "physical hands: a hand took hold of an articulated object"
-                    );
-                    outcome.articulated_grips += 1;
-                }
-                ConsumerResult::BodyAccepted { joined }
-            }
-            None => {
-                outcome.refuse(
-                    hand,
-                    reach.point,
-                    match body.mass_kg {
-                        None => "physical hands: pickup: the reached body has no finite dynamic mass"
-                            .to_owned(),
-                        Some(mass) if !mass.is_finite() || mass <= 0.0 => {
-                            "physical hands: pickup: the reached body's mass is invalid".to_owned()
-                        }
-                        Some(mass) => format!(
-                            "physical hands: pickup: the reached body is {mass:.0} kg, above the supported {:.0} kg grip limit",
-                            if matches!(reach.kind, TargetKind::Articulated { .. }) {
-                                config.max_articulated_mass_kg
-                            } else {
-                                config.max_mass_kg
-                            },
-                        ),
-                    },
-                );
-                ConsumerResult::FixedOrTooHeavy
-            }
-        },
-        Err(e) => {
-            outcome.refuse(hand, reach.point, e.to_string());
-            ConsumerResult::BodyRefused(e)
-        }
-    }
-}
-
-/// Throw the character `seize` took into their ragdoll by their own hit reaction, from the grab
-/// point `at` along `direction`, a unit vector, just past the knockdown; the hand then waits for
-/// the ragdoll as after a yank.
-fn topple(hand: Hand, seize: Seize, at: Vec3, direction: Vec3, outcome: &mut TickOutcome) {
-    // Both hands seizing one character on one tick topple it once: two knockdowns summed would
-    // fling the body, and the two-handed hold would start out ringing.
-    if outcome.toppled.contains(&seize.target.character) {
-        return;
-    }
-    outcome.toppled.push(seize.target.character);
-    physics::queue_shove(Shove {
-        hand,
-        character: seize.target.character,
-        body: seize.target.body,
-        at,
-        direction,
-        force: ShoveForce::Yank {
-            strength: CHARACTERS.get().characters.topple_strength,
-        },
-    });
-    outcome.yanks += 1;
-    tracing::info!(
-        hand = hand.label(),
-        hostile = seize.target.hostile,
-        ?direction,
-        "physical hands: characters: a hand's grip threw a character into their ragdoll"
-    );
-}
-
-/// The mass a hand holding a body of `bone_kg` reached as `kind` carries: the whole ragdoll's for
-/// a body of a character's ragdoll, which drags the rest of it, and the body's own otherwise.
-pub(super) fn held_mass(kind: &TargetKind, bone_kg: f32) -> f32 {
-    match kind {
-        TargetKind::Character(target) if target.ragdoll && target.mass_kg.is_finite() => {
-            target.mass_kg.max(bone_kg)
-        }
-        _ => bone_kg,
-    }
-}
-
-/// The mass one hand's joint carries of `held`, kilograms, with `hands` hands on its body and
-/// `assembly` on the whole assembly: the assembly's mass shared between its hands, except for a
-/// character's ragdoll, whose joint carries only the bone it holds (`bone_kg`, shared between the
-/// hands on that bone). The rest of the ragdoll hangs from the bone by its own constraints, which
-/// pass its weight and inertia to the joint over the physics step; a drive that asked for the
-/// whole body's momentum and weight through the bone alone would overshoot it many times over each
-/// step and fling it.
-pub(super) fn joined_mass_kg(
-    held: &Held,
-    bone_kg: Option<f32>,
-    hands: usize,
-    assembly: usize,
-) -> f32 {
-    if held.kind == HeldKind::Ragdoll {
-        let bone_kg = bone_kg.filter(|m| m.is_finite() && *m > 0.0).unwrap_or(0.0);
-        bone_kg / hands.max(1) as f32
-    } else {
-        held.mass_kg / assembly.max(1) as f32
-    }
-}
-
-/// The change in the carrier's velocity since the last tick that a carried object takes on, scaled
-/// by [`PickupTuning::carrier_motion_share`] and capped at the hold's top speed; zero unless both
-/// velocities are known and finite.
-fn carrier_change(previous: Option<Vec3>, now: Option<Vec3>, config: &PickupTuning) -> Vec3 {
-    let (Some(previous), Some(now)) = (previous, now) else {
-        return Vec3::ZERO;
-    };
-    let change = now - previous;
-    if !change.is_finite() {
-        return Vec3::ZERO;
-    }
-    (change * config.carrier_motion_share.clamp(0.0, 1.0))
-        .clamp_length_max(config.max_speed_mps.max(0.0))
-}
-
-/// The pull of one hand of `strength` on `held`: the hand's force, and the scoped ragdoll carry
-/// for a body of a character's ragdoll, which drags the whole body hanging from the bone.
-fn carry_force_n(kind: HeldKind, strength: HandStrength) -> f32 {
-    let force = strength.force_n.max(0.0);
-    match kind {
-        HeldKind::Ragdoll => force * CHARACTERS.get().characters.ragdoll_carry_strength,
-        _ => force,
-    }
-}
-
-pub(super) fn carry_tuning(
-    held: &Held,
-    holds: &[Option<HandHold>; 2],
-    config: &PickupTuning,
-    strength: HandStrength,
-) -> HoldTuning {
-    let mut tuning = if held.kind == HeldKind::Prop {
-        HoldTuning::carrying(config, strength, held.mass_kg, holds)
-    } else {
-        HoldTuning::of(config, strength)
-    };
-    if held.kind == HeldKind::Ragdoll {
-        let scale = CHARACTERS.get().characters.ragdoll_carry_strength;
-        tuning.hand_force_n *= scale;
-        tuning.hand_torque_nm *= scale;
-    }
-    tuning
-}
-
-fn assembly_hands(held: &[Option<Held>; 2], subject: &Held, local_hands: usize) -> usize {
-    local_hands
-        + held
-            .iter()
-            .flatten()
-            .filter(|other| !other.same(subject) && other.same_assembly(subject))
-            .count()
-}
-
-fn assembly_mass_share(held: &[Option<Held>; 2], subject: &Held, local_hands: usize) -> f32 {
-    let total_mass = held
-        .iter()
-        .flatten()
-        .filter(|other| other.same_assembly(subject))
-        .map(|other| other.mass_kg)
-        .fold(subject.mass_kg, f32::max);
-    let assembly_count = assembly_hands(held, subject, local_hands).max(1);
-    let body_count = local_hands.max(1);
-    total_mass * body_count as f32 / assembly_count as f32
-}
-
-fn lifts_count(held: &Held, hands: usize, tuning: &HoldTuning) -> bool {
-    held.mass_kg.is_finite()
-        && held.mass_kg * tuning.gravity.length() <= hands as f32 * tuning.hand_force_n
-}
-
-fn record_drive(state: &PickupState, index: usize, held: &Held, drive: DriveRecord) {
-    if let Some(key) = state.evidence_holds[index]
-        .filter(|key| key.target.object == held.object && key.target.body == held.body)
-    {
-        diagnostics::driven(Hand::BOTH[index], key, drive);
-    }
-}
-
-/// Whether the last hand, of `strength`, lets go of `held` as a throw: what it can lift with the
-/// pull it has on it, so a ragdoll within the scoped ragdoll carry is thrown as a prop is.
-fn can_throw(held: &Held, strength: HandStrength) -> bool {
-    let mass = held.mass_kg;
-    mass.is_finite() && mass > 0.0 && mass * GRAVITY_MPS2 <= carry_force_n(held.kind, strength)
-}
-
-/// The velocities `held` leaves with when the hand lets go of it, and the speed of the throw: the
-/// one release everything a hand lets go of takes ([`release::at`]), at the body's centre of mass,
-/// with the hand's spin. `None` when the hold cannot throw what it holds, or when the release has
-/// no motion to give (the rig's was not fresh), so the body keeps the velocity it has.
-fn release_velocities(
-    held: &Held,
-    release: &ReleaseMotion,
-    strength: HandStrength,
-) -> Option<(f32, Velocities)> {
-    if !can_throw(held, strength) || release.source == ReleaseSource::UnavailableAtRelease {
-        return None;
-    }
-    let thrown = release.thrown();
-    Some((
-        thrown.linear.length(),
-        Velocities {
-            linear: thrown.linear,
-            angular: thrown.angular,
-        },
-    ))
-}
-
-/// Let go of `held` from `hand`, held since `since_s` (display time), and return the throw's speed
-/// ([`release_velocities`]). An object one hand cannot lift keeps the velocity it has. The joint
-/// ends before the velocity is written, so it cannot hold the body back.
-fn throw(
-    engine: &mut impl BodyEngine,
-    hand: Hand,
-    held: &Held,
-    since_s: f64,
-    strength: HandStrength,
-) -> Result<Option<(f32, Velocities)>, PhysicsError> {
-    let body = engine.read(held.body, held.object)?;
-    let release = engine.release(hand, body.pose.centre, since_s);
-    let Some((speed, velocities)) = release_velocities(held, &release, strength) else {
-        return Ok(None);
-    };
-    engine.release_joints(held);
-    engine.drive(held, velocities)?;
-    Ok(Some((speed, velocities)))
-}
-
-/// Let go of `held` in every hand that holds it, as a lost hold.
-fn lose(
-    state: &mut PickupState,
-    held: &Held,
-    outcome: &mut TickOutcome,
-    loss: HoldLoss,
-    why: String,
-) {
-    for hand in Hand::BOTH {
-        let i = hand.index();
-        if state.held[i].is_some_and(|h| h.same(held)) {
-            state.set_held(i, None);
-            outcome.released[i] = true;
-            outcome.losses[i] = Some(loss);
-        }
-    }
-    outcome.lost += 1;
-    outcome.error = Some(why);
 }
