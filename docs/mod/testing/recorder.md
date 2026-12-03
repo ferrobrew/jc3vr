@@ -34,7 +34,7 @@ The sampler captures the raw controls and the semantic actions in one unordered 
 
 ### File format
 
-The format is a versioned wire format (`tracking_format::VERSION`): the magic `JC3VRTRK`, a `u16` version, the header, and then tagged, length-prefixed records, each batch an independent checksummed chunk stored with LZ4 when smaller. Each version keeps the previous one's layouts and adds fields behind a presence byte or new event kinds, so the reader accepts every version back to 1. A truncated final chunk keeps the complete ones before it, so a file cut off by a crash reads; any other malformed field is an error naming the field and its offset. The layouts are in `crates/tracking-format/src/codec.rs` and `event_codec.rs`. The payload converts its types to the crate's field by field, so a field added to a recorded type does not build until the format accounts for it.
+The format is a versioned wire format (`tracking_format::VERSION`): the magic `JC3VRTRK`, a `u16` version, the header, and then tagged, length-prefixed records, each batch an independent checksummed chunk stored with LZ4 when smaller. Each version keeps the previous one's layouts and adds fields behind a presence byte or new event kinds, so the reader accepts every version back to 1. A truncated final chunk keeps the complete ones before it, so a file cut off by a crash reads; any other malformed field is an error naming the field and its offset. The layouts are in `crates/tracking-format/src/codec.rs` and `event_codec/`. The payload converts its types to the crate's field by field, so a field added to a recorded type does not build until the format accounts for it.
 
 ## Offline tools
 
