@@ -10,29 +10,27 @@
 //! gameplay with both of the mode's eyes fresh, after the visual configuration is ready, and under
 //! a motion configuration at the requested phase after a full cycle.
 
+mod compare;
 mod diff;
 mod dump;
+mod hooks;
 mod request;
+mod result;
 mod store;
 mod summary;
 
 use std::{
-    path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicU32, Ordering},
-    },
+    path::PathBuf,
+    sync::Arc,
     thread::JoinHandle,
     time::{Duration, Instant},
 };
 
-use anyhow::Context as _;
-use jc3gi::graphics_engine::{graphics_engine::GraphicsEngine, texture::Texture};
 use jc3vr_render::{
     probes::{Arming, arm},
     screenshot::CaptureSource,
 };
-use jc3vr_view::stereo::{dispatch, dispatch::RenderMode, engine_context::EngineContext};
+use jc3vr_view::stereo::{dispatch, dispatch::RenderMode};
 use parking_lot::Mutex;
 pub use request::{Plane, SnapshotError, SnapshotRequest, SnapshotTable};
 use serde::Serialize;
@@ -41,19 +39,18 @@ use windows::{
     core::Interface as _,
 };
 
-use crate::{
-    harness::{
-        RequestId,
-        snapshot::{
-            diff::{GRID, Job, Pipeline},
-            dump::{DumpImage, DumpRecord, SavedRecord},
-            request::DumpPolicy,
-            store::PlaneTexture,
-            summary::{Kind, Totals, totals},
-        },
-        stages::Stage,
+pub(crate) use crate::harness::snapshot::hooks::{
+    ambient_occlusion_block, ambient_occlusion_draw_hook, ambient_occlusion_hook, eye_plane_hook,
+    stage_hook,
+};
+use crate::harness::{
+    RequestId,
+    snapshot::{
+        compare::{compare, save_planes},
+        diff::Pipeline,
+        result::{PlaneRecord, ReleaseResult, SnapshotResult, Timing, publish_failure, write_json},
+        store::PlaneTexture,
     },
-    testing::visual::VisualMetadata,
 };
 
 /// Admit a snapshot request. Game thread. A request that cannot start is acknowledged as failed.
@@ -124,159 +121,6 @@ pub(crate) fn wants_eyes() -> bool {
         }
     };
     phase.is_none_or(crate::testing::visual::capture_phase_due)
-}
-
-/// Keep `stage`'s texture for a pending snapshot that wants its plane, on a frame it may be taken
-/// on. Render thread, from the stage hooks.
-pub(crate) fn stage_hook(stage: Stage, texture: impl FnOnce() -> anyhow::Result<*mut Texture>) {
-    let Some(plane) = plane_of(stage) else {
-        return;
-    };
-    plane_hook(plane, |_| {
-        let texture = texture()?;
-        // SAFETY: supplied by a live render hook.
-        let texture = unsafe { texture.as_ref() }.context("the stage texture is unavailable")?;
-        Ok(texture.m_Texture.clone())
-    });
-}
-
-/// Keep the texture the ambient-occlusion block's composite wrote, the render target it leaves
-/// bound, for a pending snapshot that wants the [`Plane::Ssao`] plane. Render thread, right after the
-/// block's draw.
-pub(crate) fn ambient_occlusion_hook() {
-    plane_hook(Plane::Ssao, |ctx| {
-        let mut targets = [None];
-        // SAFETY: the context is locked by `plane_hook`; the call fills one slot.
-        unsafe { ctx.OMGetRenderTargets(Some(&mut targets), None) };
-        let [Some(view)] = targets else {
-            anyhow::bail!("the ambient-occlusion block left no render target bound");
-        };
-        // SAFETY: a live view.
-        Ok(unsafe { view.GetResource() }?)
-    });
-    plane_hook(Plane::SsaoVolumes, |ctx| {
-        let mut views = [None, None];
-        // SAFETY: the context is locked by `plane_hook`; the call fills two slots.
-        unsafe { ctx.PSGetShaderResources(0, Some(&mut views)) };
-        let [_, Some(view)] = views else {
-            anyhow::bail!("the ambient-occlusion composite left no volume texture bound");
-        };
-        // SAFETY: a live view.
-        Ok(unsafe { view.GetResource() }?)
-    });
-}
-
-/// Mark the start (`true`) or the end of the ambient-occlusion block's draw, so the draws inside it
-/// are counted for the [`Plane::SsaoStep0`] family. Render thread.
-pub(crate) fn ambient_occlusion_block(inside: bool) {
-    AMBIENT_OCCLUSION_STEP.store(if inside { 0 } else { NOT_IN_BLOCK }, Ordering::Relaxed);
-}
-
-/// Keep the render target a draw inside the ambient-occlusion block left, as the next plane of the
-/// [`Plane::SsaoStep0`] family, for a pending snapshot that wants it. Render thread, right after an
-/// engine draw.
-pub(crate) fn ambient_occlusion_draw_hook() {
-    let step = AMBIENT_OCCLUSION_STEP.load(Ordering::Relaxed);
-    if step == NOT_IN_BLOCK {
-        return;
-    }
-    AMBIENT_OCCLUSION_STEP.store(step + 1, Ordering::Relaxed);
-    let Some(plane) = Plane::ssao_step(step) else {
-        return;
-    };
-    plane_hook(plane, |ctx| {
-        let mut targets = [None];
-        // SAFETY: the context is locked by `plane_hook`; the call fills one slot.
-        unsafe { ctx.OMGetRenderTargets(Some(&mut targets), None) };
-        let [Some(view)] = targets else {
-            anyhow::bail!("the ambient-occlusion draw left no render target bound");
-        };
-        // SAFETY: a live view.
-        Ok(unsafe { view.GetResource() }?)
-    });
-}
-
-/// The next draw's index inside the ambient-occlusion block, or [`NOT_IN_BLOCK`] outside it.
-static AMBIENT_OCCLUSION_STEP: AtomicU32 = AtomicU32::new(NOT_IN_BLOCK);
-const NOT_IN_BLOCK: u32 = u32::MAX;
-
-/// Keep `resource`, an eye-sized texture of `eye`'s alone, as that eye's `plane` for a pending
-/// snapshot that wants it, whatever the mode. Render thread, with the engine's immediate context
-/// locked or not (its critical section is reentrant).
-pub(crate) fn eye_plane_hook(plane: Plane, eye: usize, resource: &ID3D11Resource) {
-    plane_source_hook(plane, Some(eye), |_| Ok(resource.clone()));
-}
-
-/// Keep the resource `source` names for a pending snapshot that wants `plane`, on a frame it may be
-/// taken on. Render thread; `source` runs with the engine's immediate context locked.
-fn plane_hook(
-    plane: Plane,
-    source: impl FnOnce(&ID3D11DeviceContext) -> anyhow::Result<ID3D11Resource>,
-) {
-    plane_source_hook(plane, None, source);
-}
-
-/// [`plane_hook`] for `explicit_eye`'s texture alone when it is set, or for the eye being drawn
-/// (both eyes side by side under single-pass) when it is not.
-fn plane_source_hook(
-    plane: Plane,
-    explicit_eye: Option<usize>,
-    source: impl FnOnce(&ID3D11DeviceContext) -> anyhow::Result<ID3D11Resource>,
-) {
-    if !wants_eyes() || !crate::testing::visual::ready() {
-        return;
-    }
-    let Some(frame) = crate::harness::frame_identity() else {
-        return;
-    };
-    let eye = explicit_eye.unwrap_or_else(jc3vr_view::stereo::draw_index);
-    let Some(context) = EngineContext::get() else {
-        return;
-    };
-    // The engine's context lock is taken before the state's, as the final-image hook does.
-    context.with_lock(|ctx| {
-        let mut state = STATE.lock();
-        let State { pending, stash, .. } = &mut *state;
-        let Some(pending) = pending.as_ref() else {
-            return;
-        };
-        if !pending.request.planes.contains(&plane) {
-            return;
-        }
-        if stash.frame != Some(frame) {
-            stash.frame = Some(frame);
-            stash
-                .spare
-                .extend(stash.planes.drain(..).map(|entry| entry.texture));
-            stash.errors.clear();
-        }
-        if stash
-            .planes
-            .iter()
-            .any(|entry| entry.plane == plane && entry.eye == eye)
-        {
-            return;
-        }
-        let reuse = stash.spare.pop();
-        let copied = (|| {
-            // SAFETY: the stage hooks run on the render thread with the engine's live device.
-            let engine = unsafe { GraphicsEngine::get() }.context("graphics engine unavailable")?;
-            let device =
-                unsafe { engine.m_Device.as_ref() }.context("graphics device unavailable")?;
-            let resource = source(ctx)?;
-            // SAFETY: the context is locked and the resource is live.
-            unsafe { PlaneTexture::copy(&device.m_Device, ctx, &resource, reuse) }
-        })();
-        match copied {
-            Ok(texture) => stash.planes.push(StashEntry {
-                plane,
-                eye,
-                one_eye: explicit_eye.is_some(),
-                texture,
-            }),
-            Err(error) => stash.errors.push((plane, format!("{error:#}"))),
-        }
-    });
 }
 
 /// Take a pending snapshot from this frame, if it is eligible, run its comparisons, and hand the
@@ -497,9 +341,6 @@ pub fn shutdown() -> bool {
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-/// How far a dump's crop reaches past the differing pixels' bounding box.
-const DUMP_MARGIN: u32 = 16;
-
 static STATE: Mutex<State> = Mutex::new(State {
     pending: None,
     kept: Vec::new(),
@@ -573,23 +414,6 @@ struct SnapshotPlane {
 struct PlaneError {
     plane: Plane,
     error: String,
-}
-
-fn plane_of(stage: Stage) -> Option<Plane> {
-    match stage {
-        Stage::GeometryDepth => Some(Plane::Depth),
-        Stage::GBuffer0 => Some(Plane::Albedo),
-        Stage::GBuffer1 => Some(Plane::Normals),
-        Stage::Velocity => Some(Plane::Velocity),
-        Stage::PostResolve => Some(Plane::PostResolve),
-        Stage::PreAtmosphere => Some(Plane::PreAtmosphere),
-        Stage::PostAtmosphere => Some(Plane::PostAtmosphere),
-        Stage::PostSun => Some(Plane::PostSun),
-        Stage::MainColor => Some(Plane::MainColor),
-        Stage::PreAa => Some(Plane::PreAa),
-        Stage::PostAa => Some(Plane::PostAa),
-        _ => None,
-    }
 }
 
 /// Copy the final image, and gather it with this frame's stashed planes into a snapshot.
@@ -724,292 +548,6 @@ fn add_plane(snapshot: &mut Snapshot, plane: Plane, eye: Option<usize>, texture:
     }
 }
 
-struct Compared {
-    record: ComparisonRecord,
-    dump: Option<[DumpImage; 2]>,
-}
-
-/// Compare `snapshot` with each kept snapshot the request names, plane by plane and eye by eye.
-fn compare(
-    state: &mut State,
-    device: &ID3D11Device,
-    context: &ID3D11DeviceContext,
-    request: &SnapshotRequest,
-    snapshot: &Snapshot,
-) -> anyhow::Result<Vec<Compared>> {
-    let mut pairs = Vec::new();
-    for label in &request.compare {
-        let kept = state
-            .kept
-            .iter()
-            .find(|kept| &kept.label == label)
-            .with_context(|| format!("no kept snapshot is labelled {label}"))?;
-        if kept.eye_size != snapshot.eye_size {
-            anyhow::bail!(
-                "{label}'s {:?} eyes differ from this snapshot's {:?}",
-                kept.eye_size,
-                snapshot.eye_size
-            );
-        }
-        for test in &snapshot.planes {
-            if let Some(reference) = kept.planes.iter().find(|entry| {
-                entry.plane == test.plane && entry.eye == test.eye && entry.size == test.size
-            }) {
-                pairs.push((label.as_str(), reference, test));
-            }
-        }
-    }
-    if pairs.is_empty() {
-        return Ok(Vec::new());
-    }
-    if state.pipeline.is_none() {
-        state.pipeline = Some(Pipeline::new(device)?);
-    }
-    let pipeline = state.pipeline.as_ref().expect("created above");
-    let jobs: Vec<Job<'_>> = pairs
-        .iter()
-        .map(|(_, reference, test)| {
-            let final_image = test.plane == Plane::Final;
-            Job {
-                a: &reference.texture,
-                b: &test.texture,
-                origin_a: reference.origin,
-                origin_b: test.origin,
-                size: test.size,
-                threshold: if final_image {
-                    request.pixel_threshold
-                } else if reference.texture.format.kind == Kind::Depth {
-                    request.depth_ulps as f32
-                } else {
-                    0.0
-                },
-                channels: if final_image { 3 } else { 4 },
-            }
-        })
-        .collect();
-    // SAFETY: the render thread inside the engine's context critical section; the planes are live.
-    let cells = unsafe { pipeline.run(context, &jobs)? };
-    let mut compared = Vec::with_capacity(pairs.len());
-    for ((label, reference, test), (cells, job)) in pairs.iter().zip(cells.iter().zip(&jobs)) {
-        let size = test.size;
-        let pixels = u64::from(size[0]) * u64::from(size[1]);
-        let totals = totals(cells, GRID, pixels);
-        let failed = request.limits.exceeded(&totals);
-        let wants_dump = match request.dump {
-            DumpPolicy::Never => false,
-            DumpPolicy::OnFailure => failed,
-            DumpPolicy::Always => true,
-        };
-        let dump = if wants_dump {
-            let region = match (request.dump_crop, totals.bbox) {
-                (true, Some(bbox)) => summary::crop(bbox, DUMP_MARGIN, size[0], size[1]),
-                _ => (0, 0, size[0], size[1]),
-            };
-            let png = test.plane == Plane::Final;
-            // SAFETY: as above.
-            unsafe {
-                match (
-                    DumpImage::read(
-                        device,
-                        context,
-                        &reference.texture,
-                        reference.origin,
-                        region,
-                        png,
-                    ),
-                    DumpImage::read(device, context, &test.texture, test.origin, region, png),
-                ) {
-                    (Ok(a), Ok(b)) => Some([a, b]),
-                    (Err(error), _) | (_, Err(error)) => {
-                        tracing::warn!("snapshot: dump readback failed: {error:#}");
-                        None
-                    }
-                }
-            }
-        } else {
-            None
-        };
-        compared.push(Compared {
-            record: ComparisonRecord {
-                against: (*label).to_owned(),
-                plane: test.plane,
-                eye: test.eye,
-                kind: reference.texture.format.kind,
-                threshold: job.threshold,
-                failed,
-                totals,
-                dump: None,
-            },
-            dump,
-        });
-    }
-    Ok(compared)
-}
-
-/// Read every plane of `snapshot` back whole, eye by eye, to be written by the writer thread. A
-/// plane that cannot be read back is logged and left out.
-fn save_planes(
-    device: &ID3D11Device,
-    context: &ID3D11DeviceContext,
-    snapshot: &Snapshot,
-) -> Vec<(String, DumpImage)> {
-    snapshot
-        .planes
-        .iter()
-        .filter_map(|plane| {
-            let stem = format!(
-                "{}.{}.eye{}",
-                snapshot.label,
-                plane_name(plane.plane),
-                plane.eye
-            );
-            let region = (0, 0, plane.size[0], plane.size[1]);
-            // SAFETY: the render thread inside the engine's context critical section; the plane is
-            // live.
-            let read = unsafe {
-                DumpImage::read(
-                    device,
-                    context,
-                    &plane.texture,
-                    plane.origin,
-                    region,
-                    plane.plane == Plane::Final,
-                )
-            };
-            match read {
-                Ok(image) => Some((stem, image)),
-                Err(error) => {
-                    tracing::warn!("snapshot: saving {stem} failed: {error:#}");
-                    None
-                }
-            }
-        })
-        .collect()
-}
-
-/// The plane's wire name.
-fn plane_name(plane: Plane) -> String {
-    serde_json::to_value(plane)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_default()
-}
-
 fn captures_folder() -> Option<PathBuf> {
     jc3vr_core::config::paths::dir().map(|dir| dir.join("captures"))
-}
-
-#[derive(Serialize)]
-struct SnapshotResult {
-    id: String,
-    state: &'static str,
-    error: Option<String>,
-    label: String,
-    mode: Option<RenderMode>,
-    frame: Option<i64>,
-    eye_width: u32,
-    eye_height: u32,
-    planes: Vec<PlaneRecord>,
-    plane_errors: Vec<PlaneError>,
-    comparisons: Vec<ComparisonRecord>,
-    /// The planes written whole, when the request asked for them.
-    saved: Vec<SavedRecord>,
-    /// What FSR resolved each eye with on the snapshot's frame, for the eyes it resolved.
-    fsr: Vec<jc3vr_render::fsr::DispatchRecord>,
-    kept: bool,
-    visual: Option<VisualMetadata>,
-    timing: Timing,
-}
-
-#[derive(Serialize)]
-struct PlaneRecord {
-    plane: Plane,
-    eye: usize,
-    width: u32,
-    height: u32,
-    format: i32,
-    kind: Kind,
-}
-
-#[derive(Serialize)]
-struct ComparisonRecord {
-    against: String,
-    plane: Plane,
-    eye: usize,
-    kind: Kind,
-    threshold: f32,
-    /// Whether the differences exceed the request's failure limits.
-    failed: bool,
-    #[serde(flatten)]
-    totals: Totals,
-    dump: Option<DumpRecord>,
-}
-
-impl ComparisonRecord {
-    fn dump_stem(&self) -> String {
-        format!(
-            "{}.{}.eye{}",
-            self.against,
-            plane_name(self.plane),
-            self.eye
-        )
-    }
-}
-
-#[derive(Serialize)]
-struct Timing {
-    /// The final-image hooks seen while the snapshot waited, including the one it was taken on.
-    frames_waited: u32,
-    /// The wall-clock time from admission to the frame it was taken on.
-    wait_ms: f64,
-    /// The time the copies, comparisons, and readbacks took on the render thread.
-    gpu_ms: f64,
-}
-
-#[derive(Serialize)]
-struct ReleaseResult<'a> {
-    id: &'a str,
-    state: &'static str,
-    released: usize,
-}
-
-fn publish_failure(folder: &Path, id: &RequestId, label: &str, error: String) {
-    tracing::warn!(id = id.as_str(), "{error}");
-    let result = SnapshotResult {
-        id: id.as_str().to_owned(),
-        state: "failed",
-        error: Some(error),
-        label: label.to_owned(),
-        mode: None,
-        frame: None,
-        eye_width: 0,
-        eye_height: 0,
-        planes: Vec::new(),
-        plane_errors: Vec::new(),
-        comparisons: Vec::new(),
-        saved: Vec::new(),
-        fsr: Vec::new(),
-        kept: false,
-        visual: None,
-        timing: Timing {
-            frames_waited: 0,
-            wait_ms: 0.0,
-            gpu_ms: 0.0,
-        },
-    };
-    if let Err(error) = write_json(&folder.join(format!("{}.json", id.as_str())), &result) {
-        tracing::error!("snapshot: {error:#}");
-    }
-}
-
-fn write_json(path: &Path, value: &impl Serialize) -> anyhow::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("creating {}", parent.display()))?;
-    }
-    let temporary = path.with_extension("json.tmp");
-    let bytes = serde_json::to_vec(value).context("serializing the result")?;
-    std::fs::write(&temporary, bytes)
-        .with_context(|| format!("writing {}", temporary.display()))?;
-    std::fs::rename(&temporary, path).with_context(|| format!("publishing {}", path.display()))
 }
