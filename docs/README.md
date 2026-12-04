@@ -1,174 +1,204 @@
 # Documentation index
 
-`engine/` is reverse-engineered ground truth about Just Cause 3 as it is, independent of the mod. `mod/` is the mod's design and shipped implementation. `issues/` holds investigations scoped to one issue. `sessions/` records each headset playtest and is not edited after the fact. Start with [architecture.md](architecture.md); [roadmap.md](roadmap.md) says where the project stands.
+`docs/` is split by nature and then by subject. `engine/` records reverse-engineered ground truth about Just Cause 3 as it is, independent of the mod. `mod/` specifies the mod's design and shipped implementation. `issues/` holds investigations scoped to individual bugs. `sessions/` records headset playtest logs and is not edited after the fact.
 
-Code and docs cite [engine/rendering/rendering.md](engine/rendering/rendering.md) by section number (`rendering §N`), so its numbers stay stable; a section that goes leaves a gap rather than renumbering the rest.
+Start with [architecture.md](architecture.md) for the payload lifecycle, the path of a frame, and the crate dependency rules, and [roadmap.md](roadmap.md) for where the project stands. Code and docs cite [engine/rendering/rendering.md](engine/rendering/rendering.md) by section number (`rendering §N`), so its section numbers stay stable.
 
-## engine/
+## Mod design and implementation (`mod/`)
 
-- [button-hints-and-localisation.md](engine/button-hints-and-localisation.md): the localisation store, the button-mapping prompts, and the HUD's button hints.
-- [pause-menu.md](engine/pause-menu.md): the pause and options menu's Scaleform screens, `pause.gfx`, its commands, and its input.
-- [scaleform.md](engine/scaleform.md): the Scaleform runtime, its loader and VFS, standalone movies, fonts, and building a movie the loader accepts.
-- [window-focus.md](engine/window-focus.md): how the game detects and handles losing the desktop foreground.
-- [environment.md](engine/environment.md): how the game's time of day and weather work, and how to pin them.
+### Core runtime, UI, and data (`mod/`)
 
-### rendering/
+| Document | Scope |
+| --- | --- |
+| [vr-runtime.md](mod/vr-runtime.md) | OpenXR session, frame loop, off-axis projection, per-eye resolution, and desktop mirror. |
+| [threading.md](mod/threading.md) | Thread roles, VR runtime lock rules and guards, and the game simulation tick. |
+| [lifecycle.md](mod/lifecycle.md) | Startup order, shutdown preparation, hook removal, and module teardown. |
+| [settings.md](mod/settings.md) | User settings aggregate, config slots, file loading, migration, and atomic saves. |
+| [tuning.md](mod/tuning.md) | Shipped TOML data files (`data/`), strict loading, lock-free hot reload, in-game saving, and rustdoc comment checks. |
+| [hud.md](mod/hud.md) | Floating stereo HUD panel, 3D world markers, HUD depth, in-headset egui debug panel, clean view, and UI laser pointer. |
+| [pause-menu.md](mod/pause-menu.md) | Native Scaleform VR settings pages in the game's pause menu and the 3-step body calibration flow. |
+| [debug-ui.md](mod/debug-ui.md) | Debug UI pages, status rows, input ownership, session checklist, environment controls, and layout persistence. |
+| [weapon-selector.md](mod/weapon-selector.md) | Optional weapon wheel built on the game's selection cross. |
+| [window-focus.md](mod/window-focus.md) | Keeping the game running when the desktop window loses foreground focus. |
 
-- [rendering.md](engine/rendering/rendering.md): the frame pipeline, camera and projection, the passes and buffers, what advances per frame and per dispatch, the draw lists and their sort, present, and resolution.
-- [lighting-shadow-pipeline.md](engine/rendering/lighting-shadow-pipeline.md): the per-frame sun-shadow and global-lighting state, and which constants are parity- or counter-indexed.
-- [shaders.md](engine/rendering/shaders.md): extracting and disassembling the game's shaders, and how the engine creates and reloads them.
-- [render-setups-reinit.md](engine/rendering/render-setups-reinit.md): the runtime resize path and the render setups.
-- [window-glass.md](engine/rendering/window-glass.md): window glass, its damage, and how a pane is drawn and hidden.
-- [model-culling.md](engine/rendering/model-culling.md): the instance cull and the per-render-block frustum cull.
-- [terrain.md](engine/rendering/terrain.md): the terrain's blocks, patch culling, the hull's discards, and the detail skin's budget.
-- [ui-rendering.md](engine/rendering/ui-rendering.md): how the Scaleform UI is updated, captured, and rendered, and the HUD movie's layout.
+### Stereo rendering (`mod/stereo/`)
 
-### performance/
+| Document | Scope |
+| --- | --- |
+| [single-pass-stereo.md](mod/stereo/single-pass-stereo.md) | Rendering both eyes in one geometry walk: instance doubling, DXBC shader rewrites, payload integration, switches, and known gaps. |
+| [single-pass-per-eye-inputs.md](mod/stereo/single-pass-per-eye-inputs.md) | Per-eye camera constants, lighting, screen position, motion vectors, and asymmetric or canted eye projections. |
+| [single-pass-render-blocks.md](mod/stereo/single-pass-render-blocks.md) | Per-render-block intercepts, hardware-instanced and GPU-indirect single-submission draws, and per-eye re-issued blocks. |
+| [single-pass-collapse-defects.md](mod/stereo/single-pass-collapse-defects.md) | Screen-space passes over the double-wide target (SSAO, SSR, froxel light grid, glare, decals) and their per-eye localisers. |
+| [single-pass-validation.md](mod/stereo/single-pass-validation.md) | Comparing single-pass stereo against isolated eyes and multipass across staged scenes, headset rigs, and draw censuses. |
+| [foveation.md](mod/stereo/foveation.md) | Static foveated rendering via radial stencil masking, depth-only terrain detail passes, and neighbourhood reconstruction. |
+| [swapchain-ownership.md](mod/stereo/swapchain-ownership.md) | Mod-owned back buffer replacing the engine's swapchain-derived render setups. |
+| [culling.md](mod/stereo/culling.md) | Widening the engine's camera, terrain, model, and spawn frustum culls to the binocular union. |
+| [lighting-shadow-vr-interactions.md](mod/stereo/lighting-shadow-vr-interactions.md) | Double-draw state save/restore ledger, frame counters, sun-shadow cascade fit, and exposure metering across eyes. |
 
-- [profiling.md](engine/performance/profiling.md): the engine's CPU and GPU timing systems and the per-pass structure of the frame.
+### Rendering and performance (`mod/rendering/`, `mod/performance/`)
 
-### physics/
+| Document | Scope |
+| --- | --- |
+| [rendering/fsr.md](mod/rendering/fsr.md) | FSR 2 in the stereo pipeline, velocity decoding, stereo motion-vector correction, projection jitter, and harness quality study. |
+| [rendering/taa.md](mod/rendering/taa.md) | Single-pass compute temporal anti-aliasing resolve with YCoCg variance clipping and Catmull-Rom history. |
+| [rendering/presentation-layer.md](mod/rendering/presentation-layer.md) | Re-posing the upper body, arms, hands, and held objects at the headset refresh rate via a private skinning palette. |
+| [rendering/render-time-anchoring.md](mod/rendering/render-time-anchoring.md) | Anchoring player-relative visuals to the latest tracking sample at render time while keeping grounded legs interpolated. |
+| [rendering/shader-patching.md](mod/rendering/shader-patching.md) | In-memory DXBC shader patching at creation time and the sun-shadow PCF dither fix. |
+| [rendering/ui-decoupling.md](mod/rendering/ui-decoupling.md) | Splitting individual HUD clips out of the Scaleform panel texture into the spatial atlas. |
+| [rendering/render-trace.md](mod/rendering/render-trace.md) | Per-draw render trace capture and inspection. |
+| [performance/performance.md](mod/performance/performance.md) | Frame-time bottlenecks at headset resolution, submission vs. GPU starvation analysis, always-on frame breakdown, and in-game profiler. |
 
-- [havok-bodies.md](engine/physics/havok-bodies.md): the physics step, the pre-simulation callbacks, making dynamic bodies, the collision filter, constraints, contact events, and loose-object masses.
+### Player body, IK, and locomotion (`mod/body/`)
 
-### character/
+| Document | Scope |
+| --- | --- |
+| [body-estimator.md](mod/body/body-estimator.md) | Learned full-body estimation (EgoPoser) from head and wrist tracking on the CPU and D3D11 compute shaders. |
+| [rig.md](mod/body/rig.md) | Grounded body rig, geometric pelvis solver, lean/crouch/step classification, step commit, root arbitration, and two-layer yaw follow. |
+| [ik-body.md](mod/body/ik-body.md) | Estimate-driven on-foot lower body, foot contact and swing solver, moving Havok supports, wall-climb foot bracing, and ragdoll muscle targets. |
+| [procedural-body.md](mod/body/procedural-body.md) | Procedural spine, neck, clavicle, and arm shaping through HumanIK and the 16-state animation handover table. |
+| [procedural-states.md](mod/body/procedural-states.md) | Procedural torso behaviour in vehicle seats, stunt positions, wingsuit, parachute, water, and the body mirror overlay. |
+| [unarmed-body.md](mod/body/unarmed-body.md) | Stripping canned upper-body weapon animations on foot so controllers alone place the arms and firearms. |
+| [head-and-body.md](mod/body/head-and-body.md) | Head and body yaw relationship, head pose publication, and collapsing the head bone in colour passes while keeping its shadow. |
+| [locomotion.md](mod/body/locomotion.md) | View-relative stick locomotion, steady on-foot view anchoring, and stair/ledge smoothing. |
+| [act-arbiter.md](mod/body/act-arbiter.md) | Central arbiter that drops, replaces, or queues local-player animation acts to stop vanilla turns and holsters fighting the VR rig. |
+| [physics-substrate.md](mod/body/physics-substrate.md) | Shared Havok physics layer for body reads/writes, proxy velocity drive, rig-jump classification (`RigWatch`), and throw release velocities. |
+| [attachments.md](mod/body/attachments.md) | Body socket interaction targets and pouch markers in the body mirror. |
+| [swimming.md](mod/body/swimming.md) | Right-stick swim heading, head-pitch diving, and physical arm-stroke paddle propulsion. |
+| [parachute.md](mod/body/parachute.md) | Suppressing head-look canopy steering, turning toward an active grapple line, and skipping the opening roll animation. |
+| [human-hull-restoration.md](mod/body/human-hull-restoration.md) | Restoring the human character's native Havok shape settings. |
+| [runtime-testing.md](mod/body/runtime-testing.md) | Live-game verification order across the body, reload, grenade, rack, and hull paths. |
 
-- [skeleton.md](engine/character/skeleton.md): the pose producer, the skeleton and its bones, the Joint API, and where bones can be overridden.
-- [humanik.md](engine/character/humanik.md): the HumanIK solver, the pose-finalization pass order, effectors, and external targets.
-- [weapon-attachment-and-arm-ik.md](engine/character/weapon-attachment-and-arm-ik.md): the weapon-to-hand attach, the dual-wield attach bones, muzzle effects, the secondary hand pass, and the per-arm aim IK.
-- [root-motion-and-proxy.md](engine/character/root-motion-and-proxy.md): root motion, the collision proxy and its support, scene queries, teleports, and the seat pose.
-- [state-signals.md](engine/character/state-signals.md): the per-tick character state signals, the UI and pause signals, and hit reactions.
-- [animation-layers.md](engine/character/animation-layers.md): the animation layers, how the pose job stacks them, and the state tasks in pose finalization.
-- [animation-graph.md](engine/character/animation-graph.md): the decoded state-machine format, the on-foot idle and its modifier-chosen stance, and what Rico's graphs do with the weapon.
-- [ragdoll.md](engine/character/ragdoll.md): the ragdoll, entering and leaving it, and protected characters.
+### Motion controllers, hands, weapons, and vehicles (`mod/input/`, `mod/grapple/`)
 
-### gameplay/
+#### Input core, roomscale, and physical hands
 
-- [input.md](engine/gameplay/input.md): the action effectors, the action enumeration, button mapping, and the mouse and UI input.
-- [aim-state.md](engine/gameplay/aim-state.md): the player's aim state, its writers and consumers, and the other stance switches.
-- [aim-pipeline.md](engine/gameplay/aim-pipeline.md): the aim target cache, shot construction, dual-wield, and auto-aim.
-- [weapon-firing.md](engine/gameplay/weapon-firing.md): the weapon's user, what a shot needs and does, the shooting permission, and camera hints.
-- [grapple-pipeline.md](engine/gameplay/grapple-pipeline.md): grapple targeting, the hook's flight and attach, and zip, tether, and retract.
-- [swim-locomotion.md](engine/gameplay/swim-locomotion.md): the swim state tasks, their turn dispatch, and their heading paths.
-- [parachute-locomotion.md](engine/gameplay/parachute-locomotion.md): the parachute's steering and how the camera feeds it.
-- [weapon-data.md](engine/gameplay/weapon-data.md): a weapon entity's files, fire points, and model parts.
-- [weapon-equip-and-drop.md](engine/gameplay/weapon-equip-and-drop.md): a weapon object's pickup, the inventory's add, equip, unequip, deferred operations, and drop.
-- [weapon-ownership-and-despawn.md](engine/gameplay/weapon-ownership-and-despawn.md): what keeps a weapon alive, slot moves, the game's gives and removals, the respawn table, the save, and the three weapon caches.
-- [weapon-selection.md](engine/gameplay/weapon-selection.md): slot selection and cycling, the automatic switch, and the HUD's selection cross.
-- [weapon-ammo-and-reload.md](engine/gameplay/weapon-ammo-and-reload.md): magazines, reserves, the reload funnel, and the per-weapon actions.
-- [melee-and-damage.md](engine/gameplay/melee-and-damage.md): damage messages, the player's melee, and hit reactions.
-- [item-pickup.md](engine/gameplay/item-pickup.md): world pickups, loose bodies in the Havok world, and constraints.
-- [planted-explosives.md](engine/gameplay/planted-explosives.md): C4 and its charges.
-- [wingsuit.md](engine/gameplay/wingsuit.md): opening the wingsuit and the parachute from the air, and the wingsuit's stall, evade, landing, air brake, and crash.
-- [vehicle-doors.md](engine/gameplay/vehicle-doors.md): door controllers, hinges and latches, and entering through a door.
-- [stunt-positions.md](engine/gameplay/stunt-positions.md): stunt areas, the helicopter hang, and how a character is held there.
-- [vehicle-parts.md](engine/gameplay/vehicle-parts.md): vehicle parts, deform points, and how parts are drawn and turned.
+| Document | Scope |
+| --- | --- |
+| [input/input.md](mod/input/input.md) | Engine look, move, and mouse input interception under the mod. |
+| [input/controllers.md](mod/input/controllers.md) | Motion-controller design principles, OpenXR action layer, control schemes, and active mode detection. |
+| [input/bindings.md](mod/input/bindings.md) | Default controller layout, binding table injection, menu routing, button chords, and the dynamic wrist controls summary. |
+| [input/roomscale.md](mod/input/roomscale.md) | Body dimensions, Drillis-Contini segment scaling, posture detection, physical crouching, wall fades, and vehicle seat transitions. |
+| [input/haptics.md](mod/input/haptics.md) | Seven-primitive tactile vocabulary, per-hand priority mixer, and bridging engine rumble to the controllers. |
+| [input/slow-motion.md](mod/input/slow-motion.md) | Dual-clock time scaling keeping player arm motion, swings, and throws in real time while the world runs in slow motion. |
+| [input/grip.md](mod/input/grip.md) | Unified hold-to-grip target selection, category-coloured markers, grab hints, and contact-fitted finger poses. |
+| [input/physical-hands.md](mod/input/physical-hands.md) | Velocity-driven Havok hand bodies, ray palm probes, vaulting/pushing off surfaces, momentum-calibrated melee blows, and two-handed object holding. |
+| [input/impacts.md](mod/input/impacts.md) | Material-matched melee impact sounds and using held physics props as improvised weapons. |
+| [input/character-grabs.md](mod/input/character-grabs.md) | Grabbing, knocking down, dragging, and throwing NPCs, and yanking drivers through open doors or broken windows. |
+| [input/breaking-glass.md](mod/input/breaking-glass.md) | Shattering vehicle and building window panes with hands or held weapons and hiding broken pane instances. |
+| [input/hand-climbing.md](mod/input/hand-climbing.md) | Freehand climbing, vaulting, and mantling on static geometry and in the local frame of moving vehicles and helicopters. |
+| [input/stunt-positions.md](mod/input/stunt-positions.md) | Suppressing magnetic stunt-area snapping during physical climbs and handing over to the stunt stance after a roof mantle. |
+| [input/hand-views.md](mod/input/hand-views.md) | Overlay diagnostics for grab targets and hand colliders. |
 
-## mod/
+#### Independent weapons, reloading, and explosives
 
-- [vr-runtime.md](mod/vr-runtime.md): the OpenXR session, frame loop, projection, per-eye resolution, and desktop mirror.
-- [threading.md](mod/threading.md): threads, the VR runtime's lock rules and guard, and the game tick.
-- [lifecycle.md](mod/lifecycle.md): startup order, shutdown preparation, hook removal, and teardown.
-- [tuning.md](mod/tuning.md): the shipped TOML data files (the tuning, the extracted tables, and the lists), their loading and hot reload, saving them from the game and the editor, the docs check, and what counts as tuning.
-- [settings.md](mod/settings.md): the settings aggregate, its slots, and how the file is loaded, migrated, and saved.
-- [hud.md](mod/hud.md): the floating HUD panel, world markers, HUD depth, the debug panel, the clean view, and the UI pointer.
-- [pause-menu.md](mod/pause-menu.md): the VR pages in the game's pause menu and the body calibration.
-- [debug-ui.md](mod/debug-ui.md): the debug UI's pages, the status rows, input ownership, the session checklist, the environment controls, visualizations, and layout persistence.
-- [sessions.md](mod/sessions.md): the session output folder and where each output lands.
-- [capture.md](mod/capture.md): session recording, the eye-view video capture, the capture hosts, and the sidecar.
-- [trailer-tooling.md](mod/trailer-tooling.md): the directing tools for staging footage.
-- [weapon-selector.md](mod/weapon-selector.md): the weapon wheel on the game's selection cross (off by default).
-- [window-focus.md](mod/window-focus.md): keeping the game running when the desktop window loses focus.
+| Document | Scope |
+| --- | --- |
+| [input/two-handed-inventory.md](mod/input/two-handed-inventory.md) | Independent two-handed loadout table replacing the engine's single-weapon inventory, extended body carry, despawn pinning, and save sidecar. |
+| [input/weapon-sockets.md](mod/input/weapon-sockets.md) | Drawing, docking, and swapping weapons at the four hip and shoulder sockets with blind-reach attraction. |
+| [input/physical-weapons.md](mod/input/physical-weapons.md) | Per-hand firing, hand-to-hand transfers, disarming NPCs, taking weapons from racks and lockers, split dual-wield pistols, and wall collision. |
+| [input/physical-guns.md](mod/input/physical-guns.md) | Held firearms as Havok rigid bodies joined to the hands, arbitrary two-handed foregrip/stock bracing, pistol-whip strikes, and self-hit rules. |
+| [input/weapon-handling.md](mod/input/weapon-handling.md) | Weapon weight and sag springs, per-hand damped recoil, and pouch placement. |
+| [input/hands-and-aiming.md](mod/input/hands-and-aiming.md) | Controller-driven hand placement, arm-reach remapping, per-weapon sight-line tables, in-game sight tuning, and magnified sniper scopes. |
+| [input/reload.md](mod/input/reload.md) | Physical reloading: magazine ejection and pull, belt-pouch loading, mag knockouts, one-handed belt reloads, revolver cylinder flicks, and chamber tracking. |
+| [input/grenades.md](mod/input/grenades.md) | Physical grenades (pin pull by hand, trigger, or teeth; mid-air catches), surface-placed C4 charges, handheld detonator, and body pouch models. |
 
-### stereo/
+#### Grapple, flight, and vehicles
 
-- [single-pass-stereo.md](mod/stereo/single-pass-stereo.md): both eyes in one geometry walk: the technique, the shader rewrites, the payload integration, the switches, and the known gaps.
-- [single-pass-collapse-defects.md](mod/stereo/single-pass-collapse-defects.md): what goes wrong when a pass runs once over the double-wide target, and the correction for each.
-- [single-pass-per-eye-inputs.md](mod/stereo/single-pass-per-eye-inputs.md): giving a draw that covers both eyes each eye's camera, lights, screen position, and motion, and the asymmetric and canted eyes.
-- [single-pass-validation.md](mod/stereo/single-pass-validation.md): comparing single-pass with the isolated eyes and multipass: the variants, the staged scenes, the rigs, the draw census, and the expected residuals.
-- [single-pass-render-blocks.md](mod/stereo/single-pass-render-blocks.md): the render blocks that need their own intercept, the draws converted to one submission, and what is still drawn twice.
-- [foveation.md](mod/stereo/foveation.md): static foveated rendering.
-- [swapchain-ownership.md](mod/stereo/swapchain-ownership.md): the mod-owned back buffer in place of the engine's swapchain-derived setups.
-- [culling.md](mod/stereo/culling.md): widening the engine's culls to both eyes.
-- [lighting-shadow-vr-interactions.md](mod/stereo/lighting-shadow-vr-interactions.md): the mod's changes to camera, frame counters, lighting, and shadows, and how they meet stereo.
+| Document | Scope |
+| --- | --- |
+| [grapple/grapple.md](mod/grapple/grapple.md) | Forearm-aimed grapple, yank-to-zip, rope-lock swinging and pumping, upright ceiling/helicopter hangs, free-hand line handling, seat grapple, and comfort filters. |
+| [grapple/snatch.md](mod/grapple/snatch.md) | Grapple-snatching weapons, grenades, props, and car doors into the hand, and swinging heavy objects and ragdolls on the line. |
+| [input/flight.md](mod/input/flight.md) | Arm-steered wingsuit flight, thrown barrel rolls, palm-flare air braking, gesture deploy, physical parachute riser straps, and hip ripcord. |
+| [input/vehicle-doors.md](mod/input/vehicle-doors.md) | Unlatching, swinging, slamming, and tearing off vehicle doors, hoods, and trunks by hand. |
+| [input/steering-wheel.md](mod/input/steering-wheel.md) | Physical hand-over-hand steering wheels and handlebars, rendered wheel rotation detours, and seat view fitting. |
+| [input/cockpit-controls.md](mod/input/cockpit-controls.md) | Physical plane stick/yoke and throttle, helicopter cyclic and collective, horn and nitrous switches, and in-game cockpit grip capture. |
+| [input/vehicle-weapons.md](mod/input/vehicle-weapons.md) | Dominant-hand driver weapon aim, independent passenger shooting, and two-handed mounted gun handling, recoil, and tear-off. |
 
-### rendering/
+### Recording, testing, and capture tooling (`mod/`, `mod/testing/`)
 
-- [fsr.md](mod/rendering/fsr.md): FSR 2 in the stereo pipeline, why FSR over XeSS, and what the harness measures of it.
-- [taa.md](mod/rendering/taa.md): the mod's own TAA resolve, an alternative to FSR.
-- [presentation-layer.md](mod/rendering/presentation-layer.md): what is re-posed at the render rate rather than the simulation's.
-- [render-trace.md](mod/rendering/render-trace.md): the render trace.
-- [render-time-anchoring.md](mod/rendering/render-time-anchoring.md): anchoring what is drawn relative to the player at render time.
-- [shader-patching.md](mod/rendering/shader-patching.md): patching the game's shaders in memory at creation.
-- [ui-decoupling.md](mod/rendering/ui-decoupling.md): splitting HUD parts out of the panel texture, and the atlas.
+| Document | Scope |
+| --- | --- |
+| [sessions.md](mod/sessions.md) | Session output directory layout and where logs, recordings, and captures are written. |
+| [capture.md](mod/capture.md) | Session video and audio recording, GPU eye-view streaming, capture hosts, and pose sidecars. |
+| [trailer-tooling.md](mod/trailer-tooling.md) | Directing tools for staging footage: slow-motion control, render-active pause, teleport bookmarks, entity spawner, and take markers. |
+| [testing/recorder.md](mod/testing/recorder.md) | `.jc3trk` tracking and event recorder, lookback ring buffer, and offline `tracking-synth` replay and evaluation commands. |
+| [testing/rerun.md](mod/testing/rerun.md) | Exporting a `.jc3trk` take to Rerun (`.rrd`) alongside keyframe-aligned video, 3D skeletons, and automated camera-flash scanning. |
+| [testing/fast-comparison.md](mod/testing/fast-comparison.md) | Sub-minute GPU visual-diffing harness comparing single-pass stereo against isolated-eye ground truth on frozen scenes. |
+| [testing/benchmark.md](mod/testing/benchmark.md) | Automated frame-time, CPU thread, and GPU pass benchmark harness across render modes. |
 
-### performance/
+---
 
-- [performance.md](mod/performance/performance.md): what limits the frame at the headset's size, how to measure, the always-on frame breakdown, and the in-game CPU and GPU profiler.
+## Reverse-engineered engine reference (`engine/`)
 
-### body/
+### Core, UI, and environment (`engine/`, `engine/performance/`, `engine/physics/`)
 
-- [runtime-testing.md](mod/body/runtime-testing.md): the order of the live-game checks across the body, reload, grenade, rack, and hull paths.
-- [human-hull-restoration.md](mod/body/human-hull-restoration.md): restoring the human's native shape settings.
-- [attachments.md](mod/body/attachments.md): socket interaction targets and pouch markers in the body mirror.
-- [head-and-body.md](mod/body/head-and-body.md): how head and body yaw relate, the head pose, and the head bone.
-- [swimming.md](mod/body/swimming.md): the right stick owning the swim heading, the dive control, and swimming with the arms.
-- [parachute.md](mod/body/parachute.md): keeping the head from steering the parachute, the turn toward a grapple line, and skipping the opening roll out of a reel.
-- [locomotion.md](mod/body/locomotion.md): stick locomotion and the steady on-foot view.
-- [act-arbiter.md](mod/body/act-arbiter.md): the one place that drops, replaces, and queues the local player's acts.
-- [procedural-body.md](mod/body/procedural-body.md): the procedural torso and arms.
-- [procedural-states.md](mod/body/procedural-states.md): the procedural torso in seats, the wingsuit, the parachute, and water.
-- [physics-substrate.md](mod/body/physics-substrate.md): the physics layer the hands, weapons, grapple, and vehicles share.
-- [rig.md](mod/body/rig.md): the body rig, its pelvis solver, step commit, and yaw follow.
-- [ik-body.md](mod/body/ik-body.md): the IK-first on-foot body.
-- [body-estimator.md](mod/body/body-estimator.md): the learned body estimator (EgoPoser).
-- [unarmed-body.md](mod/body/unarmed-body.md): the weapon-agnostic body.
+| Document | Scope |
+| --- | --- |
+| [scaleform.md](engine/scaleform.md) | Scaleform runtime, loader and VFS, standalone `.gfx` movies, font mapping, and building movies the loader accepts. |
+| [pause-menu.md](engine/pause-menu.md) | Pause and options menu Scaleform screens, `pause.gfx` structure, commands, and input routing. |
+| [button-hints-and-localisation.md](engine/button-hints-and-localisation.md) | Localisation string store, button-mapping prompts, and HUD button hints. |
+| [window-focus.md](engine/window-focus.md) | How the engine detects and handles losing desktop foreground focus. |
+| [environment.md](engine/environment.md) | Time-of-day and weather simulation state and how to pin them. |
+| [performance/profiling.md](engine/performance/profiling.md) | Engine CPU and GPU timing queries and the per-pass structure of a rendered frame. |
+| [physics/havok-bodies.md](engine/physics/havok-bodies.md) | Havok physics step, pre-simulation callbacks, promoting static bodies to dynamic, collision filters, constraints, contact events, and object masses. |
 
-### input/
+### Rendering pipeline (`engine/rendering/`)
 
-- [input.md](mod/input/input.md): the game's look, move, and mouse input under the mod.
-- [controllers.md](mod/input/controllers.md): the motion controllers: principles, the OpenXR input layer, the scheme, and mode detection.
-- [bindings.md](mod/input/bindings.md): the default layout, the binding tables and their injection, the menus, the chords, and the controls summary on the wrist.
-- [hands-and-aiming.md](mod/input/hands-and-aiming.md): the controller-driven hands, the arm reach, the fingers, the gun aim, the overlay, and the scopes.
-- [roomscale.md](mod/input/roomscale.md): the body dimensions, the posture, the head height, crouching, the fades, and the seat transitions.
-- [weapon-handling.md](mod/input/weapon-handling.md): the pouches, the foregrip, a held gun's weight, recoil, and grenades and C4 in outline.
-- [flight.md](mod/input/flight.md): flying the wingsuit and parachute with the arms, the parachute handles, and the ripcord.
-- [grip.md](mod/input/grip.md): the grip, how each hand picks a grab target, and the fingers wrapping what it holds.
-- [two-handed-inventory.md](mod/input/two-handed-inventory.md): the mod's loadout table and independent hands, the weapons in the world and beyond the slots, resets, caches, saves, and the debug view.
-- [haptics.md](mod/input/haptics.md): the controllers' vibration.
-- [slow-motion.md](mod/input/slow-motion.md): the game's slow motion against real time.
-- [physical-hands.md](mod/input/physical-hands.md): the hand bodies, the palm probes, pushing and shoving, and picking up and holding objects.
-- [hand-climbing.md](mod/input/hand-climbing.md): climbing with gripping hands.
-- [character-grabs.md](mod/input/character-grabs.md): grabbing characters with an empty hand.
-- [impacts.md](mod/input/impacts.md): impact sounds, and what a held object striking something does.
-- [breaking-glass.md](mod/input/breaking-glass.md): breaking window glass by hand.
-- [hand-views.md](mod/input/hand-views.md): the grab view and the collider view, the hands' overlay diagnostics.
-- [physical-weapons.md](mod/input/physical-weapons.md): weapons as one object in either hand: firing, handover, pickups, takes from characters and racks, separate pistols, aiming down the sights, and guns against walls.
-- [weapon-sockets.md](mod/input/weapon-sockets.md): drawing, docking, and swapping weapons at the body's sockets.
-- [physical-guns.md](mod/input/physical-guns.md): a held gun as a physics body joined to the hand bodies.
-- [grenades.md](mod/input/grenades.md): grenades, the beacon, C4, and the detonator by hand, and the models on Rico's pouches.
-- [reload.md](mod/input/reload.md): the true reload: what each weapon loads, eject, pull, knock, the belt push, revolvers, and the chamber.
-- [stunt-positions.md](mod/input/stunt-positions.md): stunt positions held by the grip.
-- [vehicle-doors.md](mod/input/vehicle-doors.md): vehicle doors, hoods, and trunks by hand.
-- [cockpit-controls.md](mod/input/cockpit-controls.md): the flight stick, throttle, cyclic, and collective.
-- [vehicle-weapons.md](mod/input/vehicle-weapons.md): passenger aim and mounted guns.
-- [steering-wheel.md](mod/input/steering-wheel.md): the physical wheel and handlebars.
+| Document | Scope |
+| --- | --- |
+| [rendering/rendering.md](engine/rendering/rendering.md) | Frame pipeline (`rendering §N`), camera and reverse-Z projection, passes and G-buffers, per-frame vs. per-dispatch state, draw lists, and present. |
+| [rendering/lighting-shadow-pipeline.md](engine/rendering/lighting-shadow-pipeline.md) | Sun-shadow cascades, global lighting state, and frame-parity or counter-indexed constants. |
+| [rendering/shaders.md](engine/rendering/shaders.md) | Extracting and disassembling `.shader_bundle` archives, and how the engine creates and reloads shaders. |
+| [rendering/render-setups-reinit.md](engine/rendering/render-setups-reinit.md) | Runtime resolution resize path and render-setup allocation. |
+| [rendering/model-culling.md](engine/rendering/model-culling.md) | Instance culling and per-render-block frustum culling. |
+| [rendering/terrain.md](engine/rendering/terrain.md) | Terrain render blocks, patch culling, hull shader discards, and the detail skin buffer budget. |
+| [rendering/window-glass.md](engine/rendering/window-glass.md) | Window glass damage state and how panes are drawn and hidden. |
+| [rendering/ui-rendering.md](engine/rendering/ui-rendering.md) | Scaleform UI update, render-target capture, composition, and the HUD movie layout. |
 
-### grapple/
+### Character, animation, and IK (`engine/character/`)
 
-- [grapple.md](mod/grapple/grapple.md): what the grapple does in the mod: the controls, the states, the hand on the line, the lock and the hang, the free hand on the line, the seat grapple, and comfort.
-- [snatch.md](mod/grapple/snatch.md): pulling things into the hand with the grapple, what it takes, and swinging heavy things on its line.
+| Document | Scope |
+| --- | --- |
+| [character/skeleton.md](engine/character/skeleton.md) | Pose producer, skeleton hierarchy, Joint API, and where bone transforms can be overridden. |
+| [character/humanik.md](engine/character/humanik.md) | HumanIK solver, pose-finalization pass order, effectors, and external target injection. |
+| [character/animation-layers.md](engine/character/animation-layers.md) | Animation layers, pose job stacking, and state tasks during pose finalization. |
+| [character/animation-graph.md](engine/character/animation-graph.md) | Decoded animation state-machine format, modifier-chosen on-foot idle stances, and how Rico's graphs handle weapons. |
+| [character/weapon-attachment-and-arm-ik.md](engine/character/weapon-attachment-and-arm-ik.md) | Weapon-to-hand attachment, dual-wield attach bones, muzzle effects, secondary hand pass, and per-arm aim IK. |
+| [character/root-motion-and-proxy.md](engine/character/root-motion-and-proxy.md) | Root motion extraction, character collision proxy and ground support, scene queries, teleports, and seat poses. |
+| [character/state-signals.md](engine/character/state-signals.md) | Per-tick character state signals, UI and pause signals, and hit reactions. |
+| [character/ragdoll.md](engine/character/ragdoll.md) | Ragdoll activation, recovery, motor targets, and protected characters. |
 
-### testing/
+### Gameplay systems (`engine/gameplay/`)
 
-- [recorder.md](mod/testing/recorder.md): the tracking recorder and the offline `tracking-synth` commands.
-- [rerun.md](mod/testing/rerun.md): exporting a take to Rerun beside its video, and scanning the video for camera flashes.
-- [fast-comparison.md](mod/testing/fast-comparison.md): the capture harness's fast GPU comparison loop.
-- [benchmark.md](mod/testing/benchmark.md): the frame-time benchmark.
+| Document | Scope |
+| --- | --- |
+| [gameplay/input.md](engine/gameplay/input.md) | Action effectors, action ID enumeration, button mapping, and mouse/UI input pipelines. |
+| [gameplay/aim-state.md](engine/gameplay/aim-state.md) | Player aim state, its writers and consumers, and stance switches. |
+| [gameplay/aim-pipeline.md](engine/gameplay/aim-pipeline.md) | Aim target cache, shot ray construction, dual-wield aim, and auto-aim. |
+| [gameplay/weapon-firing.md](engine/gameplay/weapon-firing.md) | Weapon user interface, shot execution, shooting permissions, and camera recoil hints. |
+| [gameplay/weapon-data.md](engine/gameplay/weapon-data.md) | Weapon entity property files, fire points, and animated model parts. |
+| [gameplay/weapon-equip-and-drop.md](engine/gameplay/weapon-equip-and-drop.md) | Weapon object pickup, inventory add/equip/unequip, deferred operations, and dropping. |
+| [gameplay/weapon-ownership-and-despawn.md](engine/gameplay/weapon-ownership-and-despawn.md) | Weapon lifetime rules, slot moves, scripted gives and removals, respawn tables, save data, and the three weapon caches. |
+| [gameplay/weapon-selection.md](engine/gameplay/weapon-selection.md) | Inventory slot selection and cycling, automatic weapon switching, and the HUD selection cross. |
+| [gameplay/weapon-ammo-and-reload.md](engine/gameplay/weapon-ammo-and-reload.md) | Magazines, ammo reserves, the reload funnel, and per-weapon reload actions. |
+| [gameplay/planted-explosives.md](engine/gameplay/planted-explosives.md) | Planted C4 charges and detonation mechanics. |
+| [gameplay/melee-and-damage.md](engine/gameplay/melee-and-damage.md) | Damage messages, player melee attacks, and character hit reactions. |
+| [gameplay/item-pickup.md](engine/gameplay/item-pickup.md) | World pickups, loose rigid bodies in the Havok world, and physics constraints. |
+| [gameplay/grapple-pipeline.md](engine/gameplay/grapple-pipeline.md) | Grapple targeting, hook flight and attachment, zipping, tethering, and retraction. |
+| [gameplay/wingsuit.md](engine/gameplay/wingsuit.md) | Opening the wingsuit and parachute in air, and wingsuit stall, evade, landing, air brake, and crash states. |
+| [gameplay/parachute-locomotion.md](engine/gameplay/parachute-locomotion.md) | Parachute steering physics and how camera orientation feeds canopy turn rate. |
+| [gameplay/swim-locomotion.md](engine/gameplay/swim-locomotion.md) | Swimming state tasks, turn dispatch, and surface vs. underwater heading paths. |
+| [gameplay/vehicle-doors.md](engine/gameplay/vehicle-doors.md) | Vehicle door controllers, hinges, latches, and door-entry animations. |
+| [gameplay/vehicle-parts.md](engine/gameplay/vehicle-parts.md) | Vehicle part hierarchies, deformation points, and how parts are drawn and rotated. |
+| [gameplay/stunt-positions.md](engine/gameplay/stunt-positions.md) | Vehicle stunt areas, helicopter hangs, and how characters are attached to moving vehicles. |
 
-## issues/
+---
 
-- [08-14-hud-overlays-and-depth.md](issues/08-14-hud-overlays-and-depth.md): HUD overlays and depth (#8, #14), resolved: the depth split's post-mortem.
-- [15-enclosed-vehicles.md](issues/15-enclosed-vehicles.md): enclosed vehicles (#15), open.
-- [20-animation-judder.md](issues/20-animation-judder.md): animation judder from the 30 Hz tick (#20), open.
-- [periodic-sim-tick-hitches.md](issues/periodic-sim-tick-hitches.md): periodic sim-tick hitches, resolved: the Steam client's Steam Frame link.
+## Issue investigations (`issues/`)
+
+| Document | Status | Scope |
+| --- | --- | --- |
+| [08-14-hud-overlays-and-depth.md](issues/08-14-hud-overlays-and-depth.md) | Resolved | HUD overlays and stereo depth (#8, #14): post-mortem of the spatial depth split. |
+| [15-enclosed-vehicles.md](issues/15-enclosed-vehicles.md) | Open | Camera and cockpit behaviour inside enclosed vehicles (#15). |
+| [20-animation-judder.md](issues/20-animation-judder.md) | Open | Animation judder from the 30 Hz simulation tick (#20). |
+| [periodic-sim-tick-hitches.md](issues/periodic-sim-tick-hitches.md) | Resolved | Periodic simulation-tick hitches traced to the Steam client's Steam Frame link. |
