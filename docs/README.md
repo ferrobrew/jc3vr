@@ -2,7 +2,7 @@
 
 `docs/` is split by nature and then by subject. `engine/` records reverse-engineered ground truth about Just Cause 3 as it is, independent of the mod. `mod/` specifies the mod's design and shipped implementation. `issues/` holds investigations scoped to individual bugs. `sessions/` records headset playtest logs and is not edited after the fact.
 
-Start with [architecture.md](architecture.md) for the payload lifecycle, the path of a frame, and the crate dependency rules, and [roadmap.md](roadmap.md) for where the project stands. Code and docs cite [engine/rendering/rendering.md](engine/rendering/rendering.md) by section number (`rendering §N`), so its section numbers stay stable.
+Start with [architecture.md](architecture.md) for the payload lifecycle, the path of a frame, and the crate dependency rules. Code and docs cite [engine/rendering/rendering.md](engine/rendering/rendering.md) by section number (`rendering §N`), so its section numbers stay stable.
 
 ## Mod design and implementation (`mod/`)
 
