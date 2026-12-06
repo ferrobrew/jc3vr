@@ -4,7 +4,7 @@ Every file the mod writes during a run lands in `<sessions root>/<session stamp>
 
 ## The sessions root
 
-The payload reads `JC3VR_SESSIONS_DIR` from the game's environment at injection (`crates/jc3vr-core/src/session/root.rs`). A value starting with `/` is a host path, converted under Wine with `wine_get_dos_file_name` and refused on native Windows; any other value is a Windows path. Unset or refused, the root is `sessions/` in jc3vr's local data directory, beside the settings ([settings.md](settings.md)). `scripts/vr_launch.sh` sets it to the workspace's `sessions/` and forwards it into the container; setting it for a script that injects into a running game has no effect. The startup log and the debug UI's Status page name the folder in both Windows and Unix forms, and both go to the capture host, since the relay and the injector write from different sides ([capture.md](capture.md)).
+The payload reads `JC3VR_SESSIONS_DIR` from the game's environment at injection (`crates/jc3vr-core/src/session/root.rs`). A value starting with `/` is a host path, converted under Wine with `wine_get_dos_file_name` and refused on native Windows; any other value is a Windows path. Unset or refused, the root is `sessions/` in jc3vr's local data directory, beside the settings ([settings.md](settings.md)). `scripts/vr_launch.sh` sets it to the workspace's `sessions/` and forwards it into the container; setting it for a script that injects into a running game has no effect. The startup log and the debug UI's Status page name the folder in both Windows and Unix forms. The video take is written by the payload's in-process encoder ([capture.md](capture.md)).
 
 ## Layout
 

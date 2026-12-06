@@ -23,6 +23,7 @@ pkgs.mkShell {
     llvmPackages.clang-unwrapped
     llvmPackages.bintools-unwrapped
     lld
+    llvmPackages.libclang
 
     # Run the injector (and, by extension, the target game) under wine.
     wineWow64Packages.stable
@@ -32,9 +33,14 @@ pkgs.mkShell {
     jdk
 
     pkgconf
+
+    # AMD's encoder headers. NVENC's are fetched and pinned by the FFmpeg build script.
+    amf-headers
   ];
 
   # cargo-xwin caches the downloaded Windows SDK here; keep it inside the repo
   # so it survives shell restarts and matches the scripts' --xwin-cache-dir.
+  LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
   XWIN_CACHE_DIR = ".xwin";
+  AMF_HEADERS = "${pkgs.amf-headers}/include";
 }

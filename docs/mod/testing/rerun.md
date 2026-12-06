@@ -2,7 +2,7 @@
 
 `tracking-synth export-rerun` writes a tracking recording ([recorder.md](recorder.md)), or a stretch of it, as a [Rerun](https://rerun.io) recording (`.rrd`), so a session can be scrubbed with the take's video beside the 3D scene, the plots, and the event log. `tracking-synth scan-view` scans the take's video for flashes and checks each against the recording. The code is `tools/tracking-synth/src/rerun_export/` and `view_scan.rs`.
 
-The capture host runs both when a take ends: `scripts/rerun_take.sh <take folder>` writes `take.rrd` and `view-scan.md` into the take's folder and logs to `rerun.log`, and can be run by hand on any take ([capture.md](../capture.md#the-relay)). `JC3VR_CAPTURE_SCAN=0` skips the scan.
+Run `scripts/rerun_take.sh <take folder>` on a finished take. It writes `take.rrd` and `view-scan.md` into the take's folder and logs to `rerun.log` ([capture.md](../capture.md#operating-it)). `JC3VR_CAPTURE_SCAN=0` skips the scan.
 
 ## Exporting
 

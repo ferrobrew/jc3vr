@@ -8,9 +8,20 @@ publish = false
 [features]
 # Start a session recording on the first game update, overridable from the debug UI and F1.
 auto-recording = []
+# Link the pinned static FFmpeg and OpenH264 build and encode takes in the payload.
+static-ffmpeg = ["dep:ffmpeg-next"]
 
 [dependencies]
-windows = { workspace = true }
+windows = { workspace = true, features = [
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Media_Audio",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Performance",
+    "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
+] }
+ffmpeg-next = { version = "=7.1.0", optional = true, default-features = false, features = ["format", "software-scaling", "static"] }
 glam = { workspace = true }
 anyhow = { workspace = true }
 jc3gi = { path = "../../jc3gi" }

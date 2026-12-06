@@ -13,3 +13,8 @@ rustflags = ["-C", "link-arg=-fuse-ld=lld"]
 # Native Windows builds (e.g. CI on windows-latest) link with rust's bundled lld.
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld.exe"
+
+# The in-process recorder links a pinned static FFmpeg built by
+# `scripts/build_ffmpeg_static.sh`. The sys crate reads this to find the headers and archives.
+[env]
+FFMPEG_DIR = { value = "target/ffmpeg-static", relative = true }

@@ -82,7 +82,7 @@ fn a_missing_setting_takes_its_default() {
     set(&mut table, &["controllers", "dominant_hand"], "Left".into());
     let Loaded { config, report, .. } = load(table);
     assert_eq!(config.fsr.sharpness, Config::new().fsr.sharpness);
-    assert_eq!(config.recorder.port, Config::new().recorder.port);
+    assert_eq!(config.recorder.eye_width, Config::new().recorder.eye_width);
     assert_eq!(config.controllers.dominant_hand, Hand::Left);
     assert_eq!(report.defaulted, ["recorder", "fsr.sharpness"]);
     assert!(report.ignored.is_empty() && report.reset.is_empty());

@@ -14,8 +14,7 @@
 # the camera against Rico's head (`tracking-synth scan-view`, docs/mod/testing/rerun.md, "Scanning
 # for flashes"), writing `view-scan.md` beside the export, unless JC3VR_CAPTURE_SCAN is 0.
 #
-# The capture relay (scripts/capture_host.sh) runs this when each take ends, unless
-# JC3VR_CAPTURE_RERUN is 0.
+# Run this by hand on a finished take folder.
 #
 # Environment overrides:
 #   JC3VR_RERUN_SETTLE_S   how long the tracking file's size must hold (default 3).

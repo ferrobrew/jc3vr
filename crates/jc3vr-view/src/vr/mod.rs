@@ -93,9 +93,8 @@ pub use frame_loop::{
     pose_age_totals,
 };
 pub use mirror::{
-    EguiPanelConfig, MirrorDraw, MirrorFrame, MirrorLayers, MirrorObserver, PANEL_CONFIG,
-    latest_present, mirror_layers_registered, mirror_observer_registered, present_mirror,
-    register_mirror_layers, register_mirror_observer, toggle_stereo_pair,
+    EguiPanelConfig, MirrorLayers, PANEL_CONFIG, latest_present, mirror_layers_registered,
+    present_mirror, register_mirror_layers, toggle_stereo_pair,
 };
 pub use participants::{
     CockpitPositions, FrameInputs, FrameParticipants, ResizeObserver, TeardownParticipant,

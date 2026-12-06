@@ -85,8 +85,7 @@ def reinject(runner_path: Path, release: bool = False, timeout: float = 120.0) -
     env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={state['runtime_dir']}/bus"
     env.update(_display(Path(state["display_file"])))
     base = ["steam-run", str(client), f"--bus-name={state['bus_name']}", "--",
-            str(proton / "proton"), "runinprefix", str(injector), *INJECTOR_ROOT_ARGS,
-            "--no-capture-host"]
+            str(proton / "proton"), "runinprefix", str(injector), *INJECTOR_ROOT_ARGS]
     started = time.monotonic()
     action = ["--reload"]
     for attempt in range(1, INJECT_ATTEMPTS + 1):

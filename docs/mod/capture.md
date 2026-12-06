@@ -1,12 +1,12 @@
 # Session capture
 
-A session recording's video is made from the eye views inside the game: the payload packs both eyes into one frame on the GPU, reads it back without stalling, and streams it to a capture host, which encodes it with the default output's audio into the take's folder. The host is the injector, which stays running after it injects, or on Linux the relay, which uses the host's own ffmpeg. With the in-process capture off, the relay records the desktop mirror window from the screen instead. Either way the payload writes a per-frame pose sidecar that lines up with the video.
+A session recording's video is made inside the game process: the payload packs both eyes into one frame on the GPU, reads it back without stalling, and encodes H.264 with AAC audio from the default output into the take's `video.mkv`. The encoder and muxer are linked into the payload, so no capture host or external `ffmpeg` process is required. The payload writes a per-frame pose sidecar that lines up with the video.
 
-The payload side is `crates/jc3vr-tooling/src/recorder/`, the injector's host is `injector/src/capture/`, the relay is `scripts/capture_host.sh` running `tools/capture/relay.py`, and the post-processing tool is `tools/capture/reframe.py`. Their module documentation covers the internals.
+The payload side is `crates/jc3vr-tooling/src/recorder/`. `scripts/build_ffmpeg_static.sh` builds the pinned LGPL FFmpeg and OpenH264 libraries that the in-process encoder links.
 
 ## Session recording
 
-F1 (or Numpad / through the director's keymap, or the Video feature's button) starts a session recording: a video take and a tracking recording ([testing/recorder.md](testing/recorder.md)) under one stamp, in one `recordings/<stamp>/` folder ([sessions.md](sessions.md)). F1 again stops both. There is no video-only recording. When the capture host does not answer within a moment, or refuses the take, the session carries on as tracking only and the Video feature says why. Neither half has a length limit or grows in memory with the take.
+By default, a session recording starts automatically on the first game update, regardless of `testing.enabled`. The payload's `auto-recording` Cargo feature controls this startup behavior, and `in-process-recording` enables the static encoder; both are default features. Build `jc3vr_payload` with `--no-default-features --features jc3vr_payload/profiler,jc3vr_payload/in-process-recording` to disable only the automatic start, or pass `--no-auto-recording` to `scripts/vr_launch.sh` for the same build. Manual recording remains available in either build. Video starts immediately; tracking starts under the same stamp when a player character is available. The session recording contains a video take and a tracking recording ([testing/recorder.md](testing/recorder.md)) in one `recordings/<stamp>/` folder ([sessions.md](sessions.md)). F1 stops or restarts both, as do Numpad / through the director's keymap and the Video feature's button. There is no video-only recording. When the encoder cannot open, the session carries on as tracking only and the Video feature says why. Neither half has a length limit or grows in memory with the take. Video begins after the first eye views arrive, so the first rendered frames may precede the video.
 
 The two halves line up by the OpenXR predicted display time, which the sidecar's `predicted_display_time_ns` and the tracking frames' `display_time_ns` share; `tracking-synth dump --from xr:<ns>` prints the tracking around a sidecar frame.
 
@@ -14,52 +14,36 @@ Every route to a take marker (F2, the headset chord, the director's Numpad 3 and
 
 ## What the video shows
 
-A streamed take (the default) shows both eyes as the headset receives them, side by side at the Video feature's eye width, or with the right eye at half size for a machine that cannot move the full pair. The eyes are captured after the HUD, the panels, and the in-world overlays are drawn into them, so the clean view ([hud.md](hud.md)) at the everything scope takes those out of the footage; the desktop scope affects only the mirror window.
-
-A mirror take records the mirror window ([vr-runtime.md](vr-runtime.md#the-desktop-mirror)), so F10's view decides what is recorded, and the window must stay visible and unmoved for the whole take, since the recorder captures a fixed region.
+The take shows both eyes as the headset receives them, side by side at the Video feature's eye width, or with the right eye at half size for a machine that cannot keep up. The eyes are captured after the HUD, the panels, and the in-world overlays are drawn into them, so the clean view ([hud.md](hud.md)) at the everything scope takes those out of the footage; the desktop scope affects only the mirror window.
 
 ## The in-process capture
 
 On the render thread, once both eyes' captures hold the frame and a stream frame is due, one fullscreen pass (`recorder/convert/`) packs both eyes into planar 4:2:0 YUV in a single texture. It is copied into a ring of staging textures, and the one written two captures earlier is mapped without waiting; if its copy has not completed, the previous image repeats rather than stalling.
 
-The stream holds a constant rate by the wall clock (`recorder/pacing.rs`): a frame that owes no stream frame is not captured, and a frame the writer's queue cannot take passes its debt to the next, so the video stays as long as the take and in step with the host's audio. The readback is the cost to watch; growing dropped counters in the Video feature mean the host or the socket cannot keep up, and a narrower eye width is the lever.
+The stream holds a constant rate by the wall clock (`recorder/pacing.rs`): a frame that owes no stream frame is not captured, and a frame the writer's queue cannot take passes its debt to the next, so the video stays as long as the take and in step with the captured audio. The readback and encode are the cost to watch; growing dropped counters in the Video feature mean the encoder or its queue cannot keep up, and a narrower eye width is the lever.
 
-## The control protocol and the take
+## Encoding and the take
 
-The payload connects to the capture host over TCP on loopback and speaks one line of UTF-8 JSON per message (`recorder/protocol/`; the hosts' halves are `capture/protocol.rs` and `relay.py`). Either side ignores a message type it does not know, and a host refuses a version it does not serve, so a change an old peer cannot read takes a new version number. Version 2 is a streamed take: after the host answers the start line with `started`, everything the payload sends is the `yuv4mpegpipe` stream, and closing the writing half ends it. Version 1 is a mirror take. The injector serves only version 2; the relay serves both.
+The encoder (`recorder/encoder.rs`) tries NVIDIA NVENC, AMD AMF, Intel Quick Sync, Media Foundation's H.264 transform, and OpenH264, using the first that opens, and writes AAC in Matroska. The static build enables NVENC, AMF, and Media Foundation; Quick Sync needs Intel's Windows oneVPL dispatcher and is not built. Its writer thread owns FFmpeg, so the render thread only queues converted frames. Audio comes from WASAPI loopback of the default output (`recorder/audio/`), is downmixed to stereo f32, and is placed on the take's timeline with silence for gaps. The video bitrate and the AAC bitrate are tuning values in `data/tooling/tooling.toml`; the audio uses the default output's mix rate.
 
-A take's thread (`recorder/take/`) retries the connection only until the first one succeeds: a host that refuses or drops the take ends the video for that take while the sidecar keeps being written.
+Under Proton Experimental, NVENC, AMF, and Media Foundation fail to open: `nvcuda.dll` is unavailable, `amfrt64.dll` is unavailable, and the Media Foundation transform cannot be created. OpenH264 then encodes the take. The same failure occurs under the project's Wine 11 prefix. Native Linux NVENC works on the test GPU, but that is the host API, not the Windows DLL path the payload calls. The tested Proton runtime therefore records in software.
+
+The take thread (`recorder/take/`) writes the sidecar and owns the writer. The writer opens the encoder once the render thread publishes the first eye views' format, then encodes each queued frame in order.
 
 ## Files and alignment
 
 A take writes into its `recordings/<stamp>/` folder:
 
-- `frames.jsonl`, the sidecar: a line per rendered frame with both eyes' located pose in LOCAL space, their fields of view, and the clocks, plus marker lines and, for a mirror take, layout and present lines.
-- `frame_map.jsonl` for a streamed take: the sidecar frame each stream frame shows.
-- `video.mkv` (Matroska, so a take cut short by a crash plays up to the cut) and `stream.json`, the host's metadata with the video's first-frame wall clock.
+- `frames.jsonl`, the sidecar: a line per rendered frame with both eyes' located pose in LOCAL space, their fields of view, and the clocks, plus marker lines.
+- `frame_map.jsonl`: the sidecar frame each video frame shows.
+- `video.mkv` (Matroska, so a take cut short by a crash plays up to the cut) and `stream.json`, the encoder's metadata with the video's first-frame wall clock.
 
-In a streamed take, video frame `n` is `frame_map.jsonl`'s `stream_frame` `n`, at `n / frame_rate` seconds. In a mirror take the sidecar lines up by wall clock against `video_start_unix_ms`, a frame or two early. The take markers give a second reference either way.
-
-During a mirror take the mirror stamps its present counter into the window's corner (`vr/mirror/stamp.rs` in the view crate), matching the present lines, so a held stamp tells a repeated present from the mod repeating an eye image.
-
-## The injector's capture host
-
-After it injects, the injector listens on the capture port and serves streamed takes one at a time until the game exits (`--no-capture-host` exits instead, `--capture-port` moves it). When the port is taken, the relay is serving and the injector leaves the takes to it.
-
-For each take it runs ffmpeg (`JC3VR_FFMPEG`, else `ffmpeg.exe` beside the injector, else `PATH`) with the first H.264 encoder that encodes a short probe at the stream's size (`capture/encoder.rs`), since ffmpeg lists what it was built with, not what the machine can run. `scripts/fetch_ffmpeg.sh` (or `.ps1`) stages a pinned LGPL build beside the injector. Under Wine ffmpeg reaches no GPU encoder, so on Linux the relay is the better host.
-
-The audio is a WASAPI loopback recording of the default output, muxed as stereo AAC. Loopback records everything the output plays and delivers nothing during silence, so each packet's capture time places it on the take's timeline, gaps becoming silence (`capture/audio/timeline.rs`). `JC3VR_CAPTURE_AUDIO=none` records none.
-
-## The relay
-
-`scripts/capture_host.sh` runs the relay on Linux; its header lists the environment overrides. Start it before injecting, so it holds the port. A streamed take is encoded with the host's ffmpeg and the default sink's monitor as audio. A mirror take finds the game window under niri and runs gpu-screen-recorder on its region, refusing a window it cannot capture whole. The relay strips the GPU-selection variables from the recorders' environment, since with them set gpu-screen-recorder finds no card.
-
-After each take the relay runs `scripts/rerun_take.sh` on the folder in its own session, which writes `take.rrd` and the view scan ([testing/rerun.md](testing/rerun.md)); `JC3VR_CAPTURE_RERUN=0` turns it off.
-
-## Post
-
-`tools/capture/reframe.py` turns a single-eye mirror take into a flat video, warping each frame to a symmetric camera centred on the optical axis, optionally following a smoothed head orientation from the recorded poses.
+Video frame `n` is `frame_map.jsonl`'s `stream_frame` `n`, at `n / frame_rate` seconds. The take markers give a second reference.
 
 ## Operating it
 
-On Windows, run `scripts/fetch_ffmpeg.ps1` once after building, then run the injector and leave its window open. On Linux under Proton, start `scripts/capture_host.sh`, then inject with `scripts/proton_run.sh`. Record with F1; the Video feature and the Status page show the host's state, the encoder, the audio, the counters, and any refusal.
+Build the static FFmpeg libraries once with `scripts/build_ffmpeg_static.sh` after the xwin SDK is present. On Linux, `scripts/vr_launch.sh` does this automatically when they are missing, then builds and injects the payload. Recording starts automatically; F1 stops or restarts it. The Video feature and the Status page show the encoder, the audio state, the counters, and any refusal. To export a finished take for Rerun and scan its view, run `scripts/rerun_take.sh <take folder>` by hand ([testing/rerun.md](testing/rerun.md)).
+
+## Distribution
+
+The encoder statically links FFmpeg (LGPL 2.1 or later) and OpenH264 (BSD). A distributed payload needs the license texts, the exact corresponding source and build configuration, and a practical way for a recipient to relink the payload against modified LGPL components. `scripts/build_ffmpeg_static.sh` copies the FFmpeg and OpenH264 licenses and records its configuration, but it does not package those materials or a relinking route. Cisco's H.264 patent-pool coverage applies to Cisco's own OpenH264 binary and not automatically to a library built from source; review the patent terms before distributing a build.

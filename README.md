@@ -70,6 +70,10 @@ jc3vr is a total VR conversion for Just Cause 3, rebuilding it as a first-person
 - Static foveated rendering that masks peripheral shading and reconstructs outer-ring pixels on the GPU.
 - Stereo-aware compute temporal anti-aliasing (TAA) and FidelityFX Super Resolution (FSR 2.2) upscaling with per-eye motion-vector reconstruction.
 
+## Session recording
+
+By default, video recording starts automatically when the mod starts, from the first rendered eye views. Builds can disable this startup behavior ([session capture](docs/mod/capture.md#session-recording)). Tracking starts when the player character is available. F1 stops or restarts both. Recording files are stored in the session output directory; see [session capture](docs/mod/capture.md) for encoding and limitations.
+
 ## Architecture and documentation
 
 The mod is a Rust workspace built on [`jc3gi`](jc3gi) (`pyxis`-generated engine bindings) and hot-reloadable TOML tuning files under [`data/`](data).

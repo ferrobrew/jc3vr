@@ -1,11 +1,8 @@
-//! The injector: loads the payload into a running Just Cause 3 and then, unless told not to, stays
-//! running as the capture host that encodes the payload's recordings ([`capture`]).
+//! The injector loads the payload into a running Just Cause 3.
 //!
-//! Usage: `jc3vr_injector [--eject | --reload] [--root DIR] [--no-capture-host]
-//! [--capture-port PORT]`. The payload loads what it ships (its `data/` among it) from `DIR`, the
-//! install root, which defaults to the current directory (`docs/mod/tuning.md`, "Install layout").
+//! Usage: `jc3vr_injector [--eject | --reload] [--root DIR]`. The payload loads its shipped files
+//! from `DIR`, which defaults to the current directory (`docs/mod/tuning.md`, "Install layout").
 
-mod capture;
 mod remote_run;
 
 use std::{
@@ -152,9 +149,6 @@ fn main() -> anyhow::Result<()> {
         );
     }
 
-    if options.capture_host {
-        capture::serve(options.capture_port, pid)?;
-    }
     Ok(())
 }
 
@@ -544,9 +538,6 @@ struct Options {
     action: Action,
     /// The install root to hand the payload, instead of the current directory.
     root: Option<PathBuf>,
-    /// Stay running as the capture host after the injection.
-    capture_host: bool,
-    capture_port: u16,
 }
 
 impl Options {
@@ -554,8 +545,6 @@ impl Options {
         let mut options = Self {
             action: Action::Inject,
             root: None,
-            capture_host: true,
-            capture_port: capture::DEFAULT_PORT,
         };
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -565,19 +554,9 @@ impl Options {
                     let dir = args.next().context("injector: --root needs a directory")?;
                     options.root = Some(PathBuf::from(dir));
                 }
-                "--no-capture-host" => options.capture_host = false,
-                "--capture-port" => {
-                    let port = args
-                        .next()
-                        .context("injector: --capture-port needs a port")?;
-                    options.capture_port = port
-                        .parse()
-                        .with_context(|| format!("injector: {port:?} is not a port"))?;
-                }
                 other => anyhow::bail!(
                     "injector: unknown argument {other:?}; usage: jc3vr_injector \
-                     [--eject | --reload] [--root DIR] [--no-capture-host] \
-                     [--capture-port PORT]"
+                     [--eject | --reload] [--root DIR]"
                 ),
             }
         }
@@ -666,27 +645,14 @@ mod tests {
     }
 
     #[test]
-    fn the_capture_host_is_on_by_default_and_can_be_moved_or_turned_off() {
+    fn the_default_options_inject_and_reject_unknown_arguments() {
         assert_eq!(
             parse(&[]).unwrap(),
             Options {
                 action: Action::Inject,
                 root: None,
-                capture_host: true,
-                capture_port: 47172
             }
         );
-        assert_eq!(
-            parse(&["--no-capture-host", "--capture-port", "5000"]).unwrap(),
-            Options {
-                action: Action::Inject,
-                root: None,
-                capture_host: false,
-                capture_port: 5000
-            }
-        );
-        assert!(parse(&["--capture-port"]).is_err());
-        assert!(parse(&["--capture-port", "big"]).is_err());
         assert!(parse(&["--frobnicate"]).is_err());
     }
 
@@ -726,8 +692,7 @@ mod tests {
             Action::Eject
         );
         assert_eq!(
-            parse(&["--reload", "--eject", "--no-capture-host"])
-                .unwrap_err()
+            parse(&["--reload", "--eject"]).unwrap_err()
                 .to_string(),
             "injector: --eject and --reload are mutually exclusive"
         );

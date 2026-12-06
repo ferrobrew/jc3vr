@@ -1,82 +1,82 @@
-//! A streamed take's writer thread: the eye-view frames on their way to the capture host.
+//! A take's video writer: eye-view frames on their way into the take's Matroska file.
 //!
 //! The render thread converts and reads back each due frame ([`crate::recorder::convert`]) and
 //! queues it here as a [`VideoFrame`] without blocking; a full queue refuses the frame, and the
 //! render thread owes its stream frames to the next one ([`crate::recorder::pacing`]). The writer
-//! receives the connection from the take's thread once the host has confirmed the take
-//! ([`crate::recorder::protocol`], version 2), writes the `yuv4mpegpipe` header, and then each frame:
-//! the previous image again for each repeat the message carries, then its fresh image. The stream
-//! is self-describing and every frame is the same size, so a repeated frame cannot desynchronize
-//! the host's parser.
+//! waits for the stream format, opens the local FFmpeg encoder, and for each queued frame writes
+//! the previous image again for each repeat the message carries, then the fresh image.
 //!
 //! Each stream frame gets a line in `frame_map.jsonl` beside the take's sidecar: `stream_frame`,
 //! the frame's number in the video, `frame`, the take frame ordinal of the image it shows (the
 //! sidecar's `frame`), and `repeat`, whether it repeats the previous stream frame's image.
 //!
-//! Frames that arrive before the host has confirmed, or after the stream failed, are dropped and
-//! counted. When the take ends the render thread's sender is closed; the writer writes what is
-//! queued within [`FINISH_GRACE`], closes its half of the connection, which is the stop, and exits.
-//! The take's thread then waits for the host to finalize the file.
+//! Frames that arrive before the encoder is ready, or after it failed, are dropped and counted.
+//! When the take ends the render thread's sender is closed; the writer writes what is queued,
+//! flushes the encoder, and exits. The take's thread joins it.
 
+#[cfg(feature = "static-ffmpeg")]
 use std::{
     fs::File,
     io::{BufWriter, Write},
-    net::{Shutdown, TcpStream},
+    sync::mpsc::{self, RecvTimeoutError},
+};
+use std::{
     path::Path,
     sync::{
         Arc, OnceLock,
         atomic::{AtomicBool, AtomicU32, Ordering},
-        mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError},
+        mpsc::{Receiver, SyncSender, TrySendError},
     },
     thread::JoinHandle,
     time::{Duration, Instant},
 };
 
+#[cfg(feature = "static-ffmpeg")]
 use anyhow::Context as _;
+#[cfg(feature = "static-ffmpeg")]
 use jc3vr_core::session::RecordingFile;
 use parking_lot::Mutex;
+#[cfg(feature = "static-ffmpeg")]
 use serde::Serialize;
 
-use crate::recorder::protocol::{FRAME_TAG, VideoFormat, stream_header};
+use crate::recorder::{Capture, VideoFormat};
+#[cfg(feature = "static-ffmpeg")]
+use crate::{
+    recorder::{
+        audio::{AudioInput, Format as AudioFormat, clock_100ns},
+        encoder::{AudioConfig, Encoder, EncoderConfig},
+    },
+    tuning::TOOLING,
+};
 
 /// One message to the writer: `repeats` stream frames of the previous image, then `image`, the
 /// planar bytes of a fresh frame with the take frame ordinal it was converted from.
+#[derive(Debug)]
 pub(crate) struct VideoFrame {
     pub(crate) repeats: u32,
     pub(crate) image: Option<(Vec<u8>, u32)>,
 }
 
-/// Why a frame was not queued.
+#[derive(Debug)]
 pub(crate) enum QueueError {
-    /// The writer's queue is full; the frame comes back so its buffer can be reused.
     Full(VideoFrame),
-    /// The take is finishing or the writer has exited.
     Closed,
 }
 
-/// The counters the debug UI reads.
 #[derive(Debug, Default)]
 pub(crate) struct VideoStats {
-    /// Fresh images the render thread queued.
     pub(crate) captured: AtomicU32,
-    /// Stream frames written to the host, fresh and repeated.
     pub(crate) written: AtomicU32,
-    /// Stream frames that repeat the previous image.
     pub(crate) repeated: AtomicU32,
-    /// Frames the queue could not take, or the writer could not send.
     pub(crate) dropped: AtomicU32,
-    /// Stream frames given up because the host fell more than a second behind.
     pub(crate) given_up: AtomicU32,
-    /// Messages waiting in the queue.
     pub(crate) queued: AtomicU32,
 }
 
-/// The render thread's end of a streamed take: the format it publishes, the queue, and the buffer
-/// pool. Shared, so the render thread can use it without holding the recorder's state lock.
+/// The render thread's end of the writer.
 pub(crate) struct VideoChannel {
     sender: Mutex<Option<SyncSender<VideoFrame>>>,
     pool: Mutex<Receiver<Vec<u8>>>,
-    /// Buffers the render thread filled but did not send, kept for its next frame.
     spare: Mutex<Vec<Vec<u8>>>,
     format: OnceLock<VideoFormat>,
     streaming: AtomicBool,
@@ -84,8 +84,6 @@ pub(crate) struct VideoChannel {
 }
 
 impl VideoChannel {
-    /// Publish the stream's format, which the take's thread waits for before it connects. The
-    /// first format published stands.
     pub(crate) fn publish(&self, format: VideoFormat) {
         let _ = self.format.set(format);
     }
@@ -94,23 +92,22 @@ impl VideoChannel {
         self.format.get()
     }
 
-    /// Whether the writer holds a confirmed connection, so frames sent now reach the host.
     pub(crate) fn streaming(&self) -> bool {
         self.streaming.load(Ordering::Acquire)
     }
 
-    /// A buffer of `len` bytes for the converter to fill: one the writer has finished with, or a
-    /// fresh one.
     pub(crate) fn take_buffer(&self, len: usize) -> Vec<u8> {
-        let spare = self.spare.lock().pop();
-        let mut buffer = spare
-            .or_else(|| self.pool.lock().try_recv().ok())
-            .unwrap_or_default();
-        buffer.resize(len, 0);
-        buffer
+        if let Some(mut buffer) = self.spare.lock().pop() {
+            buffer.resize(len, 0);
+            return buffer;
+        }
+        if let Ok(mut buffer) = self.pool.lock().try_recv() {
+            buffer.resize(len, 0);
+            return buffer;
+        }
+        vec![0; len]
     }
 
-    /// Keep a buffer that was not sent for the next frame.
     pub(crate) fn recycle(&self, buffer: Vec<u8>) {
         let mut spare = self.spare.lock();
         if spare.len() < MAX_SPARE {
@@ -118,7 +115,6 @@ impl VideoChannel {
         }
     }
 
-    /// Queue a frame without blocking.
     pub(crate) fn send(&self, frame: VideoFrame) -> Result<(), QueueError> {
         let sender = self.sender.lock();
         let Some(sender) = sender.as_ref() else {
@@ -138,89 +134,78 @@ impl VideoChannel {
         &self.stats
     }
 
-    /// Close the queue: the writer writes what is queued and ends the stream.
     pub(crate) fn close(&self) {
         self.sender.lock().take();
     }
 }
 
-/// The writer thread, owned by the take's thread.
+/// The take thread's video writer.
 pub(crate) struct Writer {
     channel: Arc<VideoChannel>,
-    connection: Sender<TcpStream>,
     handle: Option<JoinHandle<()>>,
     shared: Arc<WriterShared>,
 }
 
 impl Writer {
-    /// Create `frame_map.jsonl` in `folder` and spawn the writer, which waits for the format and
-    /// the connection.
-    pub(crate) fn spawn(folder: &Path) -> anyhow::Result<Self> {
-        let path = folder.join(RecordingFile::FrameMap.name());
-        let sidecar = File::create(&path).with_context(|| {
-            format!(
-                "recorder: could not create the video sidecar at {}",
-                path.display()
-            )
-        })?;
-        Self::spawn_with(BufWriter::new(sidecar))
-    }
-
-    fn spawn_with(sidecar: impl Write + Send + 'static) -> anyhow::Result<Self> {
-        let (sender, frames) = mpsc::sync_channel(QUEUE_DEPTH);
-        let (pool_sender, pool) = mpsc::sync_channel(QUEUE_DEPTH + 2);
-        let (connection, connections) = mpsc::channel();
-        let channel = Arc::new(VideoChannel {
-            sender: Mutex::new(Some(sender)),
-            pool: Mutex::new(pool),
-            spare: Mutex::new(Vec::new()),
-            format: OnceLock::new(),
-            streaming: AtomicBool::new(false),
-            stats: VideoStats::default(),
-        });
-        let shared = Arc::new(WriterShared::default());
-        let thread = WriterThread {
-            channel: Arc::clone(&channel),
-            shared: Arc::clone(&shared),
-            connections,
-            pool: pool_sender,
-            sidecar,
-            sidecar_failed: false,
-            stream: None,
-            header_written: false,
-            last: None,
-            stream_frame: 0,
-            finish_deadline: None,
-        };
-        let handle = std::thread::Builder::new()
-            .name("jc3vr-recorder-video".to_owned())
-            .spawn(move || thread.run(frames))
-            .context("recorder: could not spawn the video writer thread")?;
-        Ok(Self {
-            channel,
-            connection,
-            handle: Some(handle),
-            shared,
-        })
+    /// Create `frame_map.jsonl` in `folder` and spawn the writer.
+    pub(crate) fn spawn(folder: &Path, stamp: String) -> anyhow::Result<Self> {
+        #[cfg(not(feature = "static-ffmpeg"))]
+        {
+            let _ = (folder, stamp);
+            anyhow::bail!("recorder: this build has no in-process encoder");
+        }
+        #[cfg(feature = "static-ffmpeg")]
+        {
+            let path = folder.join(RecordingFile::FrameMap.name());
+            let sidecar = File::create(&path).with_context(|| {
+                format!(
+                    "recorder: could not create the video sidecar at {}",
+                    path.display()
+                )
+            })?;
+            let (sender, frames) = mpsc::sync_channel(QUEUE_DEPTH);
+            let (pool_sender, pool) = mpsc::sync_channel(QUEUE_DEPTH + 2);
+            let channel = Arc::new(VideoChannel {
+                sender: Mutex::new(Some(sender)),
+                pool: Mutex::new(pool),
+                spare: Mutex::new(Vec::new()),
+                format: OnceLock::new(),
+                streaming: AtomicBool::new(false),
+                stats: VideoStats::default(),
+            });
+            let shared = Arc::new(WriterShared::default());
+            let thread = WriterThread {
+                channel: Arc::clone(&channel),
+                shared: Arc::clone(&shared),
+                pool: pool_sender,
+                sidecar: BufWriter::new(sidecar),
+                sidecar_failed: false,
+                local: LocalOutput::new(folder, stamp),
+                last: None,
+                stream_frame: 0,
+            };
+            let handle = std::thread::Builder::new()
+                .name("jc3vr-recorder-video".to_owned())
+                .spawn(move || thread.run(frames))
+                .context("recorder: could not spawn the video writer thread")?;
+            Ok(Self {
+                channel,
+                handle: Some(handle),
+                shared,
+            })
+        }
     }
 
     pub(crate) fn channel(&self) -> &Arc<VideoChannel> {
         &self.channel
     }
 
-    /// Hand the writer the host's confirmed connection.
-    pub(crate) fn connect(&self, stream: TcpStream) {
-        // A writer that has exited has nothing left to send; the take's thread closes the stream.
-        let _ = self.connection.send(stream);
+    pub(crate) fn capture_handle(&self) -> Arc<Mutex<Option<Capture>>> {
+        Arc::clone(&self.shared.capture)
     }
 
-    /// Stop sending: the host refused or dropped the take.
-    pub(crate) fn host_closed(&self) {
-        self.shared.host_closed.store(true, Ordering::Release);
-    }
-
-    /// Wait up to `budget` for the writer to finish the stream and exit. Returns whether it did;
-    /// the stream's failure, if any, is in [`Self::error`].
+    /// Wait up to `budget` for the writer to finish and exit. Returns whether it did; the failure,
+    /// if any, is in [`Self::error`].
     pub(crate) fn finish(&mut self, budget: Duration) -> bool {
         self.channel.close();
         let deadline = Instant::now() + budget;
@@ -245,83 +230,73 @@ impl Writer {
         true
     }
 
-    /// Whether any frame reached the host.
+    #[cfg(all(test, feature = "static-ffmpeg"))]
     pub(crate) fn wrote_frames(&self) -> bool {
         self.channel.stats.written.load(Ordering::Relaxed) > 0
     }
 
-    /// The stream's failure, if it failed.
     pub(crate) fn error(&self) -> Option<String> {
         self.shared.error.lock().clone()
     }
 }
 
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.channel.close();
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
 /// How many frames may wait for the writer before the render thread starts dropping. A side-by-side
 /// frame is about twelve megabytes, so this bounds memory as much as latency.
+#[cfg(feature = "static-ffmpeg")]
 const QUEUE_DEPTH: usize = 4;
 /// How many unsent buffers the render thread keeps.
 const MAX_SPARE: usize = 2;
-/// How long the writer keeps writing queued frames after the take ends.
-const FINISH_GRACE: Duration = Duration::from_secs(5);
-/// How long one frame's write may take before the host counts as stalled.
-const FRAME_WRITE_BUDGET: Duration = Duration::from_secs(5);
-/// How long a write the socket's buffer could not take waits before retrying. The socket is
-/// non-blocking, since Winsock leaves a timed-out blocking send in an indeterminate state.
-const WOULD_BLOCK_RETRY: Duration = Duration::from_millis(1);
-/// How often the writer checks for the connection while no frame arrives.
+/// How often the writer checks for closure while no frame arrives.
+#[cfg(feature = "static-ffmpeg")]
 const IDLE_POLL: Duration = Duration::from_millis(50);
 const FINISH_POLL: Duration = Duration::from_millis(10);
 
 #[derive(Default)]
 struct WriterShared {
-    host_closed: AtomicBool,
     error: Mutex<Option<String>>,
+    capture: Arc<Mutex<Option<Capture>>>,
 }
 
+#[cfg(feature = "static-ffmpeg")]
 struct WriterThread<W> {
     channel: Arc<VideoChannel>,
     shared: Arc<WriterShared>,
-    connections: Receiver<TcpStream>,
     pool: SyncSender<Vec<u8>>,
     sidecar: W,
     sidecar_failed: bool,
-    stream: Option<TcpStream>,
-    header_written: bool,
+    local: LocalOutput,
     /// The last fresh image and its take frame ordinal, re-sent for repeats.
     last: Option<(Vec<u8>, u32)>,
-    /// The next stream frame's number in the video.
     stream_frame: u32,
-    /// Set once the queue closes: writes stop at this time.
-    finish_deadline: Option<Instant>,
 }
 
-#[derive(Serialize)]
-struct FrameLine {
-    stream_frame: u32,
-    frame: u32,
-    repeat: bool,
-}
-
+#[cfg(feature = "static-ffmpeg")]
 impl<W: Write> WriterThread<W> {
     fn run(mut self, frames: Receiver<VideoFrame>) {
         loop {
             match frames.recv_timeout(IDLE_POLL) {
                 Ok(frame) => {
                     self.channel.stats.queued.fetch_sub(1, Ordering::Relaxed);
-                    self.accept_connection();
+                    self.accept();
                     self.write(frame);
                 }
-                Err(RecvTimeoutError::Timeout) => self.accept_connection(),
+                Err(RecvTimeoutError::Timeout) => self.accept(),
                 Err(RecvTimeoutError::Disconnected) => break,
-            }
-            if self.finish_deadline.is_none() && self.channel.sender.lock().is_none() {
-                self.finish_deadline = Some(Instant::now() + FINISH_GRACE);
             }
         }
         self.channel.streaming.store(false, Ordering::Release);
-        if let Some(stream) = self.stream.take() {
-            // The end of the stream is the stop: the host finalizes the file on it.
-            let _ = stream.shutdown(Shutdown::Write);
+        let succeeded = self.shared.error.lock().is_none();
+        if let Err(error) = self.local.finish(succeeded) {
+            self.fail(format!("local encoder: {error:#}"));
         }
         if !self.sidecar_failed
             && let Err(error) = self.sidecar.flush()
@@ -334,20 +309,26 @@ impl<W: Write> WriterThread<W> {
         );
     }
 
-    fn accept_connection(&mut self) {
-        if self.stream.is_some() || self.channel.format.get().is_none() {
+    fn accept(&mut self) {
+        if self.local.encoder.is_some() || self.shared.error.lock().is_some() {
             return;
         }
-        if let Ok(stream) = self.connections.try_recv() {
-            self.stream = Some(stream);
-            self.channel.streaming.store(true, Ordering::Release);
+        let Some(format) = self.channel.format.get().copied() else {
+            return;
+        };
+        match self.local.open(format) {
+            Ok(capture) => {
+                *self.shared.capture.lock() = Some(capture);
+                self.channel.streaming.store(true, Ordering::Release);
+            }
+            Err(error) => self.fail(format!("local encoder: {error:#}")),
         }
     }
 
     fn write(&mut self, frame: VideoFrame) {
-        let usable = self.stream.is_some()
-            && !self.shared.host_closed.load(Ordering::Acquire)
-            && self.shared.error.lock().is_none();
+        let usable = self.channel.streaming()
+            && self.shared.error.lock().is_none()
+            && self.local.encoder.is_some();
         if !usable {
             self.channel.stats.dropped.fetch_add(1, Ordering::Relaxed);
             if let Some((buffer, _)) = frame.image {
@@ -357,27 +338,15 @@ impl<W: Write> WriterThread<W> {
         }
         if let Err(error) = self.write_frame(frame) {
             self.channel.streaming.store(false, Ordering::Release);
-            self.fail(format!("capture host: {error:#}"));
+            self.fail(format!("local encoder: {error:#}"));
         }
     }
 
     fn write_frame(&mut self, frame: VideoFrame) -> anyhow::Result<()> {
-        let deadline = self.deadline();
-        if !self.header_written {
-            let format = *self
-                .channel
-                .format
-                .get()
-                .context("the stream has no format")?;
-            let stream = self.stream.as_mut().context("no stream")?;
-            write_nonblocking(stream, stream_header(&format).as_bytes(), deadline)
-                .context("could not send the stream header")?;
-            self.header_written = true;
-        }
         for _ in 0..frame.repeats {
             match self.last.take() {
                 Some(last) => {
-                    let result = self.send(&last.0, last.1, true, deadline);
+                    let result = self.send(&last.0, last.1, true);
                     self.last = Some(last);
                     result?;
                     self.channel.stats.repeated.fetch_add(1, Ordering::Relaxed);
@@ -387,7 +356,7 @@ impl<W: Write> WriterThread<W> {
             }
         }
         if let Some((buffer, source)) = frame.image {
-            let result = self.send(&buffer, source, false, deadline);
+            let result = self.send(&buffer, source, false);
             if let Some((previous, _)) = self.last.replace((buffer, source)) {
                 let _ = self.pool.try_send(previous);
             }
@@ -396,77 +365,287 @@ impl<W: Write> WriterThread<W> {
         Ok(())
     }
 
-    fn send(
-        &mut self,
-        bytes: &[u8],
-        source: u32,
-        repeat: bool,
-        deadline: Instant,
-    ) -> anyhow::Result<()> {
+    fn send(&mut self, bytes: &[u8], source: u32, repeat: bool) -> anyhow::Result<()> {
         let stream_frame = self.stream_frame;
-        let stream = self.stream.as_mut().context("no stream")?;
-        write_nonblocking(stream, FRAME_TAG, deadline)
-            .and_then(|()| write_nonblocking(stream, bytes, deadline))
-            .with_context(|| format!("could not send stream frame {stream_frame}"))?;
+        self.local
+            .write_video(bytes)
+            .with_context(|| format!("could not encode stream frame {stream_frame}"))?;
         self.stream_frame += 1;
         self.channel.stats.written.fetch_add(1, Ordering::Relaxed);
         self.append(&FrameLine {
             stream_frame,
             frame: source,
             repeat,
-        });
+        })?;
         Ok(())
     }
 
-    fn deadline(&self) -> Instant {
-        let budget = Instant::now() + FRAME_WRITE_BUDGET;
-        self.finish_deadline
-            .map_or(budget, |finish| finish.min(budget))
-    }
-
-    fn append(&mut self, line: &FrameLine) {
+    fn append(&mut self, line: &FrameLine) -> anyhow::Result<()> {
         if self.sidecar_failed {
-            return;
+            return Ok(());
         }
         let result = serde_json::to_writer(&mut self.sidecar, line)
             .map_err(std::io::Error::other)
             .and_then(|()| self.sidecar.write_all(b"\n"));
         if let Err(error) = result {
             self.sidecar_failed = true;
-            tracing::error!("recorder: could not write frame_map.jsonl: {error}");
+            self.fail(format!("could not write frame_map.jsonl: {error}"));
+            anyhow::bail!("could not write frame_map.jsonl: {error}");
         }
+        Ok(())
     }
 
     fn fail(&self, message: String) {
-        tracing::error!("recorder: video: {message}");
+        tracing::error!("recorder: {message}");
         self.shared.error.lock().get_or_insert(message);
     }
 }
 
-/// Write all of `bytes` to the non-blocking `stream` by `deadline`.
-fn write_nonblocking(
-    stream: &mut impl Write,
-    mut bytes: &[u8],
-    deadline: Instant,
-) -> std::io::Result<()> {
-    while !bytes.is_empty() {
-        if Instant::now() >= deadline {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                "the host stopped reading the stream",
-            ));
-        }
-        match stream.write(bytes) {
-            Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
-            Ok(count) => bytes = &bytes[count..],
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(WOULD_BLOCK_RETRY);
-            }
-            Err(error) => return Err(error),
+#[cfg(feature = "static-ffmpeg")]
+#[derive(Serialize)]
+struct FrameLine {
+    stream_frame: u32,
+    frame: u32,
+    repeat: bool,
+}
+
+#[cfg(feature = "static-ffmpeg")]
+struct LocalOutput {
+    folder: std::path::PathBuf,
+    stamp: String,
+    encoder: Option<Encoder>,
+    audio: Option<AudioInput>,
+    audio_format: Option<AudioFormat>,
+    metadata: Option<serde_json::Value>,
+}
+
+#[cfg(feature = "static-ffmpeg")]
+impl LocalOutput {
+    fn new(folder: &Path, stamp: String) -> Self {
+        Self {
+            folder: folder.to_owned(),
+            stamp,
+            encoder: None,
+            audio: None,
+            audio_format: None,
+            metadata: None,
         }
     }
-    Ok(())
+
+    fn open(&mut self, format: VideoFormat) -> anyhow::Result<Capture> {
+        let video = self.folder.join("video.mkv");
+        let metadata_path = self.folder.join("stream.json");
+        let reservation = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&video)
+            .with_context(|| format!("recorder: reserve {}", video.display()))?;
+        drop(reservation);
+        let metadata_file = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&metadata_path)
+        {
+            Ok(file) => file,
+            Err(error) => {
+                let _ = std::fs::remove_file(&video);
+                return Err(error)
+                    .with_context(|| format!("recorder: reserve {}", metadata_path.display()));
+            }
+        };
+        drop(metadata_file);
+        let pixels = u64::from(format.layout.width)
+            * u64::from(format.layout.height)
+            * u64::from(format.frame_rate);
+        let tuning = TOOLING.get().recording;
+        let video_bit_rate = usize::try_from(
+            (pixels as f64 * f64::from(tuning.video_bits_per_pixel)).clamp(1.0, usize::MAX as f64)
+                as u64,
+        )
+        .context("recorder: video bitrate overflow")?;
+        let audio_bit_rate =
+            usize::try_from(tuning.audio_bit_rate).context("recorder: audio bitrate overflow")?;
+        let (mut audio, mut audio_error) = match AudioInput::start(clock_100ns()) {
+            Ok(audio) => (Some(audio), None),
+            Err(error) => {
+                tracing::warn!("recorder: {error}; the take records video only");
+                (None, Some(error))
+            }
+        };
+        let mut audio_format = audio.as_ref().map(AudioInput::format);
+        let encoder = match Encoder::open(
+            &video,
+            EncoderConfig {
+                video: format,
+                video_bit_rate,
+                audio: audio_format.map(|format| AudioConfig {
+                    sample_rate: format.rate,
+                    bit_rate: audio_bit_rate,
+                }),
+            },
+        ) {
+            Ok(encoder) => encoder,
+            Err(error) if audio.is_some() => {
+                let message = format!("recorder: audio encoder unavailable: {error:#}");
+                tracing::warn!("{message}; the take records video only");
+                audio = None;
+                audio_format = None;
+                audio_error = Some(message);
+                Encoder::open(
+                    &video,
+                    EncoderConfig {
+                        video: format,
+                        video_bit_rate,
+                        audio: None,
+                    },
+                )?
+            }
+            Err(error) => return Err(error),
+        };
+        let name = encoder.video_encoder_name();
+        let audio_state = audio
+            .as_ref()
+            .map_or_else(|| "none".to_owned(), |audio| audio.description().to_owned());
+        let start = stream_start(format);
+        self.metadata = Some(serde_json::json!({
+            "format": "jc3vr-capture", "version": 2, "take": self.stamp,
+            "video": "video.mkv", "video_start_unix_ms": null,
+            "spawn_unix_ms": unix_ms(), "stop_unix_ms": null, "exit_code": null,
+            "encoder": name, "audio": audio_state, "audio_error": audio_error,
+            "stream": start,
+        }));
+        self.encoder = Some(encoder);
+        self.audio_format = audio_format;
+        self.audio = audio;
+        self.write_metadata()?;
+        Ok(Capture {
+            file: video.display().to_string(),
+            video_start_unix_ms: None,
+            encoder: Some(name),
+            audio: Some(audio_state),
+        })
+    }
+
+    fn write_video(&mut self, bytes: &[u8]) -> anyhow::Result<()> {
+        self.write_audio()?;
+        self.encoder
+            .as_mut()
+            .context("recorder: local encoder is not open")?
+            .write_video(bytes)?;
+        if let Some(metadata) = &mut self.metadata
+            && metadata["video_start_unix_ms"].is_null()
+        {
+            metadata["video_start_unix_ms"] = serde_json::json!(unix_ms());
+            self.write_metadata()?;
+        }
+        Ok(())
+    }
+
+    fn write_audio(&mut self) -> anyhow::Result<()> {
+        let (Some(audio), Some(format), Some(encoder)) = (
+            self.audio.as_ref(),
+            self.audio_format,
+            self.encoder.as_mut(),
+        ) else {
+            return Ok(());
+        };
+        let error = drain_audio(audio, format, encoder)?;
+        if let Some(error) = error {
+            self.note_audio_error(error)?;
+        }
+        Ok(())
+    }
+
+    fn note_audio_error(&mut self, error: String) -> anyhow::Result<()> {
+        let Some(metadata) = &mut self.metadata else {
+            return Ok(());
+        };
+        if !metadata["audio_error"].is_null() {
+            return Ok(());
+        }
+        metadata["audio_error"] = serde_json::Value::String(error.clone());
+        tracing::warn!("recorder: audio capture stopped: {error}");
+        self.write_metadata()
+    }
+
+    fn finish(&mut self, succeeded: bool) -> anyhow::Result<()> {
+        let mut audio_result = self.write_audio();
+        if let Some(mut audio) = self.audio.take() {
+            let stopped = audio.stop();
+            let drained = match (self.audio_format, self.encoder.as_mut()) {
+                (Some(format), Some(encoder)) => drain_audio(&audio, format, encoder),
+                _ => Ok(None),
+            };
+            audio_result = audio_result.and_then(|()| {
+                let error = drained?;
+                if let Some(error) = error {
+                    self.note_audio_error(error)?;
+                }
+                Ok(())
+            });
+            if !stopped {
+                tracing::warn!("recorder: the audio capture thread did not stop in time");
+            }
+        }
+        let result = match self.encoder.take() {
+            Some(encoder) => encoder.finish(),
+            None => Ok(()),
+        };
+        let result = audio_result.and(result);
+        if let Some(metadata) = &mut self.metadata {
+            metadata["stop_unix_ms"] = serde_json::json!(unix_ms());
+            metadata["exit_code"] =
+                serde_json::json!(if succeeded && result.is_ok() { 0 } else { 1 });
+            self.write_metadata()?;
+        }
+        result
+    }
+
+    fn write_metadata(&self) -> anyhow::Result<()> {
+        let path = self.folder.join("stream.json");
+        let data = serde_json::to_vec_pretty(&self.metadata)?;
+        std::fs::write(&path, data).with_context(|| format!("recorder: write {}", path.display()))
+    }
+}
+
+#[cfg(feature = "static-ffmpeg")]
+fn drain_audio(
+    audio: &AudioInput,
+    format: AudioFormat,
+    encoder: &mut Encoder,
+) -> anyhow::Result<Option<String>> {
+    loop {
+        match audio.try_recv() {
+            Ok(chunk) => encoder.write_capture(format, &chunk)?,
+            Err(
+                std::sync::mpsc::TryRecvError::Empty | std::sync::mpsc::TryRecvError::Disconnected,
+            ) => return Ok(audio.error()),
+        }
+    }
+}
+
+#[cfg(feature = "static-ffmpeg")]
+fn stream_start(format: VideoFormat) -> serde_json::Value {
+    serde_json::json!({
+        "format": "yuv420p",
+        "width": format.layout.width,
+        "height": format.layout.height,
+        "frame_rate": format.frame_rate,
+        "pixel_format": "yuv420p",
+        "color_space": "bt709",
+        "color_range": "limited",
+        "layout": format.layout.arrangement.label(),
+        "eyes": format.layout.eyes,
+    })
+}
+
+#[cfg(feature = "static-ffmpeg")]
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .min(u128::from(u64::MAX)) as u64
 }
 
 #[cfg(test)]

@@ -71,9 +71,9 @@ use windows::{
                 D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_COMPARISON_NEVER, D3D11_CULL_NONE,
                 D3D11_FILL_SOLID, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_RASTERIZER_DESC,
                 D3D11_RENDER_TARGET_BLEND_DESC, D3D11_SAMPLER_DESC, D3D11_TEXTURE_ADDRESS_CLAMP,
-                D3D11_VIEWPORT, ID3D11BlendState, ID3D11DeviceContext, ID3D11DeviceContext1,
-                ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView,
-                ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
+                D3D11_VIEWPORT, ID3D11BlendState, ID3D11DeviceContext, ID3D11PixelShader,
+                ID3D11RasterizerState, ID3D11RenderTargetView, ID3D11SamplerState,
+                ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
             },
         },
         System::Threading::{EnterCriticalSection, LeaveCriticalSection},
@@ -86,10 +86,8 @@ use crate::{
     vr::{
         MirrorView, VR_CONFIG,
         mirror::{
-            layout::{
-                AspectSize, MirrorFraming, MirrorLayout, Viewport, mirror_layout, mirror_viewport,
-            },
-            participants::{note_mirror, note_present, overlay_srv, panel_srv, records_mirror},
+            layout::{AspectSize, MirrorFraming, Viewport, mirror_layout, mirror_viewport},
+            participants::{overlay_srv, panel_srv},
         },
         texture_size,
     },
@@ -97,11 +95,9 @@ use crate::{
 
 mod layout;
 mod participants;
-mod stamp;
 
 pub use crate::vr::mirror::participants::{
-    MirrorDraw, MirrorFrame, MirrorLayers, MirrorObserver, mirror_layers_registered,
-    mirror_observer_registered, register_mirror_layers, register_mirror_observer,
+    MirrorLayers, mirror_layers_registered, register_mirror_layers,
 };
 
 /// The committed, precompiled shaders shared with the VR blit and others: the fullscreen-triangle
@@ -176,8 +172,7 @@ static MIRROR_FAILING: AtomicBool = AtomicBool::new(false);
 /// Frames lost to the current (or just-ended) transient mirror-present failure streak. Paired with
 /// [`MIRROR_FAILING`].
 static MIRROR_FAIL_COUNT: AtomicU32 = AtomicU32::new(0);
-/// The mirror's presents since the payload loaded, the counter the frame stamp draws
-/// ([`stamp`]).
+/// The mirror's presents since the payload loaded.
 static PRESENTS: AtomicU32 = AtomicU32::new(0);
 
 /// Draw `view`'s eye captures into the game swapchain's back buffer (laid out per
@@ -234,7 +229,7 @@ pub fn teardown() {
     *MIRROR.lock() = None;
 }
 
-/// The counter of the mirror's latest present, the number the frame stamp draws (wrapping at its
+/// The counter of the mirror's latest present (wrapping at its
 /// bits), or `None` before the first present. Lock-free, for the tracking recorder.
 pub fn latest_present() -> Option<u32> {
     PRESENTS.load(Ordering::Relaxed).checked_sub(1)
@@ -323,8 +318,6 @@ unsafe fn present_mirror_inner(view: MirrorView) -> anyhow::Result<()> {
         }
     }
 
-    let present_index;
-    let stamped;
     // The eye draws, egui composite, and present run under one critical-section hold, serialized
     // with the engine's render work. The section is recursive, so a re-entrant take inside egui would
     // be safe.
@@ -387,13 +380,7 @@ unsafe fn present_mirror_inner(view: MirrorView) -> anyhow::Result<()> {
             }
         }
 
-        present_index = PRESENTS.fetch_add(1, Ordering::Relaxed);
-        stamped = records_mirror()
-            && mirror.stamp(
-                &context.m_Context,
-                &rtv,
-                stamp::stamp(present_index, buffer_size, window_size),
-            );
+        PRESENTS.fetch_add(1, Ordering::Relaxed);
 
         // Present the game swapchain ourselves -- the only present this frame (the engine's is
         // blocked). Unsynced by mandate (see the doc comment); errors bubble up to disable the mirror.
@@ -405,34 +392,7 @@ unsafe fn present_mirror_inner(view: MirrorView) -> anyhow::Result<()> {
             .ok()
             .context("vr: the mirror swapchain present failed")?;
     }
-    note_mirror(recorded_layout(view, &layout, buffer_size, window_size));
-    note_present(present_index, stamped);
     Ok(())
-}
-
-/// The layout as the recorder's sidecar records it: each eye's viewport carried from buffer pixels
-/// to window pixels through the present's buffer→window stretch.
-fn recorded_layout(
-    view: MirrorView,
-    layout: &MirrorLayout,
-    buffer: (u32, u32),
-    window: (u32, u32),
-) -> MirrorFrame {
-    let sx = window.0 as f32 / buffer.0.max(1) as f32;
-    let sy = window.1 as f32 / buffer.1.max(1) as f32;
-    let mut draws = [None; 2];
-    for (slot, draw) in draws.iter_mut().zip(layout.draws()) {
-        let v = draw.viewport;
-        *slot = Some(MirrorDraw {
-            eye: draw.eye,
-            rect: [v.x * sx, v.y * sy, v.width * sx, v.height * sy],
-        });
-    }
-    MirrorFrame {
-        view,
-        window,
-        draws,
-    }
 }
 
 /// The mirror pipeline: shaders, sampler, rasterizer, and caches of the back-buffer render-target view
@@ -544,28 +504,6 @@ impl Mirror {
         unsafe {
             context.ClearRenderTargetView(rtv, &[0.0, 0.0, 0.0, 1.0]);
         }
-    }
-
-    /// Clear the frame stamp's blocks into the back buffer, and return whether it was drawn: a
-    /// context without `ID3D11DeviceContext1` draws none. The caller must hold the context mutex.
-    ///
-    /// # Safety
-    /// `context` must be the live engine immediate context; `rtv` must be a live view over the game
-    /// back buffer.
-    unsafe fn stamp(
-        &self,
-        context: &ID3D11DeviceContext,
-        rtv: &ID3D11RenderTargetView,
-        stamp: stamp::Stamp,
-    ) -> bool {
-        let Ok(context) = context.cast::<ID3D11DeviceContext1>() else {
-            return false;
-        };
-        unsafe {
-            context.ClearView(rtv, &[1.0, 1.0, 1.0, 1.0], Some(&stamp.white));
-            context.ClearView(rtv, &[0.0, 0.0, 0.0, 1.0], Some(&stamp.black));
-        }
-        true
     }
 
     /// Draw one eye into `viewport`, opaque. The caller must hold the context mutex.
@@ -700,6 +638,3 @@ impl Mirror {
         Ok(srv)
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -10,6 +10,7 @@ repo=$(cd "$here/.." && pwd)
 . "$here/wine_prefix.sh"
 jc3vr_ensure_wine_prefix
 cd "$repo"
+"$repo/scripts/ensure_ffmpeg_static.sh"
 
 # The workspace's `default-members` is just the injector, so a bare `cargo xwin test` runs the
 # injector's (zero) tests and reports a green run that exercised nothing -- including none of the

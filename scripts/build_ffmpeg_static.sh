@@ -1,0 +1,124 @@
+#!/bin/sh
+# Build the opt-in FFmpeg static libraries for cargo-xwin on Linux.
+# Run inside the development shell after cargo-xwin has populated .xwin/xwin.
+# The output is a prototype, not an LGPL-compliant distribution package.
+set -eu
+
+version=7.1.3
+sha256=f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe
+openh264_version=2.6.0
+openh264_sha256=558544ad358283a7ab2930d69a9ceddf913f4a51ee9bf1bfb9e377322af81a69
+nvcodec_version=n12.0.16.1
+nvcodec_sha256=37e31c7ed0c9bf2da74646a3ec426c38a6d29e60b1fb7bff3e03a99b9412e050
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repo=$(CDPATH= cd -- "$here/.." && pwd)
+sdk="$repo/.xwin/xwin"
+cache="$repo/target/ffmpeg-source"
+output="$repo/target/ffmpeg-static"
+archive="$cache/ffmpeg-$version.tar.xz"
+openh264_archive="$cache/openh264-$openh264_version.tar.gz"
+nvcodec_archive="$cache/nv-codec-headers-$nvcodec_version.tar.gz"
+
+for tool in clang-cl lld-link llvm-ar llvm-lib llvm-nm pkg-config curl sha256sum tar make; do
+    command -v "$tool" >/dev/null || { echo "ffmpeg static: missing $tool (enter nix-shell)" >&2; exit 1; }
+done
+[ -n "${AMF_HEADERS:-}" ] && [ -d "$AMF_HEADERS/AMF" ] || {
+    echo "ffmpeg static: AMF_HEADERS is missing; enter nix-shell" >&2; exit 1;
+}
+[ -d "$sdk/crt/include" ] && [ -d "$sdk/sdk/lib/um/x86_64" ] || {
+    echo "ffmpeg static: xwin SDK missing; run scripts/xwin_build.sh first" >&2; exit 1;
+}
+case "$repo" in *' '*) echo "ffmpeg static: paths containing spaces are not supported by FFmpeg configure" >&2; exit 1;; esac
+mkdir -p "$cache"
+if [ ! -f "$archive" ]; then
+    tmp="$archive.part.$$"
+    trap 'rm -f "$tmp"' EXIT HUP INT TERM
+    curl -fL --retry 3 "https://ffmpeg.org/releases/ffmpeg-$version.tar.xz" -o "$tmp"
+    printf '%s  %s\n' "$sha256" "$tmp" | sha256sum -c -
+    mv "$tmp" "$archive"
+    trap - EXIT HUP INT TERM
+fi
+printf '%s  %s\n' "$sha256" "$archive" | sha256sum -c -
+if [ ! -f "$openh264_archive" ]; then
+    tmp="$openh264_archive.part.$$"
+    trap 'rm -f "$tmp"' EXIT HUP INT TERM
+    curl -fL --retry 3 "https://codeload.github.com/cisco/openh264/tar.gz/refs/tags/v$openh264_version" -o "$tmp"
+    printf '%s  %s\n' "$openh264_sha256" "$tmp" | sha256sum -c -
+    mv "$tmp" "$openh264_archive"
+    trap - EXIT HUP INT TERM
+fi
+printf '%s  %s\n' "$openh264_sha256" "$openh264_archive" | sha256sum -c -
+if [ ! -f "$nvcodec_archive" ]; then
+    tmp="$nvcodec_archive.part.$$"
+    trap 'rm -f "$tmp"' EXIT HUP INT TERM
+    curl -fL --retry 3 "https://github.com/FFmpeg/nv-codec-headers/archive/refs/tags/$nvcodec_version.tar.gz" -o "$tmp"
+    printf '%s  %s\n' "$nvcodec_sha256" "$tmp" | sha256sum -c -
+    mv "$tmp" "$nvcodec_archive"
+    trap - EXIT HUP INT TERM
+fi
+printf '%s  %s\n' "$nvcodec_sha256" "$nvcodec_archive" | sha256sum -c -
+
+work=$(mktemp -d "$repo/target/ffmpeg-build.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT HUP INT TERM
+tar -xf "$archive" -C "$work"
+tar -xf "$openh264_archive" -C "$work"
+tar -xf "$nvcodec_archive" -C "$work"
+inc="-imsvc $sdk/crt/include -imsvc $sdk/sdk/include/ucrt -imsvc $sdk/sdk/include/um -imsvc $sdk/sdk/include/shared"
+enc="-I$work/nv-codec-headers-$nvcodec_version/include -I$AMF_HEADERS"
+lib="-libpath:$sdk/crt/lib/x86_64 -libpath:$sdk/sdk/lib/ucrt/x86_64 -libpath:$sdk/sdk/lib/um/x86_64"
+openh264="$work/openh264"
+mkdir -p "$openh264/include/wels" "$openh264/lib/pkgconfig" "$work/build"
+make -C "$work/openh264-$openh264_version" -j"${JC3VR_FFMPEG_JOBS:-4}" \
+    OS=msvc ARCH=x86_64 CC=clang-cl CXX=clang-cl AR=llvm-lib USE_ASM=No \
+    CFLAGS_OPT='-O2 -MD' \
+    CFLAGS="-nologo -EHsc -D_VARIADIC_MAX=10 -DGENERATED_VERSION_HEADER -O2 -MD $inc" openh264.lib
+cp "$work/openh264-$openh264_version/openh264.lib" "$openh264/lib/"
+cp "$work/openh264-$openh264_version/codec/api/wels/"*.h "$openh264/include/wels/"
+cat > "$openh264/lib/pkgconfig/openh264.pc" <<EOF
+prefix=$openh264
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+Name: OpenH264
+Description: OpenH264 static library
+Version: $openh264_version
+Libs: -L\${libdir} -lopenh264
+Cflags: -I\${includedir}
+EOF
+nvcodec="$work/nv-codec-headers-$nvcodec_version"
+mkdir -p "$nvcodec/pkgconfig"
+cat > "$nvcodec/pkgconfig/ffnvcodec.pc" <<EOF
+prefix=$nvcodec
+includedir=\${prefix}/include
+Name: ffnvcodec
+Description: FFmpeg NVENC/CUVID headers
+Version: ${nvcodec_version#n}
+Cflags: -I\${includedir}
+EOF
+export PKG_CONFIG_PATH="$nvcodec/pkgconfig:$openh264/lib/pkgconfig"
+unset PKG_CONFIG_LIBDIR
+cd "$work/build"
+"$work/ffmpeg-$version/configure" \
+    --prefix="$output" --toolchain=msvc --cc=clang-cl --ld=lld-link \
+    --ar=llvm-ar --nm=llvm-nm --arch=x86_64 --target-os=win64 --enable-cross-compile \
+    --disable-x86asm --disable-autodetect --disable-everything --disable-programs \
+    --disable-doc --disable-debug --disable-shared --enable-static --disable-network \
+    --disable-avdevice --disable-avfilter --disable-swresample \
+    --enable-avcodec --enable-avformat --enable-avutil --enable-swscale \
+    --enable-mediafoundation --enable-ffnvcodec --enable-nvenc --enable-amf \
+    --enable-libopenh264 --enable-encoder=aac,h264_mf,h264_nvenc,h264_amf,libopenh264 \
+    --enable-protocol=file --enable-muxer=matroska --enable-demuxer=matroska \
+    --extra-cflags="-MD $inc $enc" --extra-ldflags="$lib"
+make -j"${JC3VR_FFMPEG_JOBS:-4}"
+make install DESTDIR="$work/stage"
+install="$work/stage$output"
+for name in avcodec avformat avutil swscale; do
+    cp "$install/lib/lib$name.a" "$install/lib/$name.lib"
+done
+cp ffbuild/config.mak "$install/config.mak"
+cp "$work/ffmpeg-$version/COPYING.LGPLv2.1" "$install/"
+cp "$work/openh264-$openh264_version/LICENSE" "$install/COPYING.OpenH264"
+cp "$openh264/lib/openh264.lib" "$install/lib/"
+printf '%s\n' "ffmpeg-$version-openh264-$openh264_version-jc3vr-static-v4" > "$install/jc3vr-build-id"
+rm -rf "$output"
+mv "$install" "$output"
+echo "ffmpeg static: installed to $output" >&2

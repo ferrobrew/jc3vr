@@ -25,7 +25,7 @@ pub enum Arrangement {
 }
 
 impl Arrangement {
-    /// The name the control protocol and the debug UI use.
+    /// The name the debug UI uses.
     pub fn label(self) -> &'static str {
         match self {
             Self::SideBySide => "side_by_side",
@@ -52,6 +52,13 @@ pub(crate) struct StreamLayout {
     pub arrangement: Arrangement,
     /// The left eye's rectangle, then the right eye's.
     pub eyes: [EyeRect; 2],
+}
+
+/// The frame a take encodes: its layout and fixed rate.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct VideoFormat {
+    pub(crate) layout: StreamLayout,
+    pub(crate) frame_rate: u32,
 }
 
 /// The narrowest eye the recorder accepts.

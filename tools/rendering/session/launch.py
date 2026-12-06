@@ -353,7 +353,7 @@ class RenderingSession(RequestChannel):
 
     def inject(self, timeout=30, check=True):
         return self.run_in_container([self.proton / "proton", "runinprefix", self.injector,
-                                      *INJECTOR_ROOT_ARGS, "--no-capture-host"], timeout=timeout, check=check)
+                                      *INJECTOR_ROOT_ARGS], timeout=timeout, check=check)
 
     def inject_until_ready(self):
         end = time.monotonic() + self.options.startup_timeout

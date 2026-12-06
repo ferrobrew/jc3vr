@@ -21,7 +21,6 @@ use jc3vr_view::{
         EyeFrameRecorder, eye_frame_recorder_registered, register_eye_frame_recorder,
     },
     recorder::{NamedPlace, StartSource, register_start_source, start_source_registered},
-    vr::{MirrorObserver, mirror_observer_registered, register_mirror_observer},
 };
 
 use crate::{
@@ -34,11 +33,6 @@ use crate::{
 /// Register the tooling with the layers below it, filling its field of `body`, and report what is
 /// still missing to `check`.
 pub fn register(body: &mut BodyContributions, check: &mut RegistrationCheck) {
-    register_mirror_observer(MirrorObserver {
-        records_mirror: recorder::records_mirror,
-        note_mirror: recorder::note_mirror,
-        note_present: recorder::note_present,
-    });
     register_eye_frame_recorder(EyeFrameRecorder {
         wants_eye_captures: recorder::wants_eye_captures,
         frame_rendered: recorder::frame_rendered,
@@ -56,11 +50,6 @@ pub fn register(body: &mut BodyContributions, check: &mut RegistrationCheck) {
         places: bookmark_places,
     });
 
-    check.require(
-        "desktop mirror",
-        "the video recorder's observer",
-        mirror_observer_registered(),
-    );
     check.require(
         "post-draw",
         "the video recorder's eye-frame recorder",

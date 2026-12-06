@@ -119,7 +119,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | Document | Scope |
 | --- | --- |
 | [sessions.md](mod/sessions.md) | Session output directory layout and where logs, recordings, and captures are written. |
-| [capture.md](mod/capture.md) | Session video and audio recording, GPU eye-view streaming, capture hosts, and pose sidecars. |
+| [capture.md](mod/capture.md) | Session video and audio recording, in-process encoding, GPU eye-view capture, and pose sidecars. |
 | [trailer-tooling.md](mod/trailer-tooling.md) | Directing tools for staging footage: slow-motion control, render-active pause, teleport bookmarks, entity spawner, and take markers. |
 | [testing/recorder.md](mod/testing/recorder.md) | `.jc3trk` tracking and event recorder, lookback ring buffer, and offline `tracking-synth` replay and evaluation commands. |
 | [testing/rerun.md](mod/testing/rerun.md) | Exporting a `.jc3trk` take to Rerun (`.rrd`) alongside keyframe-aligned video, 3D skeletons, and automated camera-flash scanning. |

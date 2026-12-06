@@ -1,7 +1,6 @@
 //! The tooling's tuning, read from the shipped `data/tooling/tooling.toml` ([`TOOLING`]): the directing
 //! tools' teleport reach and time-scale ladder, the tracking recording's body and body-state
-//! samplers, the session recording's wait for the capture host, and the visual stage's arrival
-//! dwell.
+//! samplers, the session recording's encoding settings, and the visual stage's arrival dwell.
 
 use std::fmt::Display;
 
@@ -44,11 +43,16 @@ impl Data for ToolingTuning {
             self.body_state.repeat_after_s,
             600.0,
         )?;
+        positive(
+            "recording.video_bits_per_pixel",
+            self.recording.video_bits_per_pixel,
+            1.0,
+        )?;
         count(
-            "recording.capture_host_grace_ms",
-            self.recording.capture_host_grace_ms,
-            1,
-            600_000,
+            "recording.audio_bit_rate",
+            self.recording.audio_bit_rate,
+            16_000,
+            1_536_000,
         )?;
         count("stage.arrived_frames", self.stage.arrived_frames, 1, 600)
     }
@@ -150,9 +154,10 @@ pub struct BodyStateTuning {
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecordingTuning {
-    /// How long a session recording waits for the capture host to connect before it records
-    /// tracking only, milliseconds.
-    pub(crate) capture_host_grace_ms: u64,
+    /// The local encoder's video bitrate, in bits per pixel per second.
+    pub(crate) video_bits_per_pixel: f32,
+    /// The local encoder's stereo AAC bitrate, bits per second.
+    pub(crate) audio_bit_rate: u64,
 }
 
 /// The visual stage's wait after the player arrives.

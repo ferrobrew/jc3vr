@@ -47,7 +47,7 @@ fn panel() -> Line {
 
 fn video() -> Line {
     let video = recorder::status();
-    let capturing = matches!(video.host, Some(recorder::HostState::Capturing(_)));
+    let capturing = video.capture.is_some();
     let line = capture_line(video.recording, capturing, video.error.as_deref());
     Line {
         detail: format_smolstr!("{}, {} sidecar lines", host_line(&video), video.lines),
