@@ -1,7 +1,8 @@
-//! The injector loads the payload into a running Just Cause 3.
+//! The injector loads the payload into a running or newly spawned Just Cause 3.
 //!
-//! Usage: `jc3vr_injector [--eject | --reload] [--root DIR]`. The payload loads its shipped files
-//! from `DIR`, which defaults to the current directory (`docs/mod/tuning.md`, "Install layout").
+//! Usage: `jc3vr_injector [--eject | --reload | --spawn EXE [--jc3boot DLL]] [--root DIR]`. The
+//! payload loads its shipped files from `DIR`, which defaults to the current directory
+//! (`docs/mod/tuning.md`, "Install layout").
 
 mod remote_run;
 
@@ -16,7 +17,7 @@ use anyhow::Context;
 use re_utilities_injector as injector;
 use windows::{
     Win32::{
-        Foundation::HANDLE,
+        Foundation::{HANDLE, WAIT_OBJECT_0},
         System::{
             Diagnostics::{
                 Debug::ReadProcessMemory,
@@ -25,7 +26,10 @@ use windows::{
                     TH32CS_SNAPMODULE,
                 },
             },
-            Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+            Threading::{
+                GetExitCodeProcess, INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+                ResumeThread, TerminateProcess, WaitForSingleObject,
+            },
         },
     },
     core::Owned,
@@ -96,6 +100,15 @@ fn main() -> anyhow::Result<()> {
     let loaded_path = loaded_payload_path(&payload_path)
         .context("injector: the payload's path has no file stem and extension")?;
 
+    if let Some(executable) = &options.spawn {
+        return spawn_game(
+            executable,
+            options.jc3boot.as_deref(),
+            &payload_path,
+            &install_root,
+        );
+    }
+
     let mut processes = injector::get_processes_by_name(&file_name)?;
     if processes.is_empty() {
         return Err(anyhow::anyhow!("injector: no {file_name} process found"));
@@ -125,24 +138,35 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
+    start_payload(*handle, pid, &payload_path, &loaded_path, &install_root)?;
+    drop(handle);
+    Ok(())
+}
+
+fn start_payload(
+    handle: HANDLE,
+    pid: u32,
+    payload_path: &Path,
+    loaded_path: &Path,
+    install_root: &Path,
+) -> anyhow::Result<()> {
     tracing::info!("injector: injecting into process {pid}");
-    let payload_path = inject_retrying_sharing(*handle, &payload_path)?;
+    let payload_path = inject_retrying_sharing(handle, payload_path)?;
 
     tracing::info!("injector: running the payload");
     let payload_base = injector::get_remote_module_base(pid, &payload_path)
         .context("injector: could not find the payload's base")?
         .context("injector: the payload's base is null")?;
     remote_run::run_payload(
-        *handle,
+        handle,
         payload_base,
         &payload_path,
-        &install_root,
+        install_root,
         REMOTE_EXPORT_TIMEOUT,
     )?;
-    drop(handle);
     // A payload that cannot start (a tuning file missing or invalid) unloads itself before the
     // call returns.
-    if remote_module_base(pid, &loaded_path)?.is_none() {
+    if remote_module_base(pid, loaded_path)?.is_none() {
         anyhow::bail!(
             "injector: the payload stopped its startup and unloaded itself; the session log says \
              why"
@@ -150,6 +174,141 @@ fn main() -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+fn spawn_game(
+    executable: &Path,
+    jc3boot: Option<&Path>,
+    payload_path: &Path,
+    install_root: &Path,
+) -> anyhow::Result<()> {
+    let executable = std::path::absolute(executable).with_context(|| {
+        format!(
+            "injector: could not resolve executable {}",
+            executable.display()
+        )
+    })?;
+    let game_dir = executable
+        .parent()
+        .context("injector: the executable has no parent directory")?;
+    let jc3boot = jc3boot
+        .map(std::path::absolute)
+        .transpose()
+        .context("injector: could not resolve the jc3boot path")?;
+    if let Some(path) = &jc3boot {
+        let boot_loaded = loaded_payload_path(path)
+            .context("injector: the jc3boot path has no file stem and extension")?;
+        let vr_loaded = loaded_payload_path(payload_path)
+            .context("injector: the payload path has no file stem and extension")?;
+        if boot_loaded
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&vr_loaded.file_name().unwrap().to_string_lossy())
+        {
+            anyhow::bail!("injector: jc3boot and jc3vr have conflicting loaded DLL names");
+        }
+    }
+    let pi = injector::spawn::arbitrary_process(
+        game_dir,
+        &executable,
+        std::iter::empty(),
+        std::iter::empty(),
+        true,
+    )
+    .with_context(|| format!("injector: could not spawn {}", executable.display()))?;
+    let startup = (|| -> anyhow::Result<()> {
+        if let Some(path) = &jc3boot {
+            tracing::info!("injector: starting jc3boot in process {}", pi.process_id);
+            let loaded = inject_retrying_sharing(*pi.process, path)
+                .context("injector: could not inject jc3boot")?;
+            let module = remote_module_base(pi.process_id, &loaded)?
+                .context("injector: jc3boot did not load")?;
+            injector::call_remote_export(
+                *pi.process,
+                module.base,
+                "run",
+                Some(REMOTE_EXPORT_TIMEOUT),
+            )
+            .context("injector: could not start jc3boot")?;
+            if remote_module_base(pi.process_id, &loaded)?.is_none() {
+                anyhow::bail!("injector: jc3boot unloaded during startup");
+            }
+        }
+        let loaded = loaded_payload_path(payload_path)
+            .context("injector: the payload path has no file stem and extension")?;
+        start_payload(
+            *pi.process,
+            pi.process_id,
+            payload_path,
+            &loaded,
+            install_root,
+        )?;
+        if let ProcessStatus::Exited(code) = process_status(*pi.process)? {
+            return Err(process_exited(pi.process_id, code, "during startup"));
+        }
+        // SAFETY: the primary thread handle belongs to the suspended child.
+        let previous = unsafe { ResumeThread(*pi.thread) };
+        if previous == u32::MAX {
+            return Err(windows::core::Error::from_thread())
+                .context("injector: could not resume the game");
+        }
+        if previous != 1 {
+            anyhow::bail!("injector: unexpected game thread suspend count {previous}");
+        }
+        Ok(())
+    })();
+    match startup {
+        Ok(()) => {}
+        Err(error) => {
+            // SAFETY: this handle refers only to the child created above.
+            if let Err(termination) = unsafe { TerminateProcess(*pi.process, 1) }
+                && !matches!(process_status(*pi.process), Ok(ProcessStatus::Exited(_)))
+            {
+                return Err(error.context(format!(
+                    "injector: could not terminate spawned process {}: {termination}",
+                    pi.process_id
+                )));
+            }
+            // SAFETY: the child process handle remains open until termination completes.
+            let wait = unsafe { WaitForSingleObject(*pi.process, INFINITE) };
+            if wait != WAIT_OBJECT_0 {
+                return Err(error.context(format!(
+                    "injector: waiting for terminated process {} failed with code {}",
+                    pi.process_id, wait.0
+                )));
+            }
+            return Err(error);
+        }
+    };
+    // The launcher service owns the game container.
+    // SAFETY: the child process handle remains open until this wait completes.
+    let result = unsafe { WaitForSingleObject(*pi.process, INFINITE) };
+    if result != WAIT_OBJECT_0 {
+        anyhow::bail!(
+            "injector: waiting for spawned process {} failed with code {}",
+            pi.process_id,
+            result.0
+        );
+    }
+    spawned_exit_result(pi.process_id, process_status(*pi.process))
+}
+
+fn spawned_exit_result(pid: u32, status: anyhow::Result<ProcessStatus>) -> anyhow::Result<()> {
+    match status {
+        Ok(ProcessStatus::Exited(0)) => Ok(()),
+        Ok(status) => {
+            // The process handle was signalled, so STILL_ACTIVE is an actual exit code here.
+            let code = match status {
+                ProcessStatus::Alive => STILL_ACTIVE,
+                ProcessStatus::Exited(code) => code,
+            };
+            Err(anyhow::anyhow!(
+                "injector: spawned process {pid} exited with code 0x{code:08X}"
+            ))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Injects the payload, retrying while the copy to its loaded name meets a sharing violation.
@@ -538,6 +697,10 @@ struct Options {
     action: Action,
     /// The install root to hand the payload, instead of the current directory.
     root: Option<PathBuf>,
+    /// Start a new suspended game instead of finding an existing one.
+    spawn: Option<PathBuf>,
+    /// The optional jc3boot payload to start before jc3vr.
+    jc3boot: Option<PathBuf>,
 }
 
 impl Options {
@@ -545,20 +708,42 @@ impl Options {
         let mut options = Self {
             action: Action::Inject,
             root: None,
+            spawn: None,
+            jc3boot: None,
         };
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--eject" => options.action = choose_action(options.action, Action::Eject)?,
                 "--reload" => options.action = choose_action(options.action, Action::Reload)?,
+                "--spawn" | "--jc3boot" => {
+                    let value = args
+                        .next()
+                        .filter(|value| !value.is_empty() && !value.starts_with("--"))
+                        .with_context(|| format!("injector: {arg} needs a path"))?;
+                    let target = if arg == "--spawn" {
+                        &mut options.spawn
+                    } else {
+                        &mut options.jc3boot
+                    };
+                    if target.replace(PathBuf::from(value)).is_some() {
+                        anyhow::bail!("injector: {arg} may only be specified once");
+                    }
+                }
                 "--root" => {
                     let dir = args.next().context("injector: --root needs a directory")?;
                     options.root = Some(PathBuf::from(dir));
                 }
                 other => anyhow::bail!(
                     "injector: unknown argument {other:?}; usage: jc3vr_injector \
-                     [--eject | --reload] [--root DIR]"
+                     [--eject | --reload | --spawn EXE [--jc3boot DLL]] [--root DIR]"
                 ),
             }
+        }
+        if options.spawn.is_some() && options.action != Action::Inject {
+            anyhow::bail!("injector: --spawn cannot be combined with --eject or --reload");
+        }
+        if options.jc3boot.is_some() && options.spawn.is_none() {
+            anyhow::bail!("injector: --jc3boot requires --spawn");
         }
         Ok(options)
     }
@@ -651,9 +836,39 @@ mod tests {
             Options {
                 action: Action::Inject,
                 root: None,
+                spawn: None,
+                jc3boot: None,
             }
         );
         assert!(parse(&["--frobnicate"]).is_err());
+    }
+
+    #[test]
+    fn spawn_and_jc3boot_options_are_validated() {
+        let options = parse(&[
+            "--jc3boot",
+            "boot.dll",
+            "--spawn",
+            "game.exe",
+            "--root",
+            "mod",
+        ])
+        .unwrap();
+        assert_eq!(options.spawn, Some(PathBuf::from("game.exe")));
+        assert_eq!(options.jc3boot, Some(PathBuf::from("boot.dll")));
+        for args in [
+            &["--spawn"][..],
+            &["--jc3boot"],
+            &["--spawn", "--reload"],
+            &["--spawn", ""],
+            &["--jc3boot", "boot.dll"],
+            &["--spawn", "game.exe", "--eject"],
+            &["--reload", "--spawn", "game.exe"],
+            &["--spawn", "a", "--spawn", "b"],
+            &["--spawn", "a", "--jc3boot", "a", "--jc3boot", "b"],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
     }
 
     #[test]
@@ -692,8 +907,7 @@ mod tests {
             Action::Eject
         );
         assert_eq!(
-            parse(&["--reload", "--eject"]).unwrap_err()
-                .to_string(),
+            parse(&["--reload", "--eject"]).unwrap_err().to_string(),
             "injector: --eject and --reload are mutually exclusive"
         );
     }
@@ -706,6 +920,23 @@ mod tests {
         assert_eq!(plan(Action::Eject, true), Plan::EjectThenStop);
         assert_eq!(plan(Action::Reload, false), Plan::Inject);
         assert_eq!(plan(Action::Reload, true), Plan::EjectThenInject);
+    }
+
+    #[test]
+    fn spawned_exit_reports_the_game_status() {
+        assert!(spawned_exit_result(42, Ok(ProcessStatus::Exited(0))).is_ok());
+        let game_error = spawned_exit_result(42, Ok(ProcessStatus::Exited(0xC000_0005)))
+            .unwrap_err()
+            .to_string();
+        assert!(game_error.contains("0xC0000005"), "{game_error}");
+        let active = spawned_exit_result(42, Ok(ProcessStatus::Alive))
+            .unwrap_err()
+            .to_string();
+        assert!(active.contains("0x00000103"), "{active}");
+        let status_error = spawned_exit_result(42, Err(anyhow::anyhow!("query failed")))
+            .unwrap_err()
+            .to_string();
+        assert!(status_error.contains("query failed"), "{status_error}");
     }
 
     #[test]

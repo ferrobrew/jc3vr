@@ -1,20 +1,61 @@
 #!/usr/bin/env bash
-# Launch Just Cause 3 with the VR-specific environment jc3vr needs, then hand off
-# to jc3boot's neutral launcher. jc3boot stays service-agnostic (it just spawns
-# the game inside the pressure-vessel container with a launcher service so a
-# payload can inject); the VR runtime policy lives here, with the VR mod.
-#
-# Usage: run this to launch the game, then inject with scripts/proton_run.sh as
-# usual. Point JC3BOOT_DIR at your jc3boot checkout if it is not the default.
-#
-# Any arguments are forwarded to jc3boot's launcher (e.g. --gamescope).
 set -euo pipefail
 
-# Default to a jc3boot checkout sitting alongside this repo; override with JC3BOOT_DIR.
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 JC3BOOT="${JC3BOOT_DIR:-$DIR/../jc3boot}"
-LAUNCHER="$JC3BOOT/scripts/proton_run.sh"
-[ -x "$LAUNCHER" ] || { echo "vr_launch.sh: jc3boot launcher not found at $LAUNCHER (set JC3BOOT_DIR)" >&2; exit 1; }
+STEAM="${STEAM_ROOT:-$HOME/.steam/steam}"
+APPID="${JC3_APPID:-225540}"
+PROTON="${PROTON_DIR:-$STEAM/steamapps/common/Proton - Experimental}"
+BUS="${JC3_BUS_NAME:-com.jc3boot.JustCause3}"
+SNIPER="$STEAM/steamapps/common/SteamLinuxRuntime_sniper/_v2-entry-point"
+
+find_library() {
+  awk -v app="\"$APPID\"" '
+    /"path"/ { p = $0; sub(/^[^"]*"path"[ \t]*"/, "", p); sub(/"[ \t]*$/, "", p) }
+    $1 == app { print p; exit }
+  ' "$STEAM/steamapps/libraryfolders.vdf" 2>/dev/null
+}
+LIBRARY="${JC3_LIBRARY:-$(find_library || true)}"
+LIBRARY="${LIBRARY:-$STEAM}"
+COMPAT_DATA="$LIBRARY/steamapps/compatdata/$APPID"
+GAME="${JC3_EXE:-$LIBRARY/steamapps/common/Just Cause 3/JustCause3.exe}"
+[ -d "$COMPAT_DATA" ] || { echo "vr_launch.sh: no compatdata for app $APPID at $COMPAT_DATA" >&2; exit 1; }
+[ -f "$GAME" ] || { echo "vr_launch.sh: game executable not found at $GAME" >&2; exit 1; }
+
+PROFILE=debug
+CARGO_PROFILE_FLAG=""
+CARGO_FEATURE_FLAGS=""
+USE_JC3BOOT=1
+USE_GAMESCOPE=0
+ARGS=()
+for arg in "$@"; do
+  case "$arg" in
+    --no-jc3boot) USE_JC3BOOT=0 ;;
+    --no-auto-recording) CARGO_FEATURE_FLAGS="--no-default-features --features jc3vr_payload/profiler,jc3vr_payload/in-process-recording" ;;
+    --release) PROFILE=release; CARGO_PROFILE_FLAG="--release" ;;
+    --gamescope) USE_GAMESCOPE=1 ;;
+    --gamescope=*) USE_GAMESCOPE=1; GAMESCOPE_OPTS="${arg#--gamescope=}" ;;
+    *) ARGS+=("$arg") ;;
+  esac
+done
+
+if [ ! -f "$DIR/target/ffmpeg-static/jc3vr-build-id" ]; then
+  nix-shell "$DIR/shell.nix" --run \
+    "cd '$DIR' && cargo xwin build --xwin-cache-dir .xwin --target x86_64-pc-windows-msvc -p jc3vr_injector && ./scripts/ensure_ffmpeg_static.sh"
+fi
+nix-shell "$DIR/shell.nix" --run \
+  "cd '$DIR' && cargo xwin build --xwin-cache-dir .xwin --target x86_64-pc-windows-msvc -p jc3vr_payload -p jc3vr_injector $CARGO_PROFILE_FLAG $CARGO_FEATURE_FLAGS"
+BOOT_ARGS=()
+if [ "$USE_JC3BOOT" -eq 1 ]; then
+  [ -f "$JC3BOOT/shell.nix" ] || { echo "vr_launch.sh: jc3boot checkout not found at $JC3BOOT (set JC3BOOT_DIR or pass --no-jc3boot)" >&2; exit 1; }
+  nix-shell "$JC3BOOT/shell.nix" --run \
+    "cd '$JC3BOOT' && cargo xwin build --xwin-cache-dir .xwin --target x86_64-pc-windows-msvc -p jc3boot_payload"
+  BOOT_DLL="$JC3BOOT/target/x86_64-pc-windows-msvc/debug/jc3boot_payload.dll"
+  BOOT_ARGS=(--jc3boot "Z:${BOOT_DLL//\//\\}")
+fi
+INJECTOR="$DIR/target/x86_64-pc-windows-msvc/$PROFILE/jc3vr_injector.exe"
+ROOT_WINDOWS="Z:${DIR//\//\\}"
+GAME_WINDOWS="Z:${GAME//\//\\}"
 
 # Expose the host OpenXR runtime (e.g. WiVRn) inside the pressure-vessel
 # container, so Proton's Wine->host OpenXR bridge (wineopenxr.so, which NEEDs the
@@ -45,7 +86,7 @@ export PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES=1
 # xrizer's path out of openvrpaths.vrpath, so there is no hardcoded store path.
 if [ -z "${VR_OVERRIDE:-}" ]; then
   OPENVR_PATHS="${XDG_CONFIG_HOME:-$HOME/.config}/openvr/openvrpaths.vrpath"
-  XRIZER_RT="$(grep -oE '"[^"]*xrizer[^"]*/lib/xrizer"' "$OPENVR_PATHS" 2>/dev/null | tr -d '"' | head -1)"
+  XRIZER_RT="$(grep -oE '"[^"]*xrizer[^"]*/lib/xrizer"' "$OPENVR_PATHS" 2>/dev/null | tr -d '"' | head -1 || true)"
   if [ -n "$XRIZER_RT" ] && [ -d "$XRIZER_RT" ]; then
     export VR_OVERRIDE="$XRIZER_RT"
   else
@@ -63,10 +104,26 @@ fi
 export JC3VR_SESSIONS_DIR="${JC3VR_SESSIONS_DIR:-$DIR/sessions}"
 mkdir -p "$JC3VR_SESSIONS_DIR"
 
-# steam-run scrubs the ambient environment before the sniper entry point, so
-# PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES (read by pressure-vessel itself) never
-# reaches it via a plain export; jc3boot must pass it in its explicit env list.
-# Name the variables for jc3boot to forward there.
-export JC3BOOT_FORWARD_ENV="PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES JC3VR_SESSIONS_DIR${VR_OVERRIDE:+ VR_OVERRIDE}"
-
-exec "$LAUNCHER" "$@"
+launch=(
+  steam-run env
+  "PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES=$PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES"
+  "JC3VR_SESSIONS_DIR=$JC3VR_SESSIONS_DIR"
+)
+if [ -n "${VR_OVERRIDE:-}" ]; then
+  launch+=("VR_OVERRIDE=$VR_OVERRIDE")
+fi
+launch+=(
+  STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM"
+  STEAM_COMPAT_DATA_PATH="$COMPAT_DATA"
+  STEAM_COMPAT_APP_ID="$APPID" SteamAppId="$APPID" SteamGameId="$APPID"
+  "$SNIPER" --verb=waitforexitandrun --
+  steam-runtime-launcher-service --bus-name="$BUS" --hint --
+  "$PROTON/proton" waitforexitandrun "$INJECTOR" --root "$ROOT_WINDOWS"
+  --spawn "$GAME_WINDOWS" "${BOOT_ARGS[@]}" "${ARGS[@]}"
+)
+if [ "$USE_GAMESCOPE" -eq 1 ]; then
+  command -v gamescope >/dev/null || { echo "vr_launch.sh: gamescope not found" >&2; exit 1; }
+  exec gamescope ${GAMESCOPE_OPTS:--f} -- setpriv --inh-caps=-all --ambient-caps=-all "${launch[@]}"
+else
+  exec "${launch[@]}"
+fi
