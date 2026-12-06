@@ -303,6 +303,7 @@ fn update() {
         director::update();
 
         // The test tools, after the director's pass, which services a visual stage's teleport.
+        jc3vr_tooling::recorder::session_recording::autostart_tick();
         tracking::frame_tick();
         testing::update();
         let large_cache_cores = vr::VR_CONFIG.lock().large_cache_cores;

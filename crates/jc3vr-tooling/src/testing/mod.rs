@@ -2,7 +2,7 @@
 //! ([`visual`]), the staging of a scene for them (`stage`), and the benchmark ([`benchmark`]),
 //! started through the request file a script drops into the configuration directory ([`request`]),
 //! which also starts and stops a tracking recording ([`jc3vr_view::recorder`]).
-//! `testing.enabled` switches the request file and the tracking recorder off.
+//! `testing.enabled` switches the request file off, but does not stop session recording.
 //!
 //! [`update`] drives the tools from the top of the game's update on the game thread.
 

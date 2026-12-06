@@ -35,7 +35,7 @@ mod writer;
 
 use std::{
     path::PathBuf,
-    sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
     time::{Duration, Instant},
 };
 
@@ -75,9 +75,8 @@ use crate::{
     },
 };
 
-/// Whether the test tools are on, `testing.enabled` in the settings file: off, a recording does not
-/// start. The test tools' settings bind this slot and the next to their fields, and the directing
-/// settings the third.
+/// Whether the test tools are on, `testing.enabled` in the settings file. Standalone recording
+/// requests require this setting; stamped session requests do not.
 pub static TESTING_ENABLED: ConfigSlot<bool> =
     ConfigSlot::with("testing.enabled", SlotOptions::new().defaults_to(|| true));
 
@@ -162,20 +161,18 @@ impl std::error::Error for StartError {}
 
 /// Ask for a recording to start at the top of the next frame. Any thread.
 pub fn request_start() {
-    *REQUESTED_STAMP.lock() = None;
-    REQUEST.store(REQUEST_START, Ordering::Relaxed);
+    *REQUEST.lock() = Some(Request::Start(None));
 }
 
 /// Ask for a recording stamped `stamp` to start at the top of the next frame, so it pairs with a
 /// video recording of the same stamp. Any thread.
 pub fn request_start_stamped(stamp: String) {
-    *REQUESTED_STAMP.lock() = Some(stamp);
-    REQUEST.store(REQUEST_START, Ordering::Relaxed);
+    *REQUEST.lock() = Some(Request::Start(Some(stamp)));
 }
 
 /// Ask for the recording to stop at the top of the next frame. Any thread.
 pub fn request_stop() {
-    REQUEST.store(REQUEST_STOP, Ordering::Relaxed);
+    *REQUEST.lock() = Some(Request::Stop);
 }
 
 /// Whether a recording is running.
@@ -214,10 +211,11 @@ pub fn lookback_status() -> LookbackStatus {
 /// the VR runtime lock.
 pub fn frame_tick() {
     STATE.lock().reap();
-    match REQUEST.swap(REQUEST_NONE, Ordering::Relaxed) {
-        REQUEST_START => start(),
-        REQUEST_STOP => stop(),
-        _ => {}
+    let request = REQUEST.lock().take();
+    match request {
+        Some(Request::Start(stamp)) => start(stamp),
+        Some(Request::Stop) => stop(),
+        None => {}
     }
     lookback_tick();
     // A writer that failed on its own is noticed here even on a frame no sample reaches it.
@@ -439,7 +437,7 @@ pub(crate) fn note_recenter(event: RecenterEvent) {
 #[must_use = "a writer that did not finish means the payload must stay mapped"]
 pub fn shutdown() -> bool {
     let mut state = STATE.lock();
-    REQUEST.store(REQUEST_NONE, Ordering::Relaxed);
+    *REQUEST.lock() = None;
     RECORDING.store(false, Ordering::Relaxed);
     state.lookback = None;
     lookback::set_running(false);
@@ -450,13 +448,12 @@ pub fn shutdown() -> bool {
 /// beside it. Saturation refuses a start rather than discarding an owner.
 const MAX_WRITERS: usize = 3;
 
-const REQUEST_NONE: u8 = 0;
-const REQUEST_START: u8 = 1;
-const REQUEST_STOP: u8 = 2;
+enum Request {
+    Start(Option<String>),
+    Stop,
+}
 
-static REQUEST: AtomicU8 = AtomicU8::new(REQUEST_NONE);
-/// The stamp a pending start request asks for; a fresh one when `None`.
-static REQUESTED_STAMP: Mutex<Option<String>> = Mutex::new(None);
+static REQUEST: Mutex<Option<Request>> = Mutex::new(None);
 static RECORDING: AtomicBool = AtomicBool::new(false);
 static FRAMES: AtomicU32 = AtomicU32::new(0);
 static DROPPED: AtomicU32 = AtomicU32::new(0);
@@ -594,15 +591,13 @@ impl State {
 
 static STATE: Mutex<State> = Mutex::new(State::idle());
 
-fn start() {
-    let stamp = REQUESTED_STAMP
-        .lock()
-        .take()
-        .unwrap_or_else(jc3vr_core::session::stamp);
+fn start(requested_stamp: Option<String>) {
+    let paired = requested_stamp.is_some();
+    let stamp = requested_stamp.unwrap_or_else(jc3vr_core::session::stamp);
     if is_recording() {
         return;
     }
-    match begin(stamp) {
+    match begin(stamp, paired) {
         Ok(path) => tracing::info!("recorder: tracking: recording to {}", path.display()),
         Err(error) => {
             tracing::warn!("{error}");
@@ -611,8 +606,8 @@ fn start() {
     }
 }
 
-fn begin(stamp: String) -> Result<PathBuf, StartError> {
-    if !*TESTING_ENABLED.lock() {
+fn begin(stamp: String, paired: bool) -> Result<PathBuf, StartError> {
+    if !start_enabled(paired, *TESTING_ENABLED.lock()) {
         return Err(StartError::Disabled);
     }
     let transform = start_source::player_transform().ok_or(StartError::NoPlayer)?;
@@ -645,6 +640,10 @@ fn begin(stamp: String) -> Result<PathBuf, StartError> {
         tracing::info!("recorder: tracking: the start marker is at the bookmark {name:?}");
     }
     Ok(path)
+}
+
+fn start_enabled(paired: bool, testing_enabled: bool) -> bool {
+    paired || testing_enabled
 }
 
 /// The header of a recording whose start marker is `transform`, stamped `stamp`.

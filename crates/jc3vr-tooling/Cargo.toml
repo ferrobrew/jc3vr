@@ -5,6 +5,10 @@ edition = "2024"
 description = "The tooling layer of the payload: the video recorder, the directing tools, the capture harness's request file and staging, and the diagnostics samplers."
 publish = false
 
+[features]
+# Start a session recording on the first game update, overridable from the debug UI and F1.
+auto-recording = []
+
 [dependencies]
 windows = { workspace = true }
 glam = { workspace = true }

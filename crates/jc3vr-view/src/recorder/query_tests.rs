@@ -73,7 +73,7 @@ fn public_peek_preserves_completion_and_requests_while_status_still_reaps() {
     let expected = state.status.clone();
     let _restore = RestoreRecorder {
         state: Some(std::mem::replace(&mut *STATE.lock(), state)),
-        request: REQUEST.swap(REQUEST_STOP, Ordering::Relaxed),
+        request: REQUEST.lock().replace(Request::Stop),
         recording: RECORDING.swap(false, Ordering::Relaxed),
         frames: FRAMES.swap(37, Ordering::Relaxed),
         dropped: DROPPED.swap(4, Ordering::Relaxed),
@@ -90,7 +90,7 @@ fn public_peek_preserves_completion_and_requests_while_status_still_reaps() {
         assert!(!state.shutting_down);
         assert_stopped_fields(&state.status, &expected);
         assert!(completion.lock().is_some());
-        assert_eq!(REQUEST.load(Ordering::Relaxed), REQUEST_STOP);
+        assert!(matches!(*REQUEST.lock(), Some(Request::Stop)));
         assert!(!is_recording());
     }
     let collected = status();
@@ -101,7 +101,7 @@ fn public_peek_preserves_completion_and_requests_while_status_still_reaps() {
     );
     assert!(STATE.lock().finishing.is_empty());
     assert!(completion.lock().is_none());
-    assert_eq!(REQUEST.load(Ordering::Relaxed), REQUEST_STOP);
+    assert!(matches!(*REQUEST.lock(), Some(Request::Stop)));
     assert!(!is_recording());
 }
 
@@ -145,7 +145,7 @@ fn assert_stopped_fields(actual: &TrackingStatus, expected: &TrackingStatus) {
 
 struct RestoreRecorder {
     state: Option<State>,
-    request: u8,
+    request: Option<Request>,
     recording: bool,
     frames: u32,
     dropped: u32,
@@ -154,7 +154,7 @@ struct RestoreRecorder {
 impl Drop for RestoreRecorder {
     fn drop(&mut self) {
         *STATE.lock() = self.state.take().unwrap();
-        REQUEST.store(self.request, Ordering::Relaxed);
+        *REQUEST.lock() = self.request.take();
         RECORDING.store(self.recording, Ordering::Relaxed);
         FRAMES.store(self.frames, Ordering::Relaxed);
         DROPPED.store(self.dropped, Ordering::Relaxed);

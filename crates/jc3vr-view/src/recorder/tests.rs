@@ -33,7 +33,7 @@ pub(super) fn assert_active_failure_transition(completion: writer::Completion) {
         )
     };
     let previous_recording = RECORDING.swap(true, Ordering::Relaxed);
-    let previous_request = REQUEST.swap(REQUEST_NONE, Ordering::Relaxed);
+    let previous_request = REQUEST.lock().take();
     frame_tick();
     let observed = status();
     let (active, finishing) = {
@@ -44,7 +44,7 @@ pub(super) fn assert_active_failure_transition(completion: writer::Completion) {
         (active, finishing)
     };
     RECORDING.store(previous_recording, Ordering::Relaxed);
-    REQUEST.store(previous_request, Ordering::Relaxed);
+    *REQUEST.lock() = previous_request;
     assert!(!active);
     assert_eq!(finishing, 0);
     assert!(!observed.recording);
@@ -70,6 +70,14 @@ fn activate(state: &mut State, writer: Writer, name: &str) {
         started: Instant::now(),
         hand_joints: false,
     });
+}
+
+#[test]
+fn stamped_requests_bypass_only_the_testing_gate() {
+    assert!(start_enabled(true, false));
+    assert!(start_enabled(true, true));
+    assert!(!start_enabled(false, false));
+    assert!(start_enabled(false, true));
 }
 
 #[test]

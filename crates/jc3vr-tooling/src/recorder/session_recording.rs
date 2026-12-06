@@ -7,15 +7,12 @@
 //! run, and every marker, whichever route takes it, also saves the lookback when no tracking
 //! recording runs ([`markers::mark`]).
 
-use std::time::{Duration, Instant};
-
 use jc3vr_view::recorder as tracking;
 use parking_lot::Mutex;
 
 use crate::{
-    director::markers,
-    recorder::{self, HostState, RECORDER_CONFIG},
-    tuning::TOOLING,
+    director::{markers, teleport},
+    recorder,
 };
 
 /// The pair's state for the debug UI.
@@ -27,25 +24,77 @@ pub struct SessionStatus {
     pub stamp: Option<String>,
     /// Why the tracking recording did not start or stopped early, if it did.
     pub tracking_error: Option<String>,
-    /// Why the video half is not running, if it degraded to tracking only.
+    /// Why the video half is not running, if it failed.
     pub video_error: Option<String>,
 }
 
 /// Start both recorders under a fresh stamp, or stop both when either runs. Any thread.
 pub fn toggle() {
-    if recorder::is_recording() || tracking::is_recording() {
+    let mut autostart = AUTOSTART.lock();
+    autostart.cancel();
+    if autostart.tracking_stamp.is_some() || recorder::is_recording() || tracking::is_recording() {
+        autostart.tracking_stamp = None;
         recorder::stop();
         tracking::request_stop();
-        *STARTED_AT.lock() = None;
         tracing::info!("recorder: session recording: stopping");
     } else {
-        let stamp = jc3vr_core::session::stamp();
-        *STAMP.lock() = Some(stamp.clone());
-        *STARTED_AT.lock() = Some(Instant::now());
-        *VIDEO_ERROR.lock() = None;
-        recorder::start_stamped(&stamp);
-        tracking::request_start_stamped(stamp.clone());
-        tracing::info!("recorder: session recording: starting as {stamp}");
+        start(&mut autostart);
+    }
+}
+
+/// Start a pending session and its tracking half when available. Game thread, once per frame.
+pub fn autostart_tick() {
+    let mut autostart = AUTOSTART.lock();
+    if autostart.ready(recorder::is_recording() || tracking::is_recording()) {
+        start(&mut autostart);
+    }
+    if let Some(stamp) = autostart.take_tracking(teleport::player_transform) {
+        tracking::request_start_stamped(stamp);
+    }
+}
+
+fn start(autostart: &mut Autostart) {
+    let stamp = jc3vr_core::session::stamp();
+    *STAMP.lock() = Some(stamp.clone());
+    recorder::start_stamped(&stamp);
+    autostart.tracking_stamp = Some(stamp.clone());
+    tracing::info!("recorder: session recording: starting as {stamp}");
+}
+
+struct Autostart {
+    pending: bool,
+    tracking_stamp: Option<String>,
+}
+
+impl Autostart {
+    const fn new() -> Self {
+        Self {
+            pending: cfg!(feature = "auto-recording"),
+            tracking_stamp: None,
+        }
+    }
+
+    fn cancel(&mut self) {
+        self.pending = false;
+    }
+
+    fn take_tracking(
+        &mut self,
+        player_transform: impl FnOnce() -> Option<[f32; 16]>,
+    ) -> Option<String> {
+        if self.tracking_stamp.is_some() && player_transform().is_some() {
+            self.tracking_stamp.take()
+        } else {
+            None
+        }
+    }
+
+    fn ready(&mut self, recording: bool) -> bool {
+        if !self.pending {
+            return false;
+        }
+        self.cancel();
+        !recording
     }
 }
 
@@ -56,75 +105,65 @@ pub fn mark() {
 
 /// The pair's state, without collecting completed writers.
 pub fn status() -> SessionStatus {
-    poll();
+    let recorder_status = recorder::status();
     SessionStatus {
-        video: recorder::is_recording(),
+        video: recorder_status.recording,
         tracking: tracking::is_recording(),
         stamp: STAMP.lock().clone(),
         tracking_error: tracking::peek_status().error,
-        video_error: VIDEO_ERROR.lock().clone(),
+        video_error: recorder_status.error,
     }
 }
 
-/// Degrade a session whose capture host has not connected to tracking only, and keep the video
-/// error visible. Called from the render frame and from the UI.
-pub(crate) fn poll() {
-    let Some(started) = *STARTED_AT.lock() else {
-        return;
-    };
-    if !recorder::is_recording() {
-        return;
-    }
-    let status = recorder::status();
-    if status.host == Some(HostState::Closed) {
-        if let Some(error) = status.error {
-            *VIDEO_ERROR.lock() = Some(error);
-        }
-        *STARTED_AT.lock() = None;
-        return;
-    }
-    let grace = Duration::from_millis(TOOLING.get().recording.capture_host_grace_ms);
-    if !should_degrade(status.host.as_ref(), started.elapsed(), grace) {
-        return;
-    }
-    drop(status);
-    let (host, port) = RECORDER_CONFIG.query(|c| (c.host().to_owned(), c.port));
-    recorder::stop();
-    *VIDEO_ERROR.lock() = Some(format!(
-        "capture host is not running at {host}:{port}; recording tracking only"
-    ));
-    *STARTED_AT.lock() = None;
-    tracing::warn!(
-        "recorder: capture host is not running at {host}:{port}; session recording is tracking only"
-    );
-}
-
-/// Whether a video take that has not connected yet should give up and leave the tracking half
-/// running, once it has waited `grace`.
-fn should_degrade(host: Option<&HostState>, elapsed: Duration, grace: Duration) -> bool {
-    host == Some(&HostState::Waiting) && elapsed >= grace
-}
-
+static AUTOSTART: Mutex<Autostart> = Mutex::new(Autostart::new());
 static STAMP: Mutex<Option<String>> = Mutex::new(None);
-static STARTED_AT: Mutex<Option<Instant>> = Mutex::new(None);
-static VIDEO_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_waiting_host_degrades_only_after_the_grace_period() {
-        let grace = Duration::from_millis(TOOLING.get().recording.capture_host_grace_ms);
-        assert!(should_degrade(Some(&HostState::Waiting), grace, grace));
-        assert!(!should_degrade(
-            Some(&HostState::Waiting),
-            grace - Duration::from_millis(1),
-            grace
-        ));
-        for host in [HostState::Starting, HostState::Finishing, HostState::Closed] {
-            assert!(!should_degrade(Some(&host), Duration::from_secs(10), grace));
-        }
-        assert!(!should_degrade(None, Duration::from_secs(10), grace));
+    fn initial_pending_matches_feature() {
+        let mut autostart = Autostart::new();
+        assert_eq!(autostart.ready(false), cfg!(feature = "auto-recording"));
+        assert!(!autostart.ready(false));
+    }
+
+    #[test]
+    fn autostart_starts_once_even_after_recording_stops() {
+        let mut autostart = Autostart {
+            pending: true,
+            tracking_stamp: None,
+        };
+        assert!(autostart.ready(false));
+        assert!(!autostart.ready(false));
+    }
+
+    #[test]
+    fn autostart_is_cancelled_by_manual_control_or_existing_recording() {
+        let mut autostart = Autostart {
+            pending: true,
+            tracking_stamp: None,
+        };
+        autostart.cancel();
+        assert!(!autostart.ready(false));
+
+        let mut autostart = Autostart {
+            pending: true,
+            tracking_stamp: None,
+        };
+        assert!(!autostart.ready(true));
+        assert!(!autostart.ready(false));
+    }
+
+    #[test]
+    fn tracking_waits_for_player_and_keeps_the_video_stamp() {
+        let mut state = Autostart::new();
+        state.cancel();
+        state.tracking_stamp = Some("take".into());
+        assert!(!state.ready(false));
+        assert_eq!(state.take_tracking(|| None), None);
+        assert_eq!(state.take_tracking(|| Some([0.0; 16])), Some("take".into()));
+        assert_eq!(state.take_tracking(|| panic!("no pending tracking")), None);
     }
 }

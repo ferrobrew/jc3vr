@@ -6,7 +6,7 @@ The recorder is `crates/jc3vr-view/src/recorder/`, the format `crates/tracking-f
 
 ## Starting and stopping
 
-`testing.enabled` (on by default) gates every way of starting a recording: F1's session recording with the video ([capture.md](../capture.md#session-recording)), the director's Numpad / ([trailer-tooling.md](../trailer-tooling.md)), Tools > Tracking capture, and the request file. For the last, the game looks for `test_request.toml` in the configuration directory ([settings.md](../settings.md)) every second (every frame in a capture harness session), reads and deletes it, and acts on `command = "record"` or `"stop_recording"`; the capture harness's commands share the file ([fast-comparison.md](fast-comparison.md), [benchmark.md](benchmark.md)), and `testing.request_file` turns the watch off.
+By default, a session recording starts automatically on the first game update, regardless of `testing.enabled`. The payload's `auto-recording` Cargo feature controls startup recording ([capture.md](../capture.md#session-recording)); manual recording remains available when the feature is disabled. Its tracking half starts when a player character is available, under the same stamp as the video ([capture.md](../capture.md#session-recording)). F1 stops or restarts both. `testing.enabled` gates the request file. The game looks for `test_request.toml` in the configuration directory ([settings.md](../settings.md)) every second (every frame in a capture harness session), reads and deletes it, and acts on `command = "record"` or `"stop_recording"`; the capture harness's commands share the file ([fast-comparison.md](fast-comparison.md), [benchmark.md](benchmark.md)), and `testing.request_file` turns the watch off.
 
 ## What a recording holds
 

@@ -10,8 +10,8 @@ pub(crate) fn tracking_feature(ui: &mut egui::Ui) {
         let mut cfg = TESTING_CONFIG.edit();
         ui.checkbox(&mut cfg.enabled, "Test tools available")
             .on_hover_text(
-                "Whether the recorder can be started from here, the director's keys, and the \
-                 request file. Nothing runs until it is started.",
+                "Whether the capture harness and its request file are available. Session \
+                 recording starts automatically regardless of this setting.",
             );
     }
     egui::CollapsingHeader::new("Tracking recording")
@@ -48,7 +48,7 @@ fn recording_ui(ui: &mut egui::Ui) {
     ui.label(if status.recording {
         "Tracking recording: running with the session recording"
     } else {
-        "Tracking recording: start a session recording with F1 to capture data"
+        "Tracking recording: stopped; press F1 to start a session recording"
     });
     let mut cfg = TESTING_CONFIG.edit();
     ui.checkbox(
@@ -58,9 +58,9 @@ fn recording_ui(ui: &mut egui::Ui) {
     .on_hover_text("They triple a frame's size, and only the finger curls read them.");
     drop(cfg);
     ui.label(
-        "A session recording (F1) records the head, both controllers, their inputs, the semantic \
-         actions, and the mod's controller, grip, and gun release events each VR frame, starting \
-         from where the player stands.",
+        "A session recording records the head, both controllers, their inputs, the semantic \
+         actions, and the mod's controller, grip, and gun release events each VR frame. \
+         F1 stops or restarts the session recording.",
     );
     ui.label(format!(
         "A script can drop {} into the configuration directory to start and stop a recording.",

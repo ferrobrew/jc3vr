@@ -7,7 +7,8 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [features]
-default = ["profiler"]
+default = ["profiler", "auto-recording"]
+auto-recording = ["jc3vr-tooling/auto-recording"]
 # The in-game profiler (issue #34): puffin scopes across the mod's hooks and the engine's frame
 # phases, a flame-graph panel in the Performance tab, and on-demand trace capture to disk.
 # Compile-time so the extra hooks and per-scope overhead vanish entirely when disabled.

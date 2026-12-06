@@ -22,9 +22,8 @@ pub static TESTING_CONFIG: ConfigSlot<TestingConfig> = ConfigSlot::with(
 /// The test tools' settings: the tracking recorder and the request file.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct TestingConfig {
-    /// Whether the tools can be started at all: the tracking recorder (from the debug UI, the
-    /// director's key bindings, or the request file) and the request file's other commands.
-    /// Nothing runs until it is started, whatever this says.
+    /// Whether the capture harness and its request file are available. The session recording runs
+    /// independently of this setting.
     pub enabled: bool,
     /// Whether a recording keeps the tracked hand joints, which triple a frame's size.
     pub record_hand_joints: bool,
