@@ -1,4 +1,4 @@
-//! The session checklist: the newest session's headset checks, each marked untested, working, or
+//! The selected session's headset checks, each marked untested, working, or
 //! not working, for the player to work through in the game ([`model`]).
 
 mod model;
@@ -13,19 +13,13 @@ use parking_lot::Mutex;
 
 use crate::ui::checklist::model::{Check, Mark, Recovery};
 
+/// Load and persist the checklist selection at startup.
+pub(super) fn init() {
+    model::init();
+}
+
 /// The checklist's feature body.
 pub(crate) fn feature(ui: &mut Ui) {
-    let checks = model::checks();
-    if checks.is_empty() {
-        ui.label("No session checklist was embedded in this build.");
-        return;
-    }
-    let [untested, works, broken] = model::counts();
-    ui.label(format!(
-        "Session {}: {works} work, {broken} don't, {untested} untested of {}",
-        model::SESSION,
-        checks.len()
-    ));
     let (path, last, recovery) = model::file_status();
     if let Some(path) = path {
         ui.label(format!("Results: {}", path.display()));
@@ -40,6 +34,7 @@ pub(crate) fn feature(ui: &mut Ui) {
                 {
                     model::reload();
                     NOTES.lock().clear();
+                    return;
                 }
             }
             Recovery::RetrySave => {
@@ -49,6 +44,19 @@ pub(crate) fn feature(ui: &mut Ui) {
             }
         }
     }
+    let Some((session, checks)) = model::selection() else {
+        ui.label("No session checklist is selected.");
+        return;
+    };
+    if checks.is_empty() {
+        ui.label(format!("Session {session} has no checks."));
+        return;
+    }
+    let [untested, works, broken] = model::counts();
+    ui.label(format!(
+        "Session {session}: {works} work, {broken} don't, {untested} untested of {}",
+        checks.len()
+    ));
     let mut hide_finished = HIDE_FINISHED.load(Ordering::Relaxed);
     if ui
         .checkbox(&mut hide_finished, "Hide the checks already marked")
@@ -62,7 +70,7 @@ pub(crate) fn feature(ui: &mut Ui) {
         if hide_finished && mark != Mark::Untested {
             continue;
         }
-        row(ui, check, mark);
+        row(ui, &check, mark);
     }
 }
 

@@ -129,6 +129,7 @@ fn initialize_startup() -> bool {
     // Before the hooks: VR initialization, on the game thread's first frame, reads the configuration
     // (the dominant hand and the input layout among it), so it must already hold the saved settings.
     config::init();
+    ui::init();
     tracing::info!("startup: config init complete");
     // A registration refused or missing stops the startup before any hook is installed.
     if let Err(error) = composition::install() {

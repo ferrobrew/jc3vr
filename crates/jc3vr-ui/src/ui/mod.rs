@@ -38,6 +38,11 @@ pub mod testing;
 pub(crate) mod visualizations;
 pub mod vr;
 
+/// Initialize the session checklist before the debug UI is opened.
+pub fn init() {
+    checklist::init();
+}
+
 struct FeatureBodies<'a, F> {
     render: F,
     selection: &'a mut navigation::NavigationState,

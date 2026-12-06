@@ -1,9 +1,8 @@
 //! The session checklist's checks and their results.
 //!
-//! The checks are the numbered list under the session notes' "Checks in the headset" heading, as
-//! the build embedded it. Each result is saved at once to [`FILE_NAME`] in the configuration
-//! directory, by the session's stamp and the check's number, with the start of the check's text so
-//! a reader can match it, and logged, so a recording's log says when each check was marked.
+//! The selected session's checks are saved with their full text in [`FILE_NAME`], alongside the
+//! results keyed by session and check number. A new embedded checklist replaces the selection on
+//! startup only after a selected check has been marked. Each result is also logged.
 
 use std::{
     collections::BTreeMap,
@@ -45,16 +44,27 @@ impl Mark {
 }
 
 /// One check of the list.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Check {
     pub number: u32,
     /// The check's text, with the Markdown links reduced to their text.
     pub text: String,
 }
 
-/// The embedded session's checks.
-pub(crate) fn checks() -> &'static [Check] {
-    &CHECKS
+/// Load and persist the startup selection before the checklist UI is opened.
+pub(crate) fn init() {
+    STATE.lock().loaded();
+}
+
+/// The selected session and its checks.
+pub(crate) fn selection() -> Option<(String, Vec<Check>)> {
+    STATE
+        .lock()
+        .loaded()
+        .file
+        .selected
+        .as_ref()
+        .map(|selected| (selected.session.clone(), selected.checks.clone()))
 }
 
 /// The result of check `number`.
@@ -91,7 +101,7 @@ pub(crate) fn set(check: &Check, mark: Mark, note: &str) {
 /// How many checks carry each mark: untested, working, and broken.
 pub(crate) fn counts() -> [usize; 3] {
     let mut counts = [0; 3];
-    for check in checks() {
+    for check in selection().into_iter().flat_map(|(_, checks)| checks) {
         let index = match mark(check.number) {
             Mark::Untested => 0,
             Mark::Works => 1,
@@ -183,8 +193,16 @@ fn without_links(text: &str) -> String {
 /// The results file: each session's results by its stamp.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 struct ResultsFile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    selected: Option<Selection>,
     #[serde(default)]
     sessions: BTreeMap<String, SessionResults>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Selection {
+    session: String,
+    checks: Vec<Check>,
 }
 
 /// One session's results by check number.
@@ -210,6 +228,7 @@ struct CheckResult {
 #[derive(Debug)]
 enum ChecklistError {
     NoDirectory,
+    NoSelection,
     LoadBlocked(String),
     Read(PathBuf, std::io::Error),
     Parse(PathBuf, toml::de::Error),
@@ -224,6 +243,7 @@ impl fmt::Display for ChecklistError {
                 f,
                 "session checklist: there is no configuration directory to save to"
             ),
+            Self::NoSelection => write!(f, "session checklist: there is no selected checklist"),
             Self::LoadBlocked(error) => write!(
                 f,
                 "session checklist: saving is disabled until the results are reloaded: {error}"
@@ -248,6 +268,7 @@ impl std::error::Error for ChecklistError {}
 
 struct State {
     path: Option<PathBuf>,
+    newest: Option<Selection>,
     file: ResultsFile,
     load: LoadState,
     last: Option<String>,
@@ -261,8 +282,20 @@ enum LoadState {
 
 impl State {
     fn new(path: Option<PathBuf>) -> Self {
+        let checks = parse(NOTES);
+        Self::with_newest(
+            path,
+            (!SESSION.is_empty() && !checks.is_empty()).then(|| Selection {
+                session: SESSION.to_owned(),
+                checks,
+            }),
+        )
+    }
+
+    fn with_newest(path: Option<PathBuf>, newest: Option<Selection>) -> Self {
         Self {
             path,
+            newest,
             file: ResultsFile::default(),
             load: LoadState::Pending,
             last: None,
@@ -275,6 +308,31 @@ impl State {
                 Ok(file) => {
                     self.file = file;
                     self.load = LoadState::Ready;
+                    let replace = self.file.selected.as_ref().is_none_or(|selected| {
+                        self.file
+                            .sessions
+                            .get(&selected.session)
+                            .is_some_and(|results| {
+                                selected.checks.iter().any(|check| {
+                                    results
+                                        .checks
+                                        .get(&check.number.to_string())
+                                        .is_some_and(|result| result.mark != Mark::Untested)
+                                })
+                            })
+                    });
+                    if replace
+                        && let Some(newest) = &self.newest
+                        && self.file.selected.as_ref().is_none_or(|selected| {
+                            newest.session >= selected.session && newest != selected
+                        })
+                    {
+                        self.file.selected = Some(newest.clone());
+                        if let Err(error) = self.save() {
+                            tracing::warn!(target: "checklist", "{error}");
+                            self.last = Some(error.to_string());
+                        }
+                    }
                 }
                 Err(error) => {
                     tracing::warn!(target: "checklist", "{error}");
@@ -302,12 +360,21 @@ impl State {
     }
 
     fn session(&self) -> Option<&SessionResults> {
-        self.file.sessions.get(SESSION)
+        self.file
+            .selected
+            .as_ref()
+            .and_then(|selected| self.file.sessions.get(&selected.session))
     }
 
     fn set(&mut self, check: &Check, mark: Mark, note: &str) -> Result<(), ChecklistError> {
         self.loaded().writable()?;
-        let session = self.file.sessions.entry(SESSION.to_owned()).or_default();
+        let selected = self
+            .file
+            .selected
+            .as_ref()
+            .ok_or(ChecklistError::NoSelection)?;
+        let session_name = selected.session.clone();
+        let session = self.file.sessions.entry(session_name.clone()).or_default();
         let key = check.number.to_string();
         if mark == Mark::Untested && note.is_empty() {
             session.checks.remove(&key);
@@ -325,7 +392,7 @@ impl State {
         self.save()?;
         tracing::info!(
             target: "checklist",
-            session = SESSION,
+            session = session_name,
             check = check.number,
             mark = mark.label(),
             note,
@@ -365,8 +432,6 @@ fn load(path: Option<&Path>) -> Result<ResultsFile, ChecklistError> {
     toml::from_str(&text).map_err(|error| ChecklistError::Parse(path.to_owned(), error))
 }
 
-static CHECKS: LazyLock<Vec<Check>> = LazyLock::new(|| parse(NOTES));
-
 static STATE: LazyLock<Mutex<State>> =
     LazyLock::new(|| Mutex::new(State::new(paths::file(FILE_NAME))));
 
@@ -403,7 +468,16 @@ mod tests {
             ));
             std::fs::create_dir(&directory).unwrap();
             Self {
-                state: State::new(Some(directory.join(FILE_NAME))),
+                state: State::with_newest(
+                    Some(directory.join(FILE_NAME)),
+                    Some(Selection {
+                        session: SESSION.to_owned(),
+                        checks: vec![Check {
+                            number: 1,
+                            text: "Test the control.".to_owned(),
+                        }],
+                    }),
+                ),
                 directory,
                 check: Check {
                     number: 1,
@@ -510,7 +584,10 @@ mod tests {
             .unwrap();
         assert_eq!(fixture.result().mark, Mark::Broken);
         assert_eq!(fixture.result().note, "new note");
-        let mut reloaded = State::new(Some(fixture.path().to_owned()));
+        let mut reloaded = State::with_newest(
+            Some(fixture.path().to_owned()),
+            fixture.state.newest.clone(),
+        );
         assert_eq!(
             reloaded.loaded().session().unwrap().checks["1"].note,
             "new note"
@@ -598,6 +675,227 @@ mod tests {
         assert_eq!(fixture.state.session().unwrap().checks["1"].mark, selected);
     }
 
+    fn candidate(session: &str, checks: &[(u32, &str)]) -> Option<Selection> {
+        Some(Selection {
+            session: session.to_owned(),
+            checks: checks
+                .iter()
+                .map(|(number, text)| Check {
+                    number: *number,
+                    text: (*text).to_owned(),
+                })
+                .collect(),
+        })
+    }
+
+    #[test]
+    fn selection_survives_restarts_and_changes_to_embedded_notes_until_marked() {
+        let fixture = Fixture::new();
+        let path = Some(fixture.path().to_owned());
+        let original = candidate(
+            "2026-01",
+            &[(1, "Original full text"), (2, "Another check")],
+        );
+        let newest = candidate("2026-02", &[(1, "Replacement")]);
+        let mut first = State::with_newest(path.clone(), original.clone());
+        first.loaded();
+        assert_eq!(
+            load(fixture.state.path.as_deref()).unwrap().selected,
+            original
+        );
+        for candidate in [
+            newest.clone(),
+            None,
+            candidate("2026-01", &[(1, "Changed text")]),
+        ] {
+            let mut restart = State::with_newest(path.clone(), candidate);
+            restart.loaded();
+            assert_eq!(restart.file.selected, original);
+            assert_eq!(
+                load(fixture.state.path.as_deref()).unwrap().selected,
+                original
+            );
+        }
+        first
+            .set(&original.as_ref().unwrap().checks[0], Mark::Works, "")
+            .unwrap();
+        assert_eq!(first.file.selected, original);
+        let mut restart = State::with_newest(path, newest.clone());
+        restart.loaded();
+        assert_eq!(restart.file.selected, newest);
+        assert_eq!(
+            load(fixture.state.path.as_deref()).unwrap().selected,
+            newest
+        );
+        assert_eq!(
+            restart.file.sessions["2026-01"].checks["1"].mark,
+            Mark::Works
+        );
+    }
+
+    #[test_case::test_case(Mark::Works; "works")]
+    #[test_case::test_case(Mark::Broken; "broken")]
+    fn marked_selected_checks_advance_on_restart(mark: Mark) {
+        let fixture = Fixture::new();
+        let path = Some(fixture.path().to_owned());
+        let old = candidate("2026-01", &[(7, "Old")]);
+        let new = candidate("2026-02", &[(9, "New")]);
+        let mut state = State::with_newest(path.clone(), old.clone());
+        state.set(&old.unwrap().checks[0], mark, "").unwrap();
+        let mut restart = State::with_newest(path, new.clone());
+        restart.loaded();
+        assert_eq!(restart.file.selected, new);
+    }
+
+    #[test]
+    fn untested_notes_and_stale_marked_results_do_not_advance_selection() {
+        let fixture = Fixture::new();
+        let path = Some(fixture.path().to_owned());
+        let old = candidate("2026-01", &[(1, "Selected")]);
+        let new = candidate("2026-02", &[(1, "New")]);
+        let mut state = State::with_newest(path.clone(), old.clone());
+        state
+            .set(&old.as_ref().unwrap().checks[0], Mark::Untested, "note")
+            .unwrap();
+        state
+            .set(
+                &Check {
+                    number: 2,
+                    text: "Stale".to_owned(),
+                },
+                Mark::Broken,
+                "",
+            )
+            .unwrap();
+        let mut restart = State::with_newest(path, new);
+        restart.loaded();
+        assert_eq!(restart.file.selected, old);
+        assert_eq!(restart.session().unwrap().checks["1"].note, "note");
+    }
+
+    #[test]
+    fn resetting_a_mark_before_restart_keeps_the_snapshot() {
+        let fixture = Fixture::new();
+        let path = Some(fixture.path().to_owned());
+        let old = candidate("2026-01", &[(1, "Original")]);
+        let mut state = State::with_newest(path.clone(), old.clone());
+        let check = &old.as_ref().unwrap().checks[0];
+        state.set(check, Mark::Works, "").unwrap();
+        state.set(check, Mark::Untested, "").unwrap();
+        let mut restart = State::with_newest(path, candidate("2026-02", &[(1, "New")]));
+        restart.loaded();
+        assert_eq!(restart.file.selected, old);
+    }
+
+    #[test]
+    fn missing_newest_keeps_marked_selection_until_a_candidate_is_available() {
+        let fixture = Fixture::new();
+        let path = Some(fixture.path().to_owned());
+        let old = candidate("2026-01", &[(1, "Original")]);
+        let mut state = State::with_newest(path.clone(), old.clone());
+        state
+            .set(&old.as_ref().unwrap().checks[0], Mark::Broken, "")
+            .unwrap();
+        let mut restart = State::with_newest(path.clone(), None);
+        restart.loaded();
+        assert_eq!(restart.file.selected, old);
+        let new = candidate("2026-02", &[(1, "New")]);
+        let mut restart = State::with_newest(path, new.clone());
+        restart.loaded();
+        assert_eq!(restart.file.selected, new);
+    }
+
+    #[test]
+    fn an_older_build_does_not_replace_a_marked_newer_snapshot() {
+        let fixture = Fixture::new();
+        let path = Some(fixture.path().to_owned());
+        let selected = candidate("2026-02", &[(1, "Newer")]);
+        let mut state = State::with_newest(path.clone(), selected.clone());
+        state
+            .set(&selected.as_ref().unwrap().checks[0], Mark::Works, "")
+            .unwrap();
+        let mut restart = State::with_newest(path, candidate("2026-01", &[(1, "Older")]));
+        restart.loaded();
+        assert_eq!(restart.file.selected, selected);
+        assert_eq!(
+            load(fixture.state.path.as_deref()).unwrap().selected,
+            selected
+        );
+    }
+
+    #[test]
+    fn same_session_changes_wait_until_a_selected_check_is_marked() {
+        let fixture = Fixture::new();
+        let path = Some(fixture.path().to_owned());
+        let old = candidate("2026-01", &[(1, "Original")]);
+        let updated = candidate("2026-01", &[(1, "Updated")]);
+        let mut first = State::with_newest(path.clone(), old.clone());
+        first.loaded();
+        let mut restart = State::with_newest(path.clone(), updated.clone());
+        restart.loaded();
+        assert_eq!(restart.file.selected, old);
+        restart
+            .set(&old.unwrap().checks[0], Mark::Works, "")
+            .unwrap();
+        let mut restart = State::with_newest(path, updated.clone());
+        restart.loaded();
+        assert_eq!(restart.file.selected, updated);
+    }
+
+    #[test]
+    fn legacy_results_gain_a_selection_without_losing_results() {
+        let fixture = Fixture::new();
+        std::fs::write(
+            fixture.path(),
+            "[sessions.old.checks.\"1\"]\nmark = \"works\"\nat = \"then\"\ntext = \"old\"\n",
+        )
+        .unwrap();
+        let newest = candidate("2026-02", &[(4, "New")]);
+        let mut state = State::with_newest(Some(fixture.path().to_owned()), newest.clone());
+        state.loaded();
+        let file = load(fixture.state.path.as_deref()).unwrap();
+        assert_eq!(file.selected, newest);
+        assert_eq!(file.sessions["old"].checks["1"].mark, Mark::Works);
+    }
+
+    #[test]
+    fn selection_save_failure_keeps_snapshot_and_can_retry() {
+        let fixture = Fixture::new();
+        let path = fixture.directory.join("missing").join(FILE_NAME);
+        let newest = candidate("2026-02", &[(1, "New")]);
+        let mut state = State::with_newest(Some(path.clone()), newest.clone());
+        state.loaded();
+        assert_eq!(state.file.selected, newest);
+        assert!(state.last.is_some());
+        assert_eq!(state.recovery(), Recovery::RetrySave);
+        std::fs::create_dir(path.parent().unwrap()).unwrap();
+        state.save().unwrap();
+        assert_eq!(load(Some(&path)).unwrap().selected, newest);
+    }
+
+    #[test]
+    fn corrupt_selection_blocks_startup_save_and_recovery_loads_repaired_snapshot() {
+        let fixture = Fixture::new();
+        let corrupt = b"[selected]\nsession = 42\n";
+        std::fs::write(fixture.path(), corrupt).unwrap();
+        let mut state = State::with_newest(
+            Some(fixture.path().to_owned()),
+            candidate("2026-02", &[(1, "New")]),
+        );
+        state.loaded();
+        assert_eq!(state.recovery(), Recovery::Reload);
+        assert!(state.save().is_err());
+        assert_eq!(std::fs::read(fixture.path()).unwrap(), corrupt);
+        let repaired = ResultsFile {
+            selected: candidate("2026-01", &[(2, "Preserved")]),
+            ..Default::default()
+        };
+        std::fs::write(fixture.path(), toml::to_string(&repaired).unwrap()).unwrap();
+        state.reload();
+        assert_eq!(state.file.selected, repaired.selected);
+        assert!(state.last.is_none());
+    }
+
     #[test]
     fn the_checks_are_the_numbered_lines_under_their_heading() {
         let notes = "# After\n\n## Checks in the headset\n\n1. Walk [here](a.md#b) and back.\n\
@@ -627,8 +925,9 @@ mod tests {
     fn the_embedded_notes_parse_into_numbered_checks() {
         // The build embeds the newest session's notes; each has at least one check.
         if !SESSION.is_empty() {
-            assert!(!checks().is_empty());
-            assert!(checks().windows(2).all(|w| w[0].number < w[1].number));
+            let checks = parse(NOTES);
+            assert!(!checks.is_empty());
+            assert!(checks.windows(2).all(|w| w[0].number < w[1].number));
         }
     }
 }

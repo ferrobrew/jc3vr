@@ -12,7 +12,7 @@ The window opens on Status (`ui::overview`), which lists the status rows (`crate
 
 ## Session checklist
 
-The checklist (`ui::checklist`) lists the numbered lines under "Checks in the headset" in the newest `docs/sessions/<stamp>/next-session.md`, embedded by the UI crate's build script. Each check is marked Untested, Works, or Doesn't work, saved at once to `session_checklist.toml` keyed by stamp and number, and logged, so a recording's log shows when each was tried. A file that fails to parse blocks saves until it is repaired and reloaded.
+The checklist (`ui::checklist`) lists the numbered lines under "Checks in the headset" in `docs/sessions/<stamp>/next-session.md`, embedded by the UI crate's build script. On startup it saves a snapshot of the newest nonempty checklist when no previous selection exists. An untouched checklist remains selected across launches even when a newer one is embedded or its source text changes. Once a check is marked Works or Doesn't work, the newest available checklist replaces it on the next launch; an older build does not replace a newer selection. Returning all checks to Untested before restarting keeps the snapshot, and notes on an Untested check do not count as a mark. Each result is saved to `session_checklist.toml` by stamp and number and logged, so a recording's log shows when it was tried. A file that fails to parse blocks saves until it is repaired and reloaded.
 
 ## Input ownership
 
