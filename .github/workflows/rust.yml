@@ -52,6 +52,9 @@ jobs:
         env:
           # MSYS2's bash otherwise starts in the user's home directory rather than the workspace.
           CHERE_INVOKING: "yes"
+          # The login shell's default PATH drops the Windows one; the build needs the LLVM and
+          # Strawberry directories from it on top of MSYS2's own /usr/bin.
+          MSYS2_PATH_TYPE: inherit
         run: C:\msys64\usr\bin\bash.exe -lc ./scripts/ensure_ffmpeg_static.sh
 
       - name: Run clippy

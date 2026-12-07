@@ -2,8 +2,8 @@
 # Build the pinned static FFmpeg and OpenH264 libraries if they are not present.
 #
 # Linux hosts build through the nix dev shell, which provides the toolchain and the AMF headers.
-# Windows hosts build natively (the CI job does), and provision themselves first: MSYS2's make,
-# pkgconf, and the archive tools, and the pinned AMD AMF headers, which no package carries.
+# Windows hosts build natively (the CI job does), and provision themselves first: MSYS2's build
+# tools, and the pinned AMD AMF headers, which no package carries.
 set -e
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo=$(CDPATH= cd -- "$here/.." && pwd)
@@ -19,13 +19,10 @@ case "$(uname -s)" in
             echo "ffmpeg static: pacman is not on PATH; the Windows build needs MSYS2 (the GitHub runner image ships it at C:\\msys64)" >&2
             exit 1
         }
-        command -v git >/dev/null || {
-            echo "ffmpeg static: git is not on PATH; the AMF headers are fetched with a sparse clone" >&2
-            exit 1
-        }
-        # make and pkgconf drive the build, and tar, xz, and gzip unpack the pinned sources; the
-        # rest are the POSIX tools FFmpeg's configure and the openh264 makefile lean on.
-        pacman -Sy --noconfirm --needed make pkgconf tar xz gzip gawk sed grep diffutils findutils which
+        # make and pkgconf drive the build, git fetches the AMF headers below, and tar, xz, and
+        # gzip unpack the pinned sources; the rest are the POSIX tools FFmpeg's configure and the
+        # openh264 makefile lean on.
+        pacman -Sy --noconfirm --needed make pkgconf git tar xz gzip gawk sed grep diffutils findutils which
 
         # The AMF headers the encoder's AMF path compiles against. The repository tarball is
         # several hundred megabytes, so fetch the include tree at the pinned v1.5.3 commit with a
