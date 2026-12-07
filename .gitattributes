@@ -1,0 +1,14 @@
+# Line endings are deterministic across platforms: text files are stored in the index with LF
+# and checked out with LF, whatever the machine's git configuration says (core.autocrlf,
+# core.eol, or a global attributes file). The repository develops with LF; the byte-exact
+# golden-file tests and the POSIX scripts assume it, and a Windows checkout with converted
+# endings breaks both.
+* text=auto eol=lf
+
+# The binary file types in the tree, marked so the text auto-detection cannot misjudge one:
+# converting their 0x0D 0x0A byte sequences would corrupt them.
+*.dxbc binary
+*.safetensors binary
+*.ttf binary
+*.jpg binary
+*.gz binary
