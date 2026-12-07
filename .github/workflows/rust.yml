@@ -33,6 +33,27 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # The in-process recorder links the pinned static FFmpeg build that scripts/build_ffmpeg_static.sh
+      # produces. The dev machines build it from the nix shell; the job provides it here instead:
+      # the Visual Studio environment gives clang-cl the installed Windows SDK, MSYS2 supplies
+      # make and pkg-config, and scripts/ensure_ffmpeg_static.sh fetches the pinned AMF headers and
+      # runs the build. The tree is cached by the build scripts' hashes, so only recipe changes
+      # rebuild it.
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Cache the static FFmpeg tree
+        uses: actions/cache@v4
+        with:
+          path: target/ffmpeg-static
+          key: ffmpeg-static-${{ runner.os }}-${{ hashFiles('scripts/build_ffmpeg_static.sh', 'scripts/ensure_ffmpeg_static.sh') }}
+          restore-keys: ffmpeg-static-${{ runner.os }}-
+
+      - name: Build the static FFmpeg tree
+        env:
+          # MSYS2's bash otherwise starts in the user's home directory rather than the workspace.
+          CHERE_INVOKING: "yes"
+        run: C:\msys64\usr\bin\bash.exe -lc ./scripts/ensure_ffmpeg_static.sh
+
       - name: Run clippy
         run: cargo clippy --all --all-targets --all-features -- -D warnings
 
