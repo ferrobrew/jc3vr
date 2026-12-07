@@ -8,8 +8,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  clippy:
-    name: Clippy
+  checks:
+    name: Checks
     runs-on: windows-latest
 
     steps:
@@ -77,3 +77,15 @@ jobs:
             -p jc3vr-body -p jc3vr-weapons -p jc3vr-physical -p jc3vr-vehicles -p jc3vr-grapple \
             -p jc3vr-gameplay -p jc3vr-hud -p jc3vr-tooling -p jc3vr-ui -p body-rig
           RUSTDOCFLAGS= cargo run --quiet -p tuning-docs -- check
+
+      # The same test run the Linux script performs -- the whole workspace, because the
+      # workspace's `default-members` is just the injector -- with default features, natively
+      # instead of under wine.
+      - name: Run tests
+        env:
+          # The dxbc-stereo corpus tests read the game's extracted shader bundle, which is
+          # git-ignored and only exists on machines that ran the extractor against the game. CI
+          # skips them with a visible note rather than failing on a fresh clone
+          # (crates/dxbc-stereo/tests/common/mod.rs).
+          JC3VR_ALLOW_MISSING_SHADER_CORPUS: "1"
+        run: cargo test --workspace
