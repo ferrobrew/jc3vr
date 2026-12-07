@@ -12,7 +12,10 @@ use common::shader_dir;
 /// programs that bind only the same generic source names, and every result re-parses.
 #[test]
 fn corpus_post_filter_covers_the_glare_chain() {
-    let rewritten = rewritten_by(localize_post_filter, DxbcError::NoPostFilter);
+    let Some(dir) = shader_dir() else {
+        return;
+    };
+    let rewritten = rewritten_by(&dir, localize_post_filter, DxbcError::NoPostFilter);
     assert_eq!(
         rewritten,
         [
@@ -51,7 +54,7 @@ fn corpus_composite_bloom_covers_every_composite_permutation() {
     let Some(dir) = shader_dir() else {
         return;
     };
-    let rewritten = rewritten_by(localize_composite_bloom, DxbcError::NoCompositeBloom);
+    let rewritten = rewritten_by(&dir, localize_composite_bloom, DxbcError::NoCompositeBloom);
     let binders: Vec<String> = sorted_paths(&dir)
         .into_iter()
         .filter(|path| {
@@ -161,16 +164,16 @@ fn extended_tokens(insn: &[u32]) -> usize {
     count
 }
 
-/// The corpus shaders `rewrite` accepts, failing on any error other than its `decline`.
+/// The corpus shaders in `dir` that `rewrite` accepts, failing on any error other than its
+/// `decline`. Callers guard on [`shader_dir`] themselves, so a missing corpus skips the test
+/// instead of turning into an empty result.
 fn rewritten_by(
+    dir: &std::path::Path,
     rewrite: fn(&[u8]) -> Result<Vec<u8>, DxbcError>,
     decline: DxbcError,
 ) -> Vec<String> {
-    let Some(dir) = shader_dir() else {
-        return Vec::new();
-    };
     let mut rewritten = Vec::new();
-    for path in sorted_paths(&dir) {
+    for path in sorted_paths(dir) {
         let blob = std::fs::read(&path).expect("read a shader");
         match rewrite(&blob) {
             Ok(out) => {
