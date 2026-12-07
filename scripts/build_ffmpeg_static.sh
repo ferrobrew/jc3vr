@@ -1,6 +1,11 @@
 #!/bin/sh
-# Build the opt-in FFmpeg static libraries for cargo-xwin on Linux.
-# Run inside the development shell after cargo-xwin has populated .xwin/xwin.
+# Build the opt-in FFmpeg static libraries for the x86-64 Windows target.
+#
+# Linux and macOS hosts cross-compile with clang-cl against the cargo-xwin SDK; run inside the
+# development shell after cargo-xwin has populated .xwin/xwin. Windows hosts build natively with
+# the same clang-cl against the installed Windows SDK, which the compiler finds through the
+# Visual Studio environment (INCLUDE and LIB); see scripts/ensure_ffmpeg_static.sh, which the CI
+# job runs to provision a Windows host first.
 # The output is a prototype, not an LGPL-compliant distribution package.
 set -eu
 
@@ -19,15 +24,48 @@ archive="$cache/ffmpeg-$version.tar.xz"
 openh264_archive="$cache/openh264-$openh264_version.tar.gz"
 nvcodec_archive="$cache/nv-codec-headers-$nvcodec_version.tar.gz"
 
+case "$(uname -s)" in
+    Linux | Darwin) host=cross ;;
+    MSYS* | MINGW* | CYGWIN* | Windows_NT) host=native ;;
+    *) echo "ffmpeg static: unsupported host $(uname -s)" >&2; exit 1 ;;
+esac
+
+case "$host" in
+    cross) tools_hint="enter nix-shell" ;;
+    native) tools_hint="run scripts/ensure_ffmpeg_static.sh, which installs the MSYS2 packages the build needs" ;;
+esac
 for tool in clang-cl lld-link llvm-ar llvm-lib llvm-nm pkg-config curl sha256sum tar make; do
-    command -v "$tool" >/dev/null || { echo "ffmpeg static: missing $tool (enter nix-shell)" >&2; exit 1; }
+    command -v "$tool" >/dev/null || { echo "ffmpeg static: missing $tool ($tools_hint)" >&2; exit 1; }
 done
 [ -n "${AMF_HEADERS:-}" ] && [ -d "$AMF_HEADERS/AMF" ] || {
-    echo "ffmpeg static: AMF_HEADERS is missing; enter nix-shell" >&2; exit 1;
+    case "$host" in
+        cross) echo "ffmpeg static: AMF_HEADERS is missing; enter nix-shell" >&2 ;;
+        native) echo "ffmpeg static: AMF_HEADERS is missing; run scripts/ensure_ffmpeg_static.sh, which fetches the pinned headers" >&2 ;;
+    esac
+    exit 1
 }
-[ -d "$sdk/crt/include" ] && [ -d "$sdk/sdk/lib/um/x86_64" ] || {
-    echo "ffmpeg static: xwin SDK missing; run scripts/xwin_build.sh first" >&2; exit 1;
-}
+# On a cross host the SDK is pointed at explicitly; on a native one the Visual Studio environment
+# (INCLUDE and LIB) already names the toolchain and the SDK, so no extra include or lib flags are
+# emitted and the build is not marked as a cross build.
+inc=
+lib=
+cross=
+case "$host" in
+    cross)
+        [ -d "$sdk/crt/include" ] && [ -d "$sdk/sdk/lib/um/x86_64" ] || {
+            echo "ffmpeg static: xwin SDK missing; run scripts/xwin_build.sh first" >&2; exit 1;
+        }
+        inc="-imsvc $sdk/crt/include -imsvc $sdk/sdk/include/ucrt -imsvc $sdk/sdk/include/um -imsvc $sdk/sdk/include/shared"
+        lib="-libpath:$sdk/crt/lib/x86_64 -libpath:$sdk/sdk/lib/ucrt/x86_64 -libpath:$sdk/sdk/lib/um/x86_64"
+        cross="--enable-cross-compile"
+        ;;
+    native)
+        [ -n "${INCLUDE:-}" ] && [ -n "${LIB:-}" ] || {
+            echo "ffmpeg static: INCLUDE and LIB do not name the Visual Studio toolchain and the Windows SDK; run the build inside a Visual Studio developer environment" >&2
+            exit 1
+        }
+        ;;
+esac
 case "$repo" in *' '*) echo "ffmpeg static: paths containing spaces are not supported by FFmpeg configure" >&2; exit 1;; esac
 mkdir -p "$cache"
 if [ ! -f "$archive" ]; then
@@ -63,9 +101,7 @@ trap 'rm -rf "$work"' EXIT HUP INT TERM
 tar -xf "$archive" -C "$work"
 tar -xf "$openh264_archive" -C "$work"
 tar -xf "$nvcodec_archive" -C "$work"
-inc="-imsvc $sdk/crt/include -imsvc $sdk/sdk/include/ucrt -imsvc $sdk/sdk/include/um -imsvc $sdk/sdk/include/shared"
 enc="-I$work/nv-codec-headers-$nvcodec_version/include -I$AMF_HEADERS"
-lib="-libpath:$sdk/crt/lib/x86_64 -libpath:$sdk/sdk/lib/ucrt/x86_64 -libpath:$sdk/sdk/lib/um/x86_64"
 openh264="$work/openh264"
 mkdir -p "$openh264/include/wels" "$openh264/lib/pkgconfig" "$work/build"
 make -C "$work/openh264-$openh264_version" -j"${JC3VR_FFMPEG_JOBS:-4}" \
@@ -99,7 +135,7 @@ unset PKG_CONFIG_LIBDIR
 cd "$work/build"
 "$work/ffmpeg-$version/configure" \
     --prefix="$output" --toolchain=msvc --cc=clang-cl --ld=lld-link \
-    --ar=llvm-ar --nm=llvm-nm --arch=x86_64 --target-os=win64 --enable-cross-compile \
+    --ar=llvm-ar --nm=llvm-nm --arch=x86_64 --target-os=win64 $cross \
     --disable-x86asm --disable-autodetect --disable-everything --disable-programs \
     --disable-doc --disable-debug --disable-shared --enable-static --disable-network \
     --disable-avdevice --disable-avfilter --disable-swresample \

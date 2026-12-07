@@ -42,7 +42,7 @@ Video frame `n` is `frame_map.jsonl`'s `stream_frame` `n`, at `n / frame_rate` s
 
 ## Operating it
 
-Build the static FFmpeg libraries once with `scripts/build_ffmpeg_static.sh` after the xwin SDK is present. On Linux, `scripts/vr_launch.sh` does this automatically when they are missing, then builds and injects the payload. Recording starts automatically; F1 stops or restarts it. The Video feature and the Status page show the encoder, the audio state, the counters, and any refusal. To export a finished take for Rerun and scan its view, run `scripts/rerun_take.sh <take folder>` by hand ([testing/rerun.md](testing/rerun.md)).
+Build the static FFmpeg libraries once with `scripts/build_ffmpeg_static.sh`: Linux hosts cross-compile against the cargo-xwin SDK once it is present, and Windows hosts build natively against the installed Windows SDK inside a Visual Studio developer environment. `scripts/ensure_ffmpeg_static.sh` runs the build when the libraries are missing; on Windows it first installs MSYS2's make and pkg-config and fetches the pinned AMF headers. The CI Clippy job runs it, and on Linux `scripts/vr_launch.sh` does the same before building and injecting the payload. Recording starts automatically; F1 stops or restarts it. The Video feature and the Status page show the encoder, the audio state, the counters, and any refusal. To export a finished take for Rerun and scan its view, run `scripts/rerun_take.sh <take folder>` by hand ([testing/rerun.md](testing/rerun.md)).
 
 ## Distribution
 
