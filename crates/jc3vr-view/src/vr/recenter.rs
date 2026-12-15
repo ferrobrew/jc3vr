@@ -202,47 +202,62 @@ fn decode_request(bits: u8, posture_kind: RecenterKind) -> Option<(RecenterKind,
 /// Fold a frozen turn of the body under the view into the baseline ([`crate::headpose::follow`]):
 /// once the body stops following the torso, the cockpit frame turns with the body so that its
 /// forward is the body's again, as every consumer off foot expects. The view is unchanged, because
-/// the composition's turn is taken out in the same frame. Called at the top of the frame, after
-/// the recenters, before the frame takes the runtime lock.
+/// the composition's turn is taken out in the same frame. The end of the view's steps through a
+/// vehicle's entry or exit is banked even when nothing is left to fold in, so that the head's
+/// heading at the settle is on record for the seat lock's re-base. Called at the top of the frame,
+/// after the recenters, before the frame takes the runtime lock.
 fn service_follow_bank() {
-    let Some(yaw) = pending_bank() else {
+    let Some(pending) = pending_bank() else {
         return;
     };
+    let yaw = pending.yaw;
     let _origin_mutation = origin_provenance::changing();
     let rotation = glam::Quat::from_rotation_y(yaw);
-    {
+    let head = {
         let mut state = lock_state();
         // No baseline is the identity baseline at the origin.
-        let baseline = state.baseline.get_or_insert(Baseline {
-            position: glam::Vec3::ZERO,
-            yaw: glam::Quat::IDENTITY,
-        });
-        baseline.yaw = (baseline.yaw * rotation).normalize();
-        let banked = *baseline;
-        let head = state.latest_head_pose.map(|pose| banked.rebase(pose));
-        flight_pose::source_changed(EpochChange::FollowBank);
+        let baseline = if pending.folds() {
+            let baseline = state.baseline.get_or_insert(Baseline::ORIGIN);
+            baseline.yaw = (baseline.yaw * rotation).normalize();
+            flight_pose::source_changed(EpochChange::FollowBank);
+            *baseline
+        } else {
+            state.baseline.unwrap_or(Baseline::ORIGIN)
+        };
         // The head's heading in the banked cockpit frame is its offset from the body.
-        *LAST_BANK.lock() = head.map(|pose| {
-            let o = pose.orientation;
-            (
-                heading(glam::Quat::from_xyzw(o.x, o.y, o.z, o.w)),
-                Instant::now(),
-            )
+        let head = state
+            .latest_head_pose
+            .map(|pose| cockpit_heading(baseline, pose));
+        *LAST_BANK.lock() = head.map(|head| (head, Instant::now()));
+        head
+    };
+    if pending.folds() {
+        // The cockpit frame turns by the inverse: new frame from old.
+        let turn = rotation.conjugate();
+        banked(yaw, turn);
+        crate::recorder::note_recenter(RecenterEvent {
+            kind: RecenterKind::YawAndHeight,
+            cause: RecenterCause::FollowBank,
+            turn,
         });
+    } else {
+        bank(0.0);
     }
-    // The cockpit frame turns by the inverse: new frame from old.
-    let turn = rotation.conjugate();
-    banked(yaw, turn);
-    crate::recorder::note_recenter(RecenterEvent {
-        kind: RecenterKind::YawAndHeight,
-        cause: RecenterCause::FollowBank,
-        turn,
-    });
-    tracing::debug!(
-        target: "vr",
-        yaw_deg = yaw.to_degrees(),
-        "folded the body's turn under the view into the cockpit baseline"
-    );
+    match pending.settle {
+        Some(settle) => tracing::info!(
+            target: "vr",
+            folded_deg = pending.folds().then(|| yaw.to_degrees()),
+            head_from_body_deg = head.map(f32::to_degrees),
+            steps = settle.steps,
+            "banked the end of the view's steps: the head's offset from the body is on record for the seat lock"
+        ),
+        None => tracing::debug!(
+            target: "vr",
+            yaw_deg = yaw.to_degrees(),
+            head_from_body_deg = head.map(f32::to_degrees),
+            "folded the body's turn under the view into the cockpit baseline"
+        ),
+    }
 }
 
 /// Service a [`request_seat_yaw_rebase`] and advance the re-base it starts: the baseline's yaw
@@ -255,25 +270,43 @@ fn service_seat_yaw() {
     // The entry's steps own the view's yaw until they settle, and their settling banks what is
     // left: the re-base waits for that bank rather than turning the view under the steps with an
     // older one.
-    if !stepping() && PENDING_SEAT_YAW.swap(false, Ordering::Relaxed) {
-        let bank = LAST_BANK.lock().take();
-        let tuning = &VIEW.get().recenter;
-        if let Some(yaw) = bank
-            .filter(|(_, at)| at.elapsed() <= Duration::from_millis(tuning.seat_yaw_bank_window_ms))
-            .map(|(yaw, _)| yaw)
-            .filter(|yaw| yaw.is_finite() && yaw.abs() >= tuning.seat_yaw_min_rad)
-        {
-            *SEAT_YAW_BLEND.lock() = Some(SeatYawBlend {
-                total: yaw,
-                applied: 0.0,
-                started: Instant::now(),
-                recenters: RECENTERS.load(Ordering::Relaxed),
-            });
+    if PENDING_SEAT_YAW.load(Ordering::Relaxed) && stepping() {
+        if !WAIT_LOGGED.swap(true, Ordering::Relaxed) {
             tracing::info!(
                 target: "vr",
-                yaw_deg = yaw.to_degrees(),
-                "re-basing the cockpit's yaw at the seat lock by the head's offset from the body"
+                "the seat lock's yaw re-base waits for the view's steps to settle"
             );
+        }
+    } else if PENDING_SEAT_YAW.swap(false, Ordering::Relaxed) {
+        WAIT_LOGGED.store(false, Ordering::Relaxed);
+        let bank = LAST_BANK.lock().take();
+        let tuning = &VIEW.get().recenter;
+        let head_now = head_from_baseline();
+        match seat_yaw_decision(
+            bank.map(|(yaw, at)| (yaw, at.elapsed())),
+            Duration::from_millis(tuning.seat_yaw_bank_window_ms),
+            tuning.seat_yaw_min_rad,
+        ) {
+            SeatYaw::Rebase(yaw) => {
+                *SEAT_YAW_BLEND.lock() = Some(SeatYawBlend {
+                    total: yaw,
+                    applied: 0.0,
+                    started: Instant::now(),
+                    recenters: RECENTERS.load(Ordering::Relaxed),
+                });
+                tracing::info!(
+                    target: "vr",
+                    yaw_deg = yaw.to_degrees(),
+                    head_now_deg = head_now.map(f32::to_degrees),
+                    "re-basing the cockpit's yaw at the seat lock by the head's offset from the body"
+                );
+            }
+            skipped => tracing::info!(
+                target: "vr",
+                reason = skipped.reason(),
+                head_now_deg = head_now.map(f32::to_degrees),
+                "skipped the cockpit's yaw re-base at the seat lock"
+            ),
         }
     }
     let mut blend_slot = SEAT_YAW_BLEND.lock();
@@ -326,6 +359,56 @@ fn seat_yaw_progress(elapsed_s: f32) -> f32 {
     smoothstep((elapsed_s / blend_s).clamp(0.0, 1.0))
 }
 
+/// What the seat lock's yaw re-base does with the latest follow bank.
+#[derive(Debug, Copy, Clone, PartialEq)]
+enum SeatYaw {
+    /// Turn the baseline by this much, radians.
+    Rebase(f32),
+    /// No follow bank is on record: the body had not stopped following the view since a recenter.
+    NoBank,
+    /// The bank is older than the window.
+    Stale,
+    /// The head's offset is below the smallest turn worth making, or not a number.
+    TooSmall,
+}
+
+impl SeatYaw {
+    /// Why the re-base did not run, for the log.
+    fn reason(self) -> &'static str {
+        match self {
+            SeatYaw::Rebase(_) => "it runs",
+            SeatYaw::NoBank => "no follow bank is on record since the last recenter",
+            SeatYaw::Stale => "the follow bank is older than the window",
+            SeatYaw::TooSmall => "the head's offset from the body is under the minimum",
+        }
+    }
+}
+
+/// The seat lock's re-base for the latest follow bank, `(head offset, its age)`, with the window
+/// the bank may be that old and the smallest turn worth making.
+fn seat_yaw_decision(bank: Option<(f32, Duration)>, window: Duration, min_rad: f32) -> SeatYaw {
+    match bank {
+        None => SeatYaw::NoBank,
+        Some((_, age)) if age > window => SeatYaw::Stale,
+        Some((yaw, _)) if !yaw.is_finite() || yaw.abs() < min_rad => SeatYaw::TooSmall,
+        Some((yaw, _)) => SeatYaw::Rebase(yaw),
+    }
+}
+
+/// The head's heading in the cockpit frame as of the latest located pose, for the log.
+fn head_from_baseline() -> Option<f32> {
+    let state = lock_state();
+    state
+        .latest_head_pose
+        .map(|pose| cockpit_heading(state.baseline.unwrap_or(Baseline::ORIGIN), pose))
+}
+
+/// The heading of the located head `pose` in the cockpit frame of `baseline`.
+fn cockpit_heading(baseline: Baseline, pose: xr::Posef) -> f32 {
+    let o = baseline.rebase(pose).orientation;
+    heading(glam::Quat::from_xyzw(o.x, o.y, o.z, o.w))
+}
+
 /// A seat lock's yaw re-base in progress.
 #[derive(Copy, Clone)]
 struct SeatYawBlend {
@@ -345,6 +428,9 @@ static LAST_BANK: Mutex<Option<(f32, Instant)>> = Mutex::new(None);
 
 /// Whether a [`request_seat_yaw_rebase`] waits for the next frame.
 static PENDING_SEAT_YAW: AtomicBool = AtomicBool::new(false);
+
+/// Whether the wait for the view's steps was logged for the pending re-base.
+static WAIT_LOGGED: AtomicBool = AtomicBool::new(false);
 
 /// What follows a follow bank of `yaw` besides the baseline's own turn: the cockpit frame turned by
 /// `turn`, new frame from old, and the composition gives the turn back.
@@ -468,6 +554,12 @@ pub(crate) struct Baseline {
 }
 
 impl Baseline {
+    /// The identity baseline at the origin, which no recenter has moved.
+    const ORIGIN: Baseline = Baseline {
+        position: glam::Vec3::ZERO,
+        yaw: glam::Quat::IDENTITY,
+    };
+
     /// Extract the position and yaw-only orientation from a located VIEW-space pose.
     fn from_pose(pose: xr::Posef) -> Self {
         Self {
@@ -563,6 +655,34 @@ impl AutoRecenterState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_seat_lock_re_bases_by_a_recent_bank_and_says_why_it_does_not() {
+        let window = Duration::from_secs(15);
+        let min = 0.017;
+        let age = |s| Duration::from_secs(s);
+        assert_eq!(
+            seat_yaw_decision(Some((0.8, age(2))), window, min),
+            SeatYaw::Rebase(0.8)
+        );
+        assert_eq!(
+            seat_yaw_decision(Some((-0.8, age(15))), window, min),
+            SeatYaw::Rebase(-0.8)
+        );
+        assert_eq!(seat_yaw_decision(None, window, min), SeatYaw::NoBank);
+        assert_eq!(
+            seat_yaw_decision(Some((0.8, age(16))), window, min),
+            SeatYaw::Stale
+        );
+        assert_eq!(
+            seat_yaw_decision(Some((0.01, age(1))), window, min),
+            SeatYaw::TooSmall
+        );
+        assert_eq!(
+            seat_yaw_decision(Some((f32::NAN, age(1))), window, min),
+            SeatYaw::TooSmall
+        );
+    }
 
     #[test]
     fn startup_settles_by_time_and_requires_continuing_tracking_samples() {

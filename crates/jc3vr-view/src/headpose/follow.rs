@@ -20,13 +20,17 @@
 //!   accumulator's heading.
 //! - **Stepping** (off foot, through a vehicle's entry or exit animation): the view's heading is
 //!   held as while following, so the clip's turn of the body does not swing the view, and every
-//!   step interval ([`FollowTuning`](crate::tuning::FollowTuning)) it steps toward the body's
-//!   heading by up to the step angle, in one hard step rather than a turn the eyes would track. It
-//!   keeps stepping past the animation until the view faces within the settled angle of the body,
-//!   so the seat and everything off foot meet the body's forward; what is left is frozen and banked
-//!   as below. Past the animation the vehicle carries the body, so there the view rides the body's
-//!   turn and steps only the difference the animation left: a vehicle that drives off turning turns
-//!   the view with it.
+//!   step interval ([`FollowTuning`](crate::tuning::FollowTuning)) it steps toward the heading
+//!   that puts the player's facing on the body's, by up to the step angle, in one hard step
+//!   rather than a turn the eyes would track. The player's facing is their head's heading in the
+//!   cockpit frame, read each tick, so the steps end with the player facing the vehicle's forward
+//!   from wherever they faced, and whatever they turned to do while the clip played. The steps keep
+//!   going past the animation until the player faces within the settled angle of the body, so the
+//!   seat and everything off foot meet the body's forward; what is left is frozen and banked as
+//!   below, and the steps' end is reported ([`Settled`]) so the bank is recorded even when what
+//!   is left is nothing. Past the animation the vehicle carries the body, so there the view rides
+//!   the body's turn and steps only the difference the animation left: a vehicle that drives off
+//!   turning turns the view with it.
 //! - **Holding** (off foot, through a ragdoll, its get-up, or a death): the view's heading is held
 //!   as while stepping, but it never steps: the get-up's pose matching turns the root by up to
 //!   half a turn to wherever the ragdoll fell, and a view riding the body would turn with it. Once the
@@ -57,6 +61,8 @@ pub(crate) struct BodyFollow {
     frozen: f32,
     /// The steps' state, while stepping.
     stepping: Option<Stepping>,
+    /// Whether the steps are holding the view for a thrown body rather than stepping it.
+    holding: bool,
 }
 
 /// The steps' state.
@@ -66,17 +72,80 @@ struct Stepping {
     since: f32,
     /// The body's heading at the last tick, for the view to ride its turn once the animation ends.
     body: f32,
+    /// The steps taken so far.
+    taken: u32,
+    /// The seconds since the steps began.
+    elapsed: f32,
 }
 
 /// What [`BodyFollow::steps`] did with a tick.
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, Clone, PartialEq)]
 enum Steps {
     /// The view does not step or hold: the tick is the follow's or the freeze's.
     Off,
     /// The view held its heading, or kept it between steps.
     Held,
     /// The view stepped toward the body.
-    Stepped,
+    Stepped(StepTaken),
+}
+
+/// One hard step of the view toward the body.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct StepTaken {
+    /// Which step of the entry or exit this was, from one.
+    pub index: u32,
+    /// The heading the steps aim the view at: the body's, less the player's facing.
+    pub target: f32,
+    /// The turn the step made, radians, positive to the left.
+    pub applied: f32,
+    /// What is left of the turn to the target after the step.
+    pub remaining: f32,
+    /// The player's facing in the cockpit frame the step aimed with, when known.
+    pub facing: Option<f32>,
+}
+
+/// The end of the steps: the player faces the body's heading within the settled band.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct Settled {
+    /// The turn of the body under the view that is left, now frozen.
+    pub frozen: f32,
+    /// How many steps were taken.
+    pub steps: u32,
+    /// How long the steps ran, seconds.
+    pub seconds: f32,
+}
+
+/// What one [`BodyFollow::tick`] did to the view, for the caller to count and log.
+#[derive(Debug, Copy, Clone, PartialEq, Default)]
+pub(crate) struct Outcome {
+    /// The view took a hard step, which turns it in one tick rather than over a turn.
+    pub step: Option<StepTaken>,
+    /// The steps ended.
+    pub settled: Option<Settled>,
+}
+
+/// How the view relates to the body this tick, for the readouts and the recording.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum FollowMode {
+    /// The body turns under the view toward the player's torso.
+    Following,
+    /// The view's heading is held and steps toward the body through a vehicle's entry or exit.
+    Stepping,
+    /// The view's heading is held through a ragdoll, its get-up, or a death.
+    Holding,
+    /// The view rides the body, turned by a constant.
+    Riding,
+}
+
+impl FollowMode {
+    pub const fn label(self) -> &'static str {
+        match self {
+            FollowMode::Following => "following",
+            FollowMode::Stepping => "stepping",
+            FollowMode::Holding => "holding",
+            FollowMode::Riding => "riding",
+        }
+    }
 }
 
 /// One input tick's inputs to [`BodyFollow::tick`].
@@ -98,6 +167,9 @@ pub(crate) struct FollowTick {
     /// Whether a ragdoll, its get-up, or a death throws the body about this tick, so the view holds
     /// its heading and does not step. Ignored while following.
     pub hold: bool,
+    /// The player's facing in the cockpit frame, the head's heading, when known: the steps turn
+    /// the view until it puts this on the body's heading. Without it they aim at the body's.
+    pub facing: Option<f32>,
     /// The tick's length, seconds, for the steps' interval.
     pub dt: f32,
 }
@@ -109,6 +181,22 @@ impl BodyFollow {
             target: 0.0,
             frozen: 0.0,
             stepping: None,
+            holding: false,
+        }
+    }
+
+    /// How the view relates to the body.
+    pub fn mode(&self) -> FollowMode {
+        if self.stepping.is_some() {
+            if self.holding {
+                FollowMode::Holding
+            } else {
+                FollowMode::Stepping
+            }
+        } else if self.view.is_some() {
+            FollowMode::Following
+        } else {
+            FollowMode::Riding
         }
     }
 
@@ -133,26 +221,37 @@ impl BodyFollow {
         }
     }
 
-    /// Advance one input tick. Returns whether the view took a hard step toward the body
-    /// ([`Self::is_stepping`]), which turns the view in one tick rather than over a turn.
-    pub fn tick(&mut self, tick: FollowTick) -> bool {
+    /// Advance one input tick. Returns what it did to the view: a hard step toward the body, which
+    /// turns the view in one tick rather than over a turn, and the end of the steps.
+    pub fn tick(&mut self, tick: FollowTick) -> Outcome {
+        let mut outcome = Outcome::default();
         if !tick.follow && tick.body.is_finite() {
             match self.steps(tick) {
-                Steps::Stepped => return true,
-                Steps::Held => return false,
+                Steps::Stepped(step) => {
+                    outcome.step = Some(step);
+                    return outcome;
+                }
+                Steps::Held => return outcome,
                 Steps::Off => {}
             }
         }
         if !tick.follow || !tick.heading.is_finite() || !tick.body.is_finite() {
-            self.stepping = None;
+            let was_stepping = self.stepping.take();
+            self.holding = false;
             if let Some((_, current)) = self.view.take() {
                 self.frozen = wrap(tick.body - current);
+                outcome.settled = was_stepping.map(|stepping| Settled {
+                    frozen: self.frozen,
+                    steps: stepping.taken,
+                    seconds: stepping.elapsed,
+                });
             }
-            return false;
+            return outcome;
         }
         let previous = match self.view {
             Some((_, current)) if self.stepping.take().is_some() => {
                 // Out of a vehicle's exit: the body holds its place relative to the view.
+                self.holding = false;
                 self.target = wrap(tick.body - current);
                 current
             }
@@ -175,59 +274,87 @@ impl BodyFollow {
                 self.target = wrap(torso - off.signum() * deadband);
             }
         }
-        false
+        outcome
     }
 
     /// Step the view toward the body while a vehicle's entry or exit animation turns it, or until
-    /// the view has caught up with a body an animation turned.
+    /// the view has caught up with a body an animation turned: the step puts the player's facing
+    /// ([`FollowTick::facing`]) on the body's heading.
     fn steps(&mut self, tick: FollowTick) -> Steps {
         let held = match self.view {
             Some((_, current)) => current,
             None => wrap(tick.body - self.frozen),
         };
+        let dt = if tick.dt.is_finite() {
+            tick.dt.max(0.0)
+        } else {
+            0.0
+        };
         if tick.hold {
+            let (taken, elapsed) = self
+                .stepping
+                .map_or((0, 0.0), |stepping| (stepping.taken, stepping.elapsed + dt));
             self.stepping = Some(Stepping {
                 since: 0.0,
                 body: tick.body,
+                taken,
+                elapsed,
             });
+            self.holding = true;
             self.view = Some((held, held));
             return Steps::Held;
         }
+        self.holding = false;
         // Past the animation, the vehicle turns the body: the view rides that turn.
         let current = match self.stepping {
             Some(stepping) if !tick.step => wrap(held + wrap(tick.body - stepping.body)),
             _ => held,
         };
         let tuning = &VIEW.get().follow;
-        let remaining = wrap(tick.body - current);
-        let settled = remaining.abs() <= tuning.step_settled_rad;
+        let facing = tick.facing.filter(|facing| facing.is_finite());
+        let target = wrap(tick.body - facing.unwrap_or(0.0));
+        let remaining = wrap(target - current);
+        let band = if facing.is_some() {
+            tuning.step_facing_settled_rad
+        } else {
+            tuning.step_settled_rad
+        };
+        let settled = remaining.abs() <= band;
         if !tick.step && (self.stepping.is_none() || settled) {
             if self.stepping.is_some() {
                 self.view = Some((current, current));
             }
             return Steps::Off;
         }
-        let dt = if tick.dt.is_finite() {
-            tick.dt.max(0.0)
+        let (since, taken, elapsed) = self.stepping.map_or((0.0, 0, 0.0), |stepping| {
+            (stepping.since + dt, stepping.taken, stepping.elapsed + dt)
+        });
+        let stepping_now = since >= tuning.step_interval_s && !settled;
+        let (heading, since, taken, taken_step) = if stepping_now {
+            let applied = remaining.signum() * remaining.abs().min(tuning.step_rad);
+            let heading = wrap(current + applied);
+            let step = StepTaken {
+                index: taken + 1,
+                target,
+                applied,
+                remaining: wrap(target - heading),
+                facing,
+            };
+            (heading, 0.0, taken + 1, Some(step))
         } else {
-            0.0
-        };
-        let since = self.stepping.map_or(0.0, |stepping| stepping.since + dt);
-        let stepped = since >= tuning.step_interval_s && !settled;
-        let (heading, since) = if stepped {
-            (
-                wrap(current + remaining.signum() * remaining.abs().min(tuning.step_rad)),
-                0.0,
-            )
-        } else {
-            (current, since)
+            (current, since, taken, None)
         };
         self.stepping = Some(Stepping {
             since,
             body: tick.body,
+            taken,
+            elapsed,
         });
         self.view = Some((held, heading));
-        if stepped { Steps::Stepped } else { Steps::Held }
+        match taken_step {
+            Some(step) => Steps::Stepped(step),
+            None => Steps::Held,
+        }
     }
 
     /// Whether the view is stepping toward the body through a vehicle's entry or exit.
@@ -258,6 +385,7 @@ impl BodyFollow {
     /// Clear the offset, for a recenter: the view takes the body's heading `body` from here.
     pub fn clear(&mut self, body: f32) {
         self.stepping = None;
+        self.holding = false;
         self.frozen = 0.0;
         self.target = 0.0;
         if self.view.is_some() && body.is_finite() {
@@ -283,6 +411,7 @@ mod tests {
             deadband: deg(5.0),
             step: false,
             hold: false,
+            facing: None,
             dt: 0.02,
         }
     }
@@ -296,6 +425,7 @@ mod tests {
             deadband: 0.0,
             step,
             hold: false,
+            facing: None,
             dt: 0.1,
         }
     }
@@ -397,6 +527,142 @@ mod tests {
             "{:?}",
             gap.iter().map(|g| g.to_degrees()).collect::<Vec<_>>()
         );
+    }
+
+    /// The world heading the player's head faces when the view is at `view` and the head faces
+    /// `facing` in the cockpit frame.
+    fn head_heading(follow: &BodyFollow, body: f32, facing: f32) -> f32 {
+        wrap(body - follow.offset(body, true) + facing)
+    }
+
+    #[test]
+    fn the_steps_end_with_the_player_facing_the_vehicles_forward() {
+        // The second hijack at 671.7 s: the clip turns the body 128 degrees away, and the player
+        // faces 48 degrees to the left of the cockpit's forward.
+        let facing = deg(48.0);
+        let body = deg(128.0);
+        let mut follow = BodyFollow::new();
+        let entry = |step, body| FollowTick {
+            facing: Some(facing),
+            ..stepping_tick(step, body)
+        };
+        follow.tick(entry(true, 0.0));
+        follow.tick(entry(true, body));
+        let mut settled = None;
+        for _ in 0..80 {
+            if let Some(end) = follow.tick(entry(false, body)).settled {
+                settled = Some(end);
+                break;
+            }
+        }
+        let settled = settled.expect("the steps settle");
+        assert!(!follow.is_stepping());
+        let faced = head_heading(&follow, body, facing);
+        assert!(
+            wrap(faced - body).abs() <= VIEW.get().follow.step_facing_settled_rad + 1e-4,
+            "the player faces {} degrees off the vehicle's forward",
+            wrap(faced - body).to_degrees()
+        );
+        // The offset left is the player's own facing, which the bank folds into the baseline.
+        assert!((settled.frozen - facing).abs() <= VIEW.get().follow.step_facing_settled_rad);
+        assert!(settled.steps >= 1);
+    }
+
+    #[test]
+    fn a_player_who_already_faces_the_vehicle_is_not_stepped() {
+        let body = deg(100.0);
+        // The view is where the body was, and the player faces the body's new heading.
+        let facing = deg(100.0);
+        let mut follow = BodyFollow::new();
+        let entry = |step, body| FollowTick {
+            facing: Some(facing),
+            ..stepping_tick(step, body)
+        };
+        follow.tick(entry(true, 0.0));
+        for _ in 0..40 {
+            let outcome = follow.tick(entry(true, body));
+            assert_eq!(outcome.step, None);
+        }
+        assert!(follow.tick(entry(false, body)).settled.is_some());
+    }
+
+    #[test]
+    fn a_player_who_turns_during_the_clip_is_met_where_they_face_at_the_end() {
+        let body = deg(-120.0);
+        let mut follow = BodyFollow::new();
+        let entry = |step, facing| FollowTick {
+            facing: Some(facing),
+            ..stepping_tick(step, body)
+        };
+        follow.tick(entry(true, 0.0));
+        // Looking for the vehicle, the player turns 80 degrees while the clip plays.
+        for i in 0..40 {
+            follow.tick(entry(true, deg(2.0 * i as f32)));
+        }
+        let facing = deg(80.0);
+        let mut ended = false;
+        for _ in 0..80 {
+            ended = follow.tick(entry(false, facing)).settled.is_some();
+            if ended {
+                break;
+            }
+        }
+        assert!(ended);
+        let faced = head_heading(&follow, body, facing);
+        assert!(wrap(faced - body).abs() <= VIEW.get().follow.step_facing_settled_rad + 1e-4);
+    }
+
+    #[test]
+    fn a_settle_after_the_clip_is_reported_even_when_nothing_is_left() {
+        let mut follow = BodyFollow::new();
+        follow.tick(stepping_tick(true, 0.0));
+        follow.tick(stepping_tick(true, deg(30.0)));
+        let mut settled = None;
+        for _ in 0..40 {
+            settled = settled.or(follow.tick(stepping_tick(false, deg(30.0))).settled);
+        }
+        let settled = settled.expect("the steps settle");
+        assert!(settled.frozen.abs() <= VIEW.get().follow.step_settled_rad);
+        assert_eq!(settled.steps, 1);
+        assert!(settled.seconds > 0.0);
+        // A tick with no steps in progress reports nothing.
+        assert_eq!(follow.tick(stepping_tick(false, deg(30.0))).settled, None);
+    }
+
+    #[test]
+    fn a_step_reports_its_target_and_what_is_left() {
+        let mut follow = BodyFollow::new();
+        follow.tick(stepping_tick(true, 0.0));
+        let mut steps = Vec::new();
+        for _ in 0..80 {
+            steps.extend(follow.tick(stepping_tick(true, deg(70.0))).step);
+        }
+        let first = steps[0];
+        assert_eq!(first.index, 1);
+        assert!((first.target - deg(70.0)).abs() < 1e-5);
+        assert!((first.applied - deg(30.0)).abs() < 1e-4);
+        assert!((first.remaining - deg(40.0)).abs() < 1e-4);
+        let last = steps.last().unwrap();
+        assert!(last.remaining.abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_mode_names_how_the_view_relates_to_the_body() {
+        let mut follow = BodyFollow::new();
+        assert_eq!(follow.mode(), FollowMode::Riding);
+        follow.tick(tick(true, 0.0, 0.0, None));
+        assert_eq!(follow.mode(), FollowMode::Following);
+        follow.tick(stepping_tick(true, 0.0));
+        assert_eq!(follow.mode(), FollowMode::Stepping);
+        follow.tick(FollowTick {
+            hold: true,
+            ..stepping_tick(false, 0.0)
+        });
+        assert_eq!(follow.mode(), FollowMode::Holding);
+        for _ in 0..40 {
+            follow.tick(stepping_tick(false, 0.0));
+        }
+        assert_eq!(follow.mode(), FollowMode::Riding);
     }
 
     #[test]

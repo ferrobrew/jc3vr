@@ -125,7 +125,15 @@ pub struct FollowTuning {
     /// The largest step toward the body, radians.
     pub(crate) step_rad: f32,
     /// How close the view must face the body for the steps to end, radians.
+    ///
+    /// Used when the player's facing in the cockpit is not known; otherwise
+    /// [`step_facing_settled_rad`](Self::step_facing_settled_rad) applies.
     pub(crate) step_settled_rad: f32,
+    /// How close the player must face the vehicle's forward for the steps to end, radians.
+    ///
+    /// The steps turn the view until the player's head faces the body's heading. A head is never
+    /// still, so this band is wider than [`step_settled_rad`](Self::step_settled_rad).
+    pub(crate) step_facing_settled_rad: f32,
 }
 
 /// How the mouse looks around when playing without a headset.
@@ -505,6 +513,11 @@ impl Data for ViewTuning {
         positive(
             "follow.step_settled_rad",
             follow.step_settled_rad,
+            follow.step_rad,
+        )?;
+        positive(
+            "follow.step_facing_settled_rad",
+            follow.step_facing_settled_rad,
             follow.step_rad,
         )?;
 

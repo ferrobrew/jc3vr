@@ -55,7 +55,7 @@ pub use participants::{
 pub use sim::{HeadMode, LatchState, latch_state, mode as head_mode};
 pub use xr::{
     CockpitPose, FollowSettings, body_rotation, body_rotation_prev, body_rotation_raw,
-    cockpit_pose, follow_offset, follow_status, follow_turn,
+    cockpit_pose, follow_offset, follow_state, follow_status, follow_turn,
 };
 
 /// Which source currently owns the published headpose. The flatscreen [`sim`] and the VR [`xr`]

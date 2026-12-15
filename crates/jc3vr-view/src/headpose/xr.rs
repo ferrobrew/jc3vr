@@ -49,7 +49,7 @@ use crate::{
     headpose::{
         HeadPose, anchor_pair,
         config::{HeadPoseConfig, VrTurnMode},
-        follow::{BodyFollow, FollowTick},
+        follow::{BodyFollow, FollowMode, FollowTick, Outcome},
         participants::{body_frame_filter, head_participants},
     },
     tuning::VIEW,
@@ -149,6 +149,7 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
         body_thrown,
         take_off_heading,
         swim_turn,
+        facing,
         dt,
     } = tick;
     let mut s = BODY_YAW.lock();
@@ -166,7 +167,7 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
     }
     if !on_foot && !swimming {
         let heading = s.yaw.unwrap_or(body);
-        let stepped = s.follow.tick(FollowTick {
+        let outcome = s.follow.tick(FollowTick {
             follow: false,
             heading,
             body,
@@ -174,11 +175,10 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
             deadband: 0.0,
             step: vehicle_transition,
             hold: body_thrown,
+            facing,
             dt,
         });
-        if stepped {
-            note_rig_turn();
-        }
+        s.note_steps(outcome, body);
         s.yaw = None;
         s.snap_armed = true;
         // Any pending filter retarget is left unconsumed: it is aimed at the next on-foot tick.
@@ -244,7 +244,7 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
     let following = follow.enabled && on_foot && !swimming;
     // A take-off from the ground turns the body to the head's heading in place of the torso's.
     let take_off = take_off_heading.filter(|h| h.is_finite());
-    let stepped = s.follow.tick(FollowTick {
+    let outcome = s.follow.tick(FollowTick {
         follow: following,
         heading: yaw,
         body,
@@ -256,11 +256,10 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
         },
         step: false,
         hold: false,
+        facing,
         dt,
     });
-    if stepped {
-        note_rig_turn();
-    }
+    s.note_steps(outcome, body);
 
     // Clamp how far the target may lead the body, re-anchoring it each tick: the body chases at a
     // rate limit, so a big input jump otherwise keeps it turning after the input stops, and past a
@@ -300,6 +299,10 @@ pub(crate) struct YawTick {
     /// right, from its owner, added to the heading the turn input owns. Out of the water it is
     /// dropped.
     pub(crate) swim_turn: f32,
+    /// The player's facing in the cockpit frame, the head's heading, when the headset has been
+    /// located: the steps through a vehicle's entry or exit turn the view until it puts this on the
+    /// body's heading.
+    pub facing: Option<f32>,
     /// The tick's length, seconds.
     pub dt: f32,
 }
@@ -353,13 +356,38 @@ pub fn follow_status() -> (bool, f32) {
 /// the turn is still to be folded into the cockpit baseline ([`bank`]). Held back while the body
 /// frame filter is engaged or the swim levelling drops the body's tilt: both compose with the
 /// turned body frame, so folding the turn out of it then would turn the view.
-pub(crate) fn pending_bank() -> Option<f32> {
+///
+/// The end of the steps through a vehicle's entry or exit is always banked, even when nothing is
+/// left to fold in, so that the seat lock's re-base has the head's heading at the settle.
+pub(crate) fn pending_bank() -> Option<PendingBank> {
     if (body_frame_filter().engaged)() || head_participants().is_some_and(|p| (p.swimming)()) {
         return None;
     }
     let s = BODY_YAW.lock();
-    let frozen = s.follow.frozen();
-    (!s.follow.following() && frozen.abs() > BANK_MIN_RAD).then_some(frozen)
+    if s.follow.following() {
+        return None;
+    }
+    let yaw = s.follow.frozen();
+    (yaw.abs() > BANK_MIN_RAD || s.settle.is_some()).then_some(PendingBank {
+        yaw,
+        settle: s.settle,
+    })
+}
+
+/// A bank waiting for the next frame's top ([`pending_bank`]).
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct PendingBank {
+    /// The turn to fold into the baseline: below the minimum only for the end of the steps.
+    pub yaw: f32,
+    /// How the steps ended, when this bank is their end.
+    pub settle: Option<SettleNote>,
+}
+
+impl PendingBank {
+    /// Whether there is a turn to fold into the baseline, rather than only a settle to record.
+    pub fn folds(&self) -> bool {
+        self.yaw.abs() > BANK_MIN_RAD
+    }
 }
 
 /// Whether the view is stepping toward the body through a vehicle's entry or exit
@@ -374,6 +402,14 @@ pub fn bank(yaw: f32) {
     let mut s = BODY_YAW.lock();
     s.follow.bank(yaw);
     s.yaw = s.yaw.map(|heading| wrap(heading + yaw));
+    s.settle = None;
+}
+
+/// The follow state for the readouts and the recording: how the view relates to the body, and the
+/// body's heading relative to the view, radians.
+pub fn follow_state(body: f32) -> (FollowMode, f32) {
+    let s = BODY_YAW.lock();
+    (s.follow.mode(), s.follow.offset(body, true))
 }
 
 /// A frozen turn smaller than this is left in the composition rather than folded into the
@@ -425,6 +461,7 @@ static BODY_YAW: Mutex<VrBodyYaw> = Mutex::new(VrBodyYaw {
     snap_armed: true,
     follow: BodyFollow::new(),
     thrown: false,
+    settle: None,
 });
 
 struct VrBodyYaw {
@@ -436,6 +473,50 @@ struct VrBodyYaw {
     follow: BodyFollow,
     /// Whether the last tick's body was thrown about, for the hold's log.
     thrown: bool,
+    /// How the steps last ended, until the bank that records it ([`pending_bank`]).
+    settle: Option<SettleNote>,
+}
+
+impl VrBodyYaw {
+    /// Count and log what a tick did to the view's steps.
+    fn note_steps(&mut self, outcome: Outcome, body: f32) {
+        if let Some(step) = outcome.step {
+            note_rig_turn();
+            tracing::info!(
+                target: "headpose",
+                step = step.index,
+                target_deg = step.target.to_degrees(),
+                applied_deg = step.applied.to_degrees(),
+                remaining_deg = step.remaining.to_degrees(),
+                facing_deg = step.facing.map(f32::to_degrees),
+                body_deg = body.to_degrees(),
+                "headpose: the view stepped toward the vehicle's forward"
+            );
+        }
+        if let Some(settled) = outcome.settled {
+            self.settle = Some(SettleNote {
+                steps: settled.steps,
+                seconds: settled.seconds,
+            });
+            tracing::info!(
+                target: "headpose",
+                frozen_deg = settled.frozen.to_degrees(),
+                steps = settled.steps,
+                seconds = settled.seconds,
+                body_deg = body.to_degrees(),
+                "headpose: the view's steps settled"
+            );
+        }
+    }
+}
+
+/// How the view's steps ended, for the bank that records it.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct SettleNote {
+    /// How many steps were taken.
+    pub steps: u32,
+    /// How long they ran, seconds.
+    pub seconds: f32,
 }
 
 /// The local player character's world rotation, the body frame the cockpit pose composes onto.

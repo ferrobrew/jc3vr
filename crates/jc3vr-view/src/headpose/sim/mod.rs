@@ -39,7 +39,7 @@ use crate::{
         HeadPose,
         config::HEADPOSE_CONFIG,
         participants::{body_frame_filter, head_participants},
-        xr::{YawTick, advance_body_yaw, follow_turn},
+        xr::{YawTick, advance_body_yaw, cockpit_pose, follow_turn},
     },
     tuning::VIEW,
 };
@@ -146,6 +146,7 @@ pub fn on_input_tick(look_x: f32, look_y: f32, look_x_delta: bool, dt: f32) {
                 body_thrown,
                 take_off_heading: (participants.take_off_heading)(),
                 swim_turn: (participants.take_swim_turn)(),
+                facing: cockpit_pose().map(|pose| heading(pose.orientation)),
                 dt,
             },
             &config,

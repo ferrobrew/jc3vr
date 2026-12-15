@@ -25,6 +25,9 @@ step_rad = 0.5235988
 # How close the view must face the body for the steps to end, radians.
 step_settled_rad = 0.05
 
+# How close the player must face the vehicle's forward for the steps to end, radians.
+step_facing_settled_rad = 0.1
+
 # How the mouse looks around when playing without a headset.
 [flatscreen_look]
 # How far a mouse movement turns the simulated head, degrees per unit of mouse input.
