@@ -17,6 +17,7 @@ use crate::{
     controllers::{
         body::procedural::{
             authority::{Case, classify},
+            is_standing_idle,
             state::StateTracker,
             torso_weight,
         },
@@ -33,6 +34,7 @@ use crate::{
         scheme,
         telemetry::report,
     },
+    hooks::animation::active_state_type_id,
     tuning::FRESHNESS,
 };
 
@@ -143,15 +145,21 @@ pub(crate) unsafe fn stabilize(
     }
     .root_fixed();
 
-    let measuring = state.neutral.is_none()
-        && eligible
-        && on_ground
-        && grounded
-        && !aiming
-        && locomotion.standing_still();
+    // SAFETY: the pass's entry, on the thread running it.
+    let rule_state = unsafe { active_state_type_id(character) };
+    let measuring = Measuring {
+        unmeasured: state.neutral.is_none(),
+        eligible,
+        on_ground,
+        grounded,
+        aiming,
+        still: locomotion.standing_still(),
+        standing_idle: rule_state.is_some_and(is_standing_idle),
+    }
+    .holds();
     if measuring {
         if let Some(neutral) = state.capture.push(model, dt, tuning.capture_s) {
-            log_neutral(&neutral);
+            log_neutral(&neutral, rule_state);
             state.neutral = Some(neutral);
         }
     } else {
@@ -354,7 +362,37 @@ static STATE: Mutex<State> = Mutex::new(State {
     },
 });
 
-fn log_neutral(neutral: &Neutral) {
+/// What must hold for the neutral head to be sampled on a tick.
+#[derive(Debug, Copy, Clone)]
+struct Measuring {
+    /// No neutral head has been measured yet.
+    unmeasured: bool,
+    /// The view is held on the root in the case.
+    eligible: bool,
+    on_ground: bool,
+    /// The movement task has run recently.
+    grounded: bool,
+    aiming: bool,
+    /// Rico has stood still.
+    still: bool,
+    /// The body is in one of its standing idles: the neutral head is the one the standing body has
+    /// there, not the head of a stop or a landing, whose clip holds the hips at another height.
+    standing_idle: bool,
+}
+
+impl Measuring {
+    fn holds(self) -> bool {
+        self.unmeasured
+            && self.eligible
+            && self.on_ground
+            && self.grounded
+            && !self.aiming
+            && self.still
+            && self.standing_idle
+    }
+}
+
+fn log_neutral(neutral: &Neutral, rule_state: Option<u32>) {
     let eye_height = neutral.eyes.y;
     tracing::info!(
         target: "controllers",
@@ -362,6 +400,69 @@ fn log_neutral(neutral: &Neutral) {
         neck = ?neutral.neck,
         eyes = ?neutral.eyes,
         eye_height,
+        rule_state = rule_state.map(|state| format!("{state:#010x}")),
         "locomotion: measured Rico's neutral standing head (model space)",
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn measuring() -> Measuring {
+        Measuring {
+            unmeasured: true,
+            eligible: true,
+            on_ground: true,
+            grounded: true,
+            aiming: false,
+            still: true,
+            standing_idle: true,
+        }
+    }
+
+    #[test]
+    fn the_neutral_head_is_sampled_only_in_a_standing_idle() {
+        assert!(measuring().holds());
+        // A stop or a landing leaves Rico still on the ground with the clip's hips.
+        assert!(
+            !Measuring {
+                standing_idle: false,
+                ..measuring()
+            }
+            .holds()
+        );
+    }
+
+    #[test]
+    fn every_other_condition_still_gates_the_capture() {
+        for gated in [
+            Measuring {
+                unmeasured: false,
+                ..measuring()
+            },
+            Measuring {
+                eligible: false,
+                ..measuring()
+            },
+            Measuring {
+                on_ground: false,
+                ..measuring()
+            },
+            Measuring {
+                grounded: false,
+                ..measuring()
+            },
+            Measuring {
+                aiming: true,
+                ..measuring()
+            },
+            Measuring {
+                still: false,
+                ..measuring()
+            },
+        ] {
+            assert!(!gated.holds(), "{gated:?}");
+        }
+    }
 }
