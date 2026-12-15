@@ -6,6 +6,16 @@ The flat game draws its HUD straight onto the final image ([engine/rendering/ui-
 
 The panel is drawn into each eye's scene at [`RenderEngine::PostDraw`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderEngine##func-PostDraw), not as an OpenXR quad layer, so it shows in the desktop preview and shares the scene's depth, at the cost of slightly softer text.
 
+The one exception is full-screen UI with no world behind it, which is held in the room as a quad layer ([The room panel](#the-room-panel)).
+
+## The room panel
+
+The boot, the legal screen, and every load show full-screen UI with nothing behind it. The game owns its camera through a load, so a panel drawn into the eye images follows that camera and sticks to the face, and it updates only as often as the game renders, which through a load is every third display refresh. So while no world ticks behind the UI (`hud::room`), the HUD asks the VR runtime to show the panel as an `XrCompositionLayerQuad` in the LOCAL space ([vr-runtime.md](vr-runtime.md#the-room-panel)). The runtime composites the quad at the display's rate from the latest head pose and keeps it through a frame the game misses, and the headset sees black behind it, since no projection layer is submitted.
+
+No world ticks in [`GameState::E_GAME_INSTALL`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/game::GameState##variant-E_GAME_INSTALL), `E_GAME_INIT`, `E_GAME_STARTUP`, and [`E_GAME_LOAD`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/game::GameState##variant-E_GAME_LOAD), nor in [`E_GAME_FRONTEND`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/game::GameState##variant-E_GAME_FRONTEND) until its tick calls [`GameStateRun::Update`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/game::GameStateRun##func-Update), which it does once the world is loaded behind the main menu (`hooks::camera::world_ticks`). Two detours mark that tick, and the same detours, with the render update, log each change of the game state.
+
+The panel is placed once, level with the head at `hud.distance` along its heading, and held in the tracking space. It fades in from dark when it first appears. It moves only after the gaze has stayed beyond `room_panel.replace_angle_deg` of its centre for `room_panel.replace_after_s`, and then behind a fade (`room_panel.fade_s` each way): out, the move to the head's heading while dark, and back in. The quad's image is the HUD texture, capped at `room_panel.texture_width_px` across. The same panel is drawn into the eye images through each eye's located view, so the recording and the desktop mirror show what the headset shows, and the controller pointer has no panel while it is held. `hud.room_panel` turns the room panel off, which returns the full-screen UI to the eye images.
+
 ## Redirecting the HUD into the mod's texture
 
 The UI manager renders Scaleform through [`UIManager::m_RenderBuffer`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::ui_manager::UIManager##field-m_RenderBuffer), which [`UIManager::InitPlatformRT`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::ui_manager::UIManager##func-InitPlatformRT) builds over the engine's surface at startup and on every device or resolution reset. [`RenderTargetData::UpdateData`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::ui_manager::RenderTargetData##func-UpdateData) swaps the buffer's views and refcounts them itself, so it is safe to call from outside.
@@ -18,7 +28,9 @@ Off the engine's working surface, the HUD drops out of the scene composite with 
 
 The panel's position is the live head position; its orientation eases toward the head's with a critically damped slerp (halflife `panel.follow_rotation_halflife_s`), roll included. A rigid lock amplifies tremor and a world lock slides out of view; the damped follow has no deadzone, so the panel never rests off the gaze.
 
-`HudMode` (from `current_mode`) picks the aspect: the gameplay HUD at `panel.hud_aspect`, or full-screen UI (movies, loading screens, menus) at `MOVIE_ASPECT`. An open in-game pause menu or map latches the panel in place (`menu_world_lock`) so the head can look around it. In a vehicle the gameplay panel eases to `panel.depth_shift.near_distance_m` (`hud/depth.rs`).
+The follow starts from its first target, not from the identity. A step of the target faster than `panel.follow_snap_deg_per_s` is a camera cut, not a turn of the head: a respawn, the end of a fast travel, or a recenter. The panel then holds still and fades out (`panel.follow_cut_fade_s` each way), takes the target while dark, and fades back in, so it never swings across the view. The follow also starts afresh behind a fade when the in-game menu that latched the panel closes.
+
+`HudMode` (from `current_mode`) picks the aspect: the gameplay HUD at `panel.hud_aspect`, or full-screen UI (movies, loading screens, menus) at `MOVIE_ASPECT`. An open in-game pause menu or map latches the panel in place (`menu_world_lock`) so the head can look around it. Every change of how the panel is placed (following, latched, or held in the room) is logged on the `hud` target and noted in the tracking recording. In a vehicle the gameplay panel eases to `panel.depth_shift.near_distance_m` (`hud/depth.rs`).
 
 ## Stereo depth
 

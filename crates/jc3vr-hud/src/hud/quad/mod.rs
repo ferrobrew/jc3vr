@@ -222,6 +222,7 @@ impl HudQuad {
                 srv: Some(hud_srv),
                 pixel_shader: &self.pixel_shader,
                 opacity: 1.0,
+                view_projection: None,
             },
             corners,
         )
@@ -246,6 +247,34 @@ impl HudQuad {
                 srv: Some(srv),
                 pixel_shader: &self.fade_pixel_shader,
                 opacity: opacity.clamp(0.0, 1.0),
+                view_projection: None,
+            },
+            corners,
+        )
+    }
+
+    /// Draw a panel held in the tracking space over `target`, through `view_projection` (an eye's
+    /// located view) in place of the render camera's, with every channel scaled by `opacity`. The
+    /// recording and the desktop mirror take the eye images, so the panel the headset shows as a
+    /// quad layer is drawn into them this way. The caller must hold the engine context mutex.
+    pub(crate) fn draw_room(
+        &self,
+        context: &ID3D11DeviceContext,
+        device: &Device,
+        target: &Texture,
+        srv: &ID3D11ShaderResourceView,
+        corners: &[Vec4; 4],
+        room: RoomShading,
+    ) -> bool {
+        self.draw_internal(
+            context,
+            device,
+            target,
+            Shading {
+                srv: Some(srv),
+                pixel_shader: &self.fade_pixel_shader,
+                opacity: room.opacity.clamp(0.0, 1.0),
+                view_projection: Some(room.view_projection),
             },
             corners,
         )
@@ -269,6 +298,7 @@ impl HudQuad {
                 srv: None,
                 pixel_shader: &self.cursor_pixel_shader,
                 opacity: 1.0,
+                view_projection: None,
             },
             corners,
         )
@@ -288,6 +318,7 @@ impl HudQuad {
             srv,
             pixel_shader,
             opacity,
+            view_projection,
         } = shading;
         let width = u32::from(target.m_Width);
         let height = u32::from(target.m_Height);
@@ -300,9 +331,10 @@ impl HudQuad {
         // head/world-locked quad projects at the centre and stretches across both halves. Outside
         // collapse: the render camera's VP and the full target viewport, unchanged.
         let ui_override = jc3vr_render::stereo::single_pass::collapse_ui_eye_override();
-        let view_proj = match &ui_override {
-            Some((_, vp)) => *vp,
-            None => match fetch_view_projection() {
+        let view_proj = match (view_projection, &ui_override) {
+            (Some(vp), _) => vp,
+            (None, Some((_, vp))) => *vp,
+            (None, None) => match fetch_view_projection() {
                 Some(vp) => vp,
                 None => return false,
             },
@@ -513,12 +545,21 @@ pub(super) fn fetch_view_projection() -> Option<Matrix4> {
     )
 }
 
+/// How a panel held in the tracking space is drawn: the eye's view-projection and the fade.
+pub(crate) struct RoomShading {
+    pub(crate) view_projection: Matrix4,
+    pub(crate) opacity: f32,
+}
+
 /// How one quad draw is shaded: the pixel shader, the texture it samples (if any), and the opacity
 /// the fading shader reads.
 struct Shading<'a> {
     srv: Option<&'a ID3D11ShaderResourceView>,
     pixel_shader: &'a ID3D11PixelShader,
     opacity: f32,
+    /// The view-projection to draw through in place of the render camera's, for a panel held in
+    /// the tracking space.
+    view_projection: Option<Matrix4>,
 }
 
 #[cfg(test)]

@@ -1,7 +1,8 @@
 //! Every registration the HUD makes with the layers below it, in one place: the game UI's
 //! redirect, the panels the post-draw draws over each eye, the flat mirror overlay's offscreen
 //! pass, the textures the desktop mirror composites, the flat debug UI the flip presents, the
-//! debug UI's input capture, and the HUD's side of the controller pointers.
+//! debug UI's input capture, the HUD's side of the controller pointers, and the source of the room
+//! panel.
 //!
 //! The payload's composition calls [`register`] once, before the hooks are installed. Each
 //! registration fills a slot of its own, so their order does not matter. [`register`] reports any
@@ -16,7 +17,10 @@ use jc3vr_view::{
         frame_pass_registered, register_desktop_overlay, register_eye_layers, register_frame_pass,
         register_ui_redirect, ui_redirect_registered,
     },
-    vr::{MirrorLayers, mirror_layers_registered, register_mirror_layers},
+    vr::{
+        MirrorLayers, mirror_layers_registered, register_mirror_layers,
+        room_panel::{register_source, source_registered},
+    },
 };
 
 use crate::{
@@ -46,6 +50,7 @@ pub fn register(check: &mut RegistrationCheck) {
         sample_desktop: sample_desktop_input,
     });
     register_hud(&pointer::POINTER_HUD);
+    register_source(&hud::room::SOURCE);
 
     check.require(
         "post-draw",
@@ -73,6 +78,7 @@ pub fn register(check: &mut RegistrationCheck) {
         "the debug UI's driver",
         driver_registered(),
     );
+    check.require("room panel", "the HUD's source", source_registered());
     check.require(
         "controller pointer",
         "the HUD's pointer table",

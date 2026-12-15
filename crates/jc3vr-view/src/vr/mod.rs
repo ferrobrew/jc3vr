@@ -69,6 +69,7 @@ mod persist;
 pub mod pose_control;
 mod recenter;
 mod resolution;
+pub mod room_panel;
 mod session;
 pub mod stage;
 mod state;

@@ -1,6 +1,6 @@
 # VR runtime
 
-The mod brings up an OpenXR session against the game's own D3D11 device, drives the render camera from the located head pose, builds each eye's off-axis projection from the headset's field of view, renders each eye at the headset's recommended resolution, copies the eyes into a stereo swapchain, and submits one projection layer. The game's own present stays blocked while a session runs, and the mod presents the desktop mirror into the game window in its place.
+The mod brings up an OpenXR session against the game's own D3D11 device, drives the render camera from the located head pose, builds each eye's off-axis projection from the headset's field of view, renders each eye at the headset's recommended resolution, copies the eyes into a stereo swapchain, and submits one projection layer, or, while full-screen UI has no world behind it, one quad layer. The game's own present stays blocked while a session runs, and the mod presents the desktop mirror into the game window in its place.
 
 The runtime is `crates/jc3vr-view/src/vr/`, with the settings in `config.rs` (`vr.*`); the payload's `hooks::game` drives the frame, and `crates/jc3vr-view/src/headpose/xr.rs` composes the head pose into the world. Threads and the runtime's two locks are in [threading.md](threading.md).
 
@@ -14,12 +14,23 @@ The loop runs inside the [`Game::UpdateRender`](https://ferrobrew.github.io/pyxi
 4. `vr::frame_wait` calls `xrWaitFrame`, which paces the game in place of vsync, and locates the views.
 5. `vr::begin_render_frame` publishes the head pose and the per-eye parameters (or clears them when the runtime skips the frame) before the original render update, which consumes the camera's interpolation pair.
 6. `WaitedFrame::begin` waits for the previous frame's tail and calls `xrBeginFrame`. With `vr.overlap_render_update` off, the render update waits for the tail before step 1 instead.
-7. `vr::arm_direct` acquires the swapchain image, so each eye's [`RenderEngine::PostDraw`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderEngine##func-PostDraw) can blit straight into its slice.
+7. `vr::arm_direct` acquires the swapchain image (or, for a frame that shows the room panel, the quad's image, [below](#the-room-panel)), so each eye's [`RenderEngine::PostDraw`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderEngine##func-PostDraw) can blit straight into its slice.
 8. The dispatch plan renders the eyes, per eye or once for both in single-pass ([single-pass-stereo.md](stereo/single-pass-stereo.md)).
 9. `vr::present_and_submit` ends the frame under the engine's immediate-context mutex, since the runtime's D3D11 client records on the game's immediate context.
 10. `vr::present_mirror` presents the game's swapchain, the only present of the frame.
 
 The tail (the final drain, the mirror, and the submit) runs on the frame-tail worker (`vr::tail`) while the game thread starts the next update. The render hooks never read the runtime's state: the per-eye parameters reach them through per-frame slots (`vr::render_params`), so the draw task reads the frame it records while the game thread prepares the next.
+
+## The room panel
+
+The UI with no world behind it (the boot, the legal screen, the loads; [hud.md](hud.md#the-room-panel)) is submitted as an `XrCompositionLayerQuad` held in the LOCAL space, with no projection layer, so the runtime composites it at the display's rate through the game's stalls. `vr::room_panel` holds the pieces:
+
+- The HUD registers a `RoomSource`, since the view crate cannot name it. `begin_render_frame` asks it each rendered frame whether the panel is wanted and how it is laid out (`RoomRequest`), and the placement (`room_panel::placement`, pure) keeps it in the tracking space: placed level in front of the head's heading, moved after a long look away behind a fade (`hud::fade`).
+- The frame's `RoomFrame`, a per-frame slot like the render parameters, is what the draw task and `arm_direct` read. A frame that shows the panel acquires the quad's swapchain image at `arm_direct` instead of the eyes' (`FrameContext::acquire_room`), and the swapchain, created lazily at the request's size, lives in the submit side beside the stereo one.
+- The HUD's post-draw copies its texture into the quad's image through the blit pipeline (`room_panel::blit_room`), scaled by the fade and the comfort fade, and draws the panel into the eye images through each eye's located raw pose and projection (`RoomFrame::eye_view_projection`) for the recording and the mirror.
+- The submit releases the quad's image and ends the frame with the quad layer alone (`Layers::Room`). A frame whose texture never reached the quad ends empty, so the headset shows black.
+
+`arm_direct` falls back to the world route when the quad's image cannot be acquired.
 
 ## Session lifecycle
 

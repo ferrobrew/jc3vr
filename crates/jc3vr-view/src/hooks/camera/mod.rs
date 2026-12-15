@@ -38,12 +38,14 @@ use crate::{
 
 pub mod config;
 mod participants;
+mod world_state;
 pub use config::{CameraConfig, SCENE_NEAR_CLIP_M};
 use jc3vr_core::hooks::in_gameplay;
 pub use participants::{
     CameraDebugTaps, CameraParticipants, camera_debug_taps_registered,
     camera_participants_registered, register_camera_debug_taps, register_camera_participants,
 };
+pub use world_state::{note_game_state, world_ticks};
 
 use crate::headpose::{
     HeadPose, Source, anchor, is_active, query, query_prev, source, xr::follow_turn,
@@ -56,6 +58,7 @@ pub fn hook_library() -> HookLibrary {
         .with_static_binder(&SETUP_RENDER_CAMERA_BINDER)
         .with_static_binder(&GAME_CAMERA_MANAGER_GET_CAMERA_MATRIX_BINDER)
         .with_static_binder(&UPDATE_PLAYER_LIGHTING_TRANSFORMS_BINDER)
+        .with_hook_library(world_state::hook_library())
 }
 
 /// The last `dtf` the active camera's `UpdateRender` received, for the debug UI: the engine's

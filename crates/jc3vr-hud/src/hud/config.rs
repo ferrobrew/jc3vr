@@ -43,6 +43,17 @@ pub struct HudConfig {
     /// [`crate::hud::atlas`].
     #[serde(default)]
     pub atlas: AtlasConfig,
+    /// Hold full-screen UI with no world behind it (the boot, the legal screen, and the loads) in
+    /// the room as an OpenXR quad layer, which the runtime composites at the display's rate
+    /// through the game's stalls. Off draws it into the eye images like the rest of the panel,
+    /// where it follows the game's camera and updates only as often as the game renders. See
+    /// [`crate::hud::room`].
+    #[serde(default = "default_room_panel")]
+    pub room_panel: bool,
+}
+
+fn default_room_panel() -> bool {
+    true
 }
 /// The Direct3D 11 two-dimensional texture axis limit.
 pub(crate) const MAX_TEXTURE_DIMENSION: u32 = 16384;
@@ -76,6 +87,7 @@ impl HudConfig {
             panel_scale: 0.8,
             egui_panel: EguiPanelConfig::new(),
             atlas: AtlasConfig::new(),
+            room_panel: true,
         }
     }
 }

@@ -22,6 +22,10 @@
 //! for any eye the direct route did not reach. The submit blits exactly the eyes the direct route
 //! did not.
 //!
+//! A frame that shows the room panel ([`crate::vr::room_panel`]) blits no eyes: it is armed for the
+//! panel's quad swapchain instead, whose image the HUD's post-draw fills, and it submits the quad
+//! layer alone.
+//!
 //! The gamma bridge (display-referred source vs `_SRGB` target): the blit always linearizes the
 //! sampled colour, so the target's hardware encode cancels it (`vr_blit_ps.hlsl`). The blit also
 //! darkens the image by the comfort fade's level ([`set_fade_level`], from the body crate's roomscale
@@ -74,6 +78,7 @@ use crate::{
         blit_region::{BlitSource, SourceRegion, params_words},
         blit_timer::TailBlitTimer,
         foveation::{capture_state, restore_state},
+        room_panel,
     },
 };
 
@@ -90,7 +95,7 @@ const PIXEL_DXBC: &[u8] = include_bytes!(concat!(
 
 /// The blit pipeline singleton, built lazily on the first submitted VR frame and torn down with the
 /// runtime. Holds COM objects, which `windows` marks `Send`/`Sync`, so a `Mutex` static is sound.
-static VR_BLIT: Mutex<Option<VrBlit>> = Mutex::new(None);
+pub(super) static VR_BLIT: Mutex<Option<VrBlit>> = Mutex::new(None);
 
 /// Acquire the swapchain image, blit both captured eyes into their slices, release, and submit the
 /// frame. Consumes the [`FrameContext`], releasing the submit side. The frame is always
@@ -139,6 +144,12 @@ pub fn fade_level() -> f32 {
 /// free already. A failed acquire leaves the route disarmed, and the submit retries the acquire and
 /// blits from the captures, as it does with the route off.
 pub fn arm_direct(frame: &mut FrameContext) {
+    // A frame that shows the room panel submits no world layer, so the eyes are not blitted.
+    if room_panel::arm(frame) {
+        *DIRECT.lock() = None;
+        LAST_ARM.store(DirectArm::NotArmed as u8, Ordering::Relaxed);
+        return;
+    }
     let (target, arm) = if dispatch::mode().selected_eye().is_some() {
         (None, DirectArm::NotArmed)
     } else if GAVE_UP.load(Ordering::Relaxed) {
@@ -174,6 +185,7 @@ pub fn arm_direct(frame: &mut FrameContext) {
 /// Leave the direct route off for this frame, so every eye is copied into its capture and blitted
 /// at the submit.
 pub fn disarm_direct() {
+    room_panel::disarm();
     *DIRECT.lock() = None;
     LAST_ARM.store(DirectArm::NotArmed as u8, Ordering::Relaxed);
 }
@@ -306,6 +318,7 @@ fn src_width(texture: &ID3D11Texture2D) -> u32 {
 
 /// Tear down the blit pipeline (COM release). Called from the runtime cleanup.
 pub fn teardown() {
+    room_panel::disarm();
     *DIRECT.lock() = None;
     *VR_BLIT.lock() = None;
 }
@@ -520,6 +533,15 @@ fn end(frame: FrameContext) {
 /// The acquire → blit → release body, factored out so [`present_and_submit`] can end the frame on
 /// either success or failure.
 fn submit(frame: &mut FrameContext) -> anyhow::Result<()> {
+    // A frame that shows the room panel has copied the HUD's texture into its quad image, and has
+    // no eyes to blit.
+    if frame.room().is_some() {
+        let drawn = room_panel::take_drawn();
+        frame.set_room_drawn(drawn);
+        return frame
+            .release_room()
+            .context("vr: releasing the room panel's image");
+    }
     // Clone (AddRef) the captured eye textures under a brief EGUI lock, dropped before the blit
     // state / context work, so the context work never nests under the capture lock.
     let render_mode = dispatch::mode();
@@ -606,7 +628,7 @@ fn submit(frame: &mut FrameContext) -> anyhow::Result<()> {
 
 /// The blit pipeline: shaders, sampler, rasterizer, parameter constant buffer, and caches of the
 /// per-slice render-target views and per-eye source shader-resource views.
-struct VrBlit {
+pub(super) struct VrBlit {
     vertex_shader: ID3D11VertexShader,
     pixel_shader: ID3D11PixelShader,
     sampler: ID3D11SamplerState,
@@ -629,7 +651,7 @@ struct VrBlit {
 }
 
 impl VrBlit {
-    fn new(device: &Device) -> anyhow::Result<Self> {
+    pub(super) fn new(device: &Device) -> anyhow::Result<Self> {
         let d3d = &device.m_Device;
         // SAFETY: `d3d` is the live engine device; the descriptors are valid for these calls.
         unsafe {
@@ -718,7 +740,7 @@ impl VrBlit {
     ///
     /// # Safety
     /// `context` must be the live engine immediate context.
-    unsafe fn set_params(
+    pub(super) unsafe fn set_params(
         &self,
         context: &ID3D11DeviceContext,
         linearize: bool,
@@ -752,7 +774,7 @@ impl VrBlit {
     /// # Safety
     /// `context` must be the live engine immediate context; `image` must reference the currently
     /// acquired swapchain texture.
-    unsafe fn draw_eye(
+    pub(super) unsafe fn draw_eye(
         &mut self,
         device: &Device,
         context: &ID3D11DeviceContext,

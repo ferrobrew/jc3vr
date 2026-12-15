@@ -1,24 +1,27 @@
 //! The HUD-redirect state machine: it lazily creates the target, applies and relinquishes the rebind,
 //! owns the egui preview registration, and drives the lazy-follow damping for the floating panel.
 
+mod follow;
 mod resources;
 
 use std::time::Instant;
 
-use body_rig::math::smooth::half_life_factor;
 use glam::{Quat, Vec2, Vec3, Vec4};
 use jc3gi::graphics_engine::{device::Device, texture::Texture};
-use jc3vr_view::hud::stage_frame::StageFrame;
+use jc3vr_view::{hud::stage_frame::StageFrame, vr::room_panel::RoomFrame};
 use parking_lot::Mutex;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CLEAR_DEPTH, D3D11_CLEAR_STENCIL, ID3D11DeviceContext,
+    D3D11_CLEAR_DEPTH, D3D11_CLEAR_STENCIL, ID3D11DeviceContext, ID3D11ShaderResourceView,
 };
 
 use crate::hud::{
     HudMode, binding,
     depth::{DepthShift, DepthShiftStatus},
-    quad::{HudQuad, PanelParams},
-    state::resources::{Native, Retry, Surface},
+    quad::{HudQuad, PanelParams, RoomShading},
+    state::{
+        follow::{FollowParams, FollowState},
+        resources::{Native, Retry, Surface},
+    },
     target::HudTarget,
     tuning::HUD,
 };
@@ -121,6 +124,13 @@ pub struct HudState {
     depth_shift: Option<DepthShift>,
     /// Lazy-follow damping state for the floating panel (gameplay HUD mode).
     follow: FollowState,
+    /// The panel's opacity this frame: below one while it fades around a camera cut or after a
+    /// latch or a stay in the room.
+    panel_opacity: f32,
+    /// The turn rate of the camera cut the follow began a fade for this frame, degrees per second.
+    follow_cut: Option<f32>,
+    /// How the panel was last placed, so a change logs once.
+    placement: Option<PanelPlacement>,
     /// The latched world-static pose `(position, rotation)` while an in-game modal menu is up
     /// ([`menu_world_lock`](crate::hud::menu_world_lock)): captured on the first frozen frame and
     /// held so the panel does not move with the head. `None` otherwise.
@@ -136,39 +146,15 @@ pub struct HudState {
     cursor_corners: Option<[Vec4; 4]>,
 }
 
-/// Damped follow state: tracks the panel's eased orientation via quaternion slerp.
-struct FollowState {
-    /// Damped panel rotation (quaternion).
-    rotation: Quat,
-    /// Last frame's instant for delta-time computation.
-    last_time: Option<Instant>,
-}
-
-impl FollowState {
-    const fn new() -> Self {
-        Self {
-            rotation: Quat::IDENTITY,
-            last_time: None,
-        }
-    }
-
-    /// Ease the panel's rotation toward the head's current rotation using critically-damped
-    /// slerp: `alpha = 1 - 2^(-dt/halflife); current = slerp(current, target, alpha)`. No deadzone
-    /// -- the panel always follows, with the halflife controlling the lag. Returns the damped
-    /// quaternion for the quad's world-space orientation.
-    fn update(&mut self, head_rotation: Quat) -> Quat {
-        let dt = self
-            .last_time
-            .map(|t| t.elapsed().as_secs_f32())
-            .unwrap_or(0.016);
-        self.last_time = Some(Instant::now());
-        let dt = dt.min(0.1);
-
-        let alpha = half_life_factor(dt, HUD.get().panel.follow_rotation_halflife_s);
-        self.rotation = self.rotation.slerp(head_rotation, alpha);
-
-        self.rotation
-    }
+/// How the panel is placed this frame, for the log.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum PanelPlacement {
+    /// Following the head's orientation lazily.
+    Follow,
+    /// Latched in place while an in-game menu is up.
+    Latched,
+    /// Held in the room as a quad layer, for UI with no world behind it.
+    Room,
 }
 
 impl HudState {
@@ -184,6 +170,9 @@ impl HudState {
             quad: None,
             depth_shift: None,
             follow: FollowState::new(),
+            panel_opacity: 1.0,
+            follow_cut: None,
+            placement: None,
             latched_pose: None,
             current_pose: None,
             cached_corners: None,
@@ -280,13 +269,53 @@ impl HudState {
         head_rotation: Quat,
     ) -> (Vec3, Quat) {
         let pose = if freeze {
+            // The follow starts afresh, and fades in, once the menu closes.
+            self.follow.restart();
+            self.panel_opacity = 1.0;
+            self.follow_cut = None;
             *self.latched_pose.get_or_insert((head_pos, head_rotation))
         } else {
             self.latched_pose = None;
-            (head_pos, self.follow.update(head_rotation))
+            let panel = &HUD.get().panel;
+            let followed = self.follow.update(
+                head_rotation,
+                &FollowParams {
+                    halflife_s: panel.follow_rotation_halflife_s,
+                    snap_deg_per_s: panel.follow_snap_deg_per_s,
+                    cut_fade_s: panel.follow_cut_fade_s,
+                },
+            );
+            self.panel_opacity = followed.opacity;
+            self.follow_cut = followed.cut_deg_per_s;
+            (head_pos, followed.rotation)
         };
         self.current_pose = Some(pose);
         pose
+    }
+
+    /// The panel is held in the room this frame, so the lazy follow stands down: it starts afresh,
+    /// and fades in, once the world is back behind the UI.
+    pub(crate) fn hold_in_room(&mut self) {
+        self.follow.restart();
+        self.latched_pose = None;
+        self.current_pose = None;
+        self.panel_opacity = 1.0;
+        self.follow_cut = None;
+    }
+
+    /// The turn rate of the camera cut the follow began to fade for this frame, degrees per
+    /// second.
+    pub(crate) fn follow_cut(&self) -> Option<f32> {
+        self.follow_cut
+    }
+
+    /// Record how the panel is placed, returning how it was placed before when that has changed.
+    pub(crate) fn set_placement(
+        &mut self,
+        placement: PanelPlacement,
+    ) -> Option<Option<PanelPlacement>> {
+        let previous = self.placement.replace(placement);
+        (previous != Some(placement)).then_some(previous)
     }
 
     /// The panel pose chosen for the current frame. Used by the W2S hook to project markers onto the
@@ -325,6 +354,13 @@ impl HudState {
     /// The redirected HUD target, or `None` while the redirect is not applied.
     pub(super) fn redirected_target(&self) -> Option<&HudTarget> {
         self.target.as_ref().filter(|_| self.redirected)
+    }
+
+    /// The redirected HUD texture's shader-resource view, or `None` while the redirect is not
+    /// applied.
+    pub(super) fn redirected_color_srv(&self) -> Option<ID3D11ShaderResourceView> {
+        self.redirected_target()
+            .map(|target| target.color_srv().clone())
     }
 
     /// The redirected texture's size, or `None` while the redirect is not applied. The mouse
@@ -378,7 +414,59 @@ impl HudState {
             }
         }
         if let Some(quad) = self.quad.as_ref() {
-            quad.draw(context, device, target, &hud_srv, &corners);
+            if self.panel_opacity < 1.0 {
+                quad.draw_faded(
+                    context,
+                    device,
+                    target,
+                    &hud_srv,
+                    &corners,
+                    self.panel_opacity,
+                );
+            } else {
+                quad.draw(context, device, target, &hud_srv, &corners);
+            }
+        }
+    }
+
+    /// Draw the panel held in the room into `eye`'s image through that eye's located view, with
+    /// the room panel's fade. A no-op when not redirected or while the clean view hides the HUD.
+    /// The caller must hold the engine context mutex.
+    pub(super) fn draw_room_panel(
+        &mut self,
+        context: &ID3D11DeviceContext,
+        device: &Device,
+        target: &Texture,
+        room: &RoomFrame,
+        eye: usize,
+    ) {
+        if jc3vr_core::clean_view::hides_everything() {
+            return;
+        }
+        let Some(hud_srv) = self.redirected_color_srv() else {
+            return;
+        };
+        if self.quad.is_none() {
+            match HudQuad::new(device) {
+                Ok(quad) => self.quad = Some(quad),
+                Err(e) => {
+                    tracing::error!("HUD quad: {e:#}");
+                    return;
+                }
+            }
+        }
+        if let Some(quad) = self.quad.as_ref() {
+            quad.draw_room(
+                context,
+                device,
+                target,
+                &hud_srv,
+                &room.corners(),
+                RoomShading {
+                    view_projection: room.eye_view_projection(eye),
+                    opacity: room.opacity,
+                },
+            );
         }
     }
 

@@ -23,7 +23,9 @@
 //! aspect (the tuning's `panel.hud_aspect` / `MOVIE_ASPECT`). Its placement is chosen separately:
 //! it lazily follows the head's orientation with critically-damped quaternion slerp, except while
 //! an in-game modal menu is up ([`menu_world_lock`]), when it is latched in place so the head can
-//! look away from it. Movies, loading screens, and the frontend follow the head.
+//! look away from it. Movies and the frontend follow the head, but full-screen UI with no world
+//! behind it (the boot, the legal screen, and the loads) is held in the room as a quad layer
+//! instead ([`room`]).
 //! The panel's world-space corners are computed once per frame (eye 0) and projected through each
 //! eye's own per-eye VP, so it sits at a finite world position with correct stereo depth rather than
 //! being head-locked at infinity.
@@ -63,6 +65,7 @@ pub mod pointer;
 mod quad;
 pub(crate) mod restart_notice;
 mod reticle;
+pub(crate) mod room;
 pub mod scaleform;
 mod state;
 pub mod summary_panel;
@@ -89,13 +92,14 @@ use jc3gi::{
 use jc3vr_core::{config::disable_automatically, hooks::in_gameplay, switch};
 use jc3vr_view::{
     hud::{
-        panel::{RenderedPanel, publish_panel, rendered_camera},
+        panel::{RenderedPanel, note_panel, publish_panel, rendered_camera},
         render_camera_pose,
     },
     stereo::layout::collapse_active,
+    vr::room_panel,
 };
 pub use state::{HUD_STATE, StageSafeAreaReadout, stage_safe_area_readout};
-use state::{StageSafeArea, publish_stage_safe_area};
+use state::{HudState, PanelPlacement, StageSafeArea, publish_stage_safe_area};
 use windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext;
 
 use crate::hud::{config::HUD_CONFIG, tuning::HUD};
@@ -311,6 +315,13 @@ pub fn draw_quad(context: &ID3D11DeviceContext, device: &Device, target: &Textur
         return;
     }
 
+    // Full-screen UI with no world behind it is held in the room as a quad layer, and drawn into
+    // the eye images for the recording and the mirror through each eye's own view.
+    if let Some(room) = room_panel::frame() {
+        room::draw(&mut hud, context, device, target, eye, &room);
+        return;
+    }
+
     // Compute world-space corners once per frame on the first UI eye and cache them. Both eyes then
     // project the same world-space quad through their own per-eye VP, producing correct stereo
     // disparity. Computing corners per-eye instead would cancel the world transform against the
@@ -325,10 +336,11 @@ pub fn draw_quad(context: &ID3D11DeviceContext, device: &Device, target: &Textur
         let mode = current_mode();
         let aspect = effective_aspect(aspect_for(mode));
         // World-lock the panel while an in-game menu (pause / map) is open, so it stays put and the
-        // player can look around it, reverting to head-follow on close. A loading screen shows
-        // nothing else to look at, so there the panel keeps the HUD's lazy follow of the face.
+        // player can look around it, reverting to head-follow on close. The UI with no world
+        // behind it never gets here: the room panel holds it in the room (see `room`).
         let freeze = menu_world_lock();
         let (pos, rot) = hud.update_pose(freeze, head_pos, head_rotation);
+        log_placement(&mut hud, freeze, pos, rot);
         // Dynamic panel distance: ease the panel toward the near field while riding a vehicle
         // (see `depth`). The base (far) distance is the configured one; full-screen UI always
         // reads far.
@@ -417,6 +429,45 @@ pub fn draw_quad(context: &ID3D11DeviceContext, device: &Device, target: &Textur
     grab_hint::draw(context, device, target, eye, hud.panel_corners());
     if !collapsed || eye == 1 {
         hud.clear(context);
+    }
+}
+
+/// Log how the panel is placed when that changes, and each camera cut its follow fades behind.
+fn log_placement(hud: &mut HudState, latched: bool, pos: Vec3, rot: glam::Quat) {
+    let placement = if latched {
+        PanelPlacement::Latched
+    } else {
+        PanelPlacement::Follow
+    };
+    if let Some(previous) = hud.set_placement(placement) {
+        let (yaw, pitch, roll) = rot.to_euler(glam::EulerRot::YXZ);
+        tracing::info!(
+            target: "hud",
+            from = ?previous,
+            to = ?placement,
+            position = ?pos.to_array(),
+            yaw_deg = yaw.to_degrees(),
+            pitch_deg = pitch.to_degrees(),
+            roll_deg = roll.to_degrees(),
+            "hud: the panel's placement changed"
+        );
+        note_panel("placement", || {
+            format!(
+                "{previous:?} -> {placement:?} position={:?} yaw_deg={:.1} pitch_deg={:.1}",
+                pos.to_array(),
+                yaw.to_degrees(),
+                pitch.to_degrees(),
+            )
+        });
+    }
+    if let Some(deg_per_s) = hud.follow_cut() {
+        tracing::info!(
+            target: "hud",
+            deg_per_s,
+            "hud: the panel's follow target jumped faster than a head turns; the panel fades \
+             out, snaps to it, and fades back in"
+        );
+        note_panel("cut", || format!("deg_per_s={deg_per_s:.0}"));
     }
 }
 

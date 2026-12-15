@@ -39,6 +39,7 @@ use crate::{
         live_tracking::LocatedTracking,
         pacing, pose_control,
         recenter::mid_pose,
+        room_panel::RoomFrame,
         stage,
         state::{VrState, lock_state},
         submit::{Submitter, lock_submit},
@@ -116,6 +117,7 @@ impl WaitedFrame {
                     submit,
                     frame,
                     image_acquired: false,
+                    room: None,
                 })
             }
             Err(e) => {
@@ -241,6 +243,19 @@ pub struct FrameContext {
     submit: MutexGuard<'static, Option<Submitter>>,
     frame: LocatedFrame,
     image_acquired: bool,
+    /// The room panel this frame submits in place of the world layer, once its quad swapchain
+    /// image is acquired.
+    room: Option<RoomPanel>,
+}
+
+/// The room panel's part of a frame: the panel, and where its quad swapchain image is in its
+/// acquire, blit, and release.
+struct RoomPanel {
+    frame: RoomFrame,
+    /// Whether the quad swapchain's image is acquired and not yet released.
+    image_acquired: bool,
+    /// Whether the HUD's texture was copied into the image, so the layer has something to show.
+    drawn: bool,
 }
 
 impl FrameContext {
@@ -290,6 +305,60 @@ impl FrameContext {
         })
     }
 
+    /// Show the room panel `frame` in place of the world layer: acquire its quad swapchain image
+    /// (creating the swapchain at the panel's size when it is new or has changed) and return it.
+    /// The HUD copies its texture into it during the draw ([`crate::vr::blit_room`]), and the
+    /// submit releases it ([`release_room`](Self::release_room)).
+    pub(crate) fn acquire_room(&mut self, frame: RoomFrame) -> anyhow::Result<EyeImage> {
+        let size = frame.texture_px;
+        let submitter = self.submitter()?;
+        under_engine_context(|| submitter.acquire_room_image(size))?;
+        let image = {
+            let sc = submitter
+                .room_swapchain
+                .as_ref()
+                .context("vr: the room panel's swapchain is gone")?;
+            EyeImage {
+                texture: sc
+                    .acquired_texture()
+                    .context("vr: the room panel's swapchain has no image acquired")?,
+                array_index: 0,
+                format: sc.format,
+            }
+        };
+        self.room = Some(RoomPanel {
+            frame,
+            image_acquired: true,
+            drawn: false,
+        });
+        Ok(image)
+    }
+
+    /// The room panel this frame shows, once [`acquire_room`](Self::acquire_room) has run.
+    pub(crate) fn room(&self) -> Option<&RoomFrame> {
+        self.room.as_ref().map(|room| &room.frame)
+    }
+
+    /// Record whether the HUD's texture reached the room panel's image.
+    pub(crate) fn set_room_drawn(&mut self, drawn: bool) {
+        if let Some(room) = self.room.as_mut() {
+            room.drawn = drawn;
+        }
+    }
+
+    /// Release the room panel's quad swapchain image after the blit. No-op if not acquired.
+    pub(crate) fn release_room(&mut self) -> anyhow::Result<()> {
+        if !self.room.as_ref().is_some_and(|room| room.image_acquired) {
+            return Ok(());
+        }
+        let submitter = self.submitter()?;
+        under_engine_context(|| submitter.release_room_image())?;
+        if let Some(room) = self.room.as_mut() {
+            room.image_acquired = false;
+        }
+        Ok(())
+    }
+
     /// Release the swapchain image after the blit. No-op if not acquired.
     pub fn release(&mut self) -> anyhow::Result<()> {
         if !self.image_acquired {
@@ -301,22 +370,31 @@ impl FrameContext {
         Ok(())
     }
 
-    /// End the frame: submit the world projection layer (or an empty frame when
-    /// [`should_render`](Self::should_render) is false or the swapchain was never acquired) and
-    /// consume the context, releasing the submit side.
+    /// End the frame: submit the room panel's quad layer when the frame showed it, else the world
+    /// projection layer (or an empty frame when [`should_render`](Self::should_render) is false or
+    /// the swapchain was never acquired), and consume the context, releasing the submit side.
     pub(crate) fn frame_end(mut self) -> anyhow::Result<()> {
         // Release any still-held image before submitting, so a caller that forgot to release does
         // not deadlock the swapchain.
         if self.image_acquired {
             self.release()?;
         }
-        let submit_world = self.frame.should_render && self.frame.image_ever_acquired;
+        self.release_room()?;
+        let layers = match &self.room {
+            // A frame that showed the room panel submits the panel alone, or an empty frame when
+            // the HUD's texture never reached it: the world layer's eyes were not blitted.
+            Some(room) if self.frame.should_render && room.drawn => Layers::Room(&room.frame),
+            Some(_) => Layers::Empty,
+            None if self.frame.should_render && self.frame.image_ever_acquired => Layers::World,
+            None => Layers::Empty,
+        };
+        let submit_world = matches!(layers, Layers::World);
         let _timing = frame_timing::scope(Slot::VrEndFrame);
         let submitter = self
             .submit
             .as_mut()
             .context("vr: the session's submit side is gone")?;
-        let ended = under_engine_context(|| end_frame(submitter, &self.frame, submit_world));
+        let ended = under_engine_context(|| end_frame(submitter, &self.frame, layers));
         if submit_world
             && ended.is_ok()
             && let Some(located_at) = self.frame.located_at
@@ -593,20 +671,30 @@ impl VrState {
     }
 }
 
-/// End the frame, submitting the world projection layer when `submit_world`, else an empty frame.
-/// Borrows the submit side's fields disjointly so the layer can reference the swapchain and the
-/// layer space while the frame stream is borrowed mutably.
-fn end_frame(
-    session: &mut Submitter,
-    frame: &LocatedFrame,
-    submit_world: bool,
-) -> anyhow::Result<()> {
+/// What a frame submits.
+enum Layers<'a> {
+    /// No layer: the runtime shows black.
+    Empty,
+    /// The world projection layer over the stereo swapchain.
+    World,
+    /// The room panel's quad layer, and no world layer.
+    Room(&'a RoomFrame),
+}
+
+/// End the frame, submitting the layers `layers` names. Borrows the submit side's fields disjointly
+/// so a layer can reference its swapchain and the layer space while the frame stream is borrowed
+/// mutably.
+fn end_frame(session: &mut Submitter, frame: &LocatedFrame, layers: Layers) -> anyhow::Result<()> {
     let blend_mode = session.blend_mode;
-    if !submit_world {
-        return session
-            .frame_stream
-            .end(frame.predicted_display_time, blend_mode, &[])
-            .context("vr: end_frame (empty) failed");
+    match layers {
+        Layers::Empty => {
+            return session
+                .frame_stream
+                .end(frame.predicted_display_time, blend_mode, &[])
+                .context("vr: end_frame (empty) failed");
+        }
+        Layers::Room(room) => return end_frame_room(session, frame, room),
+        Layers::World => (),
     }
 
     let sc = session
@@ -654,6 +742,46 @@ fn end_frame(
         .frame_stream
         .end(frame.predicted_display_time, blend_mode, &[&layer])
         .context("vr: end_frame failed")
+}
+
+/// End the frame with the room panel's quad layer alone, held in the layer space. The runtime
+/// composites it from its own head pose each display refresh, and keeps it through a frame the
+/// game misses.
+fn end_frame_room(
+    session: &mut Submitter,
+    frame: &LocatedFrame,
+    room: &RoomFrame,
+) -> anyhow::Result<()> {
+    let blend_mode = session.blend_mode;
+    let sc = session
+        .room_swapchain
+        .as_ref()
+        .context("vr: no swapchain for the room panel")?;
+    let rect = xr::Rect2Di {
+        offset: xr::Offset2Di { x: 0, y: 0 },
+        extent: xr::Extent2Di {
+            width: sc.width as i32,
+            height: sc.height as i32,
+        },
+    };
+    let layer = xr::CompositionLayerQuad::new()
+        .space(&session.layer_space)
+        .eye_visibility(xr::EyeVisibility::BOTH)
+        .sub_image(
+            xr::SwapchainSubImage::new()
+                .swapchain(&sc.handle)
+                .image_array_index(0)
+                .image_rect(rect),
+        )
+        .pose(posef(room.center, room.rotation))
+        .size(xr::Extent2Df {
+            width: room.size_m.x,
+            height: room.size_m.y,
+        });
+    session
+        .frame_stream
+        .end(frame.predicted_display_time, blend_mode, &[&layer])
+        .context("vr: end_frame (room panel) failed")
 }
 
 /// The frame loop's record of a frame, for the tracking recorder.

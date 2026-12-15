@@ -5,10 +5,12 @@
 use glam::{Mat4, Vec3, Vec4};
 use jc3vr_core::published::{Published, Stage, Window};
 use jc3vr_input::frame::Pose;
+use tracking_format::event::Diagnostic;
 
 use crate::{
     controllers::cockpit::{CockpitTransform, body_of_head},
     headpose::xr::CockpitPose,
+    recorder::{events, events::EventKind},
     tuning::VIEW,
 };
 
@@ -55,6 +57,20 @@ pub(crate) fn publish_camera(world: Mat4, cockpit: Option<CockpitPose>, scale: f
         }),
         None => RENDERED_CAMERA.clear(),
     }
+}
+
+/// Note a change in how the floating panel is shown in the tracking recording, beside its log
+/// line: `what` names the change and `detail` is the evidence, built only while a recording or the
+/// lookback collects.
+pub fn note_panel(what: &'static str, detail: impl FnOnce() -> String) {
+    events::note_with(|| {
+        EventKind::Diagnostic(Box::new(Diagnostic {
+            source: "panel".into(),
+            hand: None,
+            what: what.into(),
+            detail: Some(detail().into()),
+        }))
+    });
 }
 
 /// The latest captured camera, while it is within the panels' window.

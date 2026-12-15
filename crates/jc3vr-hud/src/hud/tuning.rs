@@ -111,6 +111,8 @@ impl Data for EguiPanelFile {
 pub struct HudTuning {
     /// The floating panel's shape, sharpness, and follow.
     pub panel: PanelTuning,
+    /// Full-screen UI with no world behind it, held in the room.
+    pub(crate) room_panel: RoomPanelTuning,
     /// The mouse cursor drawn on the panel.
     pub cursor: CursorTuning,
     /// How the depth of what is aimed at is tracked and smoothed.
@@ -127,6 +129,7 @@ pub struct HudTuning {
 impl Data for HudTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.panel.validate()?;
+        self.room_panel.validate()?;
         positive("cursor.size", self.cursor.size, 1.0)?;
         nonnegative("cursor.lift_m", self.cursor.lift_m, 1.0)?;
         self.aim.validate()?;
@@ -165,6 +168,15 @@ pub struct PanelTuning {
     /// How quickly the panel turns to follow the head, as a half-life in seconds. Lower is a
     /// snappier follow.
     pub(crate) follow_rotation_halflife_s: f32,
+    /// How fast the head's turn has to be for the panel to take it as a cut and not follow it,
+    /// degrees per second.
+    ///
+    /// A step of the follow's target faster than a head can turn, such as the game's camera cut at
+    /// a respawn or the end of a fast travel, would swing the panel across the view. It is held
+    /// still and fades out instead, jumps to the new target while dark, and fades back in.
+    pub(crate) follow_snap_deg_per_s: f32,
+    /// How long each leg of the fade around a cut takes, seconds.
+    pub(crate) follow_cut_fade_s: f32,
     /// How the panel comes nearer while riding a vehicle.
     ///
     /// See [`crate::hud::depth`].
@@ -190,6 +202,12 @@ impl PanelTuning {
             10.0,
         )?;
         positive(
+            "panel.follow_snap_deg_per_s",
+            self.follow_snap_deg_per_s,
+            100_000.0,
+        )?;
+        nonnegative("panel.follow_cut_fade_s", self.follow_cut_fade_s, 5.0)?;
+        positive(
             "panel.depth_shift.near_distance_m",
             self.depth_shift.near_distance_m,
             100.0,
@@ -203,6 +221,42 @@ impl PanelTuning {
             "panel.stage_safe_area_stale_ms",
             self.stage_safe_area_stale_ms,
         )
+    }
+}
+
+/// Full-screen UI with no world behind it, held in the room.
+///
+/// The boot, the legal screen, and the loads, shown as a quad layer in the tracking space (see
+/// [`crate::hud::room`]).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RoomPanelTuning {
+    /// How far the gaze must be from the panel's centre for the panel to count as looked away
+    /// from, degrees.
+    pub(crate) replace_angle_deg: f32,
+    /// How long the gaze must stay that far from the panel before the panel moves in front of the
+    /// head again, seconds.
+    pub(crate) replace_after_s: f32,
+    /// How long each leg of the fade around that move takes, seconds. The panel also fades in
+    /// from dark when it first appears.
+    pub(crate) fade_s: f32,
+    /// The width of the quad layer's image, pixels. The height follows from the panel's aspect.
+    ///
+    /// A layer sharper than the headset can show costs memory and is resampled with no gain, so
+    /// this caps the HUD's own texture.
+    pub(crate) texture_width_px: u32,
+}
+
+impl RoomPanelTuning {
+    fn validate(&self) -> Result<(), Invalid> {
+        positive(
+            "room_panel.replace_angle_deg",
+            self.replace_angle_deg,
+            180.0,
+        )?;
+        positive("room_panel.replace_after_s", self.replace_after_s, 600.0)?;
+        nonnegative("room_panel.fade_s", self.fade_s, 5.0)?;
+        crate::hud::config::dimension("room_panel.texture_width_px", self.texture_width_px)
     }
 }
 

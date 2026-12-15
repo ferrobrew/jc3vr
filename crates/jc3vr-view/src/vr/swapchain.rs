@@ -1,5 +1,6 @@
-//! The stereo swapchain: creation at the runtime's recommended per-eye resolution, format
-//! negotiation, and the per-frame image acquire/release the per-eye blit renders into.
+//! The session's swapchains: the stereo swapchain, created at the runtime's recommended per-eye
+//! resolution, and the room panel's quad swapchain, with the format negotiation and the per-frame
+//! image acquire/release the blits render into.
 
 use anyhow::Context as _;
 use openxr as xr;
@@ -9,8 +10,9 @@ use windows::Win32::Graphics::Dxgi::Common::{
 
 use crate::vr::{VIEW_COUNT, VIEW_TYPE, VrConfig, eye_resolution::scaled_eye_size};
 
-/// The stereo swapchain: a single 2-slice texture array (one slice per eye), sized from the
-/// runtime's recommended per-eye resolution scaled by `vr.resolution_scale`, in a negotiated format.
+/// A swapchain of the session: the stereo swapchain, a single 2-slice texture array (one slice per
+/// eye) sized from the runtime's recommended per-eye resolution scaled by `vr.resolution_scale`, or
+/// the room panel's quad swapchain, one slice at the HUD's size. Either is in a negotiated format.
 pub(super) struct Swapchain {
     pub(super) handle: xr::Swapchain<xr::D3D11>,
     pub(super) width: u32,
@@ -24,9 +26,17 @@ pub(super) struct Swapchain {
     acquired_index: Option<u32>,
 }
 
+/// What a swapchain holds: its size and its array size.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) struct Shape {
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) array_size: u32,
+}
+
 impl Swapchain {
-    /// Create the swapchain from the recommended view-configuration resolution × `resolution_scale`,
-    /// negotiating an sRGB 8-bit format from `enumerate_swapchain_formats`.
+    /// Create the stereo swapchain from the recommended view-configuration resolution ×
+    /// `resolution_scale`, negotiating an sRGB 8-bit format from `enumerate_swapchain_formats`.
     pub(super) fn create(
         instance: &xr::Instance,
         system: xr::SystemId,
@@ -47,7 +57,28 @@ impl Swapchain {
         ]);
         let (width, height) =
             scaled_eye_size(recommended_width, recommended_height, cfg.resolution_scale);
+        Self::create_shaped(
+            session,
+            Shape {
+                width,
+                height,
+                array_size: VIEW_COUNT,
+            },
+            "stereo swapchain",
+        )
+    }
 
+    /// Create a swapchain of `shape` in an sRGB 8-bit format, which `name` labels in the log.
+    pub(super) fn create_shaped(
+        session: &xr::Session<xr::D3D11>,
+        shape: Shape,
+        name: &'static str,
+    ) -> anyhow::Result<Self> {
+        let Shape {
+            width,
+            height,
+            array_size,
+        } = shape;
         let formats = session
             .enumerate_swapchain_formats()
             .context("vr: enumerating swapchain formats")?;
@@ -64,14 +95,14 @@ impl Swapchain {
                 width,
                 height,
                 face_count: 1,
-                array_size: VIEW_COUNT,
+                array_size,
                 mip_count: 1,
             })
-            .context("vr: create_swapchain failed")?;
+            .with_context(|| format!("vr: create_swapchain failed for the {name}"))?;
 
         let images: Vec<usize> = handle
             .enumerate_images()
-            .context("vr: enumerating swapchain images")?
+            .with_context(|| format!("vr: enumerating the {name}'s images"))?
             .into_iter()
             .map(|ptr| ptr as usize)
             .collect();
@@ -80,9 +111,10 @@ impl Swapchain {
             target: "vr",
             width,
             height,
+            array_size,
             format,
             image_count = images.len(),
-            "created the stereo swapchain",
+            "created the {name}",
         );
 
         Ok(Self {

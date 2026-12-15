@@ -21,7 +21,11 @@ use jc3vr_core::{frame_timing, frame_timing::Slot, thread_role};
 use openxr as xr;
 use parking_lot::{Mutex, MutexGuard};
 
-use crate::vr::{VrConfig, state::report_forbidden_lock, swapchain::Swapchain};
+use crate::vr::{
+    VrConfig,
+    state::report_forbidden_lock,
+    swapchain::{Shape, Swapchain},
+};
 
 /// The submit side of a running session.
 pub(super) struct Submitter {
@@ -35,6 +39,9 @@ pub(super) struct Submitter {
     pub(super) blend_mode: xr::EnvironmentBlendMode,
     /// The stereo swapchain, created lazily on the first frame that acquires an image.
     pub(super) swapchain: Option<Swapchain>,
+    /// The room panel's quad swapchain, created when a frame first shows the panel and again when
+    /// the panel's size changes ([`crate::vr::room_panel`]).
+    pub(super) room_swapchain: Option<Swapchain>,
 }
 
 impl Submitter {
@@ -56,6 +63,7 @@ impl Submitter {
             layer_space,
             blend_mode,
             swapchain: None,
+            room_swapchain: None,
         })
     }
 
@@ -80,6 +88,41 @@ impl Submitter {
         self.swapchain
             .as_mut()
             .context("vr: no swapchain to release")?
+            .release()
+    }
+
+    /// Acquire and wait on the room panel's quad swapchain image, creating the swapchain at
+    /// `size` on first use and again when the size changes. No image is held between frames, so
+    /// the old swapchain has none acquired when it is replaced.
+    pub(super) fn acquire_room_image(&mut self, size: (u32, u32)) -> anyhow::Result<()> {
+        let (width, height) = size;
+        if self
+            .room_swapchain
+            .as_ref()
+            .is_none_or(|room| (room.width, room.height) != size)
+        {
+            self.room_swapchain = None;
+            self.room_swapchain = Some(Swapchain::create_shaped(
+                &self.session,
+                Shape {
+                    width,
+                    height,
+                    array_size: 1,
+                },
+                "room panel swapchain",
+            )?);
+        }
+        self.room_swapchain
+            .as_mut()
+            .expect("the room swapchain was just ensured")
+            .acquire()
+    }
+
+    /// Release the acquired room panel image.
+    pub(super) fn release_room_image(&mut self) -> anyhow::Result<()> {
+        self.room_swapchain
+            .as_mut()
+            .context("vr: no room panel swapchain to release")?
             .release()
     }
 }

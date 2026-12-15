@@ -17,6 +17,13 @@ follow_rotation_halflife_s = 0.2
 # How long the game's last measured safe area for the HUD stays in use without a newer one.
 stage_safe_area_stale_ms = 1000
 
+# How fast the head's turn has to be for the panel to take it as a cut and not follow it, degrees
+# per second.
+follow_snap_deg_per_s = 720.0
+
+# How long each leg of the fade around a cut takes, seconds.
+follow_cut_fade_s = 0.12
+
 # How the panel comes nearer while riding a vehicle.
 [panel.depth_shift]
 # How far away the panel floats while riding a vehicle, metres.
@@ -24,6 +31,23 @@ near_distance_m = 1.1
 
 # How quickly the panel moves between its distances, as a half-life in seconds.
 halflife_s = 0.35
+
+# Full-screen UI with no world behind it, held in the room.
+[room_panel]
+# How far the gaze must be from the panel's centre for the panel to count as looked away from,
+# degrees.
+replace_angle_deg = 75.0
+
+# How long the gaze must stay that far from the panel before the panel moves in front of the head
+# again, seconds.
+replace_after_s = 3.0
+
+# How long each leg of the fade around that move takes, seconds. The panel also fades in from dark
+# when it first appears.
+fade_s = 0.3
+
+# The width of the quad layer's image, pixels. The height follows from the panel's aspect.
+texture_width_px = 4096
 
 # The mouse cursor drawn on the panel.
 [cursor]

@@ -1,11 +1,12 @@
 //! The render-side pieces of the HUD: the render camera's pose, the pointer's panel math
 //! ([`panel`]: where a ray meets the floating panel), and the world markers' stage frame
-//! ([`stage_frame`], which the marker layout projects through). The HUD itself lives in the HUD
-//! layer.
+//! ([`stage_frame`], which the marker layout projects through), and the fade the panels hide a jump
+//! behind ([`fade`]). The HUD itself lives in the HUD layer.
 
 use glam::{Mat3, Mat4, Quat, Vec3};
 use jc3gi::camera::camera_manager::CameraManager;
 
+pub mod fade;
 pub mod panel;
 pub mod stage_frame;
 

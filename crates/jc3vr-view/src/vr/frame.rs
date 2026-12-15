@@ -24,7 +24,7 @@ use crate::{
         harness,
         harness::HeadsetSubstitute,
         participants::frame_participants,
-        pose_control,
+        pose_control, room_panel,
     },
 };
 
@@ -258,6 +258,7 @@ pub fn eyes_union_projection_standard() -> Option<Matrix4> {
 /// flatscreen stereo. Called when no VR frame renders this frame (session down, or `should_render`
 /// false).
 pub fn clear_render_params() {
+    room_panel::clear_frame();
     RENDER_PARAMS.set(None);
     CAPTURE_VIEWS.set(None);
     CULL_PROJECTION.set(None);
@@ -286,6 +287,8 @@ fn render_frame(views: [EyeView; 2], display_time: openxr::Time, cfg: &VrConfig)
     let Some(participants) = frame_participants() else {
         return;
     };
+    // Whether this frame shows the room panel in place of the world, and where it stands.
+    room_panel::begin_frame(&views);
     // Cockpit-pose freeze diagnostic: reuse the first captured pose -- eye views plus the sim-driven
     // body frame and anchor -- so the head contributes the same thing every frame, isolating
     // per-frame-input-driven artifacts (pose noise, head-bone idle animation) from intrinsic render
