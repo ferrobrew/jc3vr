@@ -125,9 +125,27 @@ launch+=(
   "$PROTON/proton" waitforexitandrun "$INJECTOR" --root "$ROOT_WINDOWS"
   --spawn "$GAME_WINDOWS" "${BOOT_ARGS[@]}" "${ARGS[@]}"
 )
+# Older than every take this launch records, so the export after the game exits finds them.
+LAUNCH_MARKER="$(mktemp)"
+trap 'rm -f "$LAUNCH_MARKER"' EXIT
+status=0
 if [ "$USE_GAMESCOPE" -eq 1 ]; then
   command -v gamescope >/dev/null || { echo "vr_launch.sh: gamescope not found" >&2; exit 1; }
-  exec gamescope ${GAMESCOPE_OPTS:--f} -- setpriv --inh-caps=-all --ambient-caps=-all "${launch[@]}"
+  gamescope ${GAMESCOPE_OPTS:--f} -- setpriv --inh-caps=-all --ambient-caps=-all "${launch[@]}" || status=$?
 else
-  exec "${launch[@]}"
+  "${launch[@]}" || status=$?
 fi
+
+# Once the game has exited, crash or not, export each take this launch recorded as a Rerun
+# recording beside it (scripts/rerun_take.sh, docs/mod/testing/rerun.md). JC3VR_CAPTURE_RERUN=0
+# skips it.
+if [ "${JC3VR_CAPTURE_RERUN:-1}" != 0 ]; then
+  while IFS= read -r take; do
+    [ -f "$take/tracking.jc3trk" ] || continue
+    echo "vr_launch.sh: exporting $take to Rerun (log: $take/rerun.log)" >&2
+    nix-shell "$DIR/shell.nix" --run "cd '$DIR' && ./scripts/rerun_take.sh '$take'" \
+      || echo "vr_launch.sh: the Rerun export of $take failed; see its rerun.log" >&2
+  done < <(find "$JC3VR_SESSIONS_DIR" -mindepth 3 -maxdepth 3 -type d -path '*/recordings/*' \
+    -newer "$LAUNCH_MARKER" | sort)
+fi
+exit "$status"
