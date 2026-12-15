@@ -16,6 +16,8 @@
 //!   animated head ([`view`]).
 //! - [`view_follow`] has that held view follow Rico's animated head through a ragdoll, a get-up, a
 //!   death, and a landing that carries the head well away from the root.
+//! - [`near_field`] hides the torso from the colour passes and notes the log when the camera's eye
+//!   comes inside Rico's body.
 //!
 //! The legs still play the game's clips; only where the body goes, and where the view sits, do not
 //! come from them.
@@ -27,6 +29,7 @@ pub mod acts;
 pub mod anchor;
 pub mod axis_output;
 pub mod config;
+pub(crate) mod near_field;
 pub mod speeds;
 pub mod strokes;
 pub mod tuning;

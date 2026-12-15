@@ -9,7 +9,7 @@ use jc3gi::character::character::{AnimatedModel, Character, Joint, SafeBoneIndex
 use jc3vr_view::{headpose, headpose::Source, hooks::graphics_engine::player_draw, vr::VR_CONFIG};
 
 use crate::{
-    controllers::body::procedural::head::head_bone_world,
+    controllers::{body::procedural::head::head_bone_world, locomotion::near_field},
     hooks::character::{
         body_ik::{PRE_IK_POSE, PreIkPose, body_ik_status},
         tuning::CHARACTER,
@@ -32,6 +32,8 @@ pub(crate) unsafe fn override_head(character: *mut Character) {
             crate::hooks::character::body_ik::capture_unavailable();
             return;
         }
+        let rule_state = crate::hooks::animation::active_state_type_id(character);
+        let character_world = glam::Mat4::from(character.m_WorldMatrixT1);
         let Some(animation_controller) = character.m_AnimatedModel.m_AnimationController.as_mut()
         else {
             crate::hooks::character::body_ik::capture_unavailable();
@@ -77,6 +79,14 @@ pub(crate) unsafe fn override_head(character: *mut Character) {
             });
         player_draw::publish_player_rbi_infos(&rbi_infos);
         let bone = |name: &[u8]| pose.named(name).unwrap_or(u32::MAX);
+        // The near-field hide and diagnostic: the camera's eye against the solved torso joints,
+        // published for the render blocks beside the head's collapse bones.
+        near_field::update(
+            &pose,
+            character_world,
+            jc3vr_view::hooks::camera::eye_point(),
+            rule_state,
+        );
         player_draw::publish_collapse_bones(&[
             head_index,
             bone(b"offset_facialOrienter"),
@@ -102,7 +112,6 @@ pub(crate) unsafe fn override_head(character: *mut Character) {
         // would read the IK-solved head and chase the very target HIK pulls it toward (the feedback
         // loop). This hook only consumes the published anchors and applies the head override on top
         // of the solved pose.
-        let character_world = glam::Mat4::from(character.m_WorldMatrixT1);
         let (_, character_rotation, _) = character_world.to_scale_rotation_translation();
         let joint_translation = |joint: &Joint| {
             let [x, y, z] = joint.m_Translation.data;

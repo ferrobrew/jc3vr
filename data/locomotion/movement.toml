@@ -111,6 +111,22 @@ escape_return_m = 0.2
 # rather than blending straight to the root, metres.
 seed_drop_m = 0.3
 
+# When the camera's eye comes inside Rico's body: the near-field hide of the torso in the colour
+# passes, and the diagnostic that records it.
+[near_field]
+# How close the camera's eye must come to a torso joint for the colour passes to collapse the
+# near-field bones, metres.
+hide_m = 0.12
+
+# How far the eye must move back before the near-field bones are drawn again, metres.
+release_m = 0.14
+
+# How close the camera's eye must come to a torso joint for the near-field diagnostic, metres.
+diagnostic_m = 0.10
+
+# How often the near-field diagnostic repeats while the eye stays inside the body, seconds.
+repeat_s = 1.0
+
 # How swimming strokes with the hands move and turn Rico in the water.
 [strokes]
 # How much swim speed each metre of palm-first stroke back through the water adds, metres per second

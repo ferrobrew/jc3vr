@@ -1,6 +1,7 @@
 //! The locomotion's tuning, read from the shipped `data/locomotion/movement.toml` ([`LOCOMOTION`]): the
 //! stick's integrator and its stillness thresholds, the act filter's watchdog, the stable view
-//! anchor, its height smoothing, the held view's head follow, and the arm strokes.
+//! anchor, its height smoothing, the held view's head follow, the near-field hide, and the arm
+//! strokes.
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
@@ -32,6 +33,7 @@ pub struct LocomotionTuning {
     pub anchor: AnchorTuning,
     pub height: HeightTuning,
     pub follow: FollowTuning,
+    pub near_field: NearFieldTuning,
     pub strokes: StrokeTuning,
     pub(crate) speed_log: SpeedLogTuning,
 }
@@ -81,6 +83,12 @@ impl Data for LocomotionTuning {
         nonnegative("follow.escape_s", f.escape_s, 10.0)?;
         range("follow.escape_return_m", f.escape_return_m, 0.0, f.escape_m)?;
         positive("follow.seed_drop_m", f.seed_drop_m, 10.0)?;
+
+        let n = &self.near_field;
+        positive("near_field.hide_m", n.hide_m, 1.0)?;
+        range("near_field.release_m", n.release_m, n.hide_m, 5.0)?;
+        positive("near_field.diagnostic_m", n.diagnostic_m, n.hide_m)?;
+        positive("near_field.repeat_s", n.repeat_s, 60.0)?;
 
         let l = &self.speed_log;
         range("speed_log.min_stick", l.min_stick, 0.0, 1.0)?;
@@ -247,6 +255,33 @@ pub struct FollowTuning {
     /// A body that comes up from a crouch, such as after a grapple reel, then rises with the view
     /// instead of the view cutting through it.
     pub(crate) seed_drop_m: f32,
+}
+
+/// When the camera's eye comes inside Rico's body: the near-field hide of the torso in the colour
+/// passes, and the diagnostic that records it.
+///
+/// The hide and the diagnostic ([`crate::controllers::locomotion::near_field`]).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NearFieldTuning {
+    /// How close the camera's eye must come to a torso joint for the colour passes to collapse the
+    /// near-field bones, metres.
+    ///
+    /// Collapsed bones are hidden from the colour passes; the shadow passes keep the full body.
+    pub(crate) hide_m: f32,
+    /// How far the eye must move back before the near-field bones are drawn again, metres.
+    ///
+    /// A little past [`hide_m`](Self::hide_m), so a head resting at the threshold does not flicker.
+    pub(crate) release_m: f32,
+    /// How close the camera's eye must come to a torso joint for the near-field diagnostic, metres.
+    ///
+    /// The diagnostic goes to the session log and the tracking recording; it sits below
+    /// [`hide_m`](Self::hide_m), so the note precedes the hide.
+    pub(crate) diagnostic_m: f32,
+    /// How often the near-field diagnostic repeats while the eye stays inside the body, seconds.
+    ///
+    /// It also fires at once when the nearest joint, the hand-over case, or the rule state changes.
+    pub(crate) repeat_s: f32,
 }
 
 impl StrokeTuning {

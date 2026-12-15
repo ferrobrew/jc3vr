@@ -1,5 +1,6 @@
 //! Character render-block detours: hide the local player's head from every non-shadow pass
-//! (issue #19), and re-pose the controller-driven hands at render time.
+//! (issue #19), collapse the near-field torso and harness with it while the camera's eye is inside
+//! them, and re-pose the controller-driven hands at render time.
 //!
 //! A character model is one render block per material, and the same block objects are drawn for
 //! every pass — shadow, depth prepass, GBuffer — branching internally on
@@ -14,7 +15,10 @@
 //! the hair riding the HEAD bone) contracts to a point inside the collar, while the hands keep
 //! their own bones. Batches that are mostly facial are face gear and collapse wholesale. The
 //! real palette is never touched, so the shadow passes draw a full, headful character that
-//! follows the player-driven head pose.
+//! follows the player-driven head pose. The same pass also collapses the near-field set (the neck,
+//! clavicles, upper chest, and harness) while the camera's eye is within a few centimetres of the
+//! torso (`jc3vr_view::hooks::graphics_engine::player_draw::near_field_bones`), leaving the arms
+//! and the hands drawn.
 //!
 //! The same palette spoof carries the render-rate presentation of the player's body: while the
 //! player's body draws in any pass, shadows included, the upper body's entries (the spine, the head,
@@ -182,10 +186,10 @@ thread_local! {
         const { std::cell::RefCell::new([Matrix3x4 { m: [0.0; 12] }; PALETTE_BUF_LEN]) };
 }
 
-/// Raise the draw's palette-spoof flags: the head hide for the player's body in non-shadow passes,
-/// and the body's render-time re-pose for the player's body in every pass.
+/// Raise the draw's palette-spoof flags: the head and near-field hide for the player's body in
+/// non-shadow passes, and the body's render-time re-pose for the player's body in every pass.
 unsafe fn begin_player_draw(rc: *mut RenderContext, info: *const RBIInfo) {
-    let hide = unsafe { should_hide_facial(rc, info) };
+    let hide = unsafe { should_hide_body(rc, info) };
     HIDE_ACTIVE.with(|flag| flag.set(hide));
     let edit = unsafe { begin_hand_palette_edit(rc, info) };
     HAND_EDIT.with(|cell| cell.set(edit));
@@ -229,7 +233,7 @@ unsafe fn begin_hand_palette_edit(rc: *mut RenderContext, info: *const RBIInfo) 
 /// pointer identity: the draw's `info` is the owning model instance's embedded `CRBIInfo`, matched
 /// against the body slot's published pointer. Fail-safe: any missing piece (a shadow pass, nothing
 /// published) means "draw normally".
-unsafe fn should_hide_facial(rc: *mut RenderContext, info: *const RBIInfo) -> bool {
+unsafe fn should_hide_body(rc: *mut RenderContext, info: *const RBIInfo) -> bool {
     // The pointer identity first: it rules out every draw but the player's body without a lock,
     // and this runs for every character draw.
     let body = player_draw::player_body_info();
@@ -271,6 +275,7 @@ unsafe fn spoofed_matrices(
         return None;
     }
     let collapse = player_draw::collapse_bones();
+    let near_field = player_draw::near_field_bones();
     let hide = HIDE_ACTIVE.with(|flag| flag.get())
         && !collapse.is_empty()
         && player_draw::collapse_target_published();
@@ -282,11 +287,11 @@ unsafe fn spoofed_matrices(
         Some(edits) => {
             let mut spoofed = None;
             edits.with(&mut |hands| {
-                spoofed = unsafe { spoof(matrices, batch, collapse, hide, hands) };
+                spoofed = unsafe { spoof(matrices, batch, collapse, near_field, hide, hands) };
             });
             spoofed
         }
-        None if hide => unsafe { spoof(matrices, batch, collapse, hide, None) },
+        None if hide => unsafe { spoof(matrices, batch, collapse, near_field, hide, None) },
         None => None,
     }
 }
@@ -297,6 +302,7 @@ unsafe fn spoof(
     matrices: *const Matrix3x4,
     batch: *const SkinBatch,
     collapse: &[AtomicU32],
+    near_field: &[AtomicU32],
     hide: bool,
     hands: Option<&dyn BodyPaletteEdit>,
 ) -> Option<*const Matrix3x4> {
@@ -308,18 +314,25 @@ unsafe fn spoof(
         return None;
     }
     let collapse = if hide { collapse } else { &[] };
+    let near_field = if hide { near_field } else { &[] };
     let is_collapse = |bone: usize| {
         collapse
             .iter()
             .any(|c| c.load(Ordering::Relaxed) as usize == bone)
     };
+    let is_near_field = |bone: usize| {
+        near_field
+            .iter()
+            .any(|c| c.load(Ordering::Relaxed) as usize == bone)
+    };
 
     // The upload reads `matrices[lookup[i]]` per batch slot, so the copy must span the batch's
-    // highest referenced skeleton index; skip the spoof entirely if neither a collapse bone nor a
+    // highest referenced skeleton index; skip the spoof entirely if no collapse, near-field, or
     // re-posed bone of the body is used.
     let mut max_index = 0usize;
     let mut bones_counted = 0usize;
     let mut collapse_hits = 0usize;
+    let mut near_field_hits = 0usize;
     let mut hand_hits = 0usize;
     for i in 0..b.BatchSize.max(0) as usize {
         let bone = unsafe { *b.BatchToSkeletonLookup.add(i) } as u16 as usize;
@@ -329,12 +342,17 @@ unsafe fn spoof(
             if is_collapse(bone) {
                 collapse_hits += 1;
             }
+            if is_near_field(bone) {
+                near_field_hits += 1;
+            }
             if hands.is_some_and(|edit| edit.touches(bone)) {
                 hand_hits += 1;
             }
         }
     }
-    if (collapse_hits == 0 && hand_hits == 0) || max_index >= PALETTE_BUF_LEN {
+    if (collapse_hits == 0 && near_field_hits == 0 && hand_hits == 0)
+        || max_index >= PALETTE_BUF_LEN
+    {
         return None;
     }
     // A batch that is mostly facial is face *gear* (eyewear and the like, sometimes also rigged
@@ -426,8 +444,8 @@ unsafe fn spoof(
                 let bone = unsafe { *b.BatchToSkeletonLookup.add(i) } as u16 as usize;
                 collapse_bone(bone, &mut buf[..]);
             }
-        } else if collapse_hits > 0 {
-            for slot in collapse {
+        } else {
+            for slot in collapse.iter().chain(near_field) {
                 collapse_bone(slot.load(Ordering::Relaxed) as usize, &mut buf[..]);
             }
         }

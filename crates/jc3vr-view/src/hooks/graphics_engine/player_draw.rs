@@ -1,8 +1,8 @@
 //! The local player's draw inputs the character render blocks read, published by the character
 //! hook on the game thread and loaded by the draws on the render worker threads: the `CRBIInfo`
 //! pointers of the player's model instances (the ownership test for the head hide and the body's
-//! palette edit), the skeleton indices of the bones the head hide collapses, and the point they
-//! collapse to.
+//! palette edit), the skeleton indices of the bones the head hide and near-field hide collapse, and
+//! the point they collapse to.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
@@ -64,6 +64,22 @@ pub fn publish_collapse_bones(indices: &[u32]) {
     COLLAPSE_BONE_LEN.store(len, Ordering::Relaxed);
 }
 
+/// Publish the skeleton indices of the near-field bones to collapse while the camera's eye is
+/// inside Rico's body (the neck, clavicles, upper chest, and harness), from the character hook.
+/// Empty when the eye is outside, so the colour passes draw the torso. Index 0 and implausibly
+/// large values are dropped as in [`publish_collapse_bones`].
+pub fn publish_near_field_bones(indices: &[u32]) {
+    let mut len = 0;
+    for &index in indices {
+        if index == 0 || index > MAX_BONE_INDEX || len >= NEAR_FIELD_BONES.len() {
+            continue;
+        }
+        NEAR_FIELD_BONES[len].store(index, Ordering::Relaxed);
+        len += 1;
+    }
+    NEAR_FIELD_BONE_LEN.store(len, Ordering::Relaxed);
+}
+
 /// The published `CRBIInfo` pointer of the local player's body model, or zero when none is.
 #[inline]
 pub fn player_body_info() -> usize {
@@ -74,6 +90,12 @@ pub fn player_body_info() -> usize {
 #[inline]
 pub fn collapse_bones() -> &'static [AtomicU32] {
     &COLLAPSE_BONES[..COLLAPSE_BONE_LEN.load(Ordering::Relaxed)]
+}
+
+/// The published skeleton indices of the near-field bones to collapse while the eye is inside Rico.
+#[inline]
+pub fn near_field_bones() -> &'static [AtomicU32] {
+    &NEAR_FIELD_BONES[..NEAR_FIELD_BONE_LEN.load(Ordering::Relaxed)]
 }
 
 /// Whether the collapse target has been published at least once.
@@ -98,6 +120,11 @@ pub fn collapse_target() -> glam::Vec3 {
 /// valid.
 static COLLAPSE_BONES: [AtomicU32; 16] = [const { AtomicU32::new(0) }; 16];
 static COLLAPSE_BONE_LEN: AtomicUsize = AtomicUsize::new(0);
+
+/// The skeleton indices of the near-field bones to collapse while the eye is inside Rico; the first
+/// [`NEAR_FIELD_BONE_LEN`] entries are valid.
+static NEAR_FIELD_BONES: [AtomicU32; 48] = [const { AtomicU32::new(0) }; 48];
+static NEAR_FIELD_BONE_LEN: AtomicUsize = AtomicUsize::new(0);
 
 /// The NECK bone's model-space position as `f32` bits (see [`publish_collapse_target`]), plus a
 /// flag for "published at least once".
