@@ -32,7 +32,7 @@ use parking_lot::Mutex;
 
 use crate::controllers::bindings::{
     INPUT_POLICY, Idle, PANEL_RECOVERY, STATE,
-    capture_wait::{CaptureWait, Step},
+    capture_wait::{CaptureWait, EndReason, Step},
     intents::Intent,
     pointer::{toggle_panel, update_controller, update_egui_controller},
     policy_a,
@@ -352,6 +352,32 @@ struct CaptureEvidence {
     desktop_neutral: Option<bool>,
 }
 
+/// Why the panel's wait for neutral controls stops this tick, or `None` while it continues. A
+/// hidden panel or a missing update ends the wait without an observed neutral sample, and the
+/// reason names that instead of claiming the controls went neutral.
+fn capture_wait_end(update: Option<&CaptureUpdate>, controls_neutral: bool) -> Option<EndReason> {
+    let Some(update) = update else {
+        return Some(EndReason::Unavailable);
+    };
+    let snapshot = update.snapshot;
+    if !snapshot.visible {
+        return Some(EndReason::PanelHidden);
+    }
+    if snapshot
+        .blocker
+        .is_some_and(|blocker| blocker != OwnershipBlocker::Editing)
+    {
+        return None;
+    }
+    Some(if controls_neutral {
+        EndReason::Neutral
+    } else if snapshot.blocker == Some(OwnershipBlocker::Editing) {
+        EndReason::Editing
+    } else {
+        EndReason::Gameplay
+    })
+}
+
 /// Log a debug panel that is up while neither editing nor gameplay owns the controls, naming what
 /// the wait is on. `evidence` is read only when a log is due.
 fn log_capture_wait(
@@ -364,7 +390,8 @@ fn log_capture_wait(
         .filter(|snapshot| snapshot.visible)
         .and_then(|snapshot| snapshot.blocker)
         .filter(|blocker| *blocker != OwnershipBlocker::Editing);
-    let Some(step) = CAPTURE_WAIT.lock().step(blocker.is_some(), Instant::now()) else {
+    let end = capture_wait_end(update, input.controls_neutral);
+    let Some(step) = CAPTURE_WAIT.lock().step(end, Instant::now()) else {
         return;
     };
     match step {
@@ -383,11 +410,36 @@ fn log_capture_wait(
                 "debug panel: neither editing nor gameplay owns the controls",
             );
         }
-        Step::Ended(waited) => tracing::info!(
-            target: "controllers",
-            ?waited,
-            "debug panel: the controls went neutral; the wait ended",
-        ),
+        Step::Ended { waited, reason } => match reason {
+            EndReason::Neutral => tracing::info!(
+                target: "controllers",
+                ?waited,
+                controls_neutral = input.controls_neutral,
+                "debug panel: the controls went neutral; the wait ended",
+            ),
+            EndReason::PanelHidden => tracing::info!(
+                target: "controllers",
+                ?waited,
+                "debug panel: the panel was hidden; the wait ended",
+            ),
+            EndReason::Unavailable => tracing::info!(
+                target: "controllers",
+                ?waited,
+                "debug panel: the capture update stopped; the wait ended",
+            ),
+            EndReason::Editing => tracing::info!(
+                target: "controllers",
+                ?waited,
+                controls_neutral = input.controls_neutral,
+                "debug panel: editing took the controls without an observed neutral sample; the wait ended",
+            ),
+            EndReason::Gameplay => tracing::info!(
+                target: "controllers",
+                ?waited,
+                controls_neutral = input.controls_neutral,
+                "debug panel: gameplay took the controls without an observed neutral sample; the wait ended",
+            ),
+        },
     }
 }
 
@@ -429,4 +481,67 @@ fn panel_pointer(
             }
         }),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use jc3vr_input::capture::{CaptureEffects, OwnershipSnapshot, PanelMode};
+
+    use super::*;
+
+    fn update(visible: bool, blocker: Option<OwnershipBlocker>) -> CaptureUpdate {
+        CaptureUpdate {
+            snapshot: OwnershipSnapshot {
+                mode: if visible {
+                    PanelMode::Editing
+                } else {
+                    PanelMode::Hidden
+                },
+                visible,
+                editing_requested: visible,
+                gameplay_requested: !visible,
+                edit_capture: Default::default(),
+                gameplay_effective: blocker.is_none(),
+                blocker,
+                awaiting_neutral: blocker.is_some(),
+                focused: true,
+                tracking_ready: true,
+                prior_game_device_enabled: None,
+                observed_game_device_enabled: true,
+                intended_game_device_enabled: true,
+                device_restore_pending: false,
+            },
+            effects: CaptureEffects::default(),
+        }
+    }
+
+    #[test]
+    fn the_capture_wait_end_reason_names_what_ended_it() {
+        assert_eq!(capture_wait_end(None, true), Some(EndReason::Unavailable));
+        let hidden = update(false, Some(OwnershipBlocker::Editing));
+        assert_eq!(
+            capture_wait_end(Some(&hidden), true),
+            Some(EndReason::PanelHidden)
+        );
+        let waiting = update(true, Some(OwnershipBlocker::AwaitingNeutral));
+        assert_eq!(capture_wait_end(Some(&waiting), true), None);
+        let editing = update(true, Some(OwnershipBlocker::Editing));
+        assert_eq!(
+            capture_wait_end(Some(&editing), true),
+            Some(EndReason::Neutral)
+        );
+        assert_eq!(
+            capture_wait_end(Some(&editing), false),
+            Some(EndReason::Editing)
+        );
+        let gameplay = update(true, None);
+        assert_eq!(
+            capture_wait_end(Some(&gameplay), true),
+            Some(EndReason::Neutral)
+        );
+        assert_eq!(
+            capture_wait_end(Some(&gameplay), false),
+            Some(EndReason::Gameplay)
+        );
+    }
 }

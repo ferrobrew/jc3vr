@@ -9,13 +9,28 @@
 
 use std::time::{Duration, Instant};
 
+/// Why the panel's wait for neutral controls ended.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(super) enum EndReason {
+    /// The controls were observed neutral, so the wait stopped.
+    Neutral,
+    /// The panel was hidden while it waited.
+    PanelHidden,
+    /// The debug UI stopped publishing a capture update.
+    Unavailable,
+    /// Editing took the controls without an observed neutral sample.
+    Editing,
+    /// Gameplay took the controls without an observed neutral sample.
+    Gameplay,
+}
+
 /// One tick of the panel's wait, when it has something to log or has ended.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(super) enum Step {
     /// The wait is due to be logged, having lasted this long.
     Log(Duration),
-    /// The wait ended, having lasted this long (at least [`LOG_DELAY`]).
-    Ended(Duration),
+    /// The wait ended, having lasted this long (at least [`LOG_DELAY`]), for `reason`.
+    Ended { waited: Duration, reason: EndReason },
 }
 
 /// When a wait is due to be logged.
@@ -33,10 +48,11 @@ impl CaptureWait {
         }
     }
 
-    /// Fold in one tick. Returns the wait's length when it is due to be logged, or when a wait
+    /// Fold in one tick. `end` is `Some` when the wait ended this tick for that reason, or `None`
+    /// while it continues. Returns the wait's length when it is due to be logged, or when a wait
     /// that had run at least [`LOG_DELAY`] ends.
-    pub(super) fn step(&mut self, waiting: bool, now: Instant) -> Option<Step> {
-        if !waiting {
+    pub(super) fn step(&mut self, end: Option<EndReason>, now: Instant) -> Option<Step> {
+        if let Some(reason) = end {
             let waited = self
                 .since
                 .take()
@@ -44,7 +60,7 @@ impl CaptureWait {
             self.next_log = LOG_DELAY;
             return waited
                 .filter(|&waited| waited >= LOG_DELAY)
-                .map(Step::Ended);
+                .map(|waited| Step::Ended { waited, reason });
         }
         let since = *self.since.get_or_insert(now);
         let waited = now.saturating_duration_since(since);
@@ -69,15 +85,15 @@ mod tests {
     fn logs_a_long_wait_once_then_at_the_interval() {
         let start = Instant::now();
         let mut wait = CaptureWait::new();
-        assert_eq!(wait.step(true, start), None);
-        assert_eq!(wait.step(true, start + Duration::from_secs(1)), None);
+        assert_eq!(wait.step(None, start), None);
+        assert_eq!(wait.step(None, start + Duration::from_secs(1)), None);
         assert_eq!(
-            wait.step(true, start + Duration::from_secs(2)),
+            wait.step(None, start + Duration::from_secs(2)),
             Some(Step::Log(Duration::from_secs(2)))
         );
-        assert_eq!(wait.step(true, start + Duration::from_secs(5)), None);
+        assert_eq!(wait.step(None, start + Duration::from_secs(5)), None);
         assert_eq!(
-            wait.step(true, start + Duration::from_secs(12)),
+            wait.step(None, start + Duration::from_secs(12)),
             Some(Step::Log(Duration::from_secs(12)))
         );
     }
@@ -86,16 +102,22 @@ mod tests {
     fn an_ended_wait_reports_its_length_and_starts_over() {
         let start = Instant::now();
         let mut wait = CaptureWait::new();
-        wait.step(true, start);
+        wait.step(None, start);
         assert_eq!(
-            wait.step(false, start + Duration::from_secs(3)),
-            Some(Step::Ended(Duration::from_secs(3)))
+            wait.step(Some(EndReason::Neutral), start + Duration::from_secs(3)),
+            Some(Step::Ended {
+                waited: Duration::from_secs(3),
+                reason: EndReason::Neutral,
+            })
         );
         // A second ended tick has no wait to report.
-        assert_eq!(wait.step(false, start + Duration::from_secs(5)), None);
-        assert_eq!(wait.step(true, start + Duration::from_secs(4)), None);
         assert_eq!(
-            wait.step(true, start + Duration::from_secs(6)),
+            wait.step(Some(EndReason::PanelHidden), start + Duration::from_secs(5)),
+            None
+        );
+        assert_eq!(wait.step(None, start + Duration::from_secs(4)), None);
+        assert_eq!(
+            wait.step(None, start + Duration::from_secs(6)),
             Some(Step::Log(Duration::from_secs(2)))
         );
     }
@@ -104,7 +126,10 @@ mod tests {
     fn a_short_ended_wait_is_not_logged() {
         let start = Instant::now();
         let mut wait = CaptureWait::new();
-        wait.step(true, start);
-        assert_eq!(wait.step(false, start + Duration::from_secs(1)), None);
+        wait.step(None, start);
+        assert_eq!(
+            wait.step(Some(EndReason::Neutral), start + Duration::from_secs(1)),
+            None
+        );
     }
 }

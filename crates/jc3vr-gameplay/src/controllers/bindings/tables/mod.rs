@@ -185,8 +185,8 @@ impl Bindings {
     }
 
     /// Update the roof jump latch for this tick's intents: the jump is disarmed on stepping onto a
-    /// roof, and each hand's input arms once it reads up there, so a press begun in the seat or
-    /// during the climb to the roof cannot jump on arrival.
+    /// roof, and each hand's input arms once an observed, unmasked reading has it up there, so a
+    /// press begun in the seat or during the climb to the roof cannot jump on arrival.
     fn step_roof(&mut self, intents: &Intents) {
         if !self.on_roof {
             if self.roof_latched {
@@ -210,7 +210,11 @@ impl Bindings {
         let jump = OnFootAction::Jump.id();
         for hand in Hand::BOTH {
             let i = hand.index();
-            let button = intents.hand(jump, hand).button;
+            let intent = intents.hand(jump, hand);
+            if !intent.observed {
+                continue;
+            }
+            let button = intent.button;
             if !button.held() {
                 if !self.roof_armed[i] {
                     self.roof_armed[i] = true;

@@ -102,6 +102,33 @@ fn an_unknown_source_is_masked_only_with_its_hand() {
 }
 
 #[test]
+fn only_a_present_unmasked_bound_input_is_observed() {
+    let input = everything_held();
+    let jump = OnFootAction::Jump.id();
+    // The jump is bound to the dominant right hand's lower face: observed there, unbound on the
+    // left.
+    let open = build(&input, &[]);
+    assert!(open.hand(jump, Hand::Right).observed);
+    assert!(!open.hand(jump, Hand::Left).observed);
+    // A mask withholds the observation as well as the press.
+    let masked = build(
+        &input,
+        &[Mask {
+            hand: Hand::Right,
+            scope: MaskScope::Input(Physical::LowerFace),
+            exempt: None,
+        }],
+    );
+    assert!(!masked.hand(jump, Hand::Right).observed);
+    // An action of a set that is not the tick's has no observation.
+    assert!(
+        !open
+            .hand(MenuAction::MenuConfirm.id(), Hand::Right)
+            .observed
+    );
+}
+
+#[test]
 fn semantic_values_are_not_fabricated_or_replaced_by_contextual_masks() {
     let mut input = everything_held();
     let detonate = OnFootAction::Detonate.id();

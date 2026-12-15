@@ -60,6 +60,9 @@ pub struct Intent {
     pub vector: Vec2,
     /// A vector action as reported.
     pub(crate) vector_raw: Vec2,
+    /// Whether this hand has a valid reading of the action this tick: false when the action set
+    /// is absent, a mask withholds the input, or the action is unbound on this hand.
+    pub(crate) observed: bool,
 }
 
 /// One action's state on both hands, with the physical inputs it is bound to on each.
@@ -244,7 +247,7 @@ impl Intents {
         self.input.mode.set
     }
 
-    /// `action`'s state on `hand`, at rest when its set is not one of the tick's.
+    /// `action`'s state on `hand`, at rest and unobserved when its set is not one of the tick's.
     pub fn hand(&self, action: ActionId, hand: Hand) -> Intent {
         self.input
             .get(action)
@@ -308,6 +311,7 @@ fn read_set(
                 index: index as u8,
             };
             let component = default_binding(state.set, index).map(|b| b.component);
+            let bound = Hand::BOTH.map(|hand| bound.get(index, hand));
             ActionInput {
                 hands: Hand::BOTH.map(|hand| {
                     let s = hands[hand.index()];
@@ -316,9 +320,11 @@ fn read_set(
                         pressed: edges.pressed(id, hand),
                         released: edges.released(id, hand),
                     };
-                    shape(s.value, button, component, config)
+                    let mut intent = shape(s.value, button, component, config);
+                    intent.observed = intent.observed && bound[hand.index()] != PhysicalSet::EMPTY;
+                    intent
                 }),
-                bound: Hand::BOTH.map(|hand| bound.get(index, hand)),
+                bound,
             }
         })
         .collect();
@@ -339,6 +345,7 @@ pub(crate) fn shape(
 ) -> Intent {
     let mut intent = Intent {
         button,
+        observed: true,
         ..Default::default()
     };
     match value {

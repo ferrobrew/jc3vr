@@ -37,8 +37,9 @@ pub(crate) fn simulate(controls: &Controls, mode: SemanticSet, layout: Layout) -
                     hands: Hand::BOTH.map(|hand| {
                         layout(set, index)
                             .filter(|b| b.side.covers(hand, controls.dominant))
-                            .map_or_else(Intent::default, |b| {
-                                read(controls.hand(hand), b.component)
+                            .map_or_else(Intent::default, |b| Intent {
+                                observed: true,
+                                ..read(controls.hand(hand), b.component)
                             })
                     }),
                     bound: Hand::BOTH.map(|hand| bound.get(index, hand)),

@@ -67,6 +67,54 @@ fn a_jump_press_from_before_the_roof_waits_for_a_release_on_it() {
 }
 
 #[test]
+fn an_absent_on_foot_set_does_not_arm_a_roof_jump_press() {
+    let held = ButtonControl {
+        down: true,
+        ..Default::default()
+    };
+    let mut b = Bindings::new();
+    b.set_on_roof(true);
+    let c = controls(Hand::Right, |dom, _| dom.a = held);
+    // The on-foot set is not sampled yet (the vehicle's is): there is no observation to arm on.
+    let vehicle = simulate(&c, SemanticSet::LandVehicle, default_binding);
+    let step = b.step(ON_FOOT, &c, &vehicle, DT);
+    assert_eq!(player(&step, JUMP), None);
+    // The first held on-foot sample must not jump either.
+    let step = b.sim_step(ON_FOOT, &c, DT);
+    assert_eq!(player(&step, JUMP), None);
+    // Releasing it on the roof arms the latch, and the next press jumps.
+    let released = controls(Hand::Right, |dom, _| dom.a = up());
+    let _ = b.sim_step(ON_FOOT, &released, DT);
+    let pressed = controls(Hand::Right, |dom, _| dom.a = down());
+    let step = b.sim_step(ON_FOOT, &pressed, DT);
+    assert_eq!(player(&step, JUMP), Some(Want::Hold(1.0)));
+}
+
+#[test]
+fn a_masked_jump_on_the_roof_does_not_arm_the_latch() {
+    let held = ButtonControl {
+        down: true,
+        ..Default::default()
+    };
+    let mut b = Bindings::new();
+    b.set_on_roof(true);
+    let mut c = controls(Hand::Right, |dom, _| dom.a = held);
+    c.masked_inputs[Hand::Right.index()] = PhysicalSet::of(Physical::LowerFace);
+    let step = b.sim_step(ON_FOOT, &c, DT);
+    assert_eq!(player(&step, JUMP), None);
+    // Unmasked while still held: the press began under the mask, so it must not jump.
+    c.masked_inputs = [PhysicalSet::EMPTY; 2];
+    let step = b.sim_step(ON_FOOT, &c, DT);
+    assert_eq!(player(&step, JUMP), None);
+    // Releasing it on the roof arms the latch, and the next press jumps.
+    c.hands[Hand::Right.index()].a = up();
+    let _ = b.sim_step(ON_FOOT, &c, DT);
+    c.hands[Hand::Right.index()].a = down();
+    let step = b.sim_step(ON_FOOT, &c, DT);
+    assert_eq!(player(&step, JUMP), Some(Want::Hold(1.0)));
+}
+
+#[test]
 fn the_dominant_stick_click_only_detonates() {
     for dominant in Hand::BOTH {
         let c = controls(dominant, |dom, _| dom.stick_click = down());
