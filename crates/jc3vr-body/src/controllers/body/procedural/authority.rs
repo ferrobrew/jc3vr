@@ -186,9 +186,10 @@ impl Case {
     /// where [`view_follows_head`](Self::view_follows_head), from the followed animated head.
     /// That is everything that happens to Rico on foot, through a fall and its landing, a stumble,
     /// an authored one-off, a ragdoll and its get-up, and a death. The player stands on their own
-    /// feet through all of it, so no clip turns their view. Vehicles and their stunt positions, the
-    /// grapple's traversals and hangs, the ledge climb, swimming, the wingsuit, the parachute, and
-    /// scripted sequences keep the animated head.
+    /// feet through all of it, so no clip turns their view. The grapple line's lock and the
+    /// parachute hold the root as well: the physics that swings the body there moves the body and
+    /// not the eyes. Vehicles and their stunt positions, the grapple's traversals and hangs, the
+    /// ledge climb, swimming, the wingsuit, and scripted sequences keep the animated head.
     pub(crate) const fn view_holds_root(self) -> bool {
         matches!(
             self,
@@ -199,6 +200,8 @@ impl Case {
                 | Self::HitReaction
                 | Self::AuthoredMotion
                 | Self::NoMovementTask
+                | Self::GrappleLock
+                | Self::Parachute
                 | Self::Ragdoll
                 | Self::GettingUp
                 | Self::Dead
@@ -707,6 +710,25 @@ mod tests {
             Case::HitReaction
         );
         assert_eq!(Case::HandClimb.target(), 1.0);
+    }
+
+    #[test]
+    fn the_line_lock_and_the_canopy_hold_the_view_on_the_root_not_on_the_head() {
+        for case in [Case::GrappleLock, Case::Parachute] {
+            assert!(case.view_holds_root(), "{case:?}");
+            assert!(!case.view_follows_head(), "{case:?}");
+        }
+        // The rest of the line's cases and the suit still hang the view from the animated head.
+        for case in [
+            Case::Traversal,
+            Case::GrappleAttach,
+            Case::Wingsuit,
+            Case::LedgeClimb,
+            Case::Swimming,
+            Case::Vehicle,
+        ] {
+            assert!(!case.view_holds_root(), "{case:?}");
+        }
     }
 
     #[test]

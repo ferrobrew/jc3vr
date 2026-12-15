@@ -27,7 +27,7 @@ use crate::{
                 Eligibility, Handover, HeightFilter, Neutral, NeutralCapture, blend, face_clear,
                 face_offset, neck_model_anchors, stable_anchors,
             },
-            view_follow::{Escape, HeadFollower, HeldSource, escape_distance},
+            view_follow::{CameraHead, Escape, HeadFollower, HeldSource, escape_distance},
         },
         mode::{AirborneVariant, Mode, OnFootVariant, current as current_mode},
         scheme,
@@ -220,11 +220,14 @@ pub(crate) unsafe fn stabilize(
         } else {
             HeldSource::Root
         };
-        if state.held != Some(held) && stable_target.is_some() {
-            report("view", None, "the held view changes its head", || {
+        let camera_head = CameraHead::of(stable_target.is_some().then_some(held));
+        if state.camera_head != Some(camera_head) {
+            state.camera_head = Some(camera_head);
+            report("view", None, "the camera's head changes", || {
                 Some(format!(
-                    "held={held:?} escaped={escaped} escape_distance_m={distance:.3} case={} \
-                     torso_weight={:.3}",
+                    "head={} case={} weight={weight:.2} escaped={escaped} \
+                     escape_distance_m={distance:.3} torso_weight={:.2}",
+                    camera_head.label(),
                     case.map_or("none", Case::label),
                     torso_weight(),
                 ))
@@ -322,6 +325,8 @@ struct State {
     escape: Escape,
     /// The head the held view hung from last tick, while it was held.
     held: Option<HeldSource>,
+    /// The head the camera hung from last tick, for the diagnostic of its changes.
+    camera_head: Option<CameraHead>,
     status: AnchorStatus,
 }
 
@@ -337,6 +342,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     follower: HeadFollower::new(),
     escape: Escape::new(),
     held: None,
+    camera_head: None,
     status: AnchorStatus {
         weight: 0.0,
         eligible: false,

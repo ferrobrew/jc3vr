@@ -32,6 +32,38 @@ pub enum HeldSource {
     Head,
 }
 
+/// Which head the headset's camera hangs from, as the diagnostics name it.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(crate) enum CameraHead {
+    /// Rico's animated head: the view is not held, as in a vehicle, on the grapple's line, or
+    /// before the neutral head is measured.
+    Animated,
+    /// The neutral head over the root.
+    Root,
+    /// Rico's animated head, followed by the held view.
+    Followed,
+}
+
+impl CameraHead {
+    /// The head the camera hangs from, given whether the view is held at all (`held` is `None`
+    /// when it is not) and the source it is held from.
+    pub(crate) fn of(held: Option<HeldSource>) -> Self {
+        match held {
+            None => Self::Animated,
+            Some(HeldSource::Root) => Self::Root,
+            Some(HeldSource::Head) => Self::Followed,
+        }
+    }
+
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Animated => "animated head",
+            Self::Root => "neutral head over the root",
+            Self::Followed => "followed animated head",
+        }
+    }
+}
+
 /// The held view's head at the previous and the current tick.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct HeadPair {
@@ -199,6 +231,13 @@ mod tests {
     use super::*;
 
     const DT: f32 = 1.0 / 60.0;
+
+    #[test]
+    fn the_camera_head_names_the_held_source() {
+        assert_eq!(CameraHead::of(None), CameraHead::Animated);
+        assert_eq!(CameraHead::of(Some(HeldSource::Root)), CameraHead::Root);
+        assert_eq!(CameraHead::of(Some(HeldSource::Head)), CameraHead::Followed);
+    }
 
     #[test]
     fn over_the_root_the_head_is_the_roots() {
