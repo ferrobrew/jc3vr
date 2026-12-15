@@ -20,7 +20,7 @@ Beside the frames the recording carries events (`tracking_format::event::EventKi
 - `rig` and `rig_config`: the grounded rig's inputs exactly as the payload built them and its outputs, so it can be replayed offline.
 - `grip_acquisition`, `grip_release`, `gun_release`, and `throw`: why a grip took what it took ([physical-hands.md](../input/physical-hands.md#interaction-evidence)) and how each item left a hand.
 - `bodies`, `held`, and `force`: the dynamic bodies near Rico, each hand's held body, and each velocity write or impulse the mod made with the source line that asked, so the mod's share of a body's motion can be told from the world's.
-- `mod_bodies`, once per simulation step since version 9: the mod's own keyframed bodies in the player's collision group, the torso capsules, with their collision-filter words, poses, orientations, and velocities.
+- `mod_bodies`, once per simulation step since version 9: the mod's own keyframed bodies, the torso capsules, sampled from their owner with their raw collision-filter words whatever their group, and their poses, orientations, and velocities.
 - `diagnostic`: a refusal or another moment a playtest needs explained, written by `controllers::telemetry::report`, which logs the same text, so the log and the recording agree. A frame that hitched is one, with source `perf`: the frame timing's report of the frame's longest scopes, lock waits, and graphics card timing ([performance.md](../performance/performance.md#hitches)).
 - `settings`, every setting as TOML at the start and on each change, and `frame_timing`, the [frame breakdown](../performance/performance.md#the-frame-breakdown) each second.
 

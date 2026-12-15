@@ -57,6 +57,14 @@ pub(crate) fn is_proxy(body: u32) -> bool {
     body != u32::MAX && IDS.iter().any(|id| id.load(Ordering::Relaxed) == body)
 }
 
+/// The ids of the torso capsules, by slot, while they exist. Lock-free, for the tracking recorder.
+pub(crate) fn body_ids() -> [Option<u32>; 2] {
+    std::array::from_fn(|slot| {
+        let id = IDS[slot].load(Ordering::Relaxed);
+        (id != u32::MAX).then_some(id)
+    })
+}
+
 /// Note that the held body `body` met one of the capsules: called from the held objects' contact
 /// observation, inside the physics step.
 pub(crate) fn note_contact(body: u32) {

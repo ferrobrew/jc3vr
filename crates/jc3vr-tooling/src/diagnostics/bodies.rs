@@ -12,11 +12,8 @@
 
 use std::time::{Duration, Instant};
 
-use glam::{Quat, Vec3};
-use jc3gi::{
-    character::character::Character,
-    physics::{CustomGroupCollisionFilter, PfxLayer},
-};
+use glam::{Affine3A, Quat, Vec3};
+use jc3gi::character::character::Character;
 use jc3vr_body::controllers::physics::{
     havok::affine as havok_affine,
     scan::{self, Aabb, MotionKind},
@@ -31,6 +28,7 @@ use jc3vr_physical::controllers::physical_hands::{
     self, HeldBody,
     collider_view::nearby::{self, BodyState},
     physics,
+    physics::drawn_body_ids,
 };
 use jc3vr_view::recorder::{events, events::EventKind, format::hand_to_file};
 use parking_lot::Mutex;
@@ -64,7 +62,6 @@ pub(crate) unsafe fn after_step() {
     let origin = glam::Mat4::from(character.m_WorldMatrixT1)
         .w_axis
         .truncate();
-    let group = physics::status().system_group;
     let hands = Hand::BOTH.map(|hand| physics::body_pose(hand).map(|(position, _)| position));
     let held = physical_hands::held_bodies();
     let near = |aabb: &Aabb| {
@@ -95,19 +92,10 @@ pub(crate) unsafe fn after_step() {
         Ok(slice) => {
             state.cursor = slice.next;
             state.peak = slice.peak;
-            if let Some(group) = group {
-                // SAFETY: forwarded from the caller.
-                unsafe {
-                    scan_mod_keyframed(start, slice.walked, slice.peak, group, &mut state.mod_ids)
-                };
-            } else {
-                state.mod_ids.clear();
-            }
             (slice.walked, slice.peak)
         }
         Err(_) => {
             state.kept.clear();
-            state.mod_ids.clear();
             return;
         }
     };
@@ -224,26 +212,14 @@ pub(crate) unsafe fn after_step() {
             note_held(hand, held, &read);
         }
     }
-    let mod_bodies = match group {
-        Some(group) => {
-            let mut bodies = Vec::new();
-            state.mod_ids.retain(|id| {
-                // SAFETY: forwarded from the caller.
-                match unsafe { mod_body_state(*id, origin, group) } {
-                    Some(body) => {
-                        bodies.push(body);
-                        true
-                    }
-                    None => false,
-                }
-            });
-            bodies
-        }
-        None => {
-            state.mod_ids.clear();
-            Vec::new()
-        }
-    };
+    let mod_bodies: Vec<ModBodySample> = drawn_body_ids()
+        .into_iter()
+        .flatten()
+        .filter_map(|id| {
+            // SAFETY: forwarded from the caller.
+            unsafe { mod_body_state(id, origin) }
+        })
+        .collect();
     events::note(EventKind::Bodies(Box::new(BodiesSample {
         step,
         origin,
@@ -259,60 +235,21 @@ pub(crate) unsafe fn after_step() {
     })));
 }
 
-/// The keyframed bodies the mod owns in `group`, found in the slice of slots the dynamic walk
-/// went through: the torso capsules, on the weapons layer in the player's collision group.
+/// One of the mod's keyframed bodies in world space relative to `origin`, with its raw collision
+/// filter whatever its group.
 ///
 /// # Safety
 ///
 /// The game thread, outside the physics step.
-unsafe fn scan_mod_keyframed(start: u32, walked: u32, peak: u32, group: u32, found: &mut Vec<u32>) {
-    let Ok(world) = (unsafe { World::require() }) else {
-        return;
-    };
-    let slots = peak.saturating_add(1);
-    if slots == 0 {
-        return;
-    }
-    let mut id = if start < slots { start } else { 0 };
-    for _ in 0..walked {
-        if let Some(slot) = world.slot(id) {
-            let filter = slot.m_collisionFilterInfo;
-            if scan::motion_kind(slot) == Some(MotionKind::Keyframed)
-                && filter & CustomGroupCollisionFilter::LAYER_MASK == PfxLayer::WEAPONS as u32
-                && filter >> CustomGroupCollisionFilter::SYSTEM_GROUP_SHIFT == group
-                && !found.contains(&id)
-            {
-                found.push(id);
-            }
-        }
-        id += 1;
-        if id >= slots {
-            id = 0;
-        }
-    }
-}
-
-/// One of the mod's keyframed bodies in `group`, in world space relative to `origin`.
-///
-/// # Safety
-///
-/// The game thread, outside the physics step.
-unsafe fn mod_body_state(id: u32, origin: Vec3, group: u32) -> Option<ModBodySample> {
+unsafe fn mod_body_state(id: u32, origin: Vec3) -> Option<ModBodySample> {
     let world = unsafe { World::get() }?;
     let slot = world.slot(id)?;
     if scan::motion_kind(slot) != Some(MotionKind::Keyframed) {
         return None;
     }
     let filter = slot.m_collisionFilterInfo;
-    if filter & CustomGroupCollisionFilter::LAYER_MASK != PfxLayer::WEAPONS as u32
-        || filter >> CustomGroupCollisionFilter::SYSTEM_GROUP_SHIFT != group
-    {
-        return None;
-    }
     let mut transform = havok_affine(&slot.m_transform);
     transform.translation += glam::Vec3A::from(world.shift);
-    let position: Vec3 = transform.translation.into();
-    let orientation = Quat::from_mat3a(&transform.matrix3).normalize();
     let (linear, angular) = world
         .motion(slot)
         .map_or((Vec3::ZERO, Vec3::ZERO), |motion| {
@@ -326,6 +263,20 @@ unsafe fn mod_body_state(id: u32, origin: Vec3, group: u32) -> Option<ModBodySam
             };
             (linear, angular)
         });
+    mod_body_sample(id, origin, filter, transform, linear, angular)
+}
+
+/// A mod body's sample from its world transform, velocities, and raw collision-filter word.
+fn mod_body_sample(
+    id: u32,
+    origin: Vec3,
+    filter: u32,
+    transform: Affine3A,
+    linear: Vec3,
+    angular: Vec3,
+) -> Option<ModBodySample> {
+    let position: Vec3 = transform.translation.into();
+    let orientation = Quat::from_mat3a(&transform.matrix3).normalize();
     (position.is_finite() && orientation.is_finite() && linear.is_finite() && angular.is_finite())
         .then(|| ModBodySample {
             id,
@@ -346,8 +297,6 @@ struct Near {
     /// The kept bodies by id, at most the tuning's
     /// [`max_bodies`](crate::tuning::BodiesTuning::max_bodies).
     kept: Vec<(u32, Kept)>,
-    /// The mod's keyframed bodies found so far, by id: the torso capsules.
-    mod_ids: Vec<u32>,
 }
 
 impl Near {
@@ -356,7 +305,6 @@ impl Near {
         cursor: 0,
         peak: 0,
         kept: Vec::new(),
-        mod_ids: Vec::new(),
     };
 }
 
@@ -410,4 +358,33 @@ fn note_held(hand: Hand, held: HeldBody, read: &[Reading]) {
             liftable: r.liftable,
         }),
     })));
+}
+
+#[cfg(test)]
+mod tests {
+    use jc3gi::physics::{CustomGroupCollisionFilter, PfxLayer};
+
+    use super::*;
+
+    /// A torso capsule left in another group is still one of the mod's bodies: its raw filter word
+    /// reaches the sample, group bits included.
+    #[test]
+    fn a_mod_body_reports_its_raw_filter_in_any_group() {
+        let filter =
+            (0x9u32 << CustomGroupCollisionFilter::SYSTEM_GROUP_SHIFT) | PfxLayer::WEAPONS as u32;
+        let sample = mod_body_sample(
+            12,
+            Vec3::ZERO,
+            filter,
+            Affine3A::IDENTITY,
+            Vec3::new(1.0, 2.0, 3.0),
+            Vec3::new(0.1, 0.2, 0.3),
+        )
+        .expect("a finite mod body");
+        assert_eq!(sample.filter, filter);
+        assert_eq!(
+            sample.filter >> CustomGroupCollisionFilter::SYSTEM_GROUP_SHIFT,
+            9
+        );
+    }
 }

@@ -74,6 +74,12 @@ pub(crate) use blows::queue_shove;
 pub use blows::{Shove, ShoveForce};
 pub(crate) use lifecycle::release_body_joints;
 
+/// The ids of the mod's keyframed torso capsules, by slot, whether or not they are still in the
+/// player's collision group, for the tracking recorder's mod-bodies sample.
+pub fn drawn_body_ids() -> [Option<u32>; 2] {
+    drawn_body::body_ids()
+}
+
 pub use self::{
     observe::{apply, apply_at_render, frame_tick, observe, sample_render_offsets},
     state::{
