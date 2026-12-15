@@ -18,6 +18,7 @@ use crate::hud::{
     HudMode, binding,
     depth::{DepthShift, DepthShiftStatus},
     quad::{HudQuad, PanelParams, RoomShading},
+    screen_dim::{self, Dim, DimTextures},
     state::{
         follow::{FollowParams, FollowState},
         resources::{Native, Retry, Surface},
@@ -120,6 +121,8 @@ pub struct HudState {
     preview_id: Option<egui::TextureId>,
     /// The quad pass that draws the redirected HUD back into the scene, built lazily on first draw.
     quad: Option<HudQuad>,
+    /// The one-texel textures the pause movie's darkening samples, built lazily.
+    dim_textures: DimTextures,
     /// The dynamic-distance depth sampler, built lazily on the first enabled frame.
     depth_shift: Option<DepthShift>,
     /// Lazy-follow damping state for the floating panel (gameplay HUD mode).
@@ -168,6 +171,7 @@ impl HudState {
             stage_safe_area: false,
             preview_id: None,
             quad: None,
+            dim_textures: DimTextures::new(),
             depth_shift: None,
             follow: FollowState::new(),
             panel_opacity: 1.0,
@@ -467,6 +471,32 @@ impl HudState {
                     opacity: room.opacity,
                 },
             );
+        }
+    }
+
+    /// Darken `target`, the eye's scene, by the pause movie's dim, before the panel is drawn over
+    /// it. A no-op when nothing is dimmed. The caller must hold the engine context mutex.
+    pub(super) fn draw_screen_dim(
+        &mut self,
+        context: &ID3D11DeviceContext,
+        device: &Device,
+        target: &Texture,
+        dim: &Dim,
+    ) {
+        if dim.iter().all(Option::is_none) {
+            return;
+        }
+        if self.quad.is_none() {
+            match HudQuad::new(device) {
+                Ok(quad) => self.quad = Some(quad),
+                Err(e) => {
+                    tracing::error!("HUD quad: {e:#}");
+                    return;
+                }
+            }
+        }
+        if let Some(quad) = self.quad.as_ref() {
+            screen_dim::draw(&mut self.dim_textures, quad, context, device, target, dim);
         }
     }
 

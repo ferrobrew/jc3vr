@@ -67,6 +67,7 @@ pub(crate) mod restart_notice;
 mod reticle;
 pub(crate) mod room;
 pub mod scaleform;
+pub mod screen_dim;
 mod state;
 pub mod summary_panel;
 mod target;
@@ -246,7 +247,9 @@ pub(crate) fn panel_height(scale: f32, distance: f32, aspect: f32) -> f32 {
     (scale * PANEL_WIDTH_PER_DISTANCE * distance) / aspect.max(f32::EPSILON)
 }
 
-pub(crate) fn redirect_applied() -> bool {
+/// Whether the HUD is redirected into the mod's texture and drawn as the floating panel, so what
+/// the game's UI paints around the panel's rectangle is not what the player sees.
+pub fn redirect_applied() -> bool {
     state::applied_redirect().is_some()
 }
 
@@ -429,6 +432,8 @@ pub fn draw_quad(context: &ID3D11DeviceContext, device: &Device, target: &Textur
         atlas::prepare_eye(context, hud.redirected_target());
     }
     if !jc3vr_core::clean_view::hides_everything() {
+        // The pause movie's darkening, across the whole eye, under everything the panel draws.
+        hud.draw_screen_dim(context, device, target, &screen_dim::current());
         world_markers::draw_billboards(context, device, target);
     }
     lost_weapons::draw(context, device, target, eye);

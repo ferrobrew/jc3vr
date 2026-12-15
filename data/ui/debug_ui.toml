@@ -27,3 +27,29 @@ mirror_stale_s = 30.0
 [controls]
 # The furthest from flat a captured neutral wrist tilt for the wingsuit may be, either way, degrees.
 neutral_tilt_limit_deg = 45.0
+
+# How the pause movie darkens the scene behind its menus.
+[pause_backdrop]
+# The scrim over the scene behind the menu's main lists.
+[pause_backdrop.lists]
+# The scrim's colour, each channel from 0 to 1.
+rgb = [0.0, 0.0, 0.0]
+
+# How opaque the scrim's own fill is, from 0 to 1.
+fill_alpha = 0.149
+
+# How opaque the movie leaves the scrim's clip, from 0 to 1. The scrim covers the scene by the
+# product of this and the fill's opacity.
+clip_alpha = 1.0
+
+# The scrim over the scene and the lists behind a message box, such as a confirmation.
+[pause_backdrop.message_box]
+# The scrim's colour, each channel from 0 to 1.
+rgb = [0.0627, 0.0627, 0.098]
+
+# How opaque the scrim's own fill is, from 0 to 1.
+fill_alpha = 1.0
+
+# How opaque the movie leaves the scrim's clip, from 0 to 1. The scrim covers the scene by the
+# product of this and the fill's opacity.
+clip_alpha = 0.859

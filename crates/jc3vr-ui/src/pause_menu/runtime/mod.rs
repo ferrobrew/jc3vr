@@ -1,6 +1,7 @@
 //! The VR menu's game side: the detours and the movie access they use. Everything here runs on
 //! the UI capture thread, inside the root movie's advance or the pause screen's update.
 
+mod backdrop;
 mod hooks;
 mod render;
 mod replace;

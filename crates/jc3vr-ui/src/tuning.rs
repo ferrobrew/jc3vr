@@ -28,6 +28,8 @@ pub struct UiTuning {
     pub readouts: ReadoutsTuning,
     /// The pause menu's controls page.
     pub controls: ControlsTuning,
+    /// How the pause movie darkens the scene behind its menus.
+    pub(crate) pause_backdrop: PauseBackdropTuning,
 }
 
 impl Data for UiTuning {
@@ -60,7 +62,8 @@ impl Data for UiTuning {
             self.controls.neutral_tilt_limit_deg,
             0.0,
             90.0,
-        )
+        )?;
+        self.pause_backdrop.validate()
     }
 }
 
@@ -110,6 +113,49 @@ pub struct ControlsTuning {
     /// The furthest from flat a captured neutral wrist tilt for the wingsuit may be, either way,
     /// degrees.
     pub(crate) neutral_tilt_limit_deg: f32,
+}
+
+/// How the pause movie darkens the scene behind its menus.
+///
+/// The movie's scrims, which the pause menu's backdrop holds off the floating panel and draws
+/// across the eyes (see `pause_menu::runtime::backdrop`). The values are the movie's own.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PauseBackdropTuning {
+    /// The scrim over the scene behind the menu's main lists.
+    pub(crate) lists: ScrimTuning,
+    /// The scrim over the scene and the lists behind a message box, such as a confirmation.
+    pub(crate) message_box: ScrimTuning,
+}
+
+impl PauseBackdropTuning {
+    fn validate(&self) -> Result<(), Invalid> {
+        self.lists.validate("pause_backdrop.lists")?;
+        self.message_box.validate("pause_backdrop.message_box")
+    }
+}
+
+/// One of the pause movie's scrims.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ScrimTuning {
+    /// The scrim's colour, each channel from 0 to 1.
+    pub(crate) rgb: [f32; 3],
+    /// How opaque the scrim's own fill is, from 0 to 1.
+    pub(crate) fill_alpha: f32,
+    /// How opaque the movie leaves the scrim's clip, from 0 to 1. The scrim covers the scene by
+    /// the product of this and the fill's opacity.
+    pub(crate) clip_alpha: f32,
+}
+
+impl ScrimTuning {
+    fn validate(&self, name: &str) -> Result<(), Invalid> {
+        for (channel, value) in ["r", "g", "b"].into_iter().zip(self.rgb) {
+            range(&format!("{name}.rgb.{channel}"), value, 0.0, 1.0)?;
+        }
+        range(&format!("{name}.fill_alpha"), self.fill_alpha, 0.0, 1.0)?;
+        range(&format!("{name}.clip_alpha"), self.clip_alpha, 0.0, 1.0)
+    }
 }
 
 #[cfg(test)]

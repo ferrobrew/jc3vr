@@ -280,6 +280,38 @@ impl HudQuad {
         )
     }
 
+    /// Blend the one-texel texture `srv` over the whole of `target` (each eye's half under the
+    /// single-pass collapse) at `opacity`, premultiplied: a darkening that covers the view whatever
+    /// the camera does. The corners are in clip space under an identity view-projection. The
+    /// caller must hold the engine context mutex.
+    pub(crate) fn draw_screen(
+        &self,
+        context: &ID3D11DeviceContext,
+        device: &Device,
+        target: &Texture,
+        srv: &ID3D11ShaderResourceView,
+        opacity: f32,
+    ) -> bool {
+        const CLIP_CORNERS: [Vec4; 4] = [
+            Vec4::new(-1.0, 1.0, 0.5, 1.0),
+            Vec4::new(1.0, 1.0, 0.5, 1.0),
+            Vec4::new(-1.0, -1.0, 0.5, 1.0),
+            Vec4::new(1.0, -1.0, 0.5, 1.0),
+        ];
+        self.draw_internal(
+            context,
+            device,
+            target,
+            Shading {
+                srv: Some(srv),
+                pixel_shader: &self.fade_pixel_shader,
+                opacity: opacity.clamp(0.0, 1.0),
+                view_projection: Some(Matrix4::from(glam::Mat4::IDENTITY)),
+            },
+            &CLIP_CORNERS,
+        )
+    }
+
     /// Draw the virtual mouse cursor as a small quad over `target`, with the analytic circle-dot
     /// pixel shader (no texture). `corners` are the cursor's world-space corners (computed once
     /// per frame by [`compute_cursor_corners`]). The caller must hold the engine context mutex.

@@ -45,7 +45,7 @@ use crate::pause_menu::{
         tabs::TabCommands,
     },
     pages::{ENTRY_LABEL, MAX_PAGES, PAGES},
-    runtime::{render, root, session::SESSION},
+    runtime::{backdrop, render, root, session::SESSION},
 };
 
 /// The pause-menu detours.
@@ -226,13 +226,24 @@ fn handle_command(
     }
 }
 
-/// H4: after the game's update, finish opening the VR tabs, switch to a chosen tab, run the shown
-/// page's per-frame work, rebuild the page if asked, move the highlight off a header, and write
-/// the rows' styles and live values.
+/// H4: after the game's update, hold the movie's bars and dim off the floating panel
+/// ([`backdrop`]), then finish opening the VR tabs, switch to a chosen tab, run the shown page's
+/// per-frame work, rebuild the page if asked, move the highlight off a header, and write the rows'
+/// styles and live values.
 #[detour(address = PauseUI::UpdateImpl_ADDRESS)]
 fn update(this: *mut PauseUI, dt: f32, dtf: f32) {
     UPDATE.get().unwrap().call(this, dt, dtf);
     let _timing = frame_timing::scope(Slot::UiCapture);
+
+    // SAFETY: the detour's own `this`, the live pause screen.
+    if let Some(screen) = unsafe { pause_screen(this) }
+        && let Some(thread) = CaptureThread::current()
+    {
+        // SAFETY: as above; the field is read as its integer, so a value outside the enum cannot
+        // be observed as one.
+        let menu = unsafe { addr_of!((*this).m_CurrentMenuType).cast::<i32>().read() };
+        backdrop::tick(&thread, &screen, menu);
+    }
 
     {
         let session = SESSION.lock();
@@ -340,10 +351,11 @@ fn update(this: *mut PauseUI, dt: f32, dtf: f32) {
 /// menu runs this, including those that close it from the settings screen without the movie
 /// sending `persist_changes` (the pause key, the UI manager forcing the menu closed, and game-state
 /// changes), so the shown page's `on_close` runs here for them. It may run off the capture thread;
-/// it touches only the session and the page's close work, never the movie.
+/// it touches only the session, the page's close work, and the dim the HUD draws, never the movie.
 #[detour(address = PauseUI::OnDeactivateImpl_ADDRESS)]
 fn on_deactivate(this: *mut PauseUI) {
     ON_DEACTIVATE.get().unwrap().call(this);
+    backdrop::released();
     transition(MenuState::closed);
 }
 

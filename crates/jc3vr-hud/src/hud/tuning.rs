@@ -113,6 +113,8 @@ pub struct HudTuning {
     pub panel: PanelTuning,
     /// Full-screen UI with no world behind it, held in the room.
     pub(crate) room_panel: RoomPanelTuning,
+    /// The darkening the pause menu lays over the scene.
+    pub(crate) screen_dim: ScreenDimTuning,
     /// The mouse cursor drawn on the panel.
     pub cursor: CursorTuning,
     /// How the depth of what is aimed at is tracked and smoothed.
@@ -130,6 +132,7 @@ impl Data for HudTuning {
     fn validate(&self) -> Result<(), Invalid> {
         self.panel.validate()?;
         self.room_panel.validate()?;
+        millis("screen_dim.stale_ms", self.screen_dim.stale_ms)?;
         positive("cursor.size", self.cursor.size, 1.0)?;
         nonnegative("cursor.lift_m", self.cursor.lift_m, 1.0)?;
         self.aim.validate()?;
@@ -258,6 +261,19 @@ impl RoomPanelTuning {
         nonnegative("room_panel.fade_s", self.fade_s, 5.0)?;
         crate::hud::config::dimension("room_panel.texture_width_px", self.texture_width_px)
     }
+}
+
+/// The darkening the pause menu lays over the scene.
+///
+/// The pause movie's dims, drawn across each eye (see [`crate::hud::screen_dim`]).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ScreenDimTuning {
+    /// How long the scene stays dark after the pause menu last asked for it, milliseconds.
+    ///
+    /// The menu asks every frame it is up, so a longer wait only matters for a menu that stops
+    /// updating, which would otherwise leave the world dark.
+    pub(crate) stale_ms: u64,
 }
 
 /// How the panel comes nearer while riding a vehicle and goes back after.

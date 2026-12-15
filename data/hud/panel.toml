@@ -49,6 +49,11 @@ fade_s = 0.3
 # The width of the quad layer's image, pixels. The height follows from the panel's aspect.
 texture_width_px = 4096
 
+# The darkening the pause menu lays over the scene.
+[screen_dim]
+# How long the scene stays dark after the pause menu last asked for it, milliseconds.
+stale_ms = 500
+
 # The mouse cursor drawn on the panel.
 [cursor]
 # The cursor's size, as a share of the panel's distance, so it looks the same size at any distance.

@@ -42,6 +42,16 @@ A non-empty `folder` puts the entry in a folder entry of that name, created on f
 
 [`PauseUI::OnActiveImpl`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::pause_ui::PauseUI##func-OnActiveImpl) fills a fresh movie in order: `InitMenu`, the engine's event entries, the player and infocast text, and `SwitchToMenu` to the in-game or front-end menu. The options menu is laid out only when the player switches to it, so entries added to its list after `OnActiveImpl` are shown.
 
+### The bars and scrims
+
+The document lays four clips over the scene it is drawn on, all authored for a flat screen:
+
+- `MCI_letterbox_top` and `MCI_letterbox_bottom`, two black bars sized to the game's view area (the document's `OnGameViewAreaUpdated`), so they close a view that is not as tall as the stage. The movie never writes their visibility.
+- `MCI_scrim`, a black rectangle at low opacity that darkens the scene behind the main lists. The document shows it when it shows a root menu, and hides it while it shows the front-end's new-game list.
+- `MCI_msgbox.MCI_scrim`, the message box's own scrim, a near-black rectangle at high opacity, sized to the game's view area. The box shows it with `Show` and hides it with `Hide`; the confirmation boxes that precede an exit or a restart are this box, and it darkens the lists behind it as well as the scene.
+
+The scrims' opacity is the product of their fill's and their clip's, the second set by a colour transform where the box's is placed. The movie writes only the scrims' visibility, so their opacity is free to hold at zero without the movie noticing. `MCI_back_letterbox` is the back button's holder, not a bar.
+
 ### The settings screen
 
 The settings screen (`MCI_settings_screen`, `pause_code.settings_screen`) shows one page of rows from the document's public `m_SettingsArray` of page objects `{m_Name, m_Settings}`. Opening it (the private `pause.ShowSettings(page)`) first invokes `populate_settings`: [`PauseUI::PopulateSettings`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::pause_ui::PauseUI##func-PopulateSettings) empties the array and [`SettingsUI::PopulateSettingsMenu`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::pause_ui::SettingsUI##func-PopulateSettingsMenu) refills it with the graphics, sound, gameplay, and DLC pages in `PAGE_*` order ([`SettingsUI`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::pause_ui::SettingsUI)). Only then does the screen read the array, so what native code leaves in it during that call is what shows. [`PauseUI::UpdateImpl`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::pause_ui::PauseUI##func-UpdateImpl) also repopulates it and has the screen redraw (`RefreshCurrentSettings`) whenever [`m_RefreshSettings`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::pause_ui::PauseUI##field-m_RefreshSettings) is set.

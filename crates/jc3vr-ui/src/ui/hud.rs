@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use jc3vr_hud::hud::{
-    HUD_STATE, StageSafeAreaReadout, aim, config::HUD_CONFIG, stage_safe_area_readout,
+    HUD_STATE, StageSafeAreaReadout, aim, config::HUD_CONFIG, screen_dim, stage_safe_area_readout,
 };
 use jc3vr_view::hud::stage_frame::StageFrame;
 
@@ -98,6 +98,14 @@ pub(crate) fn status(ui: &mut egui::Ui) {
     ui.separator();
     ui.heading("Pause menu");
     ui.label(format!("State: {:?}", crate::pause_menu::state()));
+    let dim = screen_dim::current();
+    let layers = dim.iter().flatten().count();
+    ui.label(if layers == 0 {
+        "Backdrop: no darkening over the scene".to_owned()
+    } else {
+        let alpha: f32 = dim.iter().flatten().map(|layer| layer.alpha).sum();
+        format!("Backdrop: {layers} dim(s) over the scene, {alpha:.2} total opacity")
+    });
 }
 
 fn stage_safe_area_status_ui(ui: &mut egui::Ui) {

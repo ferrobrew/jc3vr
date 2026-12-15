@@ -28,6 +28,7 @@ pub(crate) struct GfxValue<'t> {
 #[derive(Copy, Clone)]
 pub(crate) enum Param<'a> {
     Int(i32),
+    Number(f64),
     Bool(bool),
     Str(&'a CStr),
     /// A value the mod holds (an object or a closure read from the movie), passed by reference:
@@ -320,6 +321,7 @@ fn unmanaged(value_type: u32, bits: u64) -> Value {
 fn param_value(param: Param<'_>) -> Value {
     match param {
         Param::Int(value) => unmanaged(Value::VT_INT, value as u32 as u64),
+        Param::Number(value) => unmanaged(Value::VT_NUMBER, value.to_bits()),
         Param::Bool(value) => unmanaged(Value::VT_BOOLEAN, u64::from(value)),
         Param::Str(value) => unmanaged(Value::VT_STRING, value.as_ptr() as u64),
         // SAFETY: a bitwise copy of a live value, read by the movie for the length of one call
