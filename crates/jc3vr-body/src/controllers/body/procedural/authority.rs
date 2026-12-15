@@ -27,7 +27,7 @@
 //! | swimming | procedural on the swim's hips |
 //! | the wingsuit and the skydive (the arms follow the player's) | animation |
 //! | the parachute | procedural on the harness's hips |
-//! | a fall past the jump's grace | animation, after a flight's hold |
+//! | a fall past the jump's grace | procedural |
 //! | a hit reaction (a stumble or a knock-back), for a hold after its act | animation |
 //! | climbing with the hands | procedural |
 //! | a jump, within the grace | procedural |
@@ -36,12 +36,14 @@
 //! | on foot on the ground | procedural |
 //!
 //! [`TorsoBlend`] eases the torso's weight toward its case's with a critically damped spring,
-//! quicker toward the animation than back, and at once where the case says so. A flight keeps the
-//! torso for a while: a fall, a grapple traversal, or a takeoff not yet classified that follows a
-//! jump or the parachute leaves it procedural for the tuning's `blend.flight_hold_s` of the
-//! simulation's time, which each jump or spell under the parachute renews. A jump that outlasts its
-//! grace, and the canopy closed and opened again around a grapple's reel, then never hand the torso
-//! to the animation and back within a second; a flight that outlasts the hold hands it over once.
+//! quicker toward the animation than back, and at once where the case says so. A fall is
+//! procedural however it began, so a landing never meets the clip's torso, which bends forward and
+//! hunches round the head under a view held upright. A flight keeps the torso for a while through
+//! the cases that are not a fall: a grapple traversal, or a takeoff not yet classified, that
+//! follows a jump or the parachute leaves it procedural for the tuning's `blend.flight_hold_s` of
+//! the simulation's time, which each jump or spell under the parachute renews. The canopy closed
+//! and opened again around a grapple's reel then never hands the torso to the animation and back
+//! within a second.
 
 use body_rig::math::smooth::critically_damped;
 
@@ -128,6 +130,7 @@ impl Case {
             | Self::StuntStanding
             | Self::StuntHanging
             | Self::GrappleAttach
+            | Self::Flight
             | Self::Swimming => 1.0,
             _ => 0.0,
         }
@@ -171,7 +174,9 @@ impl Case {
     }
 
     /// Whether the torso's hold through a flight keeps the torso procedural in the case: the
-    /// animation's cases a flight passes through between a jump or the parachute and the next.
+    /// animation's cases a flight passes through between a jump or the parachute and the next. A
+    /// fall is procedural of itself, and stays in the set so that the hold runs down through it: a
+    /// reel after a long fall finds the hold spent.
     const fn within_flight_hold(self) -> bool {
         matches!(self, Self::Flight | Self::Traversal | Self::NoMovementTask)
     }
@@ -918,17 +923,32 @@ mod tests {
     }
 
     #[test]
-    fn a_jump_past_its_grace_keeps_the_torso_until_the_hold_runs_out() {
+    fn a_fall_keeps_the_torso_however_it_began() {
         let mut blend = TorsoBlend::new();
         ease(&mut blend, Case::OnFoot, 2.0);
         ease(&mut blend, Case::Jump, 1.0);
-        let held = ease(&mut blend, Case::Flight, flight_hold_s() * 0.9);
+        let held = ease(&mut blend, Case::Flight, flight_hold_s() + 3.0);
         assert!(held.iter().all(|&w| w == 1.0), "{held:?}");
+        assert_eq!(blend.target(), 1.0);
         assert_eq!(ease(&mut blend, Case::OnFoot, 0.5).last(), Some(&1.0));
 
+        // A fall out of a reel, a ledge, or a vehicle starts from the clip's torso and eases in,
+        // so it is the procedural torso that lands.
+        let mut blend = TorsoBlend::new();
+        ease(&mut blend, Case::Traversal, 2.0);
+        let fall = ease(&mut blend, Case::Flight, 2.0);
+        assert!(fall.windows(2).all(|pair| pair[0] <= pair[1]), "{fall:?}");
+        assert_eq!(fall.last(), Some(&1.0));
+        assert_eq!(ease(&mut blend, Case::OnFoot, 0.5).last(), Some(&1.0));
+    }
+
+    #[test]
+    fn a_reel_after_a_long_fall_hands_the_torso_over_once_the_hold_has_run_out() {
+        let mut blend = TorsoBlend::new();
         ease(&mut blend, Case::Jump, 1.0);
-        let fall = ease(&mut blend, Case::Flight, flight_hold_s() + 1.0);
-        assert_eq!(fall.last(), Some(&0.0));
+        ease(&mut blend, Case::Flight, flight_hold_s() + 1.0);
+        let reel = ease(&mut blend, Case::Traversal, 2.0);
+        assert_eq!(reel.last(), Some(&0.0));
         assert_eq!(blend.target(), 0.0);
     }
 

@@ -27,7 +27,7 @@ The torso has one weight against the animation; the arms are always the controll
 | A grapple or stunt traversal, or the grapple's ledge climb | animation |
 | Swimming, or the parachute | procedural |
 | The wingsuit or the skydive (the arms still follow the player's; [procedural-states.md](procedural-states.md#the-wingsuit)) | animation |
-| A fall past the jump's grace (the locomotion tuning's `anchor.jump_grace_s`) | animation |
+| A fall past the jump's grace (the locomotion tuning's `anchor.jump_grace_s`), however it began | procedural |
 | A hit reaction queued within `hit_reaction.hold_ms` | animation |
 | Climbing with the hands ([hand-climbing.md](../input/hand-climbing.md)) | procedural |
 | A jump within the grace | procedural |
@@ -37,7 +37,7 @@ The torso has one weight against the animation; the arms are always the controll
 
 While the grapple lock holds the line, a traversal, a wall attach, a fall past the grace, or on foot without the movement task reads instead as `grapple line locked`, unless a clip owns the body; the torso is the animation's and the legs hang from the line ([procedural-states.md](procedural-states.md#the-firm-ragdoll)).
 
-A jump or a spell under the parachute starts a flight hold (`blend.flight_hold_s` of simulation time) that keeps the torso procedural through the cases a flight passes through (a fall past the grace, a traversal, on foot without the movement task), so a long jump or a canopy reopened around a grapple reel does not hand the torso back and forth. Any other case ends the hold. The hold does not change the reported case.
+A fall is procedural from its first tick, whether it follows a jump or comes out of a grapple's reel, a ledge, a vehicle, or a stunt position: the clip's torso under a held view bends forward at the landing and hunches the shoulders round the head in the air, with the camera inside the body, while the player's own torso replaces both and the clip's hips and legs still take the landing. A jump or a spell under the parachute starts a flight hold (`blend.flight_hold_s` of simulation time) that keeps the torso procedural through the cases a flight passes through that are not a fall (a traversal, on foot without the movement task), so a canopy reopened around a grapple reel does not hand the torso back and forth. A fall spends the hold, and any other case ends it. The hold does not change the reported case.
 
 The weight follows its case with a critically damped spring (`blend.in_s` in, the quicker `blend.out_s` out), except that a death or a ragdoll hands over at once, since a ragdoll writes the pose itself. Handing back is continuous because the animation plays all along. Every change of case is logged at info level (`procedural body: the hand-over case changes`). The steady view reads the same table with its own tracker ([locomotion.md](locomotion.md#the-steady-view)).
 

@@ -18,6 +18,7 @@ use crate::{
         body::procedural::{
             authority::{Case, classify},
             state::StateTracker,
+            torso_weight,
         },
         locomotion::{
             status as locomotion_status,
@@ -30,6 +31,7 @@ use crate::{
         },
         mode::{AirborneVariant, Mode, OnFootVariant, current as current_mode},
         scheme,
+        telemetry::report,
     },
     tuning::FRESHNESS,
 };
@@ -219,13 +221,14 @@ pub(crate) unsafe fn stabilize(
             HeldSource::Root
         };
         if state.held != Some(held) && stable_target.is_some() {
-            tracing::debug!(
-                target: "controllers",
-                ?held,
-                escaped,
-                distance,
-                "locomotion: the held view changes its head",
-            );
+            report("view", None, "the held view changes its head", || {
+                Some(format!(
+                    "held={held:?} escaped={escaped} escape_distance_m={distance:.3} case={} \
+                     torso_weight={:.3}",
+                    case.map_or("none", Case::label),
+                    torso_weight(),
+                ))
+            });
         }
         let stable_target = match stable_target {
             Some(stable) => {
