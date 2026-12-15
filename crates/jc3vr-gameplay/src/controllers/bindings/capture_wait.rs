@@ -9,6 +9,15 @@
 
 use std::time::{Duration, Instant};
 
+/// One tick of the panel's wait, when it has something to log or has ended.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(super) enum Step {
+    /// The wait is due to be logged, having lasted this long.
+    Log(Duration),
+    /// The wait ended, having lasted this long (at least [`LOG_DELAY`]).
+    Ended(Duration),
+}
+
 /// When a wait is due to be logged.
 pub(super) struct CaptureWait {
     since: Option<Instant>,
@@ -24,11 +33,18 @@ impl CaptureWait {
         }
     }
 
-    /// Fold in one tick. Returns how long the panel has waited when the wait is due to be logged.
-    pub(super) fn step(&mut self, waiting: bool, now: Instant) -> Option<Duration> {
+    /// Fold in one tick. Returns the wait's length when it is due to be logged, or when a wait
+    /// that had run at least [`LOG_DELAY`] ends.
+    pub(super) fn step(&mut self, waiting: bool, now: Instant) -> Option<Step> {
         if !waiting {
-            *self = Self::new();
-            return None;
+            let waited = self
+                .since
+                .take()
+                .map(|since| now.saturating_duration_since(since));
+            self.next_log = LOG_DELAY;
+            return waited
+                .filter(|&waited| waited >= LOG_DELAY)
+                .map(Step::Ended);
         }
         let since = *self.since.get_or_insert(now);
         let waited = now.saturating_duration_since(since);
@@ -36,7 +52,7 @@ impl CaptureWait {
             return None;
         }
         self.next_log = waited + LOG_INTERVAL;
-        Some(waited)
+        Some(Step::Log(waited))
     }
 }
 
@@ -57,25 +73,38 @@ mod tests {
         assert_eq!(wait.step(true, start + Duration::from_secs(1)), None);
         assert_eq!(
             wait.step(true, start + Duration::from_secs(2)),
-            Some(Duration::from_secs(2))
+            Some(Step::Log(Duration::from_secs(2)))
         );
         assert_eq!(wait.step(true, start + Duration::from_secs(5)), None);
         assert_eq!(
             wait.step(true, start + Duration::from_secs(12)),
-            Some(Duration::from_secs(12))
+            Some(Step::Log(Duration::from_secs(12)))
         );
     }
 
     #[test]
-    fn an_ended_wait_starts_over() {
+    fn an_ended_wait_reports_its_length_and_starts_over() {
         let start = Instant::now();
         let mut wait = CaptureWait::new();
         wait.step(true, start);
-        assert_eq!(wait.step(false, start + Duration::from_secs(3)), None);
+        assert_eq!(
+            wait.step(false, start + Duration::from_secs(3)),
+            Some(Step::Ended(Duration::from_secs(3)))
+        );
+        // A second ended tick has no wait to report.
+        assert_eq!(wait.step(false, start + Duration::from_secs(5)), None);
         assert_eq!(wait.step(true, start + Duration::from_secs(4)), None);
         assert_eq!(
             wait.step(true, start + Duration::from_secs(6)),
-            Some(Duration::from_secs(2))
+            Some(Step::Log(Duration::from_secs(2)))
         );
+    }
+
+    #[test]
+    fn a_short_ended_wait_is_not_logged() {
+        let start = Instant::now();
+        let mut wait = CaptureWait::new();
+        wait.step(true, start);
+        assert_eq!(wait.step(false, start + Duration::from_secs(1)), None);
     }
 }

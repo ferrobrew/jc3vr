@@ -32,7 +32,7 @@ use parking_lot::Mutex;
 
 use crate::controllers::bindings::{
     INPUT_POLICY, Idle, PANEL_RECOVERY, STATE,
-    capture_wait::CaptureWait,
+    capture_wait::{CaptureWait, Step},
     intents::Intent,
     pointer::{toggle_panel, update_controller, update_egui_controller},
     policy_a,
@@ -364,22 +364,31 @@ fn log_capture_wait(
         .filter(|snapshot| snapshot.visible)
         .and_then(|snapshot| snapshot.blocker)
         .filter(|blocker| *blocker != OwnershipBlocker::Editing);
-    let Some(waited) = CAPTURE_WAIT.lock().step(blocker.is_some(), Instant::now()) else {
+    let Some(step) = CAPTURE_WAIT.lock().step(blocker.is_some(), Instant::now()) else {
         return;
     };
-    let evidence = evidence();
-    tracing::info!(
-        target: "controllers",
-        ?waited,
-        ?blocker,
-        focused = input.focused,
-        tracking_ready = input.tracking_ready,
-        controls_neutral = input.controls_neutral,
-        hands = ?evidence.hands,
-        group = ?evidence.group,
-        desktop_neutral = ?evidence.desktop_neutral,
-        "debug panel: neither editing nor gameplay owns the controls",
-    );
+    match step {
+        Step::Log(waited) => {
+            let evidence = evidence();
+            tracing::info!(
+                target: "controllers",
+                ?waited,
+                ?blocker,
+                focused = input.focused,
+                tracking_ready = input.tracking_ready,
+                controls_neutral = input.controls_neutral,
+                hands = ?evidence.hands,
+                group = ?evidence.group,
+                desktop_neutral = ?evidence.desktop_neutral,
+                "debug panel: neither editing nor gameplay owns the controls",
+            );
+        }
+        Step::Ended(waited) => tracing::info!(
+            target: "controllers",
+            ?waited,
+            "debug panel: the controls went neutral; the wait ended",
+        ),
+    }
 }
 
 static CAPTURE_WAIT: Mutex<CaptureWait> = Mutex::new(CaptureWait::new());
