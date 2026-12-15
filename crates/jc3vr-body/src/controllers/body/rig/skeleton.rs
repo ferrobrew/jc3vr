@@ -1,6 +1,7 @@
 //! The character's skeleton after the pose-finalization pass's solves: the hip and shoulder joints
 //! the holsters can ride ([`skeleton_in_cockpit`]), and the divergence between them and the torso
-//! estimate, published for the debug UI and logged once a second.
+//! estimate, published for the debug UI and logged once a second. The IK body's check of its
+//! targets against the solved pose runs here too ([`ik_body::after_solve`]).
 //!
 //! A read that is not a plausible body ([`frames::implausibility`]) does not take the volumes away:
 //! they ride the last plausible skeleton, in the character's model space, carried by the
@@ -21,9 +22,12 @@ use jc3vr_view::{controllers::cockpit::CockpitTransform, headpose, vr::VR_CONFIG
 use parking_lot::Mutex;
 
 use crate::{
-    controllers::body::rig::{
-        self,
-        frames::{self, Divergence, Frames, Implausible, SkeletonLandmarks, divergence},
+    controllers::body::{
+        ik_body,
+        rig::{
+            self,
+            frames::{self, Divergence, Frames, Implausible, SkeletonLandmarks, divergence},
+        },
     },
     hooks::character::body_ik::bone_for_effector,
     tuning::FRESHNESS,
@@ -114,6 +118,8 @@ pub(crate) unsafe fn after_solve(character: *mut Character) {
     let Some(character) = (unsafe { character.as_mut() }).filter(|c| c.m_IsLocalCharacter) else {
         return;
     };
+    // SAFETY: the live local character at the end of its pass, on the thread running it.
+    unsafe { ik_body::after_solve(character) };
     if headpose::source() != headpose::Source::Vr || !jc3vr_core::hooks::in_gameplay() {
         STATE.lock().memory.latest = None;
         return;

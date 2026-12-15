@@ -10,7 +10,9 @@
 //! squared hips, keeping each target's height, so the ground's adjustment stays the game's. Where
 //! the game queued none, the gate queues its own at the clip's height. The move blends in once Rico
 //! stands still and out as soon as he moves, so the walk's first step and the walk's stop start
-//! from the clip's feet.
+//! from the clip's feet. The moved targets carry the IK body's step ([`SOLVE_STEP`]), for the same
+//! reason: at the game's own step, the hands' targets on the pass would leave the legs out of the
+//! solve.
 
 use body_rig::math::{
     Side,
@@ -19,14 +21,17 @@ use body_rig::math::{
 };
 use glam::{Vec2, Vec3};
 use jc3gi::{
-    animation::ik::{HumanIK, Pass, SolveStep},
+    animation::ik::{HumanIK, Pass},
     types::math::Vector3,
 };
 
-use crate::controllers::body::procedural::{
-    rig::{Rig, RigBone},
-    solver::pose::RigPose,
-    tuning::PROCEDURAL,
+use crate::controllers::body::{
+    ik_body::effectors::SOLVE_STEP,
+    procedural::{
+        rig::{Rig, RigBone},
+        solver::pose::RigPose,
+        tuning::PROCEDURAL,
+    },
 };
 
 /// One foot's targets across the ground, model `(x, z)`.
@@ -147,7 +152,7 @@ pub(super) unsafe fn place_feet(
                 hik.AddEffectorTargetPosition(
                     effector,
                     &target,
-                    SolveStep::SPINE_HEAD_LOWER_BODY,
+                    SOLVE_STEP,
                     Pass::MAIN,
                     false,
                     LOCO_IK_INTERPOLATION_RATE,

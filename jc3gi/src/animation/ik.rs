@@ -370,6 +370,8 @@ impl HumanIK {
     /// A pass holds at most one position target per effector: if an entry for `effector` already
     /// exists — including one [`ClearTargets`](crate::animation::ik::HumanIK::ClearTargets) has invalidated but not yet
     /// removed — it is overwritten in place and re-validated rather than a second entry being added.
+    /// The overwrite takes every argument of the call, the `solve_step` among them, so the last
+    /// supplier's step is the entry's.
     ///
     /// The prototype is confirmed.
     pub unsafe fn AddEffectorTargetPosition(
@@ -547,7 +549,8 @@ impl HumanIK {
     }
     pub const UpdateEffectorsFromTargets_ADDRESS: usize = 0x1403F4530;
     /// Pushes the active pass's queued targets into the HIK effector-set state and promotes the
-    /// pass's [`SolveStep`](crate::animation::ik::SolveStep), then applies the current per-effector control values.
+    /// pass's [`SolveStep`](crate::animation::ik::SolveStep) by each target's, as [`SolveStep`](crate::animation::ik::SolveStep) describes, then applies the current
+    /// per-effector control values.
     ///
     /// Every entry in the pass's lists is applied, whether or not it `is_valid`: an invalidated
     /// leftover keeps steering its effector with its stale data while its reach weight blends out.
@@ -787,9 +790,23 @@ fn _RotationAxis_size_check() {
 #[repr(i32)]
 #[derive(PartialEq, Eq, PartialOrd, Ord, Debug)]
 /// The IK solve step requested for an effector target, and the accumulated step for a pass. Each
-/// target carries its own step; the pass's step is promoted to the maximum of its targets' steps
-/// (with arm-combining special cases) before [`Solve`](crate::animation::ik::HumanIK::Solve) maps it to the Autodesk
-/// HumanIK solver bitmask. Higher values solve more of the body.
+/// target carries its own step, and
+/// [`UpdateEffectorsFromTargets`](crate::animation::ik::HumanIK::UpdateEffectorsFromTargets) promotes the pass's step
+/// over its targets before [`Solve`](crate::animation::ik::HumanIK::Solve) maps it to the Autodesk HumanIK solver
+/// bitmask. Higher values solve more of the body.
+///
+/// The promotion walks the pass's position targets and then its rotation targets, in list order.
+/// One arm's step on a pass at the other arm's makes [`ARMS`](crate::animation::ik::SolveStep::ARMS); an arm's step,
+/// either arm's or both arms', on a pass at [`SPINE_ONLY`](crate::animation::ik::SolveStep::SPINE_ONLY) or
+/// [`SPINE_HEAD_ONLY`](crate::animation::ik::SolveStep::SPINE_HEAD_ONLY) makes [`UPPER_BODY`](crate::animation::ik::SolveStep::UPPER_BODY); any
+/// other step raises the pass's step to its own when it is higher. So apart from the arms, the pass
+/// solves at the highest step any target carries, and only those steps' masks matter: the mask for
+/// [`UPPER_BODY`](crate::animation::ik::SolveStep::UPPER_BODY) has none of the lower body's bits, the ones
+/// [`SPINE_HEAD_LOWER_BODY`](crate::animation::ik::SolveStep::SPINE_HEAD_LOWER_BODY)'s mask adds over
+/// [`SPINE_HEAD_ONLY`](crate::animation::ik::SolveStep::SPINE_HEAD_ONLY)'s, so a pass holding an
+/// [`UPPER_BODY`](crate::animation::ik::SolveStep::UPPER_BODY) target beside lower-body targets at
+/// [`SPINE_HEAD_LOWER_BODY`](crate::animation::ik::SolveStep::SPINE_HEAD_LOWER_BODY) solves without the legs.
+/// [`FULL_BODY`](crate::animation::ik::SolveStep::FULL_BODY)'s mask holds every bit of both.
 pub enum SolveStep {
     UNDEFINED = 0isize as _,
     SPINE_ONLY = 1isize as _,

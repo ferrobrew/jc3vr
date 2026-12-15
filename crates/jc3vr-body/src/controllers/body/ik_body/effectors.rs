@@ -14,6 +14,9 @@
 //! as an offset onto the pose as it stands before the solve
 //! ([`HumanIK::UpdateEffectorsFromTargets`]), which is the seeded pose, so a zero offset with full
 //! reach and resistance keeps the seeded pelvis's orientation through the solve.
+//!
+//! Every target is queued at [`SOLVE_STEP`], and what was queued is kept for the check after the
+//! solve ([`crate::controllers::body::ik_body::solved`]).
 
 use body_rig::math::angle::forward;
 use glam::Vec3;
@@ -25,6 +28,7 @@ use jc3gi::{
 use crate::controllers::body::{
     ik_body::{
         STATE,
+        solved::{Applied, AppliedTarget},
         tuning::{Gains, IK_BODY},
     },
     procedural::{
@@ -42,18 +46,20 @@ use crate::controllers::body::{
 /// `MAIN` solve, on the thread running it; `rig` must be the rig of its skeleton and `pose` the
 /// pose written this tick.
 pub(crate) unsafe fn queue(hik: &mut HumanIK, rig: &Rig, pose: &RigPose) -> usize {
-    let Some(targets) = STATE.lock().targets.take() else {
+    let targets = STATE.lock().targets.take();
+    let Some(targets) = targets else {
+        STATE.lock().forget_solve();
         return 0;
     };
     let w = targets.weights;
     let gains = &IK_BODY.get().effectors;
     let mut queued = 0;
+    let mut applied = Applied::default();
     let mut writer = Writer { hik, rig, pose };
     if w.pelvis_position > 0.0 {
         let hips = pose.position(RigBone::Hips);
-        queued += usize::from(unsafe {
-            writer.place(RigBone::Hips, hips, w.pelvis_position, gains.hips)
-        });
+        applied.hips = unsafe { writer.place(RigBone::Hips, hips, w.pelvis_position, gains.hips) };
+        queued += usize::from(applied.hips.is_some());
         queued += usize::from(unsafe {
             writer.hold_rotation(
                 RigBone::Hips,
@@ -83,9 +89,12 @@ pub(crate) unsafe fn queue(hik: &mut HumanIK, rig: &Rig, pose: &RigPose) -> usiz
             } else {
                 w.feet * share
             };
-            queued += usize::from(unsafe { writer.place(ankle, ankle_at, weight, foot) });
-            queued += usize::from(unsafe { writer.place(toe, brace.toe, w.feet * share, foot) });
-            queued += usize::from(unsafe { writer.place(knee, knee_at, weight, hint) });
+            applied.ankles[i] = unsafe { writer.place(ankle, ankle_at, weight, foot) };
+            queued += usize::from(applied.ankles[i].is_some());
+            queued += usize::from(
+                unsafe { writer.place(toe, brace.toe, w.feet * share, foot) }.is_some(),
+            );
+            queued += usize::from(unsafe { writer.place(knee, knee_at, weight, hint) }.is_some());
         } else if w.feet > 0.0
             && let Some(target) = targets.feet[i]
         {
@@ -96,22 +105,35 @@ pub(crate) unsafe fn queue(hik: &mut HumanIK, rig: &Rig, pose: &RigPose) -> usiz
                 ground + targets.toe_height_m,
                 target.ankle.z + ahead.y,
             );
-            queued += usize::from(unsafe { writer.place(ankle, target.ankle, w.feet, foot) });
-            queued += usize::from(unsafe { writer.place(toe, toe_at, w.feet, foot) });
-            queued += usize::from(unsafe { writer.place(knee, targets.knees[i], w.feet, hint) });
+            applied.ankles[i] = unsafe { writer.place(ankle, target.ankle, w.feet, foot) };
+            applied.planted[i] = targets.planted[i] && w.feet >= 1.0;
+            queued += usize::from(applied.ankles[i].is_some());
+            queued += usize::from(unsafe { writer.place(toe, toe_at, w.feet, foot) }.is_some());
+            queued += usize::from(
+                unsafe { writer.place(knee, targets.knees[i], w.feet, hint) }.is_some(),
+            );
         } else if w.air_legs > 0.0
             && let Some(ankles) = targets.air_ankles
         {
             let air = gains.air_foot;
-            queued += usize::from(unsafe { writer.place(ankle, ankles[i], w.air_legs, air) });
-            queued +=
-                usize::from(unsafe { writer.place(knee, targets.knees[i], w.air_legs, hint) });
+            applied.ankles[i] = unsafe { writer.place(ankle, ankles[i], w.air_legs, air) };
+            queued += usize::from(applied.ankles[i].is_some());
+            queued += usize::from(
+                unsafe { writer.place(knee, targets.knees[i], w.air_legs, hint) }.is_some(),
+            );
         }
     }
     let mut state = STATE.lock();
     state.status.targets_queued = queued;
+    state.applied = Some(applied);
     queued
 }
+
+/// The step every target is queued at. A pass solves at the highest step its targets carry
+/// ([`SolveStep`]), and the hands' targets on the same pass carry [`SolveStep::UPPER_BODY`], whose
+/// mask leaves out the lower body: only the full body's mask holds both the legs and the hands'
+/// pull stages, so only it outranks the hands without dropping their pull.
+pub(crate) const SOLVE_STEP: SolveStep = SolveStep::FULL_BODY;
 
 /// The solver and the pose the targets are queued against.
 struct Writer<'a> {
@@ -130,15 +152,20 @@ impl Writer<'_> {
 
     /// Queue a position target on `bone`'s effector at the game's own target (or the bone where
     /// the game queued none) mixed toward `ours` by `weight`, with the reach and pull mixed from
-    /// the game's toward `gains`. Returns whether it queued one.
-    unsafe fn place(&mut self, bone: RigBone, ours: Vec3, weight: f32, gains: Gains) -> bool {
+    /// the game's toward `gains`. Returns the target it queued, if it queued one.
+    unsafe fn place(
+        &mut self,
+        bone: RigBone,
+        ours: Vec3,
+        weight: f32,
+        gains: Gains,
+    ) -> Option<AppliedTarget> {
         let weight = weight.clamp(0.0, 1.0);
         if weight <= 0.0 || !ours.is_finite() {
-            return false;
+            return None;
         }
-        let Some(effector) = (unsafe { self.effector(bone) }) else {
-            return false;
-        };
+        let skeleton_bone = u32::try_from(self.rig.skeleton_index(bone)).ok()?;
+        let effector = unsafe { self.effector(bone) }?;
         let slot = effector as usize;
         let game = unsafe { live_position(self.hik, effector) };
         let from = game.unwrap_or(self.pose.position(bone));
@@ -147,7 +174,7 @@ impl Writer<'_> {
             data: [at.x, at.y, at.z],
         };
         if !target.data.iter().all(|v| v.is_finite()) {
-            return false;
+            return None;
         }
         let (game_reach, game_pull) = match game {
             Some(_) => (self.hik.m_TargetReachT[slot], self.hik.m_TargetPull[slot]),
@@ -157,7 +184,7 @@ impl Writer<'_> {
             self.hik.AddEffectorTargetPosition(
                 effector,
                 &target,
-                SolveStep::SPINE_HEAD_LOWER_BODY,
+                SOLVE_STEP,
                 Pass::MAIN,
                 false,
                 INTERPOLATION_RATE,
@@ -167,7 +194,10 @@ impl Writer<'_> {
         }
         self.hik.m_TargetReachT[slot] = lerp(game_reach, gains.reach, weight);
         self.hik.m_TargetPull[slot] = lerp(game_pull, gains.pull, weight);
-        true
+        Some(AppliedTarget {
+            bone: skeleton_bone,
+            at,
+        })
     }
 
     /// Queue a zero rotation offset on `bone`'s effector, holding it as the seeded pose stands, in
@@ -207,7 +237,7 @@ impl Writer<'_> {
                 effector,
                 angle,
                 &axis,
-                SolveStep::SPINE_HEAD_LOWER_BODY,
+                SOLVE_STEP,
                 Pass::MAIN,
                 false,
                 INTERPOLATION_RATE,

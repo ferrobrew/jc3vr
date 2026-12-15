@@ -37,6 +37,7 @@ use crate::controllers::{
             fk::{self, FkPose},
             probe,
             seed::{self, ModelBody, Proportions},
+            solved::{Applied, PassStep, SolveCheck},
             support,
             tuning::IK_BODY,
         },
@@ -156,6 +157,12 @@ pub struct IkStatus {
     pub moving_landings: u64,
     /// How many moving supports are tracked.
     pub moving_supports: usize,
+    /// The step the last `MAIN` solve ran at, while the IK body queued targets on it.
+    pub solve_step: Option<PassStep>,
+    /// How far the solved hips and each solved ankle stood from the targets the IK body queued
+    /// for them in the last solve, metres.
+    pub hips_gap_m: Option<f32>,
+    pub ankle_gap_m: [Option<f32>; 2],
 }
 
 /// What the IK body keeps between gates.
@@ -175,6 +182,9 @@ pub(crate) struct GateState {
     pub climb: ClimbFeet,
     pub epoch: u64,
     pub snaps: u64,
+    /// The targets the effectors queued on the pass in progress, for the check after its solve.
+    pub(crate) applied: Option<Applied>,
+    pub(crate) check: SolveCheck,
 }
 
 /// One spell of the standing body, for its summary in the log.
@@ -185,6 +195,9 @@ pub(crate) struct Episode {
     pub handovers: u64,
     /// When the spell's state was last logged.
     pub logged_at: Option<Stamp>,
+    /// The furthest the solved hips and a solved planted ankle stood from their targets, metres.
+    pub(crate) worst_hips_gap_m: f32,
+    pub(crate) worst_ankle_gap_m: f32,
 }
 
 /// A hand-over to the walk, held until Rico stands still again.
@@ -227,6 +240,9 @@ impl GateState {
                 on_moving_support: false,
                 moving_landings: 0,
                 moving_supports: 0,
+                solve_step: None,
+                hips_gap_m: None,
+                ankle_gap_m: [None; 2],
             },
             logged: None,
             in_idle: false,
@@ -236,10 +252,23 @@ impl GateState {
                 steps: 0,
                 handovers: 0,
                 logged_at: None,
+                worst_hips_gap_m: 0.0,
+                worst_ankle_gap_m: 0.0,
             },
             epoch: 0,
             snaps: 0,
+            applied: None,
+            check: SolveCheck::new(),
         }
+    }
+
+    /// The IK body queued nothing on the pass in progress: its solve has nothing of the IK body's
+    /// to check.
+    pub(crate) fn forget_solve(&mut self) {
+        self.applied = None;
+        self.status.solve_step = None;
+        self.status.hips_gap_m = None;
+        self.status.ankle_gap_m = [None; 2];
     }
 
     /// Drop the contacts on a teleport or a recenter.
@@ -302,6 +331,8 @@ impl GateState {
             steps: 0,
             handovers: 0,
             logged_at: Some(now),
+            worst_hips_gap_m: 0.0,
+            worst_ankle_gap_m: 0.0,
         };
         self.status.max_drop_m = 0.0;
     }
@@ -329,6 +360,10 @@ impl GateState {
             pelvis_drop_m = s.pelvis_drop_m,
             hips_moved_m = s.hips_moved_m,
             targets = s.targets_queued,
+            solve_step = s.solve_step.map_or("none", PassStep::label),
+            hips_gap_m = s.hips_gap_m,
+            left_ankle_gap_m = s.ankle_gap_m[0],
+            right_ankle_gap_m = s.ankle_gap_m[1],
             estimate_weight,
             moving_support = s.on_moving_support,
             pelvis_speed_mps = self.contacts.pelvis_velocity().length(),
@@ -353,6 +388,8 @@ impl GateState {
             },
             handovers = self.episode.handovers,
             max_pelvis_drop_m = self.status.max_drop_m,
+            worst_hips_gap_m = self.episode.worst_hips_gap_m,
+            worst_ankle_gap_m = self.episode.worst_ankle_gap_m,
             "ik body: the standing body ends",
         );
     }
@@ -527,6 +564,9 @@ pub(crate) struct Targets {
     pub weights: IkWeights,
     /// Each foot's ankle target and heading, while it has one.
     pub feet: [Option<FootPose>; 2],
+    /// Whether each foot's target is planted in the standing body, rather than swinging or
+    /// fading out of it.
+    pub(crate) planted: [bool; 2],
     /// The knees' hints.
     pub knees: [Vec3; 2],
     /// The airborne legs' ankles, while in the air, and the hanging legs' while climbing.
@@ -666,9 +706,13 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
     };
     state.status.braced = state.climb.braced();
     state.status.brace_moves = state.climb.moves;
+    let planted = Side::BOTH.map(|side| {
+        target == IkState::Idle && state.status.feet[side.index()] == FootLabel::Planted
+    });
     state.targets = Some(Targets {
         weights,
         feet: model_feet,
+        planted,
         knees,
         air_ankles,
         braces,

@@ -128,3 +128,12 @@ knee_hint = { reach = 0.2, pull = 0.0 }
 
 # How the feet reach for their pose in the air.
 air_foot = { reach = 0.6, pull = 0.0 }
+
+# When the log reports that the solve left a planted foot off its target.
+[check]
+# How far a planted ankle may end up from its target after the solve before it counts as missing it,
+# metres.
+ankle_gap_m = 0.03
+
+# How long a planted ankle must miss its target before the log reports it, seconds.
+ankle_gap_s = 0.5

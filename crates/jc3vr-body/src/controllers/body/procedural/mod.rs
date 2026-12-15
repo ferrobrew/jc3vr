@@ -185,6 +185,12 @@ pub(crate) fn torso_weight() -> f32 {
     f32::from_bits(TORSO_WEIGHT.load(Ordering::Relaxed))
 }
 
+/// Whether the body's rule state `state` (its name hash) is one of Rico's standing idles: the
+/// states the square stance squares the feet in and the IK body owns the standing body in.
+pub(crate) fn is_standing_idle(state: u32) -> bool {
+    STANCE_IDLES.contains(state)
+}
+
 /// Hand the body back after a pass whose solve gate did not run (the HumanIK switched off for the
 /// character, or its reduced level of detail): nothing wrote the procedural pose, so the pre-solve
 /// IK must not stand down for it, and the blend starts over when the gate runs again.
@@ -331,7 +337,7 @@ unsafe fn run_gate(character: &mut Character, dt: f32) -> bool {
     // feet slid across a slope at their old height.
     // SAFETY: the live local character, at the pose gate on the game thread.
     let active_state = unsafe { active_state_type_id(character) };
-    let idle = active_state.is_some_and(|state| STANCE_IDLES.contains(state));
+    let idle = active_state.is_some_and(is_standing_idle);
     // The idle list is closed: a standing state it misses loses the square stance silently, so the
     // first time each one is seen with Rico standing still on foot it is logged.
     if let Some(state) = active_state

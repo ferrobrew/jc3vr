@@ -1,6 +1,7 @@
 //! The IK body's tuning, read from the shipped `data/body/lower_body_ik.toml` ([`IK_BODY`]): the gate's
 //! blend and hand-overs, the FK pelvis's follower, the seeded pose, the climbing feet's casts and
-//! braces, the feet's ground probes, the supports' prediction, and the HumanIK targets' gains.
+//! braces, the feet's ground probes, the supports' prediction, the HumanIK targets' gains, and the
+//! check of the solved feet against their targets.
 //!
 //! The feet's contact model is the player's settings' (`controllers.body.ik.contact`), not the
 //! file's.
@@ -39,6 +40,7 @@ pub struct IkBodyTuning {
     pub probe: ProbeTuning,
     pub support: SupportTuning,
     pub effectors: EffectorsTuning,
+    pub check: CheckTuning,
 }
 
 impl Data for IkBodyTuning {
@@ -52,7 +54,9 @@ impl Data for IkBodyTuning {
         validate_brace(&self.brace)?;
         self.probe.validate()?;
         nonnegative("support.max_predict_s", self.support.max_predict_s, 1.0)?;
-        self.effectors.validate()
+        self.effectors.validate()?;
+        positive("check.ankle_gap_m", self.check.ankle_gap_m, 1.0)?;
+        positive("check.ankle_gap_s", self.check.ankle_gap_s, 10.0)
     }
 }
 
@@ -244,6 +248,19 @@ impl EffectorsTuning {
         )?;
         range("effectors.hips_resist", self.hips_resist, 0.0, 1.0)
     }
+}
+
+/// When the log reports that the solve left a planted foot off its target.
+///
+/// The check after the solve ([`crate::controllers::body::ik_body::solved`]).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckTuning {
+    /// How far a planted ankle may end up from its target after the solve before it counts as
+    /// missing it, metres.
+    pub(crate) ankle_gap_m: f32,
+    /// How long a planted ankle must miss its target before the log reports it, seconds.
+    pub(crate) ankle_gap_s: f32,
 }
 
 /// How strongly a target is reached for, and how much reaching it drags the body along.

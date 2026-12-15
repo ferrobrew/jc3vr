@@ -13,6 +13,8 @@
 //!   casts [`brace`] makes where the probes cast.
 //! - [`effectors`]: the HumanIK targets that hold the seeded pelvis and place the feet, owned
 //!   against the game's locomotion IK task.
+//! - [`solved`]: at the end of the pass, the step the solve ran at and how far the solved hips and
+//!   ankles stand from their targets.
 //! - [`probe`]: the feet's ground probes, cast where the head probe casts.
 //! - [`support`]: the bodies the feet stand on, snapshotted where the probes cast and carried
 //!   forward to the gate, so a moving deck carries the planted feet.
@@ -32,6 +34,7 @@ pub mod fk;
 pub mod gate;
 pub(crate) mod probe;
 pub(crate) mod seed;
+pub mod solved;
 pub(crate) mod support;
 pub mod tuning;
 
@@ -47,6 +50,7 @@ pub use crate::controllers::body::ik_body::{
 pub(crate) use crate::controllers::body::ik_body::{
     effectors::queue,
     gate::{GateInput, prepare},
+    solved::after_solve,
 };
 use crate::{
     controllers::body::{
@@ -114,6 +118,7 @@ pub(crate) fn not_written() {
     }
     state.status.weights = body_rig::ik_weight::IkWeights::ZERO;
     state.drop_contacts();
+    state.forget_solve();
 }
 
 /// Cast the feet's ground probes, from the player aim control's post-simulation update.
