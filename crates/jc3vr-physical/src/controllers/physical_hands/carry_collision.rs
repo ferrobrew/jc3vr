@@ -52,8 +52,12 @@ pub(super) enum Assembly {
 }
 
 impl Subject {
-    fn includes(self, body: u32, owner: Option<NonZeroUsize>, seed_group: u32, group: u32) -> bool {
+    fn covers(self, body: u32, owner: Option<NonZeroUsize>) -> bool {
         owner == Some(self.owner) && (self.assembly == Assembly::Character || self.body == body)
+    }
+
+    fn includes(self, body: u32, owner: Option<NonZeroUsize>, seed_group: u32, group: u32) -> bool {
+        self.covers(body, owner)
             || self.assembly == Assembly::Character && seed_group != 0 && seed_group == group
     }
 }
@@ -67,8 +71,7 @@ pub(super) fn publish(held: [Option<Subject>; 2]) {
 /// A held body the player came down on, for the pickup tick to let go of.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(super) struct Landing {
-    pub(super) owner: NonZeroUsize,
-    pub(super) body: u32,
+    pub(super) subject: Subject,
 }
 
 /// Take the held bodies the player came down on since the last call.
@@ -76,10 +79,10 @@ pub(super) fn take_landings() -> Vec<Landing> {
     std::mem::take(&mut STATE.lock().landings)
 }
 
-/// End the leases of every body `owner` owns at once, so that the next step lets them collide with
-/// the player, whether or not they overlap.
-pub(super) fn release_now(owner: NonZeroUsize) {
-    STATE.lock().ended.push(owner);
+/// End the leases of every body `subject` covers at once, so that the next step lets them collide
+/// with the player, whether or not they overlap.
+pub(super) fn release_now(subject: Subject) {
+    STATE.lock().ended.push(subject);
 }
 
 pub(super) unsafe fn step() {
@@ -181,8 +184,16 @@ pub(super) unsafe fn step() {
             if let Some((subject, ..)) = matched
                 && subject.assembly != Assembly::Character
                 && !unsafe { bodies::is_type(subject.owner, Vehicle::TYPE_ID()) }
+                && let Some(identity) = identity
             {
-                watched.extend(identity);
+                watched.push((
+                    Subject {
+                        body: identity.body,
+                        owner: subject.owner,
+                        assembly: subject.assembly,
+                    },
+                    identity,
+                ));
             }
         }
     }
@@ -191,11 +202,10 @@ pub(super) unsafe fn step() {
         .into_iter()
         .flat_map(|capsule| {
             let world = world.world();
-            watched.iter().filter_map(move |held| {
+            watched.iter().filter_map(move |&(subject, held)| {
                 let box_ = unsafe { bounds(world, held.body) }?;
                 Some(Observed {
-                    owner: held.owner?,
-                    body: held.body,
+                    subject,
                     standing: standing(&capsule, &box_, &tuning.landing),
                 })
             })
@@ -219,8 +229,8 @@ pub(super) unsafe fn step() {
                         "body {} of object {:#x}: its top is {:.0} mm above the capsule's base, the \
                      boxes overlap by ({:.0}, {:.0}, {:.0}) mm, the feet are {} the body's top; \
                      {suppressed} more since the last note",
-                        observed.body,
-                        observed.owner.get(),
+                        observed.subject.body,
+                        observed.subject.owner.get(),
                         observed.standing.top_above_base_m * 1000.0,
                         observed.standing.overlap_m[0] * 1000.0,
                         observed.standing.overlap_m[1] * 1000.0,
@@ -242,15 +252,14 @@ pub(super) unsafe fn step() {
                         Some(format!(
                             "body {} of object {:#x}: its top is {:.0} mm above the capsule's base; \
                          the hold ends",
-                            observed.body,
-                            observed.owner.get(),
+                            observed.subject.body,
+                            observed.subject.owner.get(),
                             observed.standing.top_above_base_m * 1000.0,
                         ))
                     },
                 );
                 state.landings.push(Landing {
-                    owner: observed.owner,
-                    body: observed.body,
+                    subject: observed.subject,
                 });
             }
         }
@@ -261,7 +270,10 @@ pub(super) unsafe fn step() {
         }
         let current = unsafe { lease.a.current(world.world()) && lease.b.current(world.world()) };
         let held = current && carried.contains(&lease.a) && players.contains(&lease.b);
-        let landed = !held && lease.a.owner.is_some_and(|owner| ended.contains(&owner));
+        let landed = !held
+            && ended
+                .iter()
+                .any(|subject| subject.covers(lease.a.body, lease.a.owner));
         let overlapping = current
             && !held
             && !unsafe { separated(world.world(), lease.a.body, lease.b.body, tuning) };
@@ -461,8 +473,8 @@ struct State {
     watches: Watches,
     /// The held bodies the player came down on, for the pickup tick to let go of.
     landings: Vec<Landing>,
-    /// The objects whose leases end at once.
-    ended: Vec<NonZeroUsize>,
+    /// The subjects whose leases end at once.
+    ended: Vec<Subject>,
 }
 
 unsafe fn component(world: &hknpWorld, subject: Subject) -> HashSet<u32> {
@@ -565,8 +577,7 @@ fn standing(capsule: &hkAabb, held: &hkAabb, landing: &LandingTuning) -> Standin
 /// A held body and how it stands to the player's capsule.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Observed {
-    owner: NonZeroUsize,
-    body: u32,
+    subject: Subject,
     standing: Standing,
 }
 
@@ -594,6 +605,9 @@ struct Watch {
     overlapping: bool,
     noted: Option<Stamp>,
     suppressed: u32,
+    /// Whether the last standing put the body's top more than `above_m` below the capsule's base:
+    /// the feet were above it, so coming under them is a descent onto it.
+    above: bool,
 }
 
 impl Watches {
@@ -616,7 +630,10 @@ impl Watches {
         // feet, else the one that overlaps.
         let mut owners: Vec<Observed> = Vec::new();
         for &next in observed {
-            match owners.iter_mut().find(|owner| owner.owner == next.owner) {
+            match owners
+                .iter_mut()
+                .find(|owner| owner.subject.owner == next.subject.owner)
+            {
                 Some(kept) => {
                     let rank = |o: &Observed| (o.standing.under_feet, o.standing.overlaps);
                     if rank(&next) > rank(kept) {
@@ -627,21 +644,22 @@ impl Watches {
             }
         }
         self.watches
-            .retain(|watch| owners.iter().any(|o| o.owner == watch.owner));
+            .retain(|watch| owners.iter().any(|o| o.subject.owner == watch.owner));
         let mut notes = Vec::new();
         for observed in owners {
             let index = self
                 .watches
                 .iter()
-                .position(|watch| watch.owner == observed.owner)
+                .position(|watch| watch.owner == observed.subject.owner)
                 .unwrap_or_else(|| {
                     self.watches.push(Watch {
-                        owner: observed.owner,
+                        owner: observed.subject.owner,
                         under_since: None,
                         landed: false,
                         overlapping: false,
                         noted: None,
                         suppressed: 0,
+                        above: false,
                     });
                     self.watches.len() - 1
                 });
@@ -663,9 +681,16 @@ impl Watches {
                 }
             }
             watch.overlapping = standing.overlaps;
+            let descended = std::mem::replace(
+                &mut watch.above,
+                standing.top_above_base_m < -tuning.above_m,
+            );
             if standing.under_feet {
-                let since = *watch.under_since.get_or_insert(now);
-                if landing_on
+                if watch.under_since.is_none() && descended {
+                    watch.under_since = Some(now);
+                }
+                if let Some(since) = watch.under_since
+                    && landing_on
                     && !watch.landed
                     && now.saturating_duration_since(since).as_secs_f32() >= tuning.dwell_s
                 {
@@ -861,8 +886,11 @@ mod tests {
 
     fn observed(owner: usize, body: u32, standing: Standing) -> Observed {
         Observed {
-            owner: NonZeroUsize::new(owner).unwrap(),
-            body,
+            subject: Subject {
+                body,
+                owner: NonZeroUsize::new(owner).unwrap(),
+                assembly: Assembly::Body,
+            },
             standing,
         }
     }
@@ -874,10 +902,18 @@ mod tests {
             &aabb([-0.6, -0.15, -0.5], [0.6, -0.05, 0.5]),
             landing(),
         );
+        let far = standing(
+            &capsule(),
+            &aabb([-0.6, -2.0, -0.5], [0.6, -landing().above_m - 0.1, 0.5]),
+            landing(),
+        );
         let mut watches = Watches::new();
         let t0 = Stamp::now();
         let dwell = Duration::from_secs_f32(landing().dwell_s);
+        let above = [observed(8, 7, far)];
         let held = [observed(8, 7, flat)];
+        // The feet come down from above the body onto it.
+        assert!(watches.step(t0, &above, true, landing()).is_empty());
         assert!(watches.step(t0, &held, true, landing()).is_empty());
         assert!(
             watches
@@ -898,8 +934,10 @@ mod tests {
             &aabb([-0.6, 0.0, -0.5], [0.6, 1.0, 0.5]),
             landing(),
         );
+        watches.step(t0, &above, true, landing());
         watches.step(t0, &held, true, landing());
         watches.step(t0 + dwell / 2, &[observed(8, 7, off)], true, landing());
+        watches.step(t0 + dwell * 3 / 4, &above, true, landing());
         assert!(watches.step(t0 + dwell, &held, true, landing()).is_empty());
         assert_eq!(
             watches.step(t0 + dwell * 2, &held, true, landing()),
@@ -907,6 +945,7 @@ mod tests {
         );
         // With the feature off nothing lands.
         let mut watches = Watches::new();
+        watches.step(t0, &above, false, landing());
         watches.step(t0, &held, false, landing());
         assert!(
             watches
@@ -916,6 +955,51 @@ mod tests {
         // A body that is no longer held is forgotten.
         watches.step(t0 + dwell * 4, &[], true, landing());
         assert!(watches.watches.is_empty());
+    }
+
+    #[test]
+    fn a_body_under_grounded_feet_never_lands_without_a_descent() {
+        let flat = standing(
+            &capsule(),
+            &aabb([-0.6, -0.15, -0.5], [0.6, -0.05, 0.5]),
+            landing(),
+        );
+        let beside = standing(
+            &capsule(),
+            &aabb([0.5, -0.1, -0.5], [1.5, 0.0, 0.5]),
+            landing(),
+        );
+        let mut watches = Watches::new();
+        let t0 = Stamp::now();
+        let dwell = Duration::from_secs_f32(landing().dwell_s);
+        // Moved under the feet from beside them at the same height: no descent, no landing.
+        assert!(
+            watches
+                .step(t0, &[observed(8, 7, beside)], true, landing())
+                .is_empty()
+        );
+        assert!(
+            watches
+                .step(t0 + dwell, &[observed(8, 7, flat)], true, landing())
+                .is_empty()
+        );
+        assert!(
+            watches
+                .step(t0 + dwell * 3, &[observed(8, 7, flat)], true, landing())
+                .is_empty()
+        );
+        // Already under the feet when first seen: still no descent and no landing.
+        let mut watches = Watches::new();
+        assert!(
+            watches
+                .step(t0, &[observed(8, 7, flat)], true, landing())
+                .is_empty()
+        );
+        assert!(
+            watches
+                .step(t0 + dwell * 3, &[observed(8, 7, flat)], true, landing())
+                .is_empty()
+        );
     }
 
     #[test]
@@ -972,6 +1056,12 @@ mod tests {
         );
         let mut watches = Watches::new();
         let t0 = Stamp::now();
+        let far = standing(
+            &capsule(),
+            &aabb([-0.6, -2.0, -0.5], [0.6, -landing().above_m - 0.1, 0.5]),
+            landing(),
+        );
+        watches.step(t0, &[observed(8, 2, far)], true, landing());
         let both = [observed(8, 1, hip), observed(8, 2, flat)];
         watches.step(t0, &both, true, landing());
         let notes = watches.step(
@@ -981,5 +1071,25 @@ mod tests {
             landing(),
         );
         assert_eq!(notes, [Note::Landed(observed(8, 2, flat))]);
+    }
+
+    #[test]
+    fn a_landing_subject_covers_only_its_own_body() {
+        let owner = NonZeroUsize::new(8).unwrap();
+        let other = NonZeroUsize::new(9).unwrap();
+        let body = Subject {
+            body: 7,
+            owner,
+            assembly: Assembly::Body,
+        };
+        assert!(body.covers(7, Some(owner)));
+        assert!(!body.covers(8, Some(owner)));
+        assert!(!body.covers(7, Some(other)));
+        assert!(!body.covers(7, None));
+        let character = Subject {
+            assembly: Assembly::Character,
+            ..body
+        };
+        assert!(character.covers(9, Some(owner)));
     }
 }

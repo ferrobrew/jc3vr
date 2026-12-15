@@ -15,7 +15,7 @@ use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::physical_hands::{
     carry_collision,
-    carry_collision::Landing,
+    carry_collision::{Assembly, Landing},
     characters,
     characters::{Regrip, Seize},
     doors,
@@ -850,15 +850,15 @@ unsafe fn tick_with(
             };
             if let Some(palm) = palms[k] {
                 outcome.pins[k] = Some(palm.pose.position + hold.anchor - hold.target.point);
-            }
-            if let Some(palm) = palms[k] {
-                outcome.rests[k] = Some(held.grip.rest_shift(
-                    body.pose,
-                    palm.pose,
-                    PHYSICAL_HANDS.get().palms.palm_half_extents_m.abs() * world_scale,
-                    hold.anchor.distance(hold.target.point),
-                    &config.rest,
-                ));
+                if let Some(holder) = holders[k] {
+                    outcome.rests[k] = Some(holder.grip.rest_shift(
+                        body.pose,
+                        palm.pose,
+                        PHYSICAL_HANDS.get().palms.palm_half_extents_m.abs() * world_scale,
+                        hold.anchor.distance(hold.target.point),
+                        &config.rest,
+                    ));
+                }
             }
             outcome.reports[k] = Some(HeldReport {
                 mass_kg: held.mass_kg,
@@ -911,22 +911,34 @@ unsafe fn tick_with(
 /// Let go of the object the player came down on, in every hand that holds it, and have it collide
 /// with the player from the next step: the player stands on it as on any loose object.
 fn release_landed(state: &mut PickupState, landing: Landing, outcome: &mut TickOutcome) {
-    let held = state
+    let subject = landing.subject;
+    let why = || "physical hands: pickup: the player came down on the held object".to_owned();
+    let exact = state
         .held
         .iter()
         .flatten()
-        .find(|held| held.object == landing.owner)
+        .find(|held| held.object == subject.owner && held.body == subject.body)
         .copied();
-    if let Some(held) = held {
-        lose(
-            state,
-            &held,
-            outcome,
-            HoldLoss::UnderFoot,
-            "physical hands: pickup: the player came down on the held object".to_owned(),
-        );
+    if let Some(held) = exact {
+        lose(state, &held, outcome, HoldLoss::UnderFoot, why());
+    } else if subject.assembly == Assembly::Component {
+        // The landing was on another body of a held component: end every hold of the object.
+        let mut lost = false;
+        for hand in Hand::BOTH {
+            let i = hand.index();
+            if state.held[i].is_some_and(|held| held.object == subject.owner) {
+                state.set_held(i, None);
+                outcome.released[i] = true;
+                outcome.losses[i] = Some(HoldLoss::UnderFoot);
+                lost = true;
+            }
+        }
+        if lost {
+            outcome.lost += 1;
+            outcome.error = Some(why());
+        }
     }
-    carry_collision::release_now(landing.owner);
+    carry_collision::release_now(subject);
 }
 
 /// The body reads and writes a pickup tick makes, which the tests stand in for.

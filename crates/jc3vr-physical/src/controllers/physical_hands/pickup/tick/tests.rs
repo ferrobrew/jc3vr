@@ -14,7 +14,7 @@ use tracking_format::event::WorldMotion;
 
 use super::*;
 use crate::controllers::physical_hands::{
-    carry_collision::Assembly,
+    carry_collision::{Assembly, Subject},
     characters::tuning::CHARACTERS,
     doors::tuning::DOORS,
     grasp,
@@ -131,8 +131,11 @@ fn the_player_coming_down_on_a_held_object_lets_go_of_it_in_both_hands() {
     kept.held = [Some(other), None];
     let mut outcome = TickOutcome::default();
     let landing = Landing {
-        owner: door.object,
-        body: door.body,
+        subject: Subject {
+            body: door.body,
+            owner: door.object,
+            assembly: Assembly::Body,
+        },
     };
     release_landed(&mut kept, landing, &mut outcome);
     assert!(kept.held[0].is_some());
@@ -148,6 +151,70 @@ fn the_player_coming_down_on_a_held_object_lets_go_of_it_in_both_hands() {
             .as_deref()
             .is_some_and(|why| why.contains("came down"))
     );
+}
+
+#[test]
+fn a_landing_releases_the_hold_of_the_body_beneath_the_feet() {
+    let kept = held(false, HeldKind::Prop);
+    let landed = Held {
+        body: kept.body + 1,
+        ..kept
+    };
+    let mut state = PickupState::new();
+    state.held = [Some(kept), Some(landed)];
+    let mut outcome = TickOutcome::default();
+    let landing = Landing {
+        subject: Subject {
+            body: landed.body,
+            owner: landed.object,
+            assembly: Assembly::Component,
+        },
+    };
+    release_landed(&mut state, landing, &mut outcome);
+    assert_eq!(state.held[0], Some(kept));
+    assert_eq!(state.held[1], None);
+    assert_eq!(outcome.released, [false, true]);
+    assert_eq!(outcome.losses, [None, Some(HoldLoss::UnderFoot)]);
+    assert_eq!(outcome.lost, 1);
+}
+
+#[test]
+fn each_hand_draws_its_rest_offset_from_its_own_grip() {
+    let first = Grip::of(palm().pose, body().pose, Vec3::ZERO);
+    let second_point = Vec3::new(0.05, 0.0, 0.0);
+    let second = Grip::of(
+        Pose {
+            position: second_point,
+            ..palm().pose
+        },
+        body().pose,
+        second_point,
+    );
+    let first_held = Held {
+        grip: first,
+        ..held(false, HeldKind::Prop)
+    };
+    let second_held = Held {
+        grip: second,
+        ..first_held
+    };
+    let mut state = PickupState::new();
+    state.held = [Some(first_held), Some(second_held)];
+    let mut fake = FakeBodies {
+        body: body(),
+        calls: Vec::new(),
+        driven: None,
+        released: ReleaseMotion::REST,
+    };
+    let outcome = run(&mut state, false, &mut fake);
+    let half = PHYSICAL_HANDS.get().palms.palm_half_extents_m.abs();
+    let rest = &PICKUP.get().rest;
+    for (k, grip) in [first, second].into_iter().enumerate() {
+        let report = outcome.reports[k].unwrap();
+        let expected = grip.rest_shift(body().pose, palm().pose, half, report.lag_m, rest);
+        assert_eq!(outcome.rests[k], Some(expected));
+    }
+    assert_ne!(outcome.rests[0], outcome.rests[1]);
 }
 
 #[test]
