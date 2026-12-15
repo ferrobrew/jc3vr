@@ -389,6 +389,7 @@ impl VrState {
         let available = entry
             .enumerate_extensions()
             .context("vr: enumerating OpenXR extensions")?;
+        log_extensions_once(&available);
         if !available.khr_d3d11_enable {
             anyhow::bail!("vr: the OpenXR runtime lacks XR_KHR_D3D11_enable");
         }
@@ -741,6 +742,33 @@ fn fatal_message_box(message: &str) {
         );
     }
 }
+
+/// Log the extensions the runtime offers, once per process: which of the layer types (cube,
+/// cylinder, equirect), tracking, and mask extensions it has decides what the mod can use, and
+/// nothing else records it.
+fn log_extensions_once(available: &xr::ExtensionSet) {
+    if EXTENSIONS_LOGGED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let names: Vec<String> = available
+        .names()
+        .into_iter()
+        .map(|name| String::from_utf8_lossy(name.strip_suffix(&[0]).unwrap_or(name)).into_owned())
+        .collect();
+    tracing::info!(
+        target: "vr",
+        count = names.len(),
+        composition_layer_cube = available.khr_composition_layer_cube,
+        composition_layer_cylinder = available.khr_composition_layer_cylinder,
+        composition_layer_equirect = available.khr_composition_layer_equirect,
+        composition_layer_equirect2 = available.khr_composition_layer_equirect2,
+        extensions = %names.join(" "),
+        "OpenXR runtime: the extensions it offers"
+    );
+}
+
+/// Whether [`log_extensions_once`] has logged.
+static EXTENSIONS_LOGGED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(test)]
 mod tests {
