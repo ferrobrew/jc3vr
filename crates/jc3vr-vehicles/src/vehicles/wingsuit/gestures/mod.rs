@@ -484,6 +484,12 @@ impl WingsuitGestures {
         self.current
     }
 
+    /// Whether a deploy request is still within its intent window: the game may yet take it or a
+    /// retry may follow, so the binding's log still owes it an outcome.
+    pub fn deploy_pending(&self) -> bool {
+        self.deploy_since_ns.is_some()
+    }
+
     /// Remember a canopy request seen while the flight packet was missing, so the canopy's entry
     /// still starts unarmed.
     pub fn note_canopy_request(&mut self) {

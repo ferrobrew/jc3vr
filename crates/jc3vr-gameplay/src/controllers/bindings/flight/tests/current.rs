@@ -85,6 +85,39 @@ fn grapple_traversal_arbitration_yields_reels_and_hangs_but_not_seats() {
     }
 }
 
+/// Only a line that is not a reel is retracted by the binding: a reel's states take the opening
+/// act directly and the opening retracts the wire itself.
+#[test]
+fn only_a_non_reel_line_is_retracted_before_a_deploy() {
+    for mode in [
+        Mode::OnFoot(OnFootVariant::Ground),
+        Mode::Airborne(AirborneVariant::Falling),
+        SUIT,
+        Mode::Airborne(AirborneVariant::Parachute),
+    ] {
+        for traversal in [
+            None,
+            Some(Traversal::PreReel),
+            Some(Traversal::ReelingIn),
+            Some(Traversal::PreHang),
+            Some(Traversal::ReeledIn),
+        ] {
+            for airborne in [false, true] {
+                for grapple in [false, true] {
+                    let detection = Detection {
+                        mode,
+                        traversal,
+                        ..Default::default()
+                    };
+                    let expected = deploy_grapple(detection, airborne, grapple)
+                        && !matches!(traversal, Some(Traversal::PreReel | Traversal::ReelingIn));
+                    assert_eq!(deploy_retracts_wire(detection, airborne, grapple), expected);
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn grapple_deployment_retracts_only_the_active_wire_without_releasing_dual_tethers() {
     for denial in 0..8 {
@@ -129,6 +162,10 @@ fn grapple_deployment_retracts_only_the_active_wire_without_releasing_dual_tethe
             commands,
             Some(observation),
             &CONFIG,
+            DeployContext {
+                retract_line: true,
+                ..Default::default()
+            },
             &mut desired,
         );
         if denial == 0 {
@@ -150,6 +187,10 @@ fn grapple_deployment_retracts_only_the_active_wire_without_releasing_dual_tethe
                 commands,
                 Some(observation),
                 &CONFIG,
+                DeployContext {
+                    retract_line: true,
+                    ..Default::default()
+                },
                 &mut desired,
             );
             retract_committed_wire(&mut state, || {
@@ -193,7 +234,14 @@ fn evaluation_and_commit_retain_current_availability_without_emitting_actions() 
             let commands = evaluate_input(&mut state, calibration(), Some(input), &CONFIG);
             assert_eq!(commands, GestureCommands::default());
             let mut desired = Vec::new();
-            commit_input(&mut state, commands, Some(input), &CONFIG, &mut desired);
+            commit_input(
+                &mut state,
+                commands,
+                Some(input),
+                &CONFIG,
+                DeployContext::default(),
+                &mut desired,
+            );
             assert!(desired.is_empty());
             assert_eq!(state.current(), expected);
         }
@@ -218,6 +266,7 @@ fn a_canopy_flight_pose_cuts_the_canopy_before_the_suit() {
         commands,
         Some(observation),
         &CONFIG,
+        DeployContext::default(),
         &mut desired,
     );
     assert_eq!(
@@ -244,6 +293,7 @@ fn a_canopy_flight_pose_cuts_the_canopy_before_the_suit() {
             commands,
             Some(observation),
             &CONFIG,
+            DeployContext::default(),
             &mut desired,
         );
         assert_eq!(
@@ -284,6 +334,11 @@ fn a_hang_releases_the_line_before_the_suit_request() {
         commands,
         Some(observation),
         &CONFIG,
+        DeployContext {
+            traversal: Some(Traversal::PreHang),
+            retract_line: true,
+            ..Default::default()
+        },
         &mut desired,
     );
     assert_eq!(
@@ -307,12 +362,91 @@ fn a_hang_releases_the_line_before_the_suit_request() {
         },
         Some(observation),
         &CONFIG,
+        DeployContext {
+            traversal: Some(Traversal::PreHang),
+            retract_line: true,
+            ..Default::default()
+        },
         &mut Vec::new(),
     );
     assert!(!state.retract_active_wire);
     let mut retried = false;
     retract_committed_wire(&mut state, || retried = true);
     assert!(!retried, "a retry does not retract a new line");
+}
+
+/// A reel yields its line without the binding's retraction: the game's reel states take the
+/// opening act directly and the opening retracts the wire itself.
+#[test]
+fn a_reel_deploy_leaves_the_wire_for_the_games_opening() {
+    let mut state = FlightState::default();
+    let mut observation = input(Mode::OnFoot(OnFootVariant::Ground));
+    observation.deploy_grapple = true;
+    let mut commands = GestureCommands::default();
+    for sequence in 1..=5 {
+        observation.sample.sequence = sequence;
+        observation.sample.time_ns = sequence as i64 * 62_500_000;
+        commands = evaluate_input(&mut state, calibration(), Some(observation), &CONFIG);
+    }
+    assert_eq!(commands.transition, Some(SuitTransition::Deploy));
+    let reading = DeployReading {
+        vertical_mps: 23.7,
+        height_m: Some(11.5),
+    };
+    let context = DeployContext {
+        traversal: Some(Traversal::ReelingIn),
+        retract_line: false,
+        reading: Some(reading),
+    };
+    let mut desired = [FIRE_GRAPPLE, RETRACT_GRAPPLE, PUSH_GRAPPLE]
+        .map(|action| Desired {
+            target: Target::player(action),
+            want: Want::Hold(1.0),
+        })
+        .to_vec();
+    commit_input(
+        &mut state,
+        commands,
+        Some(observation),
+        &CONFIG,
+        context,
+        &mut desired,
+    );
+    assert_eq!(
+        desired,
+        vec![Desired {
+            target: Target::player(OPEN_WINGSUIT),
+            want: Want::Click,
+        }]
+    );
+    assert!(!state.retract_active_wire);
+    let mut retracted = false;
+    retract_committed_wire(&mut state, || retracted = true);
+    assert!(!retracted, "the reel's wire is the game's to retract");
+    assert_eq!(
+        state.pending_deploy.and_then(|pending| pending.reading),
+        Some(reading)
+    );
+    assert_eq!(
+        state.pending_deploy.and_then(|pending| pending.traversal),
+        Some(Traversal::ReelingIn)
+    );
+    // A second request within the intent window replaces the pending one.
+    commit_input(
+        &mut state,
+        GestureCommands {
+            transition: Some(SuitTransition::Deploy),
+            ..Default::default()
+        },
+        Some(observation),
+        &CONFIG,
+        context,
+        &mut Vec::new(),
+    );
+    assert_eq!(
+        state.pending_deploy.and_then(|pending| pending.reading),
+        Some(reading)
+    );
 }
 
 #[test]
@@ -352,7 +486,14 @@ fn late_input_changes_remove_current_and_cancel_pending_commands() {
             _ => late.as_mut().unwrap().sample.time_ns += 1,
         }
         let mut desired = Vec::new();
-        commit_input(&mut state, commands, late, &CONFIG, &mut desired);
+        commit_input(
+            &mut state,
+            commands,
+            late,
+            &CONFIG,
+            DeployContext::default(),
+            &mut desired,
+        );
         assert!(desired.is_empty(), "{denial}");
         assert_eq!(
             state.current(),
@@ -473,6 +614,7 @@ fn actual_packet_evaluate_and_commit_apply_late_canopy_staleness_and_claims() {
         grabs: [None; 2],
         reaches: [&[], &[]],
         dt: 0.01,
+        reading: None,
     };
     let mut state = FlightState::default();
     let commands = evaluate(&mut state, &tick, &[]);

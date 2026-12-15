@@ -270,6 +270,7 @@ fn commit_history(
             claims,
         }),
         &CONFIG,
+        DeployContext::default(),
         desired,
     )
 }
@@ -372,6 +373,7 @@ fn missing_packets_clear_pose_history_and_a_lowered_pose_does_not_deploy() {
         grabs: [None; 2],
         reaches: [&[], &[]],
         dt: 0.01,
+        reading: None,
     };
     let mut h = History::new();
     h.braking();
@@ -457,6 +459,7 @@ fn missing_packets_clear_pose_history_and_a_lowered_pose_does_not_deploy() {
                     GestureCommands::default(),
                     Some(absent),
                     &CONFIG,
+                    DeployContext::default(),
                     &mut Vec::new(),
                 );
             }
@@ -521,6 +524,7 @@ fn a_body_slot_claims_the_hand_only_while_its_grip_is_squeezed() {
             grabs: [None; 2],
             reaches: [&hips[..1], &hips[1..]],
             dt: 0.01,
+            reading: None,
         };
         let claims = claims(&tick, Stamp::now());
         assert!(!claims[Hand::Left.index()].slot, "the left grip is open");

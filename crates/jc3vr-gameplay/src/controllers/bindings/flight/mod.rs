@@ -10,16 +10,19 @@ use std::{fmt, time::Instant};
 use jc3gi::input::input_action_map::Action::{
     CANCEL, FIRE_GRAPPLE, OPEN_PARACHUTE, PUSH_GRAPPLE, RETRACT_GRAPPLE,
 };
-use jc3vr_body::controllers::{
-    body::BodyDimensions,
-    fingers::{grip, grip::GripSource},
-    grab::GrabVolume,
-    hands::tuning::GripOffset,
-    intent::hold::{Desired, MapKind, Target, Want},
-    mode::{AirborneVariant, Detection, Mode, OnFootVariant, Traversal},
-    physics::grapple_hook as hook,
+use jc3vr_body::{
+    controllers::{
+        body::BodyDimensions,
+        fingers::{grip, grip::GripSource},
+        grab::GrabVolume,
+        hands::tuning::GripOffset,
+        intent::hold::{Desired, MapKind, Target, Want},
+        mode::{AirborneVariant, Detection, Mode, OnFootVariant, Traversal},
+        physics::{grapple_hook as hook, local_player::LocalPlayer},
+    },
+    hooks::animation::body_rule_system,
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_tick::GameTick, published::Stamp};
 use jc3vr_input::frame::{Button, ControllerFrame, Hand};
 use jc3vr_physical::controllers::physical_hands::grip_sources as physical_grips;
 use jc3vr_vehicles::vehicles::{
@@ -50,6 +53,9 @@ pub(super) struct FlightState {
     /// The phase and its cause last logged, or `None` while the player is not falling, under a
     /// canopy, in the suit, or on a line that can yield.
     logged: Option<(GesturePhase, Option<Why>)>,
+    /// The suit opening sent last, until the game enters the suit, the request lapses, or another
+    /// request replaces it, so the log names a refusal.
+    pending_deploy: Option<PendingDeploy>,
 }
 
 impl FlightState {
@@ -58,6 +64,7 @@ impl FlightState {
         self.gestures.reset();
         self.retract_active_wire = false;
         self.retracted_line = false;
+        self.pending_deploy = None;
     }
 
     pub(super) fn current(&self) -> GestureAvailability {
@@ -72,6 +79,23 @@ impl FlightState {
             self.reset();
         }
         self.calibration = Some(calibration);
+    }
+
+    /// Drop a pending deploy once the character is out of the fall or the gesture's deploy intent
+    /// has lapsed: only a request the game has not yet opened or that is still being retried can
+    /// be named a refusal by the next request.
+    fn settle_deploy(&mut self, tick: &Tick<'_>) {
+        if self.pending_deploy.is_none() {
+            return;
+        }
+        let stage = if deploy_grapple(tick.detection, tick.airborne, tick.grapple) {
+            Stage::Fall
+        } else {
+            Stage::of(tick.detection.mode, tick.airborne)
+        };
+        if stage != Stage::Fall || !self.gestures.deploy_pending() {
+            self.pending_deploy = None;
+        }
     }
 }
 
@@ -93,6 +117,53 @@ pub(super) struct Tick<'a> {
     /// What each hand is within reach of this tick, by [`Hand::index`].
     pub reaches: [&'a [GrabVolume]; 2],
     pub dt: f32,
+    /// The local character's vertical speed and height for the deploy log, when readable.
+    pub reading: Option<DeployReading>,
+}
+
+/// What the game's opening gates read from the local character, for the deploy log.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(super) struct DeployReading {
+    /// The measured world velocity's vertical component, metres per second, positive up.
+    pub vertical_mps: f32,
+    /// The character's height over the ground, metres, when the body rule system is readable.
+    pub height_m: Option<f32>,
+}
+
+/// Read the local character's vertical speed and height for [`DeployReading`], or `None` when the
+/// character is unavailable.
+pub(super) fn deploy_reading(game: &GameTick<'_>) -> Option<DeployReading> {
+    let player = LocalPlayer::get(game)?;
+    let character = player.character();
+    // SAFETY: the binding game stage runs on the game thread at a serial point of the frame, where
+    // the live local character's rule systems are readable through the tick's invariant.
+    let height_m = unsafe { body_rule_system(character) }.map(|rules| rules.m_HeightOverGround);
+    Some(DeployReading {
+        vertical_mps: character.m_MeasuredWorldVelocity.data[1],
+        height_m,
+    })
+}
+
+/// The last opening request sent to the game, for the refusal log.
+#[derive(Debug, Copy, Clone)]
+struct PendingDeploy {
+    /// The mode when the request was sent.
+    mode: Mode,
+    /// The grapple traversal when the request was sent.
+    traversal: Option<Traversal>,
+    /// The character's vertical speed and height when the request was sent.
+    reading: Option<DeployReading>,
+}
+
+/// What the binding knows about the deploy the gestures are asking for.
+#[derive(Debug, Copy, Clone, Default)]
+struct DeployContext {
+    /// The grapple traversal detection sees as the request goes in.
+    traversal: Option<Traversal>,
+    /// Whether the active line must be retracted before the opening is sent.
+    retract_line: bool,
+    /// The character's vertical speed and height, when readable.
+    reading: Option<DeployReading>,
 }
 
 pub(super) fn evaluate(
@@ -146,13 +217,20 @@ pub(super) fn commit(
     if input.is_none() {
         cancel_without_tracking(state, tick, desired);
     }
-    commit_input(state, commands, input, config, desired);
+    state.settle_deploy(tick);
+    let context = DeployContext {
+        traversal: tick.detection.traversal,
+        retract_line: deploy_retracts_wire(tick.detection, tick.airborne, tick.grapple),
+        reading: tick.reading,
+    };
+    commit_input(state, commands, input, config, context, desired);
     retract_committed_wire(state, || {
         // SAFETY: the binding game stage runs before the world update on the game thread.
         if let Some(hook) = unsafe { hook::local_hook() }
             && hook.m_ActiveWire.exists()
         {
-            // RetractActiveWire leaves dual tethers intact and lets the reel task enter a fall.
+            // RetractActiveWire leaves dual tethers intact and releases a hang into a fall; a reel
+            // or a fall opens the suit through the game's own transition, which retracts the wire.
             unsafe { hook.RetractActiveWire() };
         }
     });
@@ -374,6 +452,7 @@ fn commit_input(
     commands: GestureCommands,
     input: Option<GestureInput>,
     config: &WingsuitGesturesTuning,
+    context: DeployContext,
     desired: &mut Vec<Desired>,
 ) {
     state.retract_active_wire = false;
@@ -425,7 +504,35 @@ fn commit_input(
                             FIRE_GRAPPLE | RETRACT_GRAPPLE | PUSH_GRAPPLE
                         )
                 });
-                state.retract_active_wire = input.deploy_grapple && !state.retracted_line;
+                let retract = input.deploy_grapple && context.retract_line;
+                state.retract_active_wire = retract && !state.retracted_line;
+                if let Some(previous) = state.pending_deploy.replace(PendingDeploy {
+                    mode: input.mode,
+                    traversal: context.traversal,
+                    reading: context.reading,
+                }) {
+                    tracing::info!(
+                        target: "controllers",
+                        previous_mode = ?previous.mode,
+                        previous_traversal = ?previous.traversal,
+                        previous_vertical_mps = ?previous.reading.map(|reading| reading.vertical_mps),
+                        previous_height_m = ?previous.reading.and_then(|reading| reading.height_m),
+                        mode = ?input.mode,
+                        traversal = ?context.traversal,
+                        vertical_mps = ?context.reading.map(|reading| reading.vertical_mps),
+                        height_m = ?context.reading.and_then(|reading| reading.height_m),
+                        "wingsuit gestures: the last opening request did not open the suit; asking again"
+                    );
+                }
+                tracing::info!(
+                    target: "controllers",
+                    vertical_mps = ?context.reading.map(|reading| reading.vertical_mps),
+                    height_m = ?context.reading.and_then(|reading| reading.height_m),
+                    mode = ?input.mode,
+                    traversal = ?context.traversal,
+                    retract,
+                    "wingsuit gestures: sent the suit's opening"
+                );
             }
             desired.extend(inputs);
         }
@@ -504,9 +611,10 @@ fn claims(tick: &Tick<'_>, now: Stamp) -> [HandClaims; 2] {
     })
 }
 
-/// An active line in free flight, a reel-in, or a hang can yield to deployment. The active wire is
-/// retracted first; a hang's states have no suit opening of their own, so the request follows once
-/// the character has fallen clear and is retried while the pose is held.
+/// An active line in free flight, a reel-in, or a hang can yield to deployment. A reel's states
+/// take the suit's opening act directly, so the request goes in while the reel still runs; a hang's
+/// states have no opening of their own, and every other yielding line is retracted first, with the
+/// request following once the character has fallen clear and retried while the pose is held.
 fn deploy_grapple(detection: Detection, airborne: bool, grapple: bool) -> bool {
     grapple
         && match detection.traversal {
@@ -521,6 +629,18 @@ fn deploy_grapple(detection: Detection, airborne: bool, grapple: bool) -> bool {
             ),
             None => Stage::of(detection.mode, airborne) == Stage::Fall,
         }
+}
+
+/// Whether a deploy on the active line retracts the wire before the opening is sent: a hang's
+/// states have no suit opening of their own, and an attached line in free flight is retracted as
+/// before. A reel's states take the opening act directly and the opening state retracts the wire
+/// itself, so a reel's wire is left for the game.
+fn deploy_retracts_wire(detection: Detection, airborne: bool, grapple: bool) -> bool {
+    deploy_grapple(detection, airborne, grapple)
+        && !matches!(
+            detection.traversal,
+            Some(Traversal::PreReel | Traversal::ReelingIn)
+        )
 }
 
 fn grapple_claim(detection: Detection, airborne: bool, grapple: bool) -> bool {

@@ -33,7 +33,19 @@ pub struct AnimationRuleSystem {
     /// alongside [`m_HeightOverGround`](crate::animation::rule_system::AnimationRuleSystem::m_HeightOverGround); a cast that hits nothing within
     /// its 200 metres leaves the full length less the cast's lift.
     pub m_HeightOverGroundExcludingWater: f32,
-    _field_3c: [u8; 12],
+    /// The character's fall distance, metres. Zeroed by
+    /// [`Character::DoGroundInfoRaycasts`](crate::character::character::Character::DoGroundInfoRaycasts)
+    /// with ground contact, or when [`m_HeightOverGroundExcludingWater`](crate::animation::rule_system::AnimationRuleSystem::m_HeightOverGroundExcludingWater)
+    /// is zero or less; otherwise the fall-distance calculation sets it to the distance down to the
+    /// ground or water surface, or the distance already fallen when no surface is reached within
+    /// its casts, never below [`m_HeightOverGround`](crate::animation::rule_system::AnimationRuleSystem::m_HeightOverGround). The graph's
+    /// `CFallDistanceCondition` compares it with its distance.
+    pub m_FallDistance: f32,
+    /// The time to reach the ground or water surface in the current fall, seconds, computed from
+    /// [`m_FallDistance`](crate::animation::rule_system::AnimationRuleSystem::m_FallDistance) and the proxy's vertical velocity, and zeroed with
+    /// it.
+    pub m_TimeUntilLanding: f32,
+    _field_44: [u8; 4],
     /// The running state machine instance this rule system drives.
     pub m_StateMachineInstance: crate::types::shared_ptr::SharedPtr<
         crate::animation::rule_system::StateMachineInstance,
@@ -93,6 +105,110 @@ impl std::convert::AsRef<AnimationRuleSystem> for AnimationRuleSystem {
 }
 impl std::convert::AsMut<AnimationRuleSystem> for AnimationRuleSystem {
     fn as_mut(&mut self) -> &mut AnimationRuleSystem {
+        self
+    }
+}
+#[repr(C, align(8))]
+/// The state-machine condition `CFallDistanceCondition`: whether the character's fall distance
+/// compares past its limit. The graph uses it as `C_JUMP_OR_FALL_TO_IN_AIR_HEIGHT` in the jumps'
+/// and falls' wingsuit and canopy openings.
+pub struct FallDistanceCondition {
+    _field_0: [u8; 16],
+    /// The fall distance compared against, metres.
+    pub m_CompareDistance: f32,
+    /// Whether the condition passes below the distance; clear, it passes at or above it.
+    pub m_IsCloser: bool,
+    _field_15: [u8; 3],
+}
+fn _FallDistanceCondition_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x18], FallDistanceCondition>([0u8; 0x18]);
+    }
+    unreachable!()
+}
+impl FallDistanceCondition {
+    pub const Evaluate_ADDRESS: usize = 0x1407CED70;
+    /// Compares [`m_FallDistance`](crate::animation::rule_system::AnimationRuleSystem::m_FallDistance) of the character's body
+    /// rule system with [`m_CompareDistance`](crate::animation::rule_system::FallDistanceCondition::m_CompareDistance): true at or above the
+    /// distance when [`m_IsCloser`](crate::animation::rule_system::FallDistanceCondition::m_IsCloser) is clear, and below it when set.
+    pub unsafe fn Evaluate(
+        &self,
+        machine: *const crate::animation::rule_system::StateMachineInstance,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                machine: *const crate::animation::rule_system::StateMachineInstance,
+            ) -> bool = ::std::mem::transmute(Self::Evaluate_ADDRESS);
+            f(self as *const Self as _, machine)
+        }
+    }
+}
+impl std::convert::AsRef<FallDistanceCondition> for FallDistanceCondition {
+    fn as_ref(&self) -> &FallDistanceCondition {
+        self
+    }
+}
+impl std::convert::AsMut<FallDistanceCondition> for FallDistanceCondition {
+    fn as_mut(&mut self) -> &mut FallDistanceCondition {
+        self
+    }
+}
+#[repr(C, align(8))]
+/// The state-machine condition `CGraphParentVehicleSpeedCondition`: whether the squared length of
+/// the ground-relative velocity of the vehicle the character is attached to at the character's
+/// position falls between the condition's squared minimum and maximum speeds. Rico's graph uses it
+/// as `C_CURRENT_VEHICLE_IS_MOVING`, `C_CURRENT_VEHICLE_IS_STATIONARY`,
+/// `C_VEHICLE_IS_FAST_ENOUGH_FOR_PARA_TRANSITION`, and
+/// `C_VEHICLE_IS_FAST_ENOUGH_FOR_BACKFLIP_EXIT`.
+pub struct GraphParentVehicleSpeedCondition {
+    _field_0: [u8; 16],
+    /// The smallest squared speed, (metres per second) squared, that passes the condition.
+    pub m_MinSpeedSqrd: f32,
+    /// The largest squared speed, (metres per second) squared, that passes the condition.
+    pub m_MaxSpeedSqrd: f32,
+}
+fn _GraphParentVehicleSpeedCondition_size_check() {
+    unsafe {
+        ::std::mem::transmute::<
+            [u8; 0x18],
+            GraphParentVehicleSpeedCondition,
+        >([0u8; 0x18]);
+    }
+    unreachable!()
+}
+impl GraphParentVehicleSpeedCondition {
+    pub const Evaluate_ADDRESS: usize = 0x140AC16D0;
+    /// Reads the character from `machine`'s user data, requires it to be attached to an
+    /// interaction graph whose vehicle parent is a
+    /// [`Vehicle`](crate::vehicle::vehicle::Vehicle), and compares the squared length of
+    /// [`Vehicle::GetGroundRelativePointVelocity`](crate::vehicle::vehicle::Vehicle::GetGroundRelativePointVelocity)
+    /// at the character's world position against [`m_MinSpeedSqrd`](crate::animation::rule_system::GraphParentVehicleSpeedCondition::m_MinSpeedSqrd) and
+    /// [`m_MaxSpeedSqrd`](crate::animation::rule_system::GraphParentVehicleSpeedCondition::m_MaxSpeedSqrd): true within that range.
+    pub unsafe fn Evaluate(
+        &self,
+        machine: *const crate::animation::rule_system::StateMachineInstance,
+        transition: *const crate::animation::rule_system::Transition,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                machine: *const crate::animation::rule_system::StateMachineInstance,
+                transition: *const crate::animation::rule_system::Transition,
+            ) -> bool = ::std::mem::transmute(Self::Evaluate_ADDRESS);
+            f(self as *const Self as _, machine, transition)
+        }
+    }
+}
+impl std::convert::AsRef<GraphParentVehicleSpeedCondition>
+for GraphParentVehicleSpeedCondition {
+    fn as_ref(&self) -> &GraphParentVehicleSpeedCondition {
+        self
+    }
+}
+impl std::convert::AsMut<GraphParentVehicleSpeedCondition>
+for GraphParentVehicleSpeedCondition {
+    fn as_mut(&mut self) -> &mut GraphParentVehicleSpeedCondition {
         self
     }
 }
@@ -250,6 +366,53 @@ for ValidateStuntPositionCondition {
 impl std::convert::AsMut<ValidateStuntPositionCondition>
 for ValidateStuntPositionCondition {
     fn as_mut(&mut self) -> &mut ValidateStuntPositionCondition {
+        self
+    }
+}
+#[repr(C, align(8))]
+/// The state-machine condition `CVerticalSpeedCondition`: whether the character's measured
+/// vertical velocity compares past its limit. The graph uses it as
+/// `C_JUMP_OR_FALL_TO_IN_AIR_SPEED` in the jumps' and falls' wingsuit and canopy openings.
+pub struct VerticalSpeedCondition {
+    _field_0: [u8; 16],
+    /// The comparison limit, metres per second.
+    pub m_SpeedLimit: f32,
+    /// Whether the condition passes above the limit; clear, it passes below it.
+    pub m_IsLowerLimit: bool,
+    _field_15: [u8; 3],
+}
+fn _VerticalSpeedCondition_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x18], VerticalSpeedCondition>([0u8; 0x18]);
+    }
+    unreachable!()
+}
+impl VerticalSpeedCondition {
+    pub const Evaluate_ADDRESS: usize = 0x1407CD8F0;
+    /// Compares the vertical component of
+    /// [`Character::m_MeasuredWorldVelocity`](crate::character::character::Character::m_MeasuredWorldVelocity)
+    /// with [`m_SpeedLimit`](crate::animation::rule_system::VerticalSpeedCondition::m_SpeedLimit): true above the limit when
+    /// [`m_IsLowerLimit`](crate::animation::rule_system::VerticalSpeedCondition::m_IsLowerLimit) is set, and below it when clear.
+    pub unsafe fn Evaluate(
+        &self,
+        machine: *const crate::animation::rule_system::StateMachineInstance,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                machine: *const crate::animation::rule_system::StateMachineInstance,
+            ) -> bool = ::std::mem::transmute(Self::Evaluate_ADDRESS);
+            f(self as *const Self as _, machine)
+        }
+    }
+}
+impl std::convert::AsRef<VerticalSpeedCondition> for VerticalSpeedCondition {
+    fn as_ref(&self) -> &VerticalSpeedCondition {
+        self
+    }
+}
+impl std::convert::AsMut<VerticalSpeedCondition> for VerticalSpeedCondition {
+    fn as_mut(&mut self) -> &mut VerticalSpeedCondition {
         self
     }
 }

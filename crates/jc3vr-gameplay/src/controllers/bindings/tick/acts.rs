@@ -18,6 +18,7 @@ use jc3vr_body::controllers::{
     mode::{AirborneVariant, Detection, Mode, Traversal},
     roomscale,
 };
+use jc3vr_core::game_tick::GameTick;
 use jc3vr_grapple::{
     controllers::{snatch, snatch::config::SnatchSettings},
     grapple,
@@ -162,6 +163,7 @@ pub(super) fn evaluate(live: &mut Live<'_, '_>, routed: &Routed, hands: &Hands) 
     let flight_commands = flight::evaluate(
         live.state.flight.get_or_insert_with(Default::default),
         &flight_tick(
+            game,
             settings,
             detection,
             live.dt,
@@ -491,6 +493,7 @@ impl Acts<'_, '_, '_> {
                     .expect("the gesture state was initialized"),
                 self.evaluated.flight_commands,
                 &flight_tick(
+                    game,
                     self.live.settings,
                     self.live.detection,
                     self.live.dt,
@@ -551,6 +554,7 @@ fn jump_pressed(input: &SemanticInput) -> bool {
 
 /// The wingsuit gestures' view of the tick.
 fn flight_tick<'a>(
+    game: &GameTick<'_>,
     settings: &'a Settings,
     detection: Detection,
     dt: f32,
@@ -575,6 +579,7 @@ fn flight_tick<'a>(
         grabs,
         reaches: read.reaches.each_ref().map(Vec::as_slice),
         dt,
+        reading: flight::deploy_reading(game),
     }
 }
 
