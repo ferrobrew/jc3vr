@@ -21,7 +21,10 @@ use jc3gi::{
 use jc3vr_core::frame_timing::{self, Slot};
 use re_utilities::hook_library::HookLibrary;
 
-use crate::controllers::{body::procedural::at_solve_gate, hands::ik::queue_deferred};
+use crate::controllers::{
+    body::{ik_body::latch_solve_step, procedural::at_solve_gate},
+    hands::ik::queue_deferred,
+};
 
 pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new()
@@ -69,7 +72,7 @@ fn human_ik_has_targets(hik: *mut HumanIK, pass: Pass) -> bool {
 }
 
 /// A pre-call on `HumanIK::Solve`: hand the observer the local player's `MAIN` pass's effective
-/// solve step just before the solver runs on it.
+/// solve step just before the solver runs on it, and latch it for the IK body's check after it.
 #[detour(address = jc3gi::animation::ik::HumanIK::Solve_ADDRESS)]
 fn human_ik_solve(hik: *mut HumanIK) {
     if !hik.is_null() {
@@ -95,6 +98,7 @@ fn human_ik_solve(hik: *mut HumanIK) {
         if let Some(character) = character
             && let Some(character) = unsafe { character.as_mut() }.filter(|c| c.m_IsLocalCharacter)
         {
+            latch_solve_step(step);
             unsafe { crate::hooks::character::pose_observer::solve_step(character, step) };
         }
     }

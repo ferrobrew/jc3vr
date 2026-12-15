@@ -33,8 +33,8 @@
 //!
 //! A guard measures how far the last final pose drew the hips from where this tick's clip puts
 //! them. Past the tuning's `firm_ragdoll.guard_m` the physics has carried the body away from the
-//! root, and the mode drops its weight to zero at once and stays out until the line or the canopy
-//! ends.
+//! root, and the mode drops its weight to zero at once and stays out of that spell until its want
+//! ends or another spell is wanted.
 //!
 //! [`RagdollInstance::PrePhysicsUpdate`]: jc3gi::animation::ragdoll::RagdollInstance::PrePhysicsUpdate
 //! [`RagdollParamIdSymbolTable::GRAPPLE_HANG`]: jc3gi::animation::symbol_table::RagdollParamIdSymbolTable::GRAPPLE_HANG
@@ -227,101 +227,144 @@ fn tick(player: &mut LocalPlayer<'_>, want: Want) {
     let character = player.character_mut();
     let now = Stamp::now();
     let mut state = STATE.lock();
-    // A spell the guard let go of stays out until the line or the canopy ends.
-    if want == Want::Off {
-        state.status.tripped = false;
-    }
-    let wanted = if state.status.tripped {
-        None
-    } else {
-        want.spell()
-    };
-    let current = character.m_CurrentRagdollParamsID;
-    match (state.mode, wanted) {
-        (Mode::Off, None) => {
-            state.logged_targets = state.status.targets;
-        }
-        (Mode::Off, Some(Spell::Line)) => {
-            let Some(hang) = (unsafe { preset_id(RagdollParamIdSymbolTable::GRAPPLE_HANG) }) else {
-                return;
-            };
-            state.saved = Some(current);
-            if current != hang {
-                unsafe { request_preset(character, hang) };
-            }
-            state.mode = Mode::In {
-                spell: Spell::Line,
-                preset: hang,
-                since: now,
-            };
-            state.status.peak_offset_m = 0.0;
-            tracing::info!(target: "controllers", "firm ragdoll: in for the grapple line");
-        }
-        (Mode::Off, Some(Spell::Canopy)) => {
-            // The canopy's preset is the game's; the mode only caps its weight.
-            let Some(canopy) = (unsafe { preset_id(RagdollParamIdSymbolTable::PARACHUTING) })
-            else {
-                return;
-            };
-            if current == canopy {
-                state.saved = None;
-                state.mode = Mode::In {
-                    spell: Spell::Canopy,
-                    preset: canopy,
-                    since: now,
-                };
-                state.status.peak_offset_m = 0.0;
-                tracing::info!(target: "controllers", "firm ragdoll: in for the canopy");
-            }
-        }
-        (Mode::In { spell, preset, .. }, Some(wanted)) if wanted == spell => {
-            // A graph state's own preset write (its exit clears the id, which destroys the
-            // ragdoll) is taken back while the mode still wants its preset.
-            if current != preset && state.saved.is_some() {
-                unsafe { request_preset(character, preset) };
-            }
-        }
-        (Mode::In { spell, preset, .. }, _) => {
-            state.mode = Mode::Out {
-                spell,
-                preset,
-                since: now,
-                from: state.status.weight,
-            };
-            tracing::info!(
-                target: "controllers",
-                ?spell,
-                weight = state.status.weight,
-                peak_hips_offset_m = state.status.peak_offset_m,
-                "firm ragdoll: out",
-            );
-        }
-        (Mode::Out { spell, preset, .. }, Some(wanted)) if wanted == spell => {
-            state.mode = Mode::In {
-                spell,
-                preset,
-                since: now,
-            };
-        }
-        (Mode::Out { since, .. }, _) => {
-            if now.saturating_duration_since(since).as_secs_f32()
-                >= PROCEDURAL.get().firm_ragdoll.blend_out_s
-            {
-                if let Some(saved) = state.saved.take()
-                    && character.m_CurrentRagdollParamsID != saved
-                {
-                    unsafe { request_preset(character, saved) };
-                }
-                state.mode = Mode::Off;
-            }
-        }
-    }
+    let mut current = character.m_CurrentRagdollParamsID;
+    step(
+        &mut state,
+        want,
+        &mut current,
+        now,
+        |spell| match spell {
+            Spell::Line => unsafe { preset_id(RagdollParamIdSymbolTable::GRAPPLE_HANG) },
+            Spell::Canopy => unsafe { preset_id(RagdollParamIdSymbolTable::PARACHUTING) },
+        },
+        |id| unsafe { request_preset(character, id) },
+    );
     state.status.active = matches!(state.mode, Mode::In { .. });
     state.status.spell = state.mode.spell();
     state.status.preset = state.mode.preset();
     if state.mode == Mode::Off {
         state.status.weight = 0.0;
         OWNS_LEGS.store(false, Ordering::Relaxed);
+    }
+}
+
+/// Step the firm mode's state for one tick: `current` is the character's current ragdoll preset
+/// and is kept as the requests change it, `preset` resolves a spell's preset id, and `request`
+/// asks the game for a preset.
+fn step(
+    state: &mut State,
+    want: Want,
+    current: &mut u32,
+    now: Stamp,
+    preset: impl Fn(Spell) -> Option<u32>,
+    mut request: impl FnMut(u32),
+) {
+    // A spell the guard let go of stays out until its want ends or another spell takes over.
+    let wanted_spell = want.spell();
+    if state.status.tripped && state.tripped_by != wanted_spell {
+        state.status.tripped = false;
+        state.tripped_by = None;
+    }
+    let wanted = if state.status.tripped {
+        None
+    } else {
+        wanted_spell
+    };
+    loop {
+        match (state.mode, wanted) {
+            (Mode::Off, None) => {
+                state.logged_targets = state.status.targets;
+                break;
+            }
+            (Mode::Off, Some(Spell::Line)) => {
+                let Some(hang) = preset(Spell::Line) else {
+                    break;
+                };
+                state.saved = Some(*current);
+                if *current != hang {
+                    *current = hang;
+                    request(hang);
+                }
+                state.mode = Mode::In {
+                    spell: Spell::Line,
+                    preset: hang,
+                    since: now,
+                };
+                state.status.peak_offset_m = 0.0;
+                tracing::info!(target: "controllers", "firm ragdoll: in for the grapple line");
+                break;
+            }
+            (Mode::Off, Some(Spell::Canopy)) => {
+                // The canopy's preset is the game's; the mode only caps its weight.
+                let Some(canopy) = preset(Spell::Canopy) else {
+                    break;
+                };
+                if *current == canopy {
+                    state.saved = None;
+                    state.mode = Mode::In {
+                        spell: Spell::Canopy,
+                        preset: canopy,
+                        since: now,
+                    };
+                    state.status.peak_offset_m = 0.0;
+                    tracing::info!(target: "controllers", "firm ragdoll: in for the canopy");
+                }
+                break;
+            }
+            (Mode::In { spell, preset, .. }, Some(wanted)) if wanted == spell => {
+                // A graph state's own preset write (its exit clears the id, which destroys the
+                // ragdoll) is taken back while the mode still wants its preset.
+                if *current != preset && state.saved.is_some() {
+                    *current = preset;
+                    request(preset);
+                }
+                break;
+            }
+            (Mode::In { spell, preset, .. }, _) => {
+                state.mode = Mode::Out {
+                    spell,
+                    preset,
+                    since: now,
+                    from: state.status.weight,
+                };
+                tracing::info!(
+                    target: "controllers",
+                    ?spell,
+                    weight = state.status.weight,
+                    peak_hips_offset_m = state.status.peak_offset_m,
+                    "firm ragdoll: out",
+                );
+                break;
+            }
+            (Mode::Out { spell, preset, .. }, Some(wanted)) if wanted == spell => {
+                state.mode = Mode::In {
+                    spell,
+                    preset,
+                    since: now,
+                };
+                break;
+            }
+            (Mode::Out { preset, since, .. }, _) => {
+                if now.saturating_duration_since(since).as_secs_f32()
+                    < PROCEDURAL.get().firm_ragdoll.blend_out_s
+                {
+                    break;
+                }
+                // Only restore what the spell replaced while it still owns the current preset and
+                // no other spell is taking over; a native preset the game installed stays.
+                let saved = state.saved.take();
+                if wanted.is_none()
+                    && *current == preset
+                    && let Some(saved) = saved
+                    && *current != saved
+                {
+                    *current = saved;
+                    request(saved);
+                }
+                state.mode = Mode::Off;
+                continue;
+            }
+        }
     }
 }
 
@@ -364,6 +407,7 @@ fn guard(state: &mut State, offset_m: f32) {
         "firm ragdoll: the drawn body left the root; out until the spell ends",
     );
     state.status.tripped = true;
+    state.tripped_by = Some(spell);
     state.mode = Mode::Out {
         spell,
         preset,
@@ -529,6 +573,8 @@ struct State {
     /// The preset id to restore once the mode is out, when the mode wrote one of its own.
     saved: Option<u32>,
     status: FirmStatus,
+    /// The spell the guard let go of, while its trip holds.
+    tripped_by: Option<Spell>,
     /// The target count when the mode last came in, so the first target of each spell is logged.
     logged_targets: u64,
 }
@@ -552,6 +598,7 @@ static STATE: Mutex<State> = Mutex::new(State {
         peak_offset_m: 0.0,
         tripped: false,
     },
+    tripped_by: None,
     logged_targets: 0,
 });
 
@@ -626,28 +673,148 @@ mod tests {
         assert_eq!(led_world(world, Vec3::splat(f32::NAN), 0.1), None);
     }
 
+    fn state(mode: Mode, saved: Option<u32>) -> State {
+        State {
+            mode,
+            saved,
+            status: FirmStatus::default(),
+            tripped_by: None,
+            logged_targets: 0,
+        }
+    }
+
     #[test]
     fn the_guard_lets_go_past_its_bound_and_holds_off_until_the_spell_ends() {
         let bound_m = PROCEDURAL.get().firm_ragdoll.guard_m;
-        let mut state = State {
-            mode: Mode::In {
+        let mut state = state(
+            Mode::In {
                 spell: Spell::Line,
                 preset: 7,
                 since: Stamp::now(),
             },
-            saved: Some(0),
-            status: FirmStatus::default(),
-            logged_targets: 0,
-        };
+            Some(0),
+        );
         guard(&mut state, bound_m * 0.5);
         assert!(!state.status.tripped);
         assert!(matches!(state.mode, Mode::In { .. }));
         guard(&mut state, bound_m * 2.0);
         assert!(state.status.tripped);
+        assert_eq!(state.tripped_by, Some(Spell::Line));
         let Mode::Out { from, spell, .. } = state.mode else {
             panic!("{:?}", state.mode);
         };
         assert_eq!((from, spell), (0.0, Spell::Line));
         assert_eq!(state.mode.weight(Stamp::now()), 0.0);
+    }
+
+    #[test]
+    fn the_out_spell_restores_its_saved_preset_only_while_it_owns_the_current_one() {
+        let tuning = PROCEDURAL.get().firm_ragdoll;
+        let since = Stamp::now();
+        let done = since + Duration::from_secs_f32(tuning.blend_out_s);
+        let (hang, canopy, old) = (7, 9, 3);
+        let presets = |spell| match spell {
+            Spell::Line => Some(hang),
+            Spell::Canopy => Some(canopy),
+        };
+        let out = Mode::Out {
+            spell: Spell::Line,
+            preset: hang,
+            since,
+            from: 1.0,
+        };
+        // The line still owns its preset when it ends: the old preset comes back.
+        let mut ended = state(out, Some(old));
+        let mut current = hang;
+        let mut requested = Vec::new();
+        step(&mut ended, Want::Off, &mut current, done, presets, |id| {
+            requested.push(id)
+        });
+        assert_eq!(requested, [old]);
+        assert_eq!(current, old);
+        assert_eq!(ended.mode, Mode::Off);
+        assert_eq!(ended.saved, None);
+        // The canopy installed its preset: the old one does not overwrite it, and the incoming
+        // spell is entered on the same tick.
+        let mut taken_over = state(out, Some(old));
+        let mut current = canopy;
+        let mut requested = Vec::new();
+        step(
+            &mut taken_over,
+            Want::Canopy,
+            &mut current,
+            done,
+            presets,
+            |id| requested.push(id),
+        );
+        assert!(requested.is_empty());
+        assert_eq!(current, canopy);
+        assert_eq!(
+            taken_over.mode,
+            Mode::In {
+                spell: Spell::Canopy,
+                preset: canopy,
+                since: done,
+            }
+        );
+        assert_eq!(taken_over.saved, None);
+        // A new spell wanted while the line still holds its preset drops the old preset rather
+        // than restoring it under the incoming spell.
+        let mut handing_over = state(out, Some(old));
+        let mut current = hang;
+        let mut requested = Vec::new();
+        step(
+            &mut handing_over,
+            Want::Canopy,
+            &mut current,
+            done,
+            presets,
+            |id| requested.push(id),
+        );
+        assert!(requested.is_empty());
+        assert_eq!(current, hang);
+        assert_eq!(handing_over.mode, Mode::Off);
+        assert_eq!(handing_over.saved, None);
+    }
+
+    #[test]
+    fn the_guard_trip_ends_when_another_spell_is_wanted() {
+        let tuning = PROCEDURAL.get().firm_ragdoll;
+        let (hang, canopy) = (7, 9);
+        let mut state = state(
+            Mode::In {
+                spell: Spell::Line,
+                preset: hang,
+                since: Stamp::now(),
+            },
+            Some(0),
+        );
+        guard(&mut state, tuning.guard_m * 2.0);
+        assert!(state.status.tripped);
+        let done = Stamp::now() + Duration::from_secs_f32(tuning.blend_out_s);
+        let mut current = canopy;
+        let mut requested = Vec::new();
+        step(
+            &mut state,
+            Want::Canopy,
+            &mut current,
+            done,
+            |spell| match spell {
+                Spell::Line => Some(hang),
+                Spell::Canopy => Some(canopy),
+            },
+            |id| requested.push(id),
+        );
+        assert!(requested.is_empty());
+        assert!(!state.status.tripped);
+        assert_eq!(state.tripped_by, None);
+        assert_eq!(
+            state.mode,
+            Mode::In {
+                spell: Spell::Canopy,
+                preset: canopy,
+                since: done,
+            }
+        );
     }
 }

@@ -2,19 +2,17 @@
 //! pass: the step the solve ran at, and how far the solved hips and ankles stand from the targets
 //! the IK body queued.
 //!
-//! The pass's step does not outlive the solve ([`HumanIK::ResetSolveStep`]), so it is replayed
-//! from the pass's target lists as [`HumanIK::UpdateEffectorsFromTargets`] promotes it (see
-//! [`SolveStep`]). After the solve the lists still hold every entry the solve applied, but for
-//! those [`HumanIK::ClearTargets`] removed: a target its supplier stopped queuing, applied once
-//! more at no reach. So on the tick a supplier stops, the replay can read a lower step than the
-//! solve ran at; on every other tick it is the solve's.
+//! The pass's step does not outlive the solve ([`HumanIK::ResetSolveStep`]), and the post-solve
+//! target lists no longer hold a target its supplier stopped queuing ([`HumanIK::ClearTargets`]),
+//! so the pre-solve hook latches the actual step just before the solve ([`latch_solve_step`]) for
+//! the check and the recording event after it.
 
 use std::time::Duration;
 
 use body_rig::math::Side;
 use glam::Vec3;
 use jc3gi::{
-    animation::ik::{HumanIK, Pass, SolveStep},
+    animation::ik::{HumanIK, SolveStep},
     character::character::{Character, Joint},
 };
 use jc3vr_core::published::Stamp;
@@ -33,8 +31,8 @@ use crate::controllers::{
     telemetry::report,
 };
 
-/// A pass's solve step, as the solver promotes it: a raw [`SolveStep`] value, read from the
-/// game's lists without assuming it is one of the enum's.
+/// A pass's solve step, as the solver holds it: a raw [`SolveStep`] value, read from the pass
+/// without assuming it is one of the enum's.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
 pub struct PassStep(i32);
 
@@ -71,27 +69,6 @@ impl PassStep {
         self.mask() & legs == legs
     }
 
-    /// The step after the solver promotes it by one target's step, `entry` ([`SolveStep`]).
-    pub(crate) fn promote(self, entry: PassStep) -> PassStep {
-        let arm = |step: PassStep| {
-            step.0 == SolveStep::RIGHT_ARM as i32
-                || step.0 == SolveStep::LEFT_ARM as i32
-                || step.0 == SolveStep::ARMS as i32
-        };
-        let left = SolveStep::LEFT_ARM as i32;
-        let right = SolveStep::RIGHT_ARM as i32;
-        if (entry.0 == left && self.0 == right) || (entry.0 == right && self.0 == left) {
-            return Self(SolveStep::ARMS as i32);
-        }
-        if arm(entry)
-            && (self.0 == SolveStep::SPINE_ONLY as i32
-                || self.0 == SolveStep::SPINE_HEAD_ONLY as i32)
-        {
-            return Self(SolveStep::UPPER_BODY as i32);
-        }
-        Self(self.0.max(entry.0))
-    }
-
     /// The Autodesk solver mask [`HumanIK::Solve`] sets for the step: none for one it sets none
     /// for.
     fn mask(self) -> i32 {
@@ -116,11 +93,10 @@ impl PassStep {
     }
 }
 
-/// The step a pass whose targets carry `steps`, positions then rotations in list order, solves at.
-pub(crate) fn replay(steps: impl IntoIterator<Item = PassStep>) -> PassStep {
-    steps
-        .into_iter()
-        .fold(PassStep::UNDEFINED, PassStep::promote)
+/// Latch the `MAIN` pass's effective solve step, read just before its solve, for the check and
+/// the recording event after it.
+pub(crate) fn latch_solve_step(raw: i32) {
+    STATE.lock().latch_step(raw);
 }
 
 /// A target the IK body queued, in model space, with the skeleton bone it moves.
@@ -273,14 +249,14 @@ pub(crate) struct GapTolerance {
 /// `character` must be the live local character at the end of its pose-finalization pass, on the
 /// thread running it.
 pub(crate) unsafe fn after_solve(character: &mut Character) {
-    let (applied, tick) = {
+    let (applied, tick, latched_step) = {
         let mut state = STATE.lock();
-        (state.applied.take(), state.pending_tick.take())
+        state.take_pass()
     };
     if applied.is_none() && tick.is_none() {
         return;
     }
-    let step = applied.map(|_| unsafe { main_pass_step(&character.m_HIK) });
+    let step = applied.and(latched_step);
     let controller = unsafe { character.m_AnimatedModel.m_AnimationController.as_mut() };
     let mut gaps = None;
     if let (Some(targets), Some(controller)) = (applied, controller) {
@@ -402,23 +378,6 @@ fn sample(
     }
 }
 
-/// The step the `MAIN` pass of `hik` solved at, replayed from its target lists.
-///
-/// # Safety
-///
-/// `hik` must be a live solver, read on the thread running its pass.
-unsafe fn main_pass_step(hik: &HumanIK) -> PassStep {
-    let pass = &hik.m_PassInfo[Pass::MAIN as usize];
-    // The steps are read as the raw values the game wrote rather than as the enum.
-    let positions = unsafe { pass.m_EffectorTargetPositions.as_slice() }
-        .iter()
-        .map(|entry| PassStep(unsafe { (&raw const entry.solve_step).cast::<i32>().read() }));
-    let rotations = unsafe { pass.m_EffectorTargetRotations.as_slice() }
-        .iter()
-        .map(|entry| PassStep(unsafe { (&raw const entry.solve_step).cast::<i32>().read() }));
-    replay(positions.chain(rotations))
-}
-
 fn log(finding: Finding) {
     match finding {
         Finding::LegsLeftOut { step } => {
@@ -464,55 +423,41 @@ fn log(finding: Finding) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controllers::body::ik_body::gate::GateState;
 
     fn step(step: SolveStep) -> PassStep {
         PassStep(step as i32)
     }
 
     #[test]
-    fn a_hand_at_the_upper_body_leaves_out_the_lower_bodys_targets() {
-        let pass = replay([
-            step(SolveStep::SPINE_HEAD_LOWER_BODY),
-            step(SolveStep::SPINE_HEAD_LOWER_BODY),
-            step(SolveStep::UPPER_BODY),
-        ]);
-        assert_eq!(pass, step(SolveStep::UPPER_BODY));
-        assert!(!pass.solves_legs());
+    fn the_solve_step_says_which_steps_solve_the_legs() {
+        assert!(!step(SolveStep::UPPER_BODY).solves_legs());
         assert!(step(SolveStep::SPINE_HEAD_LOWER_BODY).solves_legs());
-    }
-
-    #[test]
-    fn the_full_body_outranks_the_hands_and_solves_the_legs() {
-        for hands in [SolveStep::UPPER_BODY, SolveStep::LEFT_ARM, SolveStep::ARMS] {
-            let pass = replay([
-                step(SolveStep::SPINE_HEAD_ONLY),
-                step(SolveStep::FULL_BODY),
-                step(hands),
-            ]);
-            assert_eq!(pass, step(SolveStep::FULL_BODY));
-            assert!(pass.solves_legs());
-        }
         assert!(step(SolveStep::FULL_BODY_NO_PULL).solves_legs());
+        assert!(step(SolveStep::FULL_BODY).solves_legs());
+        assert!(!PassStep::UNDEFINED.solves_legs());
+        assert_eq!(step(SolveStep::FULL_BODY).label(), "full body");
+        assert_eq!(step(SolveStep::UPPER_BODY).label(), "upper body");
+        assert_eq!(PassStep::from_raw(-3).label(), "unknown");
     }
 
     #[test]
-    fn the_arms_combine_and_lift_a_spine_pass_to_the_upper_body() {
-        assert_eq!(
-            replay([step(SolveStep::RIGHT_ARM), step(SolveStep::LEFT_ARM)]),
-            step(SolveStep::ARMS)
-        );
-        assert_eq!(
-            replay([step(SolveStep::SPINE_HEAD_ONLY), step(SolveStep::RIGHT_ARM)]),
-            step(SolveStep::UPPER_BODY)
-        );
-        // In the other order the arm's step is higher, and the spine's does not lift it.
-        assert_eq!(
-            replay([step(SolveStep::RIGHT_ARM), step(SolveStep::SPINE_HEAD_ONLY)]),
-            step(SolveStep::RIGHT_ARM)
-        );
-        assert_eq!(replay([]), PassStep::UNDEFINED);
-        assert!(!PassStep::UNDEFINED.solves_legs());
-        assert_eq!(PassStep::from_raw(-3).label(), "unknown");
+    fn the_latched_solve_step_is_taken_once_for_the_check() {
+        let mut state = GateState::new();
+        state.applied = Some(Applied::default());
+        state.pending_tick = Some(GateTick::default());
+        state.latch_step(SolveStep::FULL_BODY as i32);
+        let (applied, tick, solve_step) = state.take_pass();
+        assert!(applied.is_some());
+        assert!(tick.is_some());
+        assert_eq!(solve_step, Some(step(SolveStep::FULL_BODY)));
+        let (applied, tick, solve_step) = state.take_pass();
+        assert!(applied.is_none());
+        assert!(tick.is_none());
+        assert_eq!(solve_step, None);
+        state.latch_step(SolveStep::UPPER_BODY as i32);
+        state.forget_solve();
+        assert_eq!(state.take_pass().2, None);
     }
 
     fn tolerance() -> GapTolerance {

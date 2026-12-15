@@ -50,7 +50,7 @@ pub use crate::controllers::body::ik_body::{
 pub(crate) use crate::controllers::body::ik_body::{
     effectors::queue,
     gate::{GateInput, is_settle_state, prepare},
-    solved::after_solve,
+    solved::{after_solve, latch_solve_step},
 };
 use crate::{
     controllers::body::{

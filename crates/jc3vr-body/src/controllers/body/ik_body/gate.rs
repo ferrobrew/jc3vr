@@ -190,6 +190,8 @@ pub(crate) struct GateState {
     pub(crate) check: SolveCheck,
     /// What this gate read of the seeded pose for the IK body's recording event.
     pub(crate) pending_tick: Option<GateTick>,
+    /// The step the `MAIN` solve latched just before it ran, for the check after it.
+    pub(crate) pending_step: Option<PassStep>,
 }
 
 /// The seeded pose's points as the gate read them, for the IK body's recording event: model space.
@@ -276,13 +278,29 @@ impl GateState {
             applied: None,
             check: SolveCheck::new(),
             pending_tick: None,
+            pending_step: None,
         }
+    }
+
+    /// Latch the `MAIN` solve's step, read just before the solve, for the check after it.
+    pub(crate) fn latch_step(&mut self, raw: i32) {
+        self.pending_step = Some(PassStep::from_raw(raw));
+    }
+
+    /// Take the targets, tick, and solve step latched for the pass in progress after its solve.
+    pub(crate) fn take_pass(&mut self) -> (Option<Applied>, Option<GateTick>, Option<PassStep>) {
+        (
+            self.applied.take(),
+            self.pending_tick.take(),
+            self.pending_step.take(),
+        )
     }
 
     /// The IK body queued nothing on the pass in progress: its solve has nothing of the IK body's
     /// to check.
     pub(crate) fn forget_solve(&mut self) {
         self.applied = None;
+        self.pending_step = None;
         self.status.solve_step = None;
         self.status.hips_gap_m = None;
         self.status.ankle_gap_m = [None; 2];
