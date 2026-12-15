@@ -705,7 +705,10 @@ pub unsafe fn ApplyAnimationVelocityWithSteering(
 }
 pub const NAirMovement_UpdateAirPhysics_ADDRESS: usize = 0x1407E1680;
 /// `NAirMovement::UpdateAirPhysics`: the air movement core shared by the wingsuit, falling, and
-/// free-falling tasks. It maps the stick vector `input` through the settings'
+/// free-falling tasks. It starts from the velocity the character's proxy body holds
+/// ([`PfxCharacterInstance::GetVelocity`](crate::physics::PfxCharacterInstance::GetVelocity)), not from
+/// the wanted velocity in the proxy's input, so a fall entered from a standstill starts from rest
+/// whatever the input was given. It maps the stick vector `input` through the settings'
 /// `m_XInputYawPitchRollAmount` and `m_YInputYawPitchRollAmount` into a yaw, pitch, and roll
 /// steering vector and, for the local player outside an alignment segment, adds the camera
 /// look-steer from [`NAirMovement_UpdateStdLookSteering`](crate::input::parachute::NAirMovement_UpdateStdLookSteering) to it.

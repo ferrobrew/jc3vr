@@ -19,6 +19,12 @@
 //! runs the motion itself with the lock's velocity, using the reel task's own instance from its
 //! last motion.
 //!
+//! After a release, the local player's pre-physics pass
+//! ([`Character::UpdatePassPrePhysics_Serial`]) is followed by the release's handback, which gives
+//! the proxy body the swing's velocity after the proxy's own update and before the physics step
+//! ([`crate::grapple::physical::lock::handback`]).
+//!
+//! [`Character::UpdatePassPrePhysics_Serial`]: jc3gi::character::character::Character::UpdatePassPrePhysics_Serial
 //! [`GrapplingHook::StartReelUpsideDown`]: jc3gi::equipment::grappling_hook::GrapplingHook::StartReelUpsideDown
 //! [`NStateTask_ReelIn::UpdateMotion`]: jc3gi::equipment::grappling_hook::NStateTask_ReelIn::UpdateMotion
 //! [`NStateTask_ReelIn::FinishReel`]: jc3gi::equipment::grappling_hook::NStateTask_ReelIn::FinishReel
@@ -38,7 +44,9 @@ use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::grapple::{
-    physical::lock::{engine, entering_helicopter, hang_takes_over, last_velocity, want_hang},
+    physical::lock::{
+        engine, entering_helicopter, handback, hang_takes_over, last_velocity, want_hang,
+    },
     tuning::GRAPPLE,
 };
 
@@ -48,6 +56,20 @@ pub(super) fn hook_library() -> HookLibrary {
         .with_static_binder(&CHECK_REEL_COLLISIONS_BINDER)
         .with_static_binder(&START_REEL_UPSIDE_DOWN_BINDER)
         .with_static_binder(&UPDATE_MOTION_BINDER)
+        .with_static_binder(&UPDATE_PASS_PRE_PHYSICS_BINDER)
+}
+
+#[detour(address = jc3gi::character::character::Character::UpdatePassPrePhysics_Serial_ADDRESS)]
+fn update_pass_pre_physics(character: *mut Character, context: *mut c_void) {
+    UPDATE_PASS_PRE_PHYSICS
+        .get()
+        .unwrap()
+        .call(character, context);
+    // SAFETY: the pass's own character, at the end of its pre-physics pass: after its proxy's
+    // update and before the physics step, on the thread that steps the world.
+    if let Some(character) = unsafe { character.as_ref() }.filter(|c| c.m_IsLocalCharacter) {
+        unsafe { handback::apply(character) };
+    }
 }
 
 #[detour(address = jc3gi::equipment::grappling_hook::NStateTask_ReelIn::UpdateMotion_ADDRESS)]

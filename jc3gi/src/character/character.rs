@@ -1382,7 +1382,13 @@ impl Character {
     /// The character's serial pre-physics update pass: the queued impulses, the pre-physics state
     /// tasks (the on-foot movement task among them), the ragdoll's pre-physics update, and the
     /// integrating-physics update, which runs the proxy's update
-    /// ([`PfxCharacterInstance::UpdateContext`](crate::physics::PfxCharacterInstance::UpdateContext)). The character registers it in the game world's
+    /// ([`PfxCharacterInstance::UpdateContext`](crate::physics::PfxCharacterInstance::UpdateContext)). The integrating-physics update is the pass's last
+    /// step. It dispatches on [`m_CurrentMotionState`](crate::character::character::Character::m_CurrentMotionState): the
+    /// animation-driven states write the proxy's input afresh from the animation's root velocity,
+    /// the steering states from the steering, and others from the measured velocity or a state's
+    /// own, while [`MOTION_STATE_TASK_DEFINED`](crate::character::character::Character::MOTION_STATE_TASK_DEFINED) keeps the input
+    /// its task wrote. So a wanted velocity written before the pass reaches the proxy only in the
+    /// states that keep the input. The character registers it in the game world's
     /// pre-simulation update queue after its state-machine passes, which the queue runs in order
     /// of registration priority, so each tick the state machines evaluate their conditions on the
     /// proxy's support as the previous tick's proxy update left it, and the physics system's

@@ -31,7 +31,8 @@
 //! - a quick release unlocks and resumes the reel, firing nothing: a fire onto the attached line
 //!   can release it;
 //! - a release after a longer hold lets go of the line, and the character flies on with the swing's
-//!   velocity, captured before the retract and handed back after it;
+//!   velocity, captured before the retract and given back to the proxy through the reel's cancel
+//!   ([`handback`]);
 //! - a yank resumes the reel.
 //!
 //! The lock also ends when the character lands (the line let go of), when the line overstretches
@@ -44,6 +45,7 @@
 //! release of the button, and a yank, let go of a hang, so the reel never resumes into the ceiling.
 
 mod engine;
+mod handback;
 mod hooks;
 mod model;
 #[cfg(test)]
@@ -51,7 +53,6 @@ mod tests;
 
 use std::{num::NonZeroUsize, time::Duration};
 
-use body_rig::math::constants::GRAVITY_MPS2;
 use glam::Vec3;
 use jc3gi::{
     character::character::Character,
@@ -295,43 +296,8 @@ pub fn lock_tick(game: &GameTick<'_>, input: &LockTickInput) {
         end(None, LockEnd::ReelEnded, input.hand);
         return;
     };
-    // The retract's cancel scales the character's velocity down to about a tenth a world update
-    // after the release, under the reel's cancel state. Hand the release's velocity back, carried
-    // on under gravity, on every tick of a short window that finds the character slower than
-    // that, which lands it after the cancel whichever tick the scale falls on, and stop once the
-    // character carries it. Anything else that takes the character's motion over ends it too:
-    // touching down (a wall's or the ground's stop is not the cancel's), a new reel, the wingsuit,
-    // or the parachute.
-    let release_velocity = SHARED.lock().release_velocity;
-    if let Some((velocity, at)) = release_velocity {
-        let lock = &GRAPPLE.get().lock;
-        let elapsed = at.elapsed().as_secs_f32();
-        let expected = velocity - Vec3::Y * GRAVITY_MPS2 * elapsed;
-        let measured = Vec3::from(character.m_MeasuredWorldVelocity);
-        // Measured along the release's direction: a character turned aside by a wall carries less
-        // of it however fast it goes.
-        let carried = measured.is_finite()
-            && expected.try_normalize().is_none_or(|direction| {
-                measured.dot(direction) >= expected.length() * lock.handback_carried
-            });
-        // Until the cancel has had its world update, a character still carrying the velocity
-        // proves nothing.
-        let settled = elapsed >= lock.handback_settle_s && carried;
-        let taken_over = input.deployed
-            || unsafe { engine::supported(character) }
-            || unsafe { engine::reeling_far_end(hook) }.is_some();
-        if elapsed > lock.handback_for_s || settled || taken_over {
-            let mut shared = SHARED.lock();
-            if shared
-                .release_velocity
-                .is_some_and(|(_, started)| started == at)
-            {
-                shared.release_velocity = None;
-            }
-        } else if !carried && expected.is_finite() {
-            unsafe { engine::set_wanted_velocity(character, expected) };
-        }
-    }
+    // SAFETY: the game thread before the world update, the local player's character and hook.
+    unsafe { handback::tick(character, hook, input.deployed) };
     // A reel that ends with the character in the air carries its speed into the fall's and the
     // wingsuit's speed cap; the speed is the character's on the reel's last carrying tick.
     {
@@ -434,9 +400,9 @@ pub fn lock_tick(game: &GameTick<'_>, input: &LockTickInput) {
 /// Let go of the lock without touching the line: the bindings stand down.
 pub(crate) fn stand_down() {
     hooks::forget_motion();
+    handback::cancel();
     let mut shared = SHARED.lock();
     shared.armed = false;
-    shared.release_velocity = None;
     if shared.active.take().is_some() {
         shared.status.locked = false;
         shared.status.free_hand = false;
@@ -702,7 +668,6 @@ unsafe fn start(
         shared.fault = None;
         shared.pending = None;
         shared.last_velocity = None;
-        shared.release_velocity = None;
         let locks = shared.status.locks + 1;
         shared.status = LockStatus {
             locked: true,
@@ -781,18 +746,18 @@ unsafe fn ending(
 }
 
 /// End the lock for `why`, letting go of the line through `hook` when it does. A release or a
-/// break hands the character the swing's last velocity, before the retract and again after it: the
-/// retract detaches the wire, and the reel task's cancel can clear the velocity the swing gave the
+/// break hands the character the swing's last velocity, before the retract and again through the
+/// reel's cancel after it ([`handback`]): the retract detaches the wire, and the cancel stops the
 /// character.
 fn end(local: Option<(&mut Character, &mut GrapplingHook)>, why: LockEnd, hand: Hand) {
     hooks::forget_motion();
+    if local.is_none() {
+        // The character the captured velocity belonged to is gone; never hand it to a later one,
+        // even when the lock already ended.
+        handback::cancel();
+    }
     let (status, last_velocity, free_held) = {
         let mut shared = SHARED.lock();
-        if local.is_none() {
-            // The character the captured velocity belonged to is gone; never hand it to a later
-            // one, even when the lock already ended.
-            shared.release_velocity = None;
-        }
         let Some(active) = shared.active.take() else {
             return;
         };
@@ -828,9 +793,9 @@ fn end(local: Option<(&mut Character, &mut GrapplingHook)>, why: LockEnd, hand: 
         if let Some(velocity) = velocity {
             // SAFETY: as above; the character is the local player's.
             unsafe { engine::set_wanted_velocity(character, velocity) };
-            // The reel's cancel runs on its next update; hand the velocity back once more after
-            // it, in case the cancel cleared it.
-            SHARED.lock().release_velocity = Some((velocity, Stamp::now()));
+            // The reel's cancel runs on its next update and stops the character; the handback
+            // gives the velocity back to the proxy through it.
+            handback::begin(velocity);
             air::carry_speed(velocity.length());
         }
     }
@@ -908,9 +873,6 @@ struct Shared {
     pending: Option<Reaction>,
     fault: Option<BreakCause>,
     last_velocity: Option<Vec3>,
-    /// The exit velocity a release captured and when, to hand back after the reel's cancel has
-    /// run.
-    release_velocity: Option<(Vec3, Stamp)>,
     /// A press is held that has not yet taken the lock or been refused.
     armed: bool,
 }
@@ -939,7 +901,6 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
     pending: None,
     fault: None,
     last_velocity: None,
-    release_velocity: None,
     armed: false,
 });
 

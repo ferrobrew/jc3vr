@@ -62,14 +62,16 @@ pub struct LockTuning {
     /// How long after letting go of the line the player's speed is restored if the game slowed
     /// them, seconds.
     ///
-    /// How long after a release its velocity is handed back while the character is slower than
-    /// it: past the reel's cancel and the state change after it.
+    /// How long after a release the proxy body is given its velocity while the proxy's own update
+    /// leaves the character slower: past the reel's cancel and the ticks it stops the character
+    /// for.
     pub(crate) handback_for_s: f32,
     /// How long the player must keep their speed after letting go for it to count as kept,
     /// seconds.
     ///
-    /// How long after a release a character carrying its velocity counts as having kept it: a few
-    /// input ticks, past the world update in which the reel's cancel scales it.
+    /// How long after a release the proxy's own update must carry its velocity for the fall to
+    /// count as having taken it over: past the world update in which the reel's cancel stops the
+    /// character.
     pub(crate) handback_settle_s: f32,
     /// How much of the speed at letting go the player must still have to count as keeping it, as a
     /// share.
