@@ -1,5 +1,6 @@
-//! The stick locomotion's settings: the stick's direction frame and its velocity integrator's
-//! switch ([`StickConfig`]), under `controllers.locomotion`.
+//! The stick locomotion's settings: the stick's direction frame, its velocity integrator's switch
+//! ([`StickConfig`]), and the authored motions Rico skips ([`SkipsConfig`]), under
+//! `controllers.locomotion`.
 
 use jc3vr_core::config::ConfigSlot;
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,31 @@ impl Default for StickConfig {
     }
 }
 
+/// The game's authored full-body motions that Rico skips while the player stands on their own
+/// feet (see [`crate::hooks::animation::landing`]). Each carries the head far from where the
+/// player's is, under a view held upright over the root, and the player did not make the motion.
+#[derive(Debug, Copy, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkipsConfig {
+    /// Skip the kneel that follows a fast fall's landing: the fall's damage is still dealt, and
+    /// Rico stands at once.
+    pub fast_fall_landing: bool,
+}
+
+impl SkipsConfig {
+    pub const fn new() -> Self {
+        Self {
+            fast_fall_landing: true,
+        }
+    }
+}
+
+impl Default for SkipsConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The stick locomotion settings, at `controllers.locomotion` in the settings file; the payload
 /// binds the slot at startup.
 pub static LOCOMOTION_CONFIG: ConfigSlot<LocomotionConfig> =
@@ -39,6 +65,8 @@ pub struct LocomotionConfig {
     pub direction: LocomotionDirection,
     /// The stick's velocity, with fixed acceleration.
     pub stick: StickConfig,
+    /// The authored motions Rico skips.
+    pub skips: SkipsConfig,
 }
 
 impl LocomotionConfig {
@@ -46,6 +74,7 @@ impl LocomotionConfig {
         Self {
             direction: LocomotionDirection::Head,
             stick: StickConfig::new(),
+            skips: SkipsConfig::new(),
         }
     }
 }

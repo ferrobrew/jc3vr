@@ -5,10 +5,12 @@ use detours_macro::detour;
 use jc3gi::{
     animation::rule_system::{AnimationRuleSystem, StateMachineInstance},
     character::character::{AnimationController, Character},
+    hash::HashString,
 };
 use re_utilities::hook_library::HookLibrary;
 
 pub mod canopy;
+pub mod landing;
 pub(crate) mod publication;
 
 pub fn hook_library() -> HookLibrary {
@@ -42,6 +44,8 @@ fn update_animations(controller: *mut AnimationController, dt: f32, num_of_bones
     if local {
         // SAFETY: the local controller's update entry, on the game thread, before evaluation.
         unsafe { canopy::skip_before_evaluation() };
+        // SAFETY: as above.
+        unsafe { landing::skip_before_evaluation() };
     }
     let pose_evaluation = unsafe { controller.as_ref() }
         .filter(|_| local)
@@ -131,4 +135,24 @@ pub unsafe fn body_rule_system(character: &Character) -> Option<&AnimationRuleSy
             .first()?
             .as_ref()
     }
+}
+
+/// Move the character's body machine to the state named by `state_id`, whatever the current
+/// state's transitions allow: the current state's tasks exit, the new state's enter, and its
+/// animation starts. Returns whether the machine's definition has the state.
+///
+/// # Safety
+///
+/// `character` must be a live engine character on the thread that runs its animation, outside the
+/// pose evaluation.
+pub(crate) unsafe fn set_body_state(character: &Character, state_id: &HashString) -> bool {
+    // SAFETY: the character's body rule system, live on the thread changing its machine's state.
+    let Some(rule_system) = (unsafe { character.m_AnimatedModel.m_RuleSystems.as_slice() })
+        .first()
+        .and_then(|rule_system| unsafe { rule_system.px.as_mut() })
+    else {
+        return false;
+    };
+    // SAFETY: as above; the state is looked up in the machine's own definition.
+    unsafe { rule_system.SetStateById(std::ptr::from_ref(state_id)) }
 }

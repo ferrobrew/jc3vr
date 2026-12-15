@@ -110,3 +110,27 @@ impl std::convert::AsMut<DamageMsg> for DamageMsg {
         self
     }
 }
+pub const NInAirCollisionDamageHandler_OnEnter_ADDRESS: usize = 0x140810520;
+/// The entry of the `NInAirCollisionDamageHandler` state task, which applies a fall's damage when
+/// its state is entered. It reads the character's velocity as the state starts and does nothing
+/// for a character at rest. Otherwise it takes the impact from the contacts of the character's
+/// proxy or, where the task's properties ask for it, from a ray cast along the velocity, builds a
+/// damage message from it, and sends it to the character through its damage handling. The damage
+/// is therefore dealt by entering the state, not by what the state plays afterwards. In Rico's
+/// base graph four states carry it: the fast-fall landing (`S_LAND_FAST_FALL`, entered from
+/// `S_FAST_FALLING` on reaching the landing height), the two crash-land ragdolls, and the covering
+/// ragdoll. The other landings, the hard landing (`S_LAND_HARD`) among them, do not.
+pub unsafe fn NInAirCollisionDamageHandler_OnEnter(
+    instance: *mut ::std::ffi::c_void,
+    properties: *mut ::std::ffi::c_void,
+    context: *mut crate::state::StateContext,
+) {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            instance: *mut ::std::ffi::c_void,
+            properties: *mut ::std::ffi::c_void,
+            context: *mut crate::state::StateContext,
+        ) = ::std::mem::transmute(NInAirCollisionDamageHandler_OnEnter_ADDRESS);
+        f(instance, properties, context)
+    }
+}
