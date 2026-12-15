@@ -37,14 +37,18 @@ use crate::controllers::body::{
     procedural::skeleton::Transform,
 };
 
-/// How far the muscle target stands from the clip's pose, for the readout and the log.
+/// How far the muscle target stands from the clip's pose, and how far the last tick drew the body
+/// from it, for the readout, the log, and the firm mode's guard.
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
 pub struct TargetReport {
-    /// The furthest any bone above the hips moved from the clip's pose to the drawn one, metres:
-    /// how far the keyframed bodies are retargeted.
+    /// The furthest any bone above the hips moved from the clip's pose to the target, metres: how
+    /// far the keyframed bodies are retargeted.
     pub upper_shift_m: f32,
     /// How far each thigh turned from the clip's, degrees, left then right.
     pub thigh_turn_deg: [f32; 2],
+    /// How far the last tick's final pose drew the hips from where this tick's clip puts them,
+    /// metres, in Rico's model space: how far the drawn body stood from the root.
+    pub hips_offset_m: f32,
 }
 
 /// A pose producer of the mod's own, and the storage of its current pose.
@@ -70,8 +74,8 @@ impl StandIn {
 
     /// Compose the muscle target from `producer`'s poses with the bones `bones` and the IK body's
     /// legs `legs`, and return the stand-in producer whose current pose holds it, valid until the
-    /// next refresh, with how far the target stands from the clip. `None` where the producer's
-    /// poses cannot be read or do not fit its skeleton.
+    /// next refresh, with how far the target and the drawn body stand from the clip. `None` where
+    /// the producer's poses cannot be read or do not fit its skeleton.
     ///
     /// # Safety
     ///
@@ -108,7 +112,13 @@ impl StandIn {
             legs,
         })?;
         let model = model_space(parents, &target);
-        let report = report(parents, &model, &model_space(parents, &animated), bones);
+        let report = report(
+            parents,
+            &model,
+            &drawn,
+            &model_space(parents, &animated),
+            bones,
+        );
         self.local.clear();
         self.local.extend(target.iter().map(to_qs));
         self.model.clear();
@@ -137,10 +147,12 @@ impl StandIn {
     }
 }
 
-/// How far the target `target` stands from the clip `animated`, both model space.
+/// How far the target `target` and the last final pose `drawn` stand from the clip `animated`,
+/// all model space.
 fn report(
     parents: &[i16],
     target: &[Transform],
+    drawn: &[Transform],
     animated: &[Transform],
     bones: TargetBones,
 ) -> TargetReport {
@@ -159,6 +171,9 @@ fn report(
     TargetReport {
         upper_shift_m,
         thigh_turn_deg,
+        hips_offset_m: drawn[bones.hips]
+            .translation
+            .distance(animated[bones.hips].translation),
     }
 }
 
@@ -251,8 +266,11 @@ mod tests {
         // SAFETY: plain data; the zero pattern is valid.
         let mut skeleton: HkaSkeleton = unsafe { std::mem::zeroed() };
         skeleton.m_ParentIndices = array(&mut parents);
-        let lean = Quat::from_rotation_x(0.4);
-        let drawn_local = standing(lean);
+        // The last tick drew the body 2 m behind the root, leaning, with its chest bent.
+        let bend = Quat::from_rotation_x(0.4);
+        let mut drawn_local = standing(Quat::from_rotation_x(0.3));
+        drawn_local[1].translation.z += 2.0;
+        drawn_local[3].rotation = bend;
         let animated_local = standing(Quat::IDENTITY);
         let mut drawn: Vec<QsTransform> = model_space(&PARENTS, &drawn_local)
             .iter()
@@ -281,17 +299,14 @@ mod tests {
         let mut stand_in = StandIn::new();
         let (fed, report) = unsafe { stand_in.refresh(&producer, BONES, None) }.unwrap();
         let fed = unsafe { &*fed };
-        // The drawn lean moves the chest off the clip's, and the hips and the legs hang from the
-        // drawn spine, leaning with it.
-        assert!(report.upper_shift_m > 0.1, "{report:?}");
-        let lean_deg = 0.4f32.to_degrees();
+        // The drawn bend moves the head off the clip's, the legs are the clip's, and the drawn
+        // hips stood 2 m from the clip's.
+        assert!(report.upper_shift_m > 0.05, "{report:?}");
         assert!(
-            report
-                .thigh_turn_deg
-                .iter()
-                .all(|turn| (turn - lean_deg).abs() < 0.5),
+            report.thigh_turn_deg.iter().all(|turn| turn.abs() < 0.5),
             "{report:?}"
         );
+        assert!((report.hips_offset_m - 2.0).abs() < 1e-4, "{report:?}");
         assert!(std::ptr::eq(producer.m_PoseT1, &current));
         assert!(!std::ptr::eq(fed.m_PoseT1, &current));
         let pose = unsafe { &*fed.m_PoseT1 };
@@ -301,15 +316,16 @@ mod tests {
             pose.m_LocalPose.capacity_and_flags as u32 & HK_ARRAY_DONT_DEALLOCATE_FLAG,
             0
         );
-        // The upper body is held where the last tick drew it.
+        // The chest stands where the clip puts it and turns as the last tick drew it.
         let model = unsafe { slice(&pose.m_ModelPose) }.unwrap();
-        let drawn_model = model_space(&PARENTS, &drawn_local);
+        let clip_model = model_space(&PARENTS, &animated_local);
         let chest = Transform::from_qs(&model[3]);
         assert!(
             chest
                 .translation
-                .abs_diff_eq(drawn_model[3].translation, 1e-5)
+                .abs_diff_eq(clip_model[3].translation, 1e-5)
         );
+        assert!(chest.rotation.abs_diff_eq(bend, 1e-5));
         // The local and model poses agree.
         let local: Vec<Transform> = unsafe { slice(&pose.m_LocalPose) }
             .unwrap()

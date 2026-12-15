@@ -1633,7 +1633,11 @@ impl Character {
     /// The post-physics pass's ragdoll update: writes the ragdoll's simulated pose into the
     /// animated pose by the ragdoll's [`m_BlendWeight`](crate::animation::ragdoll::RagdollInstance::m_BlendWeight),
     /// before the finalize pass's HumanIK solve, so the solve's effectors still override the
-    /// chains they drive. Does nothing without a ragdoll.
+    /// chains they drive. Does nothing without a ragdoll or at a weight of zero. The simulated
+    /// pose is taken in model space against [`m_WorldMatrixT1`](crate::character::character::Character::m_WorldMatrixT1), which the
+    /// post-physics pass has by then set from the proxy's solved transform; at a weight of one the
+    /// ragdoll's bones replace the animated ones outright, and below it they are blended in local
+    /// space.
     pub unsafe fn PostPhysicsUpdateRagdoll(&mut self, dt: f32) {
         unsafe {
             let f: unsafe extern "system" fn(this: *mut Self, dt: f32) = ::std::mem::transmute(

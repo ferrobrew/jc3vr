@@ -102,14 +102,21 @@ pub(super) fn rig_settings(ui: &mut Ui, body: &mut BodyRemapConfig) {
     {
         jc3vr_view::vr::recenter();
     }
+    ui.checkbox(&mut body.firm_ragdoll, "Firm ragdoll")
+        .on_hover_text(
+            "Hang Rico's hips and legs from the physics on the grapple line and under the canopy. \
+             Off, the line's legs take the procedural swing and the canopy keeps the game's own \
+             ragdoll.",
+        );
     let firm = firm_ragdoll::status();
-    ui.label(match firm.preset {
-        Some(preset) => format!(
-            "Firm ragdoll: {} on preset {preset}, weight {:.2}",
+    ui.label(match (firm.spell, firm.preset) {
+        (Some(spell), Some(preset)) => format!(
+            "Firm ragdoll: {} for the {} on preset {preset}, weight {:.2}",
             if firm.active { "in" } else { "going out" },
+            spell.name(),
             firm.weight
         ),
-        None => "Firm ragdoll: out".to_owned(),
+        _ => "Firm ragdoll: out".to_owned(),
     });
     ui.label(format!(
         "Muscle target: {} composed, {} refused · legs from the {} · upper body moved \
@@ -120,6 +127,16 @@ pub(super) fn rig_settings(ui: &mut Ui, body: &mut BodyRemapConfig) {
         firm.report.upper_shift_m,
         firm.report.thigh_turn_deg[0],
         firm.report.thigh_turn_deg[1],
+    ));
+    ui.label(format!(
+        "Drawn hips {:.3} m from the root, {:.3} m at most this spell{}",
+        firm.report.hips_offset_m,
+        firm.peak_offset_m,
+        if firm.tripped {
+            " · the guard let go"
+        } else {
+            ""
+        },
     ));
     let r = &mut body.rig;
     ui.checkbox(&mut r.steps.enabled, "Step after the head")

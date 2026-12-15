@@ -63,7 +63,8 @@ impl Data for ProceduralTuning {
             "firm_ragdoll.blend_out_s",
             self.firm_ragdoll.blend_out_s,
             5.0,
-        )
+        )?;
+        positive("firm_ragdoll.guard_m", self.firm_ragdoll.guard_m, 10.0)
     }
 }
 
@@ -79,6 +80,13 @@ pub struct FirmRagdollTuning {
     pub(crate) blend_in_s: f32,
     /// How long the physics takes to go out, seconds.
     pub(crate) blend_out_s: f32,
+    /// How far the drawn hips may stray from where the animation puts them before the physics
+    /// lets go of the body until the swing or the canopy ends, metres.
+    ///
+    /// Measured each tick on the last final pose against this tick's clip, in Rico's model space.
+    /// The dynamic hips swing a little about the keyframed spine; a body the physics has carried
+    /// away from the root passes this within a tick or two.
+    pub(crate) guard_m: f32,
 }
 
 /// How a region of the body hands over between the animation and the procedural pose.

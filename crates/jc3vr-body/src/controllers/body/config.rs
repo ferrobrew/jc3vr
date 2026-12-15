@@ -27,6 +27,10 @@ pub struct BodyRemapConfig {
     pub estimator: EstimatorConfig,
     /// The IK-first on-foot body: the firm ragdoll's target switch and the feet's contacts.
     pub ik: IkBodyConfig,
+    /// Hang Rico's hips and legs from the physics while the grapple lock holds the line and under
+    /// the canopy ([`crate::controllers::body::firm_ragdoll`]). Off, the line's legs take the
+    /// procedural swing and the canopy keeps the game's own ragdoll.
+    pub firm_ragdoll: bool,
 }
 
 impl BodyRemapConfig {
@@ -37,6 +41,7 @@ impl BodyRemapConfig {
             rig: RigConfig::new(),
             estimator: EstimatorConfig::new(),
             ik: IkBodyConfig::new(),
+            firm_ragdoll: true,
         }
     }
 }

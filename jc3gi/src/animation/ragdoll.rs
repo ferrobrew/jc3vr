@@ -33,7 +33,14 @@ impl RagdollInstance {
     /// it through the pose's synced model-space (or, for a local-space mapping, local-space)
     /// transforms, and drives the keyframed bodies and the constraint motors toward the mapped
     /// pose. It reads nothing else of `pose`. Called by the ragdoll's owner with its character's
-    /// pose producer from `CCharacter::PrePhysicsUpdateRagdoll`.
+    /// pose producer from `CCharacter::PrePhysicsUpdateRagdoll`, which passes the character's
+    /// [`m_WorldMatrixT1`](crate::character::character::Character::m_WorldMatrixT1) as it stands before
+    /// the physics step: the pre-physics pass runs it before the character's integrating physics
+    /// update, and the ragdoll's pre-simulation callback moves each keyframed body to the mapped
+    /// pose placed on that matrix. The post-physics blend
+    /// ([`Character::PostPhysicsUpdateRagdoll`](crate::character::character::Character::PostPhysicsUpdateRagdoll))
+    /// reads the bodies against the matrix after the step, so keyframed bodies trail the root by
+    /// the step's motion.
     pub unsafe fn PrePhysicsUpdate(
         &mut self,
         wanted_world_matrix: *const crate::types::math::Matrix4,

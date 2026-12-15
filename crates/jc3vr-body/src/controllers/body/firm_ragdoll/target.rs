@@ -1,17 +1,26 @@
 //! The firm ragdoll's muscle target: the pose its keyframed upper body is held to and its motors
-//! drive the legs toward, composed from the last tick's final pose and the IK body's legs. Pure.
+//! drive the legs toward, composed from this tick's clip, the last tick's final pose, and the IK
+//! body's legs. Pure.
 //!
 //! The ragdoll's pre-physics step maps a pose of the animated skeleton onto the ragdoll's and hands
 //! it to its controllers: the keyframed bodies are moved to it outright, the motor-driven ones are
 //! driven toward its relative rotations. By default that pose is the raw animation, before the
 //! mod's HumanIK solve, so the keyframed upper body and the legs chase the clip rather than the
-//! drawn body. The target composed here instead keeps every bone above the hips where the last
-//! tick's final pose drew it (the solve included), and takes the hips' relation to the spine and
-//! the legs' rotations from sources that do not contain the physics' own last answer: the last
-//! final pose already holds the blended physics hips and legs, and motors driven toward it would
-//! chase themselves and lose their restoring pull. The hips hang from the drawn spine as the clip
-//! relates them, and each leg is the clip's leg aimed along the IK body's thigh and shin, its knee
-//! turned into the IK leg's plane, or the clip's leg where the IK body gives none.
+//! drawn body.
+//!
+//! The target composed here stands on the clip: the root, the hips, the spine's first bone, and
+//! the legs are this tick's animation, so the target hangs from the character's world matrix and
+//! never from where the physics last put the body. The pre-physics step places the target on the
+//! world matrix from before the proxy's step and the post-physics blend reads the bodies against
+//! the matrix after it, so a target placed where the last tick drew the body would hold the bodies
+//! where they were: each tick would lose a step of the root's motion, and the body would stop in
+//! the world while the root moved on. Every bone above the spine's first bone takes the last final
+//! pose's local rotation (the solve's chest, neck, head, and arms) on the clip's bone offsets; a
+//! local rotation carries no position, so it cannot carry the body away from the root. The legs'
+//! rotations come from sources that do not contain the physics' own last answer: the last final
+//! pose already holds the blended physics legs, and motors driven toward it would chase themselves
+//! and lose their restoring pull. Each leg is the clip's leg aimed along the IK body's thigh and
+//! shin, its knee turned into the IK leg's plane, or the clip's leg where the IK body gives none.
 
 use glam::{Quat, Vec3};
 use jc3gi::animation::skeleton::HKA_POSE_F_BONE_MODEL_DIRTY;
@@ -95,24 +104,12 @@ pub(crate) fn muscle_target(input: &TargetInput<'_>) -> Option<Vec<Transform>> {
         return None;
     }
     let bones = input.bones;
-    let drawn = model_space(input.parents, input.last_final);
-    let mut local = input.last_final.to_vec();
-    let lower = |bone: usize| {
-        descends(input.parents, bone, bones.hips) && !descends(input.parents, bone, bones.spine)
-    };
-    for (bone, (out, animated)) in local.iter_mut().zip(input.animated).enumerate() {
-        if lower(bone) && bone != bones.hips {
-            *out = *animated;
+    let mut local = input.animated.to_vec();
+    for (bone, (out, drawn)) in local.iter_mut().zip(input.last_final).enumerate() {
+        if bone != bones.spine && descends(input.parents, bone, bones.spine) {
+            out.rotation = drawn.rotation;
         }
     }
-    // The hips hang from the drawn spine as the clip relates the two.
-    let hips_model = drawn[bones.spine].compose(&inverse(&input.animated[bones.spine]));
-    let parent_model = match parent(input.parents, bones.hips) {
-        Some(p) => drawn[p],
-        None => IDENTITY,
-    };
-    local[bones.hips] = relative(&parent_model, &hips_model);
-    local[bones.spine] = input.animated[bones.spine];
     if let Some(legs) = input.legs {
         let mut model = model_space(input.parents, &local);
         for (side, chain) in bones.legs.iter().enumerate() {
@@ -207,17 +204,6 @@ fn descends(parents: &[i16], bone: usize, ancestor: usize) -> bool {
         at = parent(parents, b);
     }
     false
-}
-
-/// The inverse of `t`, as Havok inverts a `hkQsTransform`.
-fn inverse(t: &Transform) -> Transform {
-    let rotation = t.rotation.inverse();
-    let scale = t.scale.recip();
-    Transform {
-        translation: rotation * (-t.translation) * scale,
-        rotation,
-        scale,
-    }
 }
 
 /// `model` relative to `parent`: the local transform that composes onto `parent` to give it.
@@ -316,15 +302,18 @@ pub(crate) mod tests {
 
     use super::*;
 
-    /// A small skeleton: a root, the hips, a spine with a chest on it, and a pelvis with two
-    /// three-bone legs.
-    pub(crate) const PARENTS: [i16; 11] = [-1, 0, 1, 2, 1, 4, 5, 6, 4, 8, 9];
+    /// A small skeleton: a root, the hips, a spine with a chest and a head on it, and a pelvis
+    /// with two three-bone legs.
+    pub(crate) const PARENTS: [i16; 12] = [-1, 0, 1, 2, 1, 4, 5, 6, 4, 8, 9, 3];
     pub(crate) const BONES: TargetBones = TargetBones {
         hips: 1,
         pelvis: 4,
         spine: 2,
         legs: [[5, 6, 7], [8, 9, 10]],
     };
+    /// The chest and the head on it.
+    const CHEST: usize = 3;
+    const HEAD: usize = 11;
 
     fn at(translation: Vec3, rotation: Quat) -> Transform {
         Transform {
@@ -354,7 +343,7 @@ pub(crate) mod tests {
             );
         }
         // A clean bone keeps its own transform, whatever its local one says.
-        let clean = synced_model_space(&PARENTS, &stale, &local, &[0; 11]);
+        let clean = synced_model_space(&PARENTS, &stale, &local, &[0; PARENTS.len()]);
         assert_eq!(clean[6].translation, Vec3::splat(9.0));
     }
 
@@ -372,13 +361,17 @@ pub(crate) mod tests {
             at(Vec3::new(0.1, 0.0, 0.0), Quat::IDENTITY),
             at(Vec3::new(0.0, -0.45, 0.0), Quat::IDENTITY),
             at(Vec3::new(0.0, -0.45, 0.0), Quat::IDENTITY),
+            at(Vec3::new(0.0, 0.3, 0.0), Quat::IDENTITY),
         ]
     }
 
     #[test]
-    fn the_upper_body_stays_where_it_was_drawn_and_the_hips_and_legs_are_the_clips() {
-        // The drawn pose leans 30 degrees and its legs swing (the physics' answer); the clip stands.
+    fn the_target_stands_on_the_clips_hips_and_takes_the_drawn_upper_bodys_turns() {
+        // The drawn body was left 3 m behind the root, leans 30 degrees, bends its chest, and
+        // swings its legs (the physics' answer); the clip stands.
         let mut drawn = standing(Quat::from_rotation_x(0.5));
+        drawn[1].translation += Vec3::new(0.0, 0.0, 3.0);
+        drawn[CHEST].rotation = Quat::from_rotation_x(0.4);
         drawn[5].rotation = Quat::from_rotation_x(0.8);
         let animated = standing(Quat::IDENTITY);
         let target = muscle_target(&TargetInput {
@@ -389,33 +382,52 @@ pub(crate) mod tests {
             legs: None,
         })
         .unwrap();
-        let before = model_space(&PARENTS, &drawn);
-        let after = model_space(&PARENTS, &target);
-        for bone in [2, 3] {
-            assert!(
-                after[bone]
-                    .translation
-                    .abs_diff_eq(before[bone].translation, 1e-5)
-            );
-            assert!(
-                after[bone]
-                    .rotation
-                    .abs_diff_eq(before[bone].rotation, 1e-5)
-            );
+        // The root, the hips, the spine, the pelvis, and the legs are the clip's, wherever the
+        // body was drawn.
+        for bone in (0..=2).chain(4..11) {
+            assert_eq!(target[bone], animated[bone], "bone {bone}");
         }
-        // The legs' local rotations are the clip's, not the drawn swing.
-        for bone in 4..11 {
-            assert_eq!(
-                target[bone].rotation, animated[bone].rotation,
-                "bone {bone}"
-            );
-        }
-        // The hips hang from the drawn spine as the clip relates them.
+        // The chest takes the drawn bend on the clip's bone offset, and carries the head with it.
+        assert_eq!(target[CHEST].rotation, drawn[CHEST].rotation);
+        assert_eq!(target[CHEST].translation, animated[CHEST].translation);
+        let model = model_space(&PARENTS, &target);
+        let clip = model_space(&PARENTS, &animated);
         assert!(
-            after[1]
-                .rotation
-                .abs_diff_eq(before[2].rotation * animated[2].rotation.inverse(), 1e-5)
+            model[CHEST]
+                .translation
+                .abs_diff_eq(clip[CHEST].translation, 1e-5)
         );
+        let head = model[HEAD].translation - model[CHEST].translation;
+        assert!(
+            head.abs_diff_eq(Quat::from_rotation_x(0.4) * Vec3::new(0.0, 0.3, 0.0), 1e-5),
+            "{head}"
+        );
+    }
+
+    #[test]
+    fn a_body_left_behind_by_the_root_does_not_carry_into_the_next_target() {
+        // Each tick the bodies reach the target placed on the world matrix from before the
+        // proxy's step, and the blend reads them against the matrix after it: the drawn body sits
+        // one step of the root's motion behind the target.
+        let step = Vec3::new(0.0, 0.0, -1.0);
+        let animated = standing(Quat::IDENTITY);
+        let clip_hips = model_space(&PARENTS, &animated)[1].translation;
+        let mut drawn = animated.clone();
+        for _ in 0..100 {
+            let target = muscle_target(&TargetInput {
+                parents: &PARENTS,
+                last_final: &drawn,
+                animated: &animated,
+                bones: BONES,
+                legs: None,
+            })
+            .unwrap();
+            drawn = target;
+            drawn[1].translation -= step;
+        }
+        // The body stays one step behind; it is not a hundred steps behind.
+        let hips = model_space(&PARENTS, &drawn)[1].translation;
+        assert!((hips.distance(clip_hips) - step.length()).abs() < 1e-4);
     }
 
     #[test]

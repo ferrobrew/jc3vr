@@ -244,3 +244,7 @@ blend_in_s = 0.15
 
 # How long the physics takes to go out, seconds.
 blend_out_s = 0.2
+
+# How far the drawn hips may stray from where the animation puts them before the physics lets go of
+# the body until the swing or the canopy ends, metres.
+guard_m = 0.5
