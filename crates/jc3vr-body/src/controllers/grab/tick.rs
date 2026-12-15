@@ -153,6 +153,7 @@ pub fn finish(finish: &Finish) {
         if pressed || acquired {
             log_press(hand, tick, latches[i], acquired);
         }
+        note_line_fist(hand, tick, latches[i]);
     }
     match markers {
         Some(frame) => markers::submit(&tick.targets, &tick.resolved, &frame),
@@ -178,6 +179,7 @@ pub fn finish(finish: &Finish) {
 pub fn stand_down() {
     *SPEEDS.lock() = [None; 2];
     *RECENT.lock() = [Vec::new(), Vec::new()];
+    *LINE_DECLINED.lock() = [None; 2];
     markers::clear();
     let mut published = STATUS.lock();
     published.0.live = false;
@@ -288,6 +290,49 @@ fn log_press(hand: Hand, tick: &Tick, latch: GripLatch, acquired: bool) {
     );
 }
 
+/// Log the first body slot, per slot and per closing of the hand, that a fist which held the
+/// grapple's line left alone: the hand was in reach of it, or passed it a moment ago, and would
+/// have taken it had the fist not held the line ([`GripLatch::step`]).
+fn note_line_fist(hand: Hand, tick: &Tick, latch: GripLatch) {
+    let i = hand.index();
+    let mut declined = LINE_DECLINED.lock();
+    let Some(left) = line_fist_leaves(latch, tick.resolved[i].chosen) else {
+        if !matches!(latch, GripLatch::Fist { line: true, .. }) {
+            declined[i] = None;
+        }
+        return;
+    };
+    if declined[i] == Some(left.volume) {
+        return;
+    }
+    declined[i] = Some(left.volume);
+    let GripLatch::Fist { closed_s, .. } = latch else {
+        return;
+    };
+    tracing::info!(
+        target: "controllers",
+        hand = hand.label(),
+        slot = left.volume.label(),
+        distance_mm = left.distance * 1000.0,
+        closed_s,
+        notes = tick.notes[i].join("; "),
+        "grip: a fist that held the grapple's line left a body slot alone"
+    );
+}
+
+/// The body slot a fist in `latch` that held the grapple's line is in reach of or recalls, and
+/// leaves alone.
+fn line_fist_leaves(latch: GripLatch, chosen: Option<Reach>) -> Option<Reach> {
+    match (latch, chosen) {
+        (GripLatch::Fist { line: true, .. }, Some(chosen))
+            if chosen.volume.on_body() && chosen.tier != Tier::Remote =>
+        {
+            Some(chosen)
+        }
+        _ => None,
+    }
+}
+
 fn describe(reach: Reach) -> String {
     format!(
         "{} ({}) at {:.0} mm",
@@ -328,6 +373,10 @@ static SPEEDS: Mutex<[Option<(Vec3, Stamp)>; 2]> = Mutex::new([None; 2]);
 /// [`Hand::index`].
 static RECENT: Mutex<[Vec<(GrabVolume, Stamp)>; 2]> = Mutex::new([Vec::new(), Vec::new()]);
 
+/// The body slot each hand's fist that held the grapple's line has been logged as leaving alone
+/// since it closed, by [`Hand::index`].
+static LINE_DECLINED: Mutex<[Option<GrabVolume>; 2]> = Mutex::new([None; 2]);
+
 /// The published readout and when it was published.
 static STATUS: Mutex<(GrabStatus, Option<Stamp>)> = Mutex::new((
     GrabStatus {
@@ -348,6 +397,33 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn only_a_fist_that_held_the_line_leaves_a_body_slot_alone() {
+        let reach = |volume, tier| Reach {
+            index: 0,
+            volume,
+            distance: 1.0,
+            tier,
+        };
+        let slot = reach(GrabVolume::GrenadePouch, Tier::Fallback);
+        let line_fist = GripLatch::Fist {
+            closed_s: 1.0,
+            line: true,
+        };
+        assert_eq!(line_fist_leaves(line_fist, Some(slot)), Some(slot));
+        assert_eq!(line_fist_leaves(line_fist, None), None);
+        let climb = reach(GrabVolume::Climb, Tier::Target);
+        assert_eq!(line_fist_leaves(line_fist, Some(climb)), None);
+        let remote = reach(GrabVolume::GrenadePouch, Tier::Remote);
+        assert_eq!(line_fist_leaves(line_fist, Some(remote)), None);
+        let free_fist = GripLatch::Fist {
+            closed_s: 1.0,
+            line: false,
+        };
+        assert_eq!(line_fist_leaves(free_fist, Some(slot)), None);
+        assert_eq!(line_fist_leaves(GripLatch::Open, Some(slot)), None);
+    }
 
     #[test]
     fn a_hand_is_slow_below_the_speed_a_fist_takes_things_at() {

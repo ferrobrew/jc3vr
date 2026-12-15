@@ -652,7 +652,10 @@ mod tests {
     fn the_grip_and_the_gun_in_reach_say_what_the_hand_means() {
         let weapon = GripLatch::Grab(GrabVolume::WorldWeapon);
         let other = GripLatch::Grab(GrabVolume::Pickup(PickupKind::Character));
-        let fist = GripLatch::Fist { closed_s: 0.5 };
+        let fist = GripLatch::Fist {
+            closed_s: 0.5,
+            line: false,
+        };
         assert_eq!(Intent::of(GripLatch::Open, false, false), Intent::Swing);
         assert_eq!(Intent::of(fist, false, false), Intent::Swing);
         assert_eq!(Intent::of(other, false, false), Intent::Swing);

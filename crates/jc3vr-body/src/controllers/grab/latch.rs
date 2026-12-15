@@ -11,7 +11,10 @@
 //! remote target: only a press aimed at it does. Past its window the grapple hand's fist, closed on
 //! its line, takes nothing on the body: the hand is slow against the room while the body swings
 //! under it (a grapple swing, a landing), so a pouch or holster the hand passes would draw its
-//! weapon and then throw it when the hand let go of the line. Whatever the press took, it holds
+//! weapon and then throw it when the hand let go of the line. The fist stays that fist until the
+//! hand opens, past the end of the line: the hand is still closed the moment the lock lets go,
+//! and the slot it passed on the way would otherwise be taken from however far it is now.
+//! Whatever the press took, it holds
 //! until the hand opens ([`ClosedHand`](crate::controllers::intent::controls::ClosedHand)), which
 //! on a force-sensing grip can be after the press itself ends. A fist or a game action ends with
 //! the press.
@@ -29,8 +32,9 @@ pub enum GripLatch {
     Open,
     /// The grip is closed on nothing, with no game action on it, and has been for `closed_s`
     /// seconds: it takes the next target the hand comes to, within the window or while the hand
-    /// moves slowly.
-    Fist { closed_s: f32 },
+    /// moves slowly. A fist that has held the grapple's line since it closed (`line`) takes
+    /// nothing on the body past its window, even when the line is gone.
+    Fist { closed_s: f32, line: bool },
     /// The grip took this; the tables inject nothing for the press.
     Grab(GrabVolume),
     /// The grip drives the game action bound to it for the press.
@@ -51,7 +55,7 @@ pub struct LatchTick {
     /// Whether the hand moves slowly enough for a fist to take what it comes to.
     pub slow: bool,
     /// Whether the hand is the grapple's while its line is out or reeling: its fist holds the
-    /// line, and a slow fist past its window takes nothing on the body.
+    /// line, and from then until it opens, a slow fist past its window takes nothing on the body.
     pub holds_line: bool,
     /// The tick's length, seconds.
     pub dt: f32,
@@ -81,25 +85,29 @@ impl GripLatch {
             *self = match (target, bound) {
                 (Some(volume), _) => GripLatch::Grab(volume),
                 (None, true) => GripLatch::Default,
-                (None, false) => GripLatch::Fist { closed_s: 0.0 },
+                (None, false) => GripLatch::Fist {
+                    closed_s: 0.0,
+                    line: holds_line,
+                },
             };
             return match *self {
                 GripLatch::Grab(volume) => Some(volume),
                 _ => None,
             };
         }
-        if let GripLatch::Fist { closed_s } = *self {
+        if let GripLatch::Fist { closed_s, line } = *self {
             let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
             let closed_s = closed_s + dt;
+            let line = line || holds_line;
             let window = closed_s <= GRAB.get().reach.fist_window_s;
             let takes = |v: GrabVolume| {
-                (window || (slow && !(holds_line && v.on_body()))) && Tier::of(v) != Tier::Remote
+                (window || (slow && !(line && v.on_body()))) && Tier::of(v) != Tier::Remote
             };
             // A remote target is armed only by a press aimed at it, never by a closed hand passing
             // across it.
             *self = match target.filter(|v| takes(*v)) {
                 Some(volume) => GripLatch::Grab(volume),
-                None => GripLatch::Fist { closed_s },
+                None => GripLatch::Fist { closed_s, line },
             };
             if let GripLatch::Grab(volume) = *self {
                 return Some(volume);
@@ -169,6 +177,60 @@ mod tests {
         latch.step(free(held, None, 0.5));
         assert_eq!(
             latch.step(free(held, Some(GrabVolume::GrenadePouch), 0.02)),
+            Some(GrabVolume::GrenadePouch)
+        );
+    }
+
+    #[test]
+    fn a_fist_that_held_the_line_takes_nothing_on_the_body_once_the_line_is_gone() {
+        let press = ButtonControl {
+            down: true,
+            pressed: true,
+            released: false,
+        };
+        let held = ButtonControl {
+            down: true,
+            pressed: false,
+            released: false,
+        };
+        let open = ButtonControl::default();
+        let tick = |grip, target, holds_line| LatchTick {
+            grip,
+            closed: grip.held(),
+            target,
+            bound: false,
+            slow: true,
+            holds_line,
+            dt: 0.1,
+        };
+        let pouch = Some(GrabVolume::GrenadePouch);
+        let mut latch = GripLatch::Open;
+        latch.step(tick(press, None, false));
+        // The line goes out and the fist closes on it, past its window.
+        for _ in 0..5 {
+            assert_eq!(latch.step(tick(held, None, true)), None);
+        }
+        // The lock lets go, and the slot the hand passed on the way is not taken from here.
+        assert_eq!(latch.step(tick(held, pouch, false)), None);
+        assert!(matches!(latch, GripLatch::Fist { line: true, .. }));
+        for _ in 0..20 {
+            assert_eq!(latch.step(tick(held, pouch, false)), None);
+        }
+        // Something that is not on the body is still taken.
+        assert_eq!(
+            latch.step(tick(held, Some(GrabVolume::Climb), false)),
+            Some(GrabVolume::Climb)
+        );
+        // Opened and closed again, the hand takes the slot: the fist is a new one.
+        latch.step(tick(open, None, false));
+        assert_eq!(latch, GripLatch::Open);
+        latch.step(tick(press, None, false));
+        assert!(matches!(latch, GripLatch::Fist { line: false, .. }));
+        for _ in 0..5 {
+            latch.step(tick(held, None, false));
+        }
+        assert_eq!(
+            latch.step(tick(held, pouch, false)),
             Some(GrabVolume::GrenadePouch)
         );
     }
