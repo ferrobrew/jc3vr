@@ -63,6 +63,30 @@ pub(crate) struct FrameRecord {
     /// How the game frame that ended as this one began spent its time, `None` before the second
     /// frame.
     pub(crate) timing: Option<FrameBreakdown>,
+    /// The render camera outside play, `None` in play or while no camera has been placed.
+    pub(crate) camera: Option<PoseSample>,
+    /// The room panel while the full-screen UI is held in the room, `None` otherwise.
+    pub(crate) panel: Option<PanelSample>,
+}
+
+/// A pose as the sidecar writes it: a position, then an orientation as `x, y, z, w`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub(crate) struct PoseSample {
+    pub(crate) position: [f32; 3],
+    pub(crate) orientation: [f32; 4],
+}
+
+/// The room panel as the sidecar writes it, in the tracking space the views are in.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub(crate) struct PanelSample {
+    /// The panel's centre, metres, and its orientation as `x, y, z, w`; its front faces along the
+    /// orientation's `+Z`.
+    pub(crate) center: [f32; 3],
+    pub(crate) orientation: [f32; 4],
+    /// The panel's width and height, metres.
+    pub(crate) size_m: [f32; 2],
+    /// The fade's opacity, `0` (dark) to `1` (clear).
+    pub(crate) opacity: f32,
 }
 
 /// The take thread's handle, owned by the recorder state.
@@ -315,6 +339,14 @@ struct FrameLine<'a> {
     predicted_display_time_ns: Option<i64>,
     views: Option<[ViewLine<'a>; 2]>,
     timing: Option<TimingLine>,
+    /// Outside play: the render camera's pose in the world, before the per-eye offset, which is
+    /// the game's own camera or, in a load, the loading view's head-tracked copy of it. With the
+    /// views and the panel it shows a swing in the view while a load or the menu is up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    camera: Option<&'a PoseSample>,
+    /// While the full-screen UI is held in the room: where its panel stands.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    panel: Option<&'a PanelSample>,
 }
 
 impl<'a> FrameLine<'a> {
@@ -329,6 +361,8 @@ impl<'a> FrameLine<'a> {
                 .as_ref()
                 .map(|v| [ViewLine::new(&v.eyes[0]), ViewLine::new(&v.eyes[1])]),
             timing: frame.timing.as_ref().map(TimingLine::new),
+            camera: frame.camera.as_ref(),
+            panel: frame.panel.as_ref(),
         }
     }
 }

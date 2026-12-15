@@ -54,6 +54,35 @@ fn sidecar_lines_carry_frames_and_markers_in_order() {
     assert_eq!(lines[1]["marker"]["index"], 1);
 }
 
+#[test]
+fn the_camera_and_the_room_panel_are_written_when_there_are_any() {
+    let record = frame(1);
+    let value = serde_json::to_value(FrameLine::new(&record)).unwrap();
+    assert_eq!(
+        value["camera"],
+        json!({"position": [8260.5, 1487.25, -4285.75], "orientation": [0.0, 0.5, 0.0, 0.5]})
+    );
+    assert_eq!(
+        value["panel"],
+        json!({
+            "center": [0.0, 1.5, -2.0],
+            "orientation": [0.0, 0.0, 0.0, 1.0],
+            "size_m": [3.5, 2.0],
+            "opacity": 1.0,
+        })
+    );
+
+    // In play there is neither, and the keys are left out rather than written as null.
+    let without = FrameRecord {
+        camera: None,
+        panel: None,
+        ..frame(2)
+    };
+    let value = serde_json::to_value(FrameLine::new(&without)).unwrap();
+    assert!(value.get("camera").is_none());
+    assert!(value.get("panel").is_none());
+}
+
 #[cfg(feature = "static-ffmpeg")]
 #[test]
 fn a_local_take_encodes_eye_frames_into_the_take_folder() {
@@ -126,6 +155,16 @@ fn frame(index: u32) -> FrameRecord {
             game_ns: [1_660_000, 400_000, 28_000_000, 9_904_000],
             tail_work_ns: 123_456,
             top: Some((Slot::SimHead, 14_940_000)),
+        }),
+        camera: Some(PoseSample {
+            position: [8260.5, 1487.25, -4285.75],
+            orientation: [0.0, 0.5, 0.0, 0.5],
+        }),
+        panel: Some(PanelSample {
+            center: [0.0, 1.5, -2.0],
+            orientation: [0.0, 0.0, 0.0, 1.0],
+            size_m: [3.5, 2.0],
+            opacity: 1.0,
         }),
     }
 }

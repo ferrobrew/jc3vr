@@ -50,7 +50,7 @@ use crate::{
         pacing::{Backlog, Pacer},
         settle::{FormatGate, Settle},
         stream::{FrameStamp, QueueError, VideoChannel, VideoFrame},
-        take::{FrameRecord, Record, Take, TakeRequest},
+        take::{FrameRecord, PanelSample, PoseSample, Record, Take, TakeRequest},
     },
     tuning::TOOLING,
 };
@@ -307,6 +307,8 @@ pub fn frame_rendered() -> Option<u32> {
         game_run_time_us,
         views,
         timing: jc3vr_core::frame_timing::last_breakdown(),
+        camera: render_camera(),
+        panel: room_panel(),
     })));
     if sent.is_ok() {
         state.frame_index = frame.saturating_add(1);
@@ -316,6 +318,31 @@ pub fn frame_rendered() -> Option<u32> {
         fail("the take thread has exited".to_owned());
         None
     }
+}
+
+/// The render camera's pose outside play, where the game's camera and the loading view's differ
+/// from the headset's, so a swing shows in the sidecar before the tracking recording exists. In
+/// play the tracking recording's controller state carries it.
+fn render_camera() -> Option<PoseSample> {
+    if jc3vr_core::hooks::in_gameplay() {
+        return None;
+    }
+    let camera = jc3vr_view::hud::panel::rendered_camera()?;
+    Some(PoseSample {
+        position: camera.head.position.to_array(),
+        orientation: camera.head.orientation.to_array(),
+    })
+}
+
+/// Where the room panel stands, while the full-screen UI is held in the room.
+fn room_panel() -> Option<PanelSample> {
+    let panel = jc3vr_view::vr::room_panel::frame()?;
+    Some(PanelSample {
+        center: panel.center.to_array(),
+        orientation: panel.rotation.to_array(),
+        size_m: panel.size_m.to_array(),
+        opacity: panel.opacity,
+    })
 }
 
 /// The render thread's half of a take, called from `render_engine_post_draw` right after
