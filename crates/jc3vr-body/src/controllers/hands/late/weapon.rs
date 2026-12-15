@@ -74,7 +74,7 @@ pub fn gun_hand(
     index: usize,
     count: usize,
 ) -> Option<Hand> {
-    let owner = held::holder(weapon).or_else(|| held::detonator_hand(weapon));
+    let owner = held::holder(weapon);
     attachment_hand(state, bone, owner, index, count)
 }
 

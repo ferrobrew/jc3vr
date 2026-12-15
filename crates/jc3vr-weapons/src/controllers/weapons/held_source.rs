@@ -1,8 +1,8 @@
 //! The weapon handling's side of the held-item seam ([`jc3vr_body::controllers::held`]), which
 //! [`crate::controllers::weapons::register_body`] puts in the body's contributions: the query
-//! functions behind each hand's armed weapon, owned holder, contents, wielded gun, C4 detonator,
-//! and long gun's muzzle, the steal offer, the single pistols, the rack's stacked pistol, the
-//! weapon parts the hands move, the reload's zones, and the rigid grip's placement reads.
+//! functions behind each hand's armed weapon, owned holder, contents, wielded gun, and long gun's
+//! muzzle, the steal offer, the single pistols, the rack's stacked pistol, the weapon parts the
+//! hands move, the reload's zones, and the rigid grip's placement reads.
 
 use glam::Vec3;
 use jc3vr_body::controllers::held::{
@@ -33,7 +33,6 @@ pub(crate) fn source() -> HeldSource {
         owned_holder: hold::owned_holder,
         contents: hand_contents,
         wielded_gun_hands,
-        detonator_hand: act_detonator_hand,
         long_gun_muzzle,
         steal_offer: take::steal_offer,
         reload_views,
@@ -49,14 +48,6 @@ pub(crate) fn source() -> HeldSource {
             carried_for: armed::carried_for,
         },
     }
-}
-
-/// The hand the C4 detonate act draws a weapon's detonator in as a gun: none. The act's own model
-/// is hidden and the detonator the mod owns is drawn at the pressing hand in its place
-/// ([`detonator`](crate::controllers::weapons::c4::detonator)), at the hand as drawn, so the late
-/// weapon render has nothing to correct.
-fn act_detonator_hand(_weapon: usize) -> Option<Hand> {
-    None
 }
 
 /// What each hand holds, sampled now ([`contents::now`]): the readers below the weapon handling

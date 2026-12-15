@@ -19,7 +19,6 @@
 //! - [`holder`]: the hand a weapon is in by either of the two;
 //! - [`contents`]: what each hand holds, one record per hand ([`HeldContents`]);
 //! - [`wielded_gun_hands`]: which hands hold a gun of the wielded weapon;
-//! - [`detonator_hand`]: the hand the C4 detonate act draws the detonator in;
 //! - [`long_gun_muzzle`]: the muzzle of the long gun in a hand, as the input tick measured it;
 //! - [`steal_offer`]: the character whose gun the last input tick offered a hand;
 //! - [`reload_views`]: the reload's zones on the held guns ([`zones`]);
@@ -110,8 +109,6 @@ pub struct HeldSource {
     /// Which hands hold a gun of the wielded weapon, as of the weapon handling's last tick, by
     /// [`Hand::index`]; neither while the weapon handling is inactive.
     pub wielded_gun_hands: fn() -> [bool; 2],
-    /// The hand the C4 detonate act draws a weapon's detonator in, while the act plays.
-    pub detonator_hand: fn(usize) -> Option<Hand>,
     /// The muzzle of the long gun in a hand, in the holding wrist's frame, cockpit metres, as the
     /// input tick measured it.
     pub long_gun_muzzle: fn(Hand) -> Option<Vec3>,
@@ -200,13 +197,6 @@ pub fn contents() -> [HeldContents; 2] {
 #[inline]
 pub fn wielded_gun_hands() -> [bool; 2] {
     (source().wielded_gun_hands)()
-}
-
-/// The hand the C4 detonate act draws the detonator of the weapon at `address` in, while the act
-/// plays.
-#[inline]
-pub fn detonator_hand(address: usize) -> Option<Hand> {
-    (source().detonator_hand)(address)
 }
 
 /// The muzzle of the long gun in `hand`, in the holding wrist's frame, cockpit metres, as the
