@@ -1,15 +1,21 @@
 //! Animation hooks: the local player's animation updates, for the pose publication, and the pose
 //! producer's asynchronous dispatch, which cannot certify completed output.
 
+use std::sync::LazyLock;
+
 use detours_macro::detour;
 use jc3gi::{
     animation::rule_system::{AnimationRuleSystem, StateMachineInstance},
     character::character::{AnimationController, Character},
     hash::HashString,
 };
+use jc3vr_core::hash::hashlittle;
 use re_utilities::hook_library::HookLibrary;
 
+use crate::hooks::input::locomotion::head_decoupled;
+
 pub mod canopy;
+pub mod getup;
 pub mod landing;
 pub(crate) mod publication;
 
@@ -18,6 +24,7 @@ pub fn hook_library() -> HookLibrary {
         .with_static_binder(&UPDATE_ANIMATIONS_BINDER)
         .with_static_binder(&KICK_UPDATE_JOB_BINDER)
         .with_hook_library(canopy::hook_library())
+        .with_hook_library(getup::hook_library())
 }
 
 /// Async dispatch cannot certify completed animation output.
@@ -42,10 +49,13 @@ fn kick_update_job(
 fn update_animations(controller: *mut AnimationController, dt: f32, num_of_bones: i32) {
     let local = unsafe { is_local_controller(controller) };
     if local {
-        // SAFETY: the local controller's update entry, on the game thread, before evaluation.
+        // SAFETY: the local controller's update entry, on its animation thread, before evaluation.
         unsafe { canopy::skip_before_evaluation() };
-        // SAFETY: as above.
-        unsafe { landing::skip_before_evaluation() };
+        if let Some(character) = unsafe { Character::GetLocalPlayerCharacter().as_ref() } {
+            // SAFETY: the local character is live on this animation thread.
+            unsafe { landing::skip_before_evaluation(character) };
+            unsafe { getup::skip_before_evaluation(character) };
+        }
     }
     let pose_evaluation = unsafe { controller.as_ref() }
         .filter(|_| local)
@@ -137,22 +147,23 @@ pub unsafe fn body_rule_system(character: &Character) -> Option<&AnimationRuleSy
     }
 }
 
-/// Move the character's body machine to the state named by `state_id`, whatever the current
-/// state's transitions allow: the current state's tasks exit, the new state's enter, and its
-/// animation starts. Returns whether the machine's definition has the state.
+/// The idle both skips lead to, where a landing's or a get-up's clip ends, by name hash.
+pub(super) static IDLE: LazyLock<u32> = LazyLock::new(|| hashlittle(b"S_IDLE"));
+
+/// Leave `from` for the standing idle when the head is decoupled. Returns `None` if the body
+/// machine is elsewhere, or `Some(false)` if the graph has no standing idle.
 ///
 /// # Safety
 ///
-/// `character` must be a live engine character on the thread that runs its animation, outside the
+/// `character` must be the live local player on the thread running its controller update, before
 /// pose evaluation.
-pub(crate) unsafe fn set_body_state(character: &Character, state_id: &HashString) -> bool {
-    // SAFETY: the character's body rule system, live on the thread changing its machine's state.
-    let Some(rule_system) = (unsafe { character.m_AnimatedModel.m_RuleSystems.as_slice() })
-        .first()
-        .and_then(|rule_system| unsafe { rule_system.px.as_mut() })
-    else {
-        return false;
-    };
-    // SAFETY: as above; the state is looked up in the machine's own definition.
-    unsafe { rule_system.SetStateById(std::ptr::from_ref(state_id)) }
+unsafe fn leave_for_idle(character: &Character, from: u32) -> Option<bool> {
+    // SAFETY: the caller holds the local character's animation update.
+    if unsafe { active_state_type_id(character) } != Some(from) || !head_decoupled(character) {
+        return None;
+    }
+    let rule_system = (unsafe { character.m_AnimatedModel.m_RuleSystems.as_slice() }).first()?;
+    let rule_system = unsafe { rule_system.px.as_mut() }?;
+    // SAFETY: the native transition runs the current state's exit and the idle's entry tasks.
+    Some(unsafe { rule_system.SetStateById(&HashString { m_Hash: *IDLE }) })
 }

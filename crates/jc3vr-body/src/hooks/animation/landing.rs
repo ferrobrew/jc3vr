@@ -20,15 +20,12 @@
 use std::sync::LazyLock;
 
 use glam::Vec3;
-use jc3gi::{character::character::Character, hash::HashString};
+use jc3gi::character::character::Character;
 use jc3vr_core::{hash::hashlittle, published::Counter};
 
 use crate::{
     controllers::{locomotion::config::LOCOMOTION_CONFIG, telemetry::report},
-    hooks::{
-        animation::{active_state_type_id, set_body_state},
-        input::locomotion::head_decoupled,
-    },
+    hooks::animation::leave_for_idle,
 };
 
 /// How often the fast-fall landing's kneel was skipped. Read by the body's debug readout.
@@ -39,23 +36,17 @@ pub static FAST_FALL_KNEELS_SKIPPED: Counter = Counter::new();
 ///
 /// # Safety
 ///
-/// On the game thread, at the entry of the local player's animation controller update, outside
-/// the pose evaluation.
-pub(super) unsafe fn skip_before_evaluation() {
+/// `character` must be the live local player on the thread running its controller update, before
+/// pose evaluation.
+pub(super) unsafe fn skip_before_evaluation(character: &Character) {
     if !LOCOMOTION_CONFIG.query(|config| config.skips.fast_fall_landing) {
         return;
     }
-    let Some(character) = (unsafe { Character::GetLocalPlayerCharacter().as_ref() }) else {
+    // SAFETY: forwarded from the caller.
+    let Some(moved) = (unsafe { leave_for_idle(character, *KNEEL) }) else {
         return;
     };
-    // SAFETY: the local character, live on the game thread.
-    let state = unsafe { active_state_type_id(character) };
-    if !is_kneel(state) || !head_decoupled(character) {
-        return;
-    }
-    let idle = HashString { m_Hash: *IDLE };
-    // SAFETY: as above; the idle is looked up in the machine's own definition.
-    if unsafe { set_body_state(character, &idle) } {
+    if moved {
         FAST_FALL_KNEELS_SKIPPED.bump();
         report(
             "landing",
@@ -64,7 +55,7 @@ pub(super) unsafe fn skip_before_evaluation() {
             || {
                 Some(format!(
                     "health={} speed_mps={:.1}",
-                    // SAFETY: as above.
+                    // SAFETY: the local character, live on the thread running its update.
                     unsafe { character.GetHealth() },
                     Vec3::from(character.m_MeasuredWorldVelocity).length(),
                 ))
@@ -78,31 +69,18 @@ pub(super) unsafe fn skip_before_evaluation() {
     }
 }
 
-fn is_kneel(state: Option<u32>) -> bool {
-    state == Some(*KNEEL)
-}
-
 /// The fast-fall landing's kneel, by name hash.
 static KNEEL: LazyLock<u32> = LazyLock::new(|| hashlittle(b"S_LAND_FAST_FALL"));
-
-/// The idle the kneel leads to when its clip ends, by name hash.
-static IDLE: LazyLock<u32> = LazyLock::new(|| hashlittle(b"S_IDLE"));
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hooks::animation::IDLE;
 
     #[test]
     fn the_names_hash_to_the_ids_the_graph_decodes_to() {
         // The ids the animation graph tool prints for the two states.
         assert_eq!(*KNEEL, 0x9263_0835);
         assert_eq!(*IDLE, 0x01c1_135e);
-    }
-
-    #[test]
-    fn only_the_kneel_is_skipped() {
-        assert!(is_kneel(Some(*KNEEL)));
-        assert!(!is_kneel(Some(*IDLE)));
-        assert!(!is_kneel(None));
     }
 }

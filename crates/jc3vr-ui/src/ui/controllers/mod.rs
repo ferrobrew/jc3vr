@@ -86,6 +86,9 @@ pub(crate) fn controls(id: FeatureId) -> Option<FeatureBody> {
         FeatureId::Air => {
             |ui, _| vehicles::air_settings(ui, &mut CONTROLLERS_CONFIG.edit().vehicles)
         }
+        FeatureId::OnFoot => {
+            |ui, _| locomotion::skips_settings(ui, &mut CONTROLLERS_CONFIG.edit().locomotion.skips)
+        }
         FeatureId::BodyFit => |ui, _| {
             let mut c = CONTROLLERS_CONFIG.edit();
             rig::rig_settings(ui, &mut c.body);

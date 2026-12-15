@@ -5,6 +5,7 @@ use egui::Ui;
 use jc3vr_body::controllers::locomotion::{
     LocomotionFrame,
     anchor::{AnchorStatus, remeasure},
+    config::SkipsConfig,
     strokes::StrokeStatus,
 };
 use jc3vr_core::published::Stamp;
@@ -13,6 +14,23 @@ use crate::{
     status::controllers::{ACT_FILTER, ACT_WATCHDOG, NEUTRAL_HEAD, STEADY_VIEW, STICK_VELOCITY},
     ui::{controllers::vec3, status_row::headlines},
 };
+
+/// The switches of the authored motions Rico skips.
+pub(super) fn skips_settings(ui: &mut Ui, skips: &mut SkipsConfig) {
+    ui.checkbox(
+        &mut skips.fast_fall_landing,
+        "Skip the fast-fall landing's kneel",
+    )
+    .on_hover_text(
+        "Stand at once after a fast fall's landing instead of kneeling. The fall's damage is \
+             still dealt.",
+    );
+    ui.checkbox(&mut skips.getup, "Skip the get-up after a ragdoll")
+        .on_hover_text(
+            "Stand at once when the ragdoll has settled and blended back, instead of playing the \
+             get-up clip.",
+        );
+}
 
 pub(super) fn locomotion_readout(ui: &mut Ui, stick: &LocomotionFrame, anchor: &AnchorStatus) {
     headlines(

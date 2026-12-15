@@ -4,7 +4,10 @@ use jc3gi::character::character::{AimState, Character};
 use jc3vr_body::{
     hooks,
     hooks::{
-        animation::canopy::REEL_OPENINGS_SKIPPED,
+        animation::{
+            canopy::REEL_OPENINGS_SKIPPED, getup::GET_UPS_SKIPPED,
+            landing::FAST_FALL_KNEELS_SKIPPED,
+        },
         input::{
             air::carried_updates,
             locomotion::LOCOMOTION_COUNTS,
@@ -21,6 +24,7 @@ pub(crate) fn status(id: FeatureId) -> Option<FeatureBody> {
     let body: FeatureBody = match id {
         FeatureId::OnFoot => |ui, _| {
             locomotion_readout(ui);
+            skips_readout(ui);
             swimming_readout(ui);
         },
         FeatureId::Air => |ui, _| {
@@ -30,6 +34,14 @@ pub(crate) fn status(id: FeatureId) -> Option<FeatureBody> {
         _ => return None,
     };
     Some(body)
+}
+
+fn skips_readout(ui: &mut egui::Ui) {
+    ui.label(format!(
+        "Authored motions skipped: fast-fall kneels {}, get-ups {}",
+        FAST_FALL_KNEELS_SKIPPED.get(),
+        GET_UPS_SKIPPED.get(),
+    ));
 }
 
 fn swimming_readout(ui: &mut egui::Ui) {

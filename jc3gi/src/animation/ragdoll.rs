@@ -68,3 +68,70 @@ impl std::convert::AsMut<RagdollInstance> for RagdollInstance {
         self
     }
 }
+pub const NGetUpFromRagdoll_OnEnter_ADDRESS: usize = 0x14080E370;
+/// Enters the `NGetUpFromRagdoll` state task. Rico's graph runs it in `S_GETUP_BLENDIN` and
+/// `S_GETUP`, distinguished by the task's blend-in property. It reads the ragdoll blend progress
+/// and support velocity from the character's blackboard and applies a
+/// [`STATE_BOUND`](crate::animation::rule_system::AnimationModifierType::STATE_BOUND) modifier for the
+/// matched get-up clip. For a valid world matrix in the blend-in state, it saves the current
+/// transform and computes the destination transform from the hips and the supporting surface.
+pub unsafe fn NGetUpFromRagdoll_OnEnter(
+    context: *mut crate::state::StateContext,
+    properties: *const ::std::ffi::c_void,
+    instance: *mut ::std::ffi::c_void,
+) {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            context: *mut crate::state::StateContext,
+            properties: *const ::std::ffi::c_void,
+            instance: *mut ::std::ffi::c_void,
+        ) = ::std::mem::transmute(NGetUpFromRagdoll_OnEnter_ADDRESS);
+        f(context, properties, instance)
+    }
+}
+pub const NGetUpFromRagdoll_OnExit_ADDRESS: usize = 0x14080E480;
+/// Exits the `NGetUpFromRagdoll` state task. It stores the blend progress and support velocity
+/// in the character's blackboard for the next state and clears the proxy input's
+/// [`gameControledVelocity`](crate::physics::CharacterInput::gameControledVelocity).
+pub unsafe fn NGetUpFromRagdoll_OnExit(
+    context: *mut crate::state::StateContext,
+    properties: *const ::std::ffi::c_void,
+    instance: *mut ::std::ffi::c_void,
+) {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            context: *mut crate::state::StateContext,
+            properties: *const ::std::ffi::c_void,
+            instance: *mut ::std::ffi::c_void,
+        ) = ::std::mem::transmute(NGetUpFromRagdoll_OnExit_ADDRESS);
+        f(context, properties, instance)
+    }
+}
+pub const NGetUpFromRagdoll_Update_ADDRESS: usize = 0x14080E540;
+/// Updates the `NGetUpFromRagdoll` state task in
+/// [`UpdatePassPrePhysics_Serial`](crate::character::character::Character::UpdatePassPrePhysics_Serial).
+/// It decreases the ragdoll's [`m_BlendWeight`](crate::animation::ragdoll::RagdollInstance::m_BlendWeight) as the blend
+/// progresses. In the blend-in state, it refreshes the destination transform early in the blend,
+/// interpolates the character's world position and orientation, and enables
+/// [`gameControledVelocity`](crate::physics::CharacterInput::gameControledVelocity) while positioning
+/// the proxy. The saved support velocity also advances both endpoints of the position blend.
+/// In the get-up state, it sets
+/// [`MOTION_STATE_TASK_DEFINED`](crate::character::character::Character::MOTION_STATE_TASK_DEFINED) and
+/// clears [`gameControledVelocity`](crate::physics::CharacterInput::gameControledVelocity). Both paths
+/// write the support velocity to [`wantedVelocity`](crate::physics::CharacterInput::wantedVelocity) in
+/// the character's local space. An optional animation segment separately blends the character and
+/// proxy orientation toward upright.
+pub unsafe fn NGetUpFromRagdoll_Update(
+    context: *mut crate::state::StateContext,
+    properties: *const ::std::ffi::c_void,
+    instance: *mut ::std::ffi::c_void,
+) {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            context: *mut crate::state::StateContext,
+            properties: *const ::std::ffi::c_void,
+            instance: *mut ::std::ffi::c_void,
+        ) = ::std::mem::transmute(NGetUpFromRagdoll_Update_ADDRESS);
+        f(context, properties, instance)
+    }
+}

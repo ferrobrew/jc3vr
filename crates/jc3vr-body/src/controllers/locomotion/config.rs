@@ -28,7 +28,7 @@ impl Default for StickConfig {
 }
 
 /// The game's authored full-body motions that Rico skips while the player stands on their own
-/// feet (see [`crate::hooks::animation::landing`]). Each carries the head far from where the
+/// feet (see [`crate::hooks::animation::landing`] and [`crate::hooks::animation::getup`]). Each carries the head far from where the
 /// player's is, under a view held upright over the root, and the player did not make the motion.
 #[derive(Debug, Copy, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -36,12 +36,16 @@ pub struct SkipsConfig {
     /// Skip the kneel that follows a fast fall's landing: the fall's damage is still dealt, and
     /// Rico stands at once.
     pub fast_fall_landing: bool,
+    /// Skip the get-up after a ragdoll: the ragdoll's tumble and its hand-back to the character
+    /// still play, and Rico stands as the get-up would start.
+    pub getup: bool,
 }
 
 impl SkipsConfig {
     pub const fn new() -> Self {
         Self {
             fast_fall_landing: true,
+            getup: true,
         }
     }
 }
