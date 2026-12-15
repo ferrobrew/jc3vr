@@ -145,6 +145,16 @@ pub struct FollowTuning {
     /// Below [`tipped_hold_deg`](Self::tipped_hold_deg), so a body at the edge does not flicker
     /// between holding and riding.
     pub(crate) tipped_release_deg: f32,
+    /// How long the view holds its heading after the hands set the player into a vehicle's stunt
+    /// area, seconds.
+    ///
+    /// The game's nearest-area entry turns the body onto the vehicle and the stunting task turns
+    /// it back; the hold keeps the view's heading from before the turn through both, until the
+    /// body returns to it or the time runs out.
+    pub(crate) mount_hold_s: f32,
+    /// How close the body must return to the held heading for the stunt entry's hold to end,
+    /// radians.
+    pub(crate) mount_hold_release_rad: f32,
     /// How large a turn between the view's two tick poses is logged, degrees.
     ///
     /// The turn the pair the engine blends between turns by: the previous tick's pose against the
@@ -542,6 +552,12 @@ impl Data for ViewTuning {
             follow.tipped_release_deg,
             0.0,
             follow.tipped_hold_deg,
+        )?;
+        positive("follow.mount_hold_s", follow.mount_hold_s, 10.0)?;
+        positive(
+            "follow.mount_hold_release_rad",
+            follow.mount_hold_release_rad,
+            std::f32::consts::PI,
         )?;
         positive(
             "follow.large_turn_log_deg",

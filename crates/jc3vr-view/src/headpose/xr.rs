@@ -37,7 +37,10 @@
 //! ([`crate::headpose::follow`]): the view frame is then the body frame turned back by the body's
 //! heading relative to the view ([`follow_turn`]), so only the turn input turns the view.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::{
+    sync::atomic::{AtomicU32, Ordering},
+    time::{Duration, Instant},
+};
 
 use body_rig::math::angle::{direction, heading, wrap};
 use glam::{Quat, Vec3};
@@ -180,9 +183,10 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
     } = tick;
     // Asked before the lock: the gate reads the mode detector's state.
     let tumbling = tilt_holds() && !swimming;
-    let mut s = BODY_YAW.lock();
     let body_raw = body_rotation_raw();
     let body = heading(body_raw);
+    let mount_hold = active_mount_hold(body, Instant::now());
+    let mut s = BODY_YAW.lock();
     let tilt = body_tilt(body_raw);
     let tipped = tipped_hold(tilt, s.tipped, tumbling, &VIEW.get().follow);
     if s.thrown != body_thrown {
@@ -208,7 +212,7 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
             if tipped { "holds through" } else { "is released from" }
         );
     }
-    let hold = body_thrown || tipped;
+    let hold = body_thrown || tipped || mount_hold.is_some();
     if !on_foot && !swimming {
         let heading = s.yaw.unwrap_or(body);
         let outcome = s.follow.tick(FollowTick {
@@ -219,6 +223,7 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
             deadband: 0.0,
             step: vehicle_transition,
             hold,
+            hold_heading: mount_hold,
             facing,
             dt,
         });
@@ -300,6 +305,7 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
         },
         step: false,
         hold,
+        hold_heading: mount_hold,
         facing,
         dt,
     });
@@ -496,9 +502,95 @@ pub fn follow_state() -> (FollowMode, f32) {
     (s.follow.mode(), s.follow.offset(body, true))
 }
 
+/// The world heading the view faces now, radians, or `None` when the body's heading is not finite.
+pub fn view_heading() -> Option<f32> {
+    let body = heading(body_rotation_raw());
+    let s = BODY_YAW.lock();
+    let heading = wrap(body - s.follow.offset(body, true));
+    heading.is_finite().then_some(heading)
+}
+
+/// Hold the view's world heading `heading` through a body turn the game makes under it, for the
+/// follow tuning's `mount_hold_s` at most, so that the turn does not reach the camera: the stunt
+/// entry that turns the body onto a vehicle and the stunting task's turn back. The hold ends when
+/// the body has turned back within the release band or its time runs out.
+pub fn hold_view_heading(heading: f32) {
+    if !heading.is_finite() {
+        return;
+    }
+    let hold_s = VIEW.get().follow.mount_hold_s;
+    if !hold_s.is_finite() || hold_s <= 0.0 {
+        return;
+    }
+    let heading = wrap(heading);
+    let until = Instant::now() + Duration::from_secs_f32(hold_s);
+    *HEADING_HOLD.lock() = Some(HeadingHold {
+        heading,
+        until,
+        saw_turn: false,
+    });
+    tracing::info!(
+        target: "headpose",
+        heading_deg = heading.to_degrees(),
+        hold_s,
+        "headpose: holding the view's heading through the stunt entry"
+    );
+}
+
 /// A frozen turn smaller than this is left in the composition rather than folded into the
 /// baseline, radians.
 const BANK_MIN_RAD: f32 = 1.0e-4;
+
+/// The heading a stunt entry holds the view at while the game turns the body under it.
+#[derive(Debug, Copy, Clone, PartialEq)]
+struct HeadingHold {
+    /// The view's world heading to keep, radians.
+    heading: f32,
+    /// When the hold ends regardless of the body's heading.
+    until: Instant,
+    /// Whether the body has turned away from the held heading since the hold began.
+    saw_turn: bool,
+}
+
+/// The heading a stunt entry's hold keeps this tick, if any, releasing the hold once the body has
+/// turned back to the held heading or the hold's time is up.
+fn active_mount_hold(body: f32, now: Instant) -> Option<f32> {
+    let mut slot = HEADING_HOLD.lock();
+    let tuning = &VIEW.get().follow;
+    let release = tuning.mount_hold_release_rad.max(0.0);
+    let (heading, arrived, expired) = {
+        let hold = slot.as_mut()?;
+        let off = wrap(body - hold.heading);
+        if off.abs() > release {
+            hold.saw_turn = true;
+        }
+        (
+            hold.heading,
+            hold.saw_turn && off.abs() <= release,
+            now >= hold.until,
+        )
+    };
+    if arrived || expired {
+        *slot = None;
+        drop(slot);
+        tracing::info!(
+            target: "headpose",
+            heading_deg = heading.to_degrees(),
+            body_deg = body.to_degrees(),
+            reason = if arrived {
+                "the body returned to it"
+            } else {
+                "its time ran out"
+            },
+            "headpose: released the stunt entry's heading hold"
+        );
+        return None;
+    }
+    Some(heading)
+}
+
+/// The stunt entry's heading hold, if one is active ([`hold_view_heading`]).
+static HEADING_HOLD: Mutex<Option<HeadingHold>> = Mutex::new(None);
 
 /// Clear the body's turn under the view, for a recenter: the recenter makes the head's forward the
 /// body's, so the view takes the body's heading from here, and the turn accumulator with it.

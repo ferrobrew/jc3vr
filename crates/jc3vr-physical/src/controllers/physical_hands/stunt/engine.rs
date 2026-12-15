@@ -113,13 +113,22 @@ pub(super) unsafe fn is_helicopter(vehicle: NonZeroUsize) -> bool {
     unsafe { is_type(vehicle, Helicopter::TYPE_ID()) }
 }
 
-/// How far `at` is from the nearest point of `vehicle`'s stunt areas, metres, or `None` for a
-/// vehicle without one ([`GetNearestStuntArea_World`]).
+/// The point on `vehicle`'s nearest stunt area and its distance from the point searched, metres.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(super) struct AreaPoint {
+    /// The point on the area: the search point's projection onto it, or the nearest edge point.
+    pub point: Vec3,
+    /// How far `point` is from the search point, metres.
+    pub distance: f32,
+}
+
+/// The point on `vehicle`'s nearest stunt area to `at` and its distance, or `None` for a vehicle
+/// without one ([`GetNearestStuntArea_World`]).
 ///
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle, on the game thread before the world update.
-pub(super) unsafe fn stunt_area_distance(vehicle: NonZeroUsize, at: Vec3) -> Option<f32> {
+pub(super) unsafe fn nearest_stunt_area(vehicle: NonZeroUsize, at: Vec3) -> Option<AreaPoint> {
     let vehicle = vehicle.get() as *const Vehicle;
     let position = Vector3::from(at);
     let mut closest = Vector3::from(Vec3::ZERO);
@@ -139,8 +148,40 @@ pub(super) unsafe fn stunt_area_distance(vehicle: NonZeroUsize, at: Vec3) -> Opt
     if area.is_null() || !found {
         return None;
     }
-    let distance = Vec3::from(closest).distance(at);
-    distance.is_finite().then_some(distance)
+    let point = Vec3::from(closest);
+    let distance = point.distance(at);
+    (point.is_finite() && distance.is_finite()).then_some(AreaPoint { point, distance })
+}
+
+/// How far `at` is from the nearest point of `vehicle`'s stunt areas, metres, or `None` for a
+/// vehicle without one ([`GetNearestStuntArea_World`]).
+///
+/// # Safety
+///
+/// `vehicle` must be a live vehicle, on the game thread before the world update.
+pub(super) unsafe fn stunt_area_distance(vehicle: NonZeroUsize, at: Vec3) -> Option<f32> {
+    unsafe { nearest_stunt_area(vehicle, at) }.map(|area| area.distance)
+}
+
+/// The local player's world position and heading, for the entry's log.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(super) struct LocalPose {
+    /// The root's world position, metres.
+    pub position: Vec3,
+    /// The heading of the character's world rotation about +Y, radians.
+    pub heading: f32,
+}
+
+/// The local player's world position and heading, or `None` without a player.
+pub(super) fn local_pose(game: &GameTick<'_>) -> Option<LocalPose> {
+    let local_player = LocalPlayer::get(game)?;
+    let character = local_player.character();
+    let (_, rotation, position) =
+        Mat4::from(character.m_WorldMatrixT1).to_scale_rotation_translation();
+    Some(LocalPose {
+        position,
+        heading: body_rig::math::angle::heading(rotation),
+    })
 }
 
 /// How the game took the player into a stunt position.
@@ -163,7 +204,9 @@ impl Entry {
 
 /// Take the local player into a roof stunt position on `vehicle` near `from`. The entry first
 /// asks for the stunt area under the player, which keeps the player's heading, then tries the
-/// nearest stunt position, which turns the player to the vehicle's heading.
+/// nearest stunt position, which turns the player to the vehicle's heading and places it at the
+/// nearest point of the nearest area, so the player is set down at the point climbed to rather
+/// than the area's centre.
 ///
 /// # Safety
 ///
@@ -185,7 +228,8 @@ pub(super) unsafe fn enter(
     }) {
         return Ok(Entry::Below);
     }
-    let position = Vector3::from(from);
+    let position =
+        Vector3::from(unsafe { nearest_stunt_area(vehicle, from) }.map_or(from, |area| area.point));
     if unsafe {
         character.AutoAttachToClosestStuntAreaOnVehicle(vehicle.get() as *mut Vehicle, &position)
     } {

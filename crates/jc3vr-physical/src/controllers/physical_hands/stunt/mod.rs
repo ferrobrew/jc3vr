@@ -23,6 +23,7 @@ pub mod engine;
 mod observation;
 pub mod solve;
 
+use body_rig::math::angle::wrap;
 use jc3gi::input::input_action_map::Action;
 use jc3vr_body::controllers::{
     fingers::{
@@ -149,10 +150,27 @@ pub fn finish_tick(game: &GameTick<'_>, held: [bool; 2], desired: &mut Vec<Desir
         Decision::Hold => {}
         Decision::EnterRoof => {
             if let Some((Some(vehicle), feet, distance)) = landing {
+                let pose_before = engine::local_pose(game);
+                let view_before = jc3vr_view::headpose::view_heading();
                 // SAFETY: as above.
                 let entered = unsafe { engine::enter(game, vehicle, feet) };
+                let pose_after = engine::local_pose(game);
                 if state.entered(entered, &tuning.tracker) {
+                    let entry = state.status.last_entry;
+                    if let Some(heading) = view_before {
+                        jc3vr_view::headpose::hold_view_heading(heading);
+                    }
+                    let heading_change_deg = pose_before
+                        .zip(pose_after)
+                        .map(|(before, after)| wrap(after.heading - before.heading).to_degrees());
+                    let moved_m = pose_before
+                        .zip(pose_after)
+                        .map(|(before, after)| before.position.distance(after.position));
                     tracing::info!(
+                        entry = entry.map(Entry::label),
+                        heading_before_deg = pose_before.map(|pose| pose.heading.to_degrees()),
+                        heading_change_deg,
+                        moved_m,
                         feet = ?feet,
                         distance_m = ?distance,
                         "stunt positions: the mantle took the player into the vehicle's stunt area"

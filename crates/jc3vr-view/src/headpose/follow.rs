@@ -32,11 +32,14 @@
 //!   the body's turn and steps only the difference the animation left: a vehicle that drives off
 //!   turning turns the view with it.
 //! - **Holding** (off foot, through a ragdoll, its get-up, a death, or a body tipped far from
-//!   upright): the view's heading is held as while stepping, but it never steps: the get-up's pose
-//!   matching turns the root by up to half a turn to wherever the ragdoll fell, a tumbling body's
-//!   heading reverses as it passes the horizontal, and a view riding the body would turn with
-//!   either. Once the body follows again it turns to the player's torso under the held view; off
-//!   foot, what is left is frozen and banked as below.
+//!   upright, and on a roof while a stunt entry holds the heading the view had before the game
+//!   turned the body): the view's heading is held as while stepping, but it never steps: the
+//!   get-up's pose matching turns the root by up to half a turn to wherever the ragdoll fell, a
+//!   tumbling body's heading reverses as it passes the horizontal, and a view riding the body would
+//!   turn with either. A stunt entry's hold also names the heading to keep ([`FollowTick::hold_heading`]),
+//!   so it holds the heading from before the body's turn rather than reading it back from the
+//!   already-turned body. Once the body follows again it turns to the player's torso under the held
+//!   view; off foot, what is left is frozen and banked as below.
 //!
 //! A recenter clears the offset: it re-bases the cockpit to the head, which already turns the view.
 //! Once the body stops following, the frozen offset is folded into the cockpit baseline at the top
@@ -168,6 +171,9 @@ pub(crate) struct FollowTick {
     /// Whether a ragdoll, its get-up, or a death throws the body about this tick, so the view holds
     /// its heading and does not step. Ignored while following.
     pub hold: bool,
+    /// The heading the view holds while `hold` is set, instead of the view's current heading: the
+    /// heading before the game turned the body for a stunt entry.
+    pub hold_heading: Option<f32>,
     /// The player's facing in the cockpit frame, the head's heading, when known: the steps turn
     /// the view until it puts this on the body's heading. Without it they aim at the body's.
     pub facing: Option<f32>,
@@ -282,7 +288,7 @@ impl BodyFollow {
     /// the view has caught up with a body an animation turned: the step puts the player's facing
     /// ([`FollowTick::facing`]) on the body's heading.
     fn steps(&mut self, tick: FollowTick) -> Steps {
-        let held = match self.view {
+        let mut held = match self.view {
             Some((_, current)) => current,
             None => wrap(tick.body - self.frozen),
         };
@@ -292,6 +298,9 @@ impl BodyFollow {
             0.0
         };
         if tick.hold {
+            if let Some(heading) = tick.hold_heading.filter(|heading| heading.is_finite()) {
+                held = heading;
+            }
             let (taken, elapsed) = self
                 .stepping
                 .map_or((0, 0.0), |stepping| (stepping.taken, stepping.elapsed + dt));
@@ -417,6 +426,7 @@ mod tests {
             deadband: deg(5.0),
             step: false,
             hold: false,
+            hold_heading: None,
             facing: None,
             dt: 0.02,
         }
@@ -431,6 +441,7 @@ mod tests {
             deadband: 0.0,
             step,
             hold: false,
+            hold_heading: None,
             facing: None,
             dt: 0.1,
         }
@@ -703,6 +714,32 @@ mod tests {
         follow.tick(stepping_tick(false, deg(40.0)));
         assert!(!follow.is_stepping());
         assert!((follow.frozen() - 0.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_stunt_entry_holds_the_heading_from_before_the_body_turned() {
+        let mut follow = BodyFollow::new();
+        // Riding the body at 0 degrees before the entry.
+        follow.tick(stepping_tick(false, 0.0));
+        let held = FollowTick {
+            hold: true,
+            hold_heading: Some(0.0),
+            ..stepping_tick(false, deg(56.0))
+        };
+        follow.tick(held);
+        let view = wrap(deg(56.0) - follow.offset(deg(56.0), true));
+        assert!(view.abs() < 1e-4, "{}", view.to_degrees());
+        // The body turns back under the held view.
+        follow.tick(FollowTick {
+            body: deg(30.0),
+            ..held
+        });
+        let view = wrap(deg(30.0) - follow.offset(deg(30.0), true));
+        assert!(view.abs() < 1e-4, "{}", view.to_degrees());
+        // The hold ends with the body back at the held heading: the view faces it again.
+        follow.tick(stepping_tick(false, 0.0));
+        assert!(follow.offset(0.0, true).abs() < 1e-4);
+        assert!(!follow.is_stepping());
     }
 
     /// The body heading a rate-limited executor reaches from `body` toward `target` in a tick.

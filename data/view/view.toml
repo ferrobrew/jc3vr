@@ -28,6 +28,13 @@ step_settled_rad = 0.05
 # How close the player must face the vehicle's forward for the steps to end, radians.
 step_facing_settled_rad = 0.1
 
+# How long the view holds its heading after the hands set the player into a vehicle's stunt
+# area, seconds.
+mount_hold_s = 0.75
+
+# How close the body must return to the held heading for the stunt entry's hold to end, radians.
+mount_hold_release_rad = 0.05
+
 # How far from upright the body may tip, degrees, before the view holds its heading.
 tipped_hold_deg = 70.0
 
