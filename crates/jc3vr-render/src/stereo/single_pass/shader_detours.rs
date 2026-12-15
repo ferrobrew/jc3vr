@@ -21,6 +21,7 @@ use std::{
 };
 
 use dxbc_stereo::DxbcError;
+use jc3vr_core::{frame_timing, frame_timing::Slot};
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
 use windows::{Win32::Graphics::Direct3D11::ID3D11DeviceChild, core::Interface};
@@ -92,6 +93,7 @@ pub(super) unsafe extern "system" fn create_vertex_shader_detour(
     linkage: *mut c_void,
     out: *mut *mut c_void,
 ) -> i32 {
+    let _timing = frame_timing::scope(Slot::ShaderCreate);
     let detour = CREATE_VERTEX_SHADER.get().expect("set before enable");
     // `PATCH_PENDING` is only set by callers that have already verified `active()` — specifically
     // `hooks::graphics_engine::shader` gates on `saved.is_some()` which requires `active()` — so the

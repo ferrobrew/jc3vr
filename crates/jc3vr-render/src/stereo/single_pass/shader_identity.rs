@@ -8,6 +8,7 @@ use std::{
     },
 };
 
+use jc3vr_core::{frame_timing, frame_timing::Slot};
 use parking_lot::Mutex;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -305,6 +306,7 @@ pub(super) unsafe extern "system" fn create_pixel_shader_detour(
     linkage: *mut c_void,
     out: *mut *mut c_void,
 ) -> i32 {
+    let _timing = frame_timing::scope(Slot::ShaderCreate);
     let detour = CREATE_PIXEL_SHADER.get().expect("set before enable");
     let generation = PENDING.with(|pending| {
         let mut pending = pending.borrow_mut();
