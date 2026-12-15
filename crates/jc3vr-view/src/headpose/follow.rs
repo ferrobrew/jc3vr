@@ -31,11 +31,12 @@
 //!   is left is nothing. Past the animation the vehicle carries the body, so there the view rides
 //!   the body's turn and steps only the difference the animation left: a vehicle that drives off
 //!   turning turns the view with it.
-//! - **Holding** (off foot, through a ragdoll, its get-up, or a death): the view's heading is held
-//!   as while stepping, but it never steps: the get-up's pose matching turns the root by up to
-//!   half a turn to wherever the ragdoll fell, and a view riding the body would turn with it. Once the
-//!   body follows again it turns to the player's torso under the held view; off foot, what is left
-//!   is frozen and banked as below.
+//! - **Holding** (off foot, through a ragdoll, its get-up, a death, or a body tipped far from
+//!   upright): the view's heading is held as while stepping, but it never steps: the get-up's pose
+//!   matching turns the root by up to half a turn to wherever the ragdoll fell, a tumbling body's
+//!   heading reverses as it passes the horizontal, and a view riding the body would turn with
+//!   either. Once the body follows again it turns to the player's torso under the held view; off
+//!   foot, what is left is frozen and banked as below.
 //!
 //! A recenter clears the offset: it re-bases the cockpit to the head, which already turns the view.
 //! Once the body stops following, the frozen offset is folded into the cockpit baseline at the top
@@ -304,7 +305,12 @@ impl BodyFollow {
             self.view = Some((held, held));
             return Steps::Held;
         }
-        self.holding = false;
+        // A hold that ends off foot leaves the body wherever the throw put it, which has nothing to
+        // do with where the player faces: what is left is frozen and banked, not stepped away.
+        if std::mem::take(&mut self.holding) && !tick.step {
+            self.view = Some((held, held));
+            return Steps::Off;
+        }
         // Past the animation, the vehicle turns the body: the view rides that turn.
         let current = match self.stepping {
             Some(stepping) if !tick.step => wrap(held + wrap(tick.body - stepping.body)),
@@ -663,6 +669,32 @@ mod tests {
             follow.tick(stepping_tick(false, 0.0));
         }
         assert_eq!(follow.mode(), FollowMode::Riding);
+    }
+
+    #[test]
+    fn a_hold_that_ends_off_foot_freezes_the_turn_instead_of_stepping_it_away() {
+        let mut follow = BodyFollow::new();
+        let thrown = |body| FollowTick {
+            hold: true,
+            ..stepping_tick(false, body)
+        };
+        follow.tick(stepping_tick(false, deg(10.0)));
+        follow.tick(thrown(deg(10.0)));
+        // The tumble turns the body half a turn, and the view holds.
+        follow.tick(thrown(deg(190.0)));
+        let held = wrap(deg(190.0) - follow.offset(deg(190.0), true));
+        assert!(held.abs() < deg(10.0) + 1e-4);
+        // Still off foot, the hold ends: the view stays where it was, with no step.
+        let mut settled = None;
+        for _ in 0..20 {
+            let outcome = follow.tick(stepping_tick(false, deg(190.0)));
+            assert_eq!(outcome.step, None);
+            settled = settled.or(outcome.settled);
+        }
+        assert!(settled.is_some());
+        assert_eq!(follow.mode(), FollowMode::Riding);
+        let view = wrap(deg(190.0) - follow.offset(deg(190.0), true));
+        assert!((view - held).abs() < 1e-4, "{}", view.to_degrees());
     }
 
     #[test]

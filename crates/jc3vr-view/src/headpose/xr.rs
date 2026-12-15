@@ -50,7 +50,7 @@ use crate::{
         HeadPose, anchor_pair,
         config::{HeadPoseConfig, VrTurnMode},
         follow::{BodyFollow, FollowMode, FollowTick, Outcome},
-        participants::{body_frame_filter, head_participants},
+        participants::{body_frame_filter, head_participants, tilt_holds},
     },
     tuning::VIEW,
 };
@@ -82,8 +82,34 @@ pub fn compose(
 /// cockpit delta — identical on both sides — passes through with zero added latency (see the module
 /// docs).
 pub(crate) fn publish_pair(prev: HeadPose, cur: HeadPose) {
+    note_large_turn(prev, cur);
     crate::headpose::set_source(crate::headpose::Source::Vr);
     crate::headpose::set_pose_pair(prev, cur);
+}
+
+/// Log a pair whose two sides face far apart: the engine blends between them over the next
+/// frames, so the view swings through the difference. The two sides share the headset's pose, so
+/// the difference is the body frame's turn between ticks, which is a few degrees in play; a large
+/// one names what the follow was doing and how the body stood.
+fn note_large_turn(prev: HeadPose, cur: HeadPose) {
+    let turn = wrap(heading(cur.orientation) - heading(prev.orientation));
+    let limit = VIEW.get().follow.large_turn_log_deg.to_radians();
+    if turn.abs() < limit {
+        return;
+    }
+    let (mode, thrown, tipped) = {
+        let s = BODY_YAW.lock();
+        (s.follow.mode(), s.thrown, s.tipped)
+    };
+    tracing::info!(
+        target: "headpose",
+        turn_deg = turn.to_degrees(),
+        follow = mode.label(),
+        thrown,
+        tipped,
+        body_tilt_deg = body_tilt(body_rotation_raw()).to_degrees(),
+        "headpose: the view's tick poses differ by a large turn"
+    );
 }
 
 /// The HMD's head pose in the cockpit frame: its position delta and orientation relative to the
@@ -152,8 +178,13 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
         facing,
         dt,
     } = tick;
+    // Asked before the lock: the gate reads the mode detector's state.
+    let tumbling = tilt_holds() && !swimming;
     let mut s = BODY_YAW.lock();
-    let body = heading(body_rotation_raw());
+    let body_raw = body_rotation_raw();
+    let body = heading(body_raw);
+    let tilt = body_tilt(body_raw);
+    let tipped = tipped_hold(tilt, s.tipped, tumbling, &VIEW.get().follow);
     if s.thrown != body_thrown {
         s.thrown = body_thrown;
         tracing::info!(
@@ -165,6 +196,19 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
             if body_thrown { "holds through" } else { "is released from" }
         );
     }
+    if s.tipped != tipped {
+        s.tipped = tipped;
+        tracing::info!(
+            target: "headpose",
+            tipped,
+            tilt_deg = tilt.to_degrees(),
+            body_deg = body.to_degrees(),
+            view_deg = wrap(body - s.follow.offset(body, true)).to_degrees(),
+            "headpose: the view's heading {} the tipped body",
+            if tipped { "holds through" } else { "is released from" }
+        );
+    }
+    let hold = body_thrown || tipped;
     if !on_foot && !swimming {
         let heading = s.yaw.unwrap_or(body);
         let outcome = s.follow.tick(FollowTick {
@@ -174,7 +218,7 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
             torso: None,
             deadband: 0.0,
             step: vehicle_transition,
-            hold: body_thrown,
+            hold,
             facing,
             dt,
         });
@@ -255,7 +299,7 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
             follow.deadband_deg.max(0.0).to_radians()
         },
         step: false,
-        hold: false,
+        hold,
         facing,
         dt,
     });
@@ -273,6 +317,24 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
     }
 
     s.yaw = Some(yaw);
+}
+
+/// How far the body's up axis is from world up, radians.
+fn body_tilt(rotation: Quat) -> f32 {
+    let tilt = (rotation * Vec3::Y).y.clamp(-1.0, 1.0).acos();
+    if tilt.is_finite() { tilt } else { 0.0 }
+}
+
+/// Whether the view holds its heading through a body tipped `tilt` from upright, as it did last
+/// tick (`was`), where a tipped body is a tumble (`applies`): it holds from the tuning's tipped
+/// angle until the body is back within the release angle.
+fn tipped_hold(tilt: f32, was: bool, applies: bool, tuning: &crate::tuning::FollowTuning) -> bool {
+    let limit = if was {
+        tuning.tipped_release_deg
+    } else {
+        tuning.tipped_hold_deg
+    };
+    applies && tilt > limit.to_radians()
 }
 
 /// One input tick's facts for [`advance_body_yaw`].
@@ -330,13 +392,34 @@ impl FollowSettings {
 /// The body's heading relative to the view, radians about the body's up axis, at the current tick
 /// (`current`) or the previous one: zero unless the body turned under the view
 /// ([`BodyFollow`]).
+///
+/// The body's heading is that of the root the pose pair's anchors captured for that side, the root
+/// the view frame is built from, so the turn undoes exactly what the frame brings: the view's
+/// heading is the held one however far the root jumped between the two sides, as a get-up's pose
+/// matching turns it. Before any anchors are published it is the character's matrix's.
 pub fn follow_offset(current: bool) -> f32 {
-    let body = if current {
-        body_rotation_raw()
-    } else {
-        body_rotation_from(|character| glam::Mat4::from(character.m_WorldMatrixT0))
-    };
-    BODY_YAW.lock().follow.offset(heading(body), current)
+    let body = side_heading(current);
+    BODY_YAW.lock().follow.offset(body, current)
+}
+
+/// The heading of the body frame on a side of the pose pair: the root of the anchors published for
+/// that side, or the character's matrix at that tick without any.
+fn side_heading(current: bool) -> f32 {
+    match anchor_pair() {
+        Some(pair) => {
+            let geometry = if current {
+                pair[1]
+            } else {
+                pair[0].previous_endpoint(pair[0], pair[1])
+            };
+            let (_, root, _) = geometry.root.to_scale_rotation_translation();
+            heading(root)
+        }
+        None if current => heading(body_rotation_raw()),
+        None => heading(body_rotation_from(|character| {
+            glam::Mat4::from(character.m_WorldMatrixT0)
+        })),
+    }
 }
 
 /// The turn from the body frame to the view frame at the current tick (`current`) or the previous
@@ -407,7 +490,8 @@ pub fn bank(yaw: f32) {
 
 /// The follow state for the readouts and the recording: how the view relates to the body, and the
 /// body's heading relative to the view, radians.
-pub fn follow_state(body: f32) -> (FollowMode, f32) {
+pub fn follow_state() -> (FollowMode, f32) {
+    let body = side_heading(true);
     let s = BODY_YAW.lock();
     (s.follow.mode(), s.follow.offset(body, true))
 }
@@ -461,6 +545,7 @@ static BODY_YAW: Mutex<VrBodyYaw> = Mutex::new(VrBodyYaw {
     snap_armed: true,
     follow: BodyFollow::new(),
     thrown: false,
+    tipped: false,
     settle: None,
 });
 
@@ -473,6 +558,8 @@ struct VrBodyYaw {
     follow: BodyFollow,
     /// Whether the last tick's body was thrown about, for the hold's log.
     thrown: bool,
+    /// Whether the view held its heading through a tipped body on the last tick.
+    tipped: bool,
     /// How the steps last ended, until the bank that records it ([`pending_bank`]).
     settle: Option<SettleNote>,
 }
@@ -597,6 +684,36 @@ fn body_rotation_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn follow_tuning() -> crate::tuning::FollowTuning {
+        VIEW.get().follow
+    }
+
+    #[test]
+    fn a_body_tipped_past_the_limit_holds_and_is_released_lower() {
+        let tuning = follow_tuning();
+        let deg = |d: f32| d.to_radians();
+        let hold = tuning.tipped_hold_deg;
+        let release = tuning.tipped_release_deg;
+        assert!(!tipped_hold(deg(hold - 1.0), false, true, &tuning));
+        assert!(tipped_hold(deg(hold + 1.0), false, true, &tuning));
+        // Once holding, it stays held down to the release angle.
+        assert!(tipped_hold(deg(hold - 1.0), true, true, &tuning));
+        assert!(tipped_hold(deg(release + 1.0), true, true, &tuning));
+        assert!(!tipped_hold(deg(release - 1.0), true, true, &tuning));
+        // Where a tipped body is flying, seated, or on the grapple, it never holds.
+        assert!(!tipped_hold(deg(120.0), true, false, &tuning));
+    }
+
+    #[test]
+    fn the_tilt_is_the_angle_of_the_up_axis_from_world_up() {
+        assert!(body_tilt(Quat::from_rotation_y(1.2)).abs() < 1e-6);
+        let lying = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        assert!((body_tilt(lying) - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+        let inverted = Quat::from_rotation_z(std::f32::consts::PI);
+        assert!((body_tilt(inverted) - std::f32::consts::PI).abs() < 1e-5);
+        assert_eq!(body_tilt(Quat::from_xyzw(f32::NAN, 0.0, 0.0, 1.0)), 0.0);
+    }
 
     /// With an upright body, identity cockpit orientation, and unit scale, the world pose is the
     /// anchor plus the cockpit translation, oriented by the body.

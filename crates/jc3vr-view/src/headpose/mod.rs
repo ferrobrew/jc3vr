@@ -49,6 +49,7 @@ pub use config::HeadPoseConfig;
 pub use participants::{
     BodyFrameFilter, FrameTelemetry, HeadParticipants, body_frame_filter_registered,
     head_participants_registered, register_body_frame_filter, register_head_participants,
+    register_tilt_hold_gate, tilt_hold_gate_registered,
 };
 /// The body-bound subsystems' reads of the two sources, named here so a consumer reaches the head
 /// pose through this module rather than through either source's internals.

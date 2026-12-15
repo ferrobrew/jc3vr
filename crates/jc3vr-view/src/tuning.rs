@@ -134,6 +134,22 @@ pub struct FollowTuning {
     /// The steps turn the view until the player's head faces the body's heading. A head is never
     /// still, so this band is wider than [`step_settled_rad`](Self::step_settled_rad).
     pub(crate) step_facing_settled_rad: f32,
+    /// How far from upright the body may tip, degrees, before the view holds its heading.
+    ///
+    /// A body tipped far over has no heading to speak of: its forward axis flips as it passes the
+    /// horizontal, and a view riding it would turn half a turn. It acts only where a tipped body
+    /// is a tumble, not in the wingsuit, under the parachute, in a seat, or on the grapple.
+    pub(crate) tipped_hold_deg: f32,
+    /// How close to upright the body must come back, degrees, for the view to stop holding.
+    ///
+    /// Below [`tipped_hold_deg`](Self::tipped_hold_deg), so a body at the edge does not flicker
+    /// between holding and riding.
+    pub(crate) tipped_release_deg: f32,
+    /// How large a turn between the view's two tick poses is logged, degrees.
+    ///
+    /// The turn the pair the engine blends between turns by: the previous tick's pose against the
+    /// current one's, which differ by a few degrees in play.
+    pub(crate) large_turn_log_deg: f32,
 }
 
 /// How the mouse looks around when playing without a headset.
@@ -519,6 +535,18 @@ impl Data for ViewTuning {
             "follow.step_facing_settled_rad",
             follow.step_facing_settled_rad,
             follow.step_rad,
+        )?;
+        range("follow.tipped_hold_deg", follow.tipped_hold_deg, 1.0, 179.0)?;
+        range(
+            "follow.tipped_release_deg",
+            follow.tipped_release_deg,
+            0.0,
+            follow.tipped_hold_deg,
+        )?;
+        positive(
+            "follow.large_turn_log_deg",
+            follow.large_turn_log_deg,
+            180.0,
         )?;
 
         let look = &self.flatscreen_look;

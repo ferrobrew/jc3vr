@@ -85,6 +85,28 @@ pub fn register_head_participants(participants: &'static HeadParticipants) {
     }
 }
 
+/// Hand the head pose the gate on holding its heading through a tipped body: whether a body tipped
+/// far from upright is tumbling, rather than flying (the wingsuit, the parachute), seated, or on the
+/// grapple, where the body's tilt is part of the view. Called once at install; a second gate is
+/// ignored. Without a gate, a tipped body does not hold the view.
+pub fn register_tilt_hold_gate(gate: fn() -> bool) {
+    if TILT_HOLD_GATE.set(gate).is_err() {
+        tracing::warn!(
+            "head participants: a tilt hold gate is already registered; the new one is ignored"
+        );
+    }
+}
+
+/// Whether the tilt hold gate is registered, for the install's registration check.
+pub fn tilt_hold_gate_registered() -> bool {
+    TILT_HOLD_GATE.get().is_some()
+}
+
+/// Whether a body tipped far from upright is tumbling now ([`register_tilt_hold_gate`]).
+pub(crate) fn tilt_holds() -> bool {
+    TILT_HOLD_GATE.get().is_some_and(|gate| gate())
+}
+
 /// Hand the head pose its body frame filter. Called once at install; a second filter is ignored.
 pub fn register_body_frame_filter(filter: &'static BodyFrameFilter) {
     if FILTER.set(filter).is_err() {
@@ -126,6 +148,8 @@ static PARTICIPANTS: OnceLock<&'static HeadParticipants> = OnceLock::new();
 static MISSING_LOGGED: AtomicBool = AtomicBool::new(false);
 
 static FILTER: OnceLock<&'static BodyFrameFilter> = OnceLock::new();
+
+static TILT_HOLD_GATE: OnceLock<fn() -> bool> = OnceLock::new();
 
 static PASS_THROUGH: BodyFrameFilter = BodyFrameFilter {
     advance: |_, _, _, _| {},
