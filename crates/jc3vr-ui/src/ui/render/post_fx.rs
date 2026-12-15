@@ -7,11 +7,14 @@ use jc3vr_render::hooks::graphics_engine::{
 
 pub(super) fn section(ui: &mut egui::Ui, post_fx: &mut PostFxConfig) {
     ui.collapsing("Post-FX (reprojection passes, both eyes)", |ui| {
-        // In VR the motion blur and the depth of field never run, whatever these say, so their
-        // switches are locked rather than left to suggest they could be turned back on.
+        // In VR motion blur never runs, and depth of field only behind a world-locked menu, so
+        // the switches are locked rather than left to suggest they could be turned back on.
         let forced_off = vr_forces_blurs_off();
         if forced_off {
-            ui.label("Motion blur and depth of field are forced off while VR renders.");
+            ui.label(
+                "Motion blur is forced off while VR renders; depth of field runs only behind a \
+                 world-locked menu.",
+            );
         }
         ui.add_enabled_ui(!forced_off, |ui| {
             ui.checkbox(
