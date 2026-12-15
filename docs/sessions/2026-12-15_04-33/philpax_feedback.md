@@ -1,0 +1,70 @@
+# Feedback from the 15 December 2026 04:33 session
+
+- -6s: we have pretty significant framedrops due to loading. game's probably busy, but can we ameliorate this somehow? pretty nauseating
+- until you get to the main menu, the UI follows the head. not ideal; let's lock it to a worldspace position if we can
+- -2.5s: related to the above, the UI resets in position with a swing. we should avoid this happening
+- 3.5s: not obvious in this video, but camera-head movement in the main menu seems to be inverted: rotating my head resulted in the opposite camera movement
+    - the camera is also in third-person / in the fixed view looking over Rico, as opposed to first-person. this worked months ago, but was broken at some point
+- 7s onwards: EgoPoser doesn't seem to be doing... anything? my legs don't respond as they should if they're being IK'd. moving around in physical space does not cause my legs to move with me. my body doesn't behave realistically when I bend. more obvious from 91s-105s, where I try all kinds of movements but my legs remain completely straight
+- 64.98s: my attempt to pull the clip out from the gun failed. I had to try several times to release it
+- 79.14s: my left hand is not really gripping onto the rifle correctly. is this just something I'll have to tweak in the TOMLs, or is this a code issue?
+- 126.1s: clipping into my body in strange ways. could be EgoPoser again: I think this is me twisting my upper body, and the game's virtual body not reflecting that
+- 150.82s: muzzle flashes on the guns are in the wrong places
+- 166.7s: did not successfully convert this grapple into a wingsuit
+- 173s-179s: grapple swing is horrifically broken. I do not preserve my velocity going into the swing, I get swung violently leftwards, the body seems to detach from my camera (there will be clearer examples later on)
+- 179.7s: camera-head detachment
+- 187.74s: my body is swinging upwards during this grapple swing, which is not what I would expect if the grapple is being held by my left arm, and my camera ends up clipping into my body as a result, presumably because my camera is not following the virtual head's rotation during this process. I would expect to remain mostly upward during this, with a bit of pitching - i.e. Spider-Man swinging
+- 190.84s: camera inside my body during this fall
+- after the landing, it takes until 200s until my camera is placed in the correct place again: until then, it's offset backwards, so that I see more of my chest. this seems to be true of jumping in general; in the jumps after this, my camera keeps this offset after landing until stabilising a few seconds later
+- 238s: I was unable to open this car hood more than I already had, but I don't know if that's a mod issue or a game model issue
+- 238s-243s: my hands clip through the car hood and do not rest gently upon it
+- 253s-255s: explosion rendering is very broken in single-pass stereo. think it's trying to sample something and is very broken in the process.  anything that's exploded has a "distortion field" around it - quite visible at 254.75s and 256.81s, and even more so under motion
+- 265.15s: my legs clip through this door. would expect my legs/body to land on top of this door (i.e. I am standing on top of it), and then for the door to be released as I can no longer hold it
+- 302.47s: my virtual hands did not meet where my physical hands were (my physical hands were well in front of me, my virtual hands are barely in front of my face). this is probably a coordinate frame issue, but it's still a bit unsettling.
+- moreover, nothing I do works as an airbrake here. I thought the airbrake pose was to hold out my hands in front of me?
+- 318.8s: failed grapple -> wingsuit transition. or maybe, well, not failed, but too slow. I think the issue is that the wingsuit transition is _triggered_ after I've already spread my wings, so we're paying an extra second or two on the transition. the play here is probably to activate it immediately with no transition, so it feels like you've immediately deployed your wingsuit
+- 344s: another example of swinging being very broken. if I'm grappling forwards and am engaging a swing by firming up the grapple, why does my velocity immediately get arrested with a body swing upwards, followed by a gnarly swing horizontally at 346s?
+- 351.8s-353.1s: something is deeply wrong with body positioning, and I think it has to do with being pulled towards the target of the grapple? I let go of the grapple swing, and instead of being flung, my body is teleported to where the grapple target was, and my upper body physically stretches that ~50m distance from where my head is to where my teleported-body is, reconciling over this one second period
+- 362.8s: tried to tear the grenade pin with my teeth, but nothing happened. not really sure what the trigger conditions here are
+- 367.72s: clear example of the explosion "distortion field"
+- 384.3s: camera clipping into my body, likely insufficient IK as before?
+- 404.27s: the water spray from the boat cutting through the water is misaligned in both eyes (it should be underneath the boat, it's to the sides of it)
+- 426.38-428s: explosion/fire distortion field under motion
+- 432.3s-447.9s: parachuting is extremely broken. I'm not sure what happened, but we have the same stretching-body-teleport issue: I can see my grip circle markers moving with where my body _should_ be, so something is going into the air, but my virtual body/camera don't. some kind of state override that's gone horribly wrong? my body stays in place with stretching until, I think, my physics body lands?
+- 454.85s: camera clipping into body
+- 458.6s: camera clipping into body
+- 476.5s: getting in results in Rico sitting atop the car, instead of playing his entering animation
+- 476.9s: car promptly clips into the surface below and explodes
+- 516.1s: grapple swing diagonal forward up once again resulting in strange behaviours. velocity is immediately arrested, instead of transitioning into a swing, and then at 517.6s I'm violently swung sideways
+- 520.42s: some part of my mesh is being stretched towards something
+- 522.48s: another violent swing
+- 535s: I'm grappling to something above me. in the normal game, this would result in Rico hanging upside down. we're trying to suppress that, but our body is still swinging upwards to assume this inverted pose; we need to suppress this pre-hang movement, too. by 535.28s, my legs are almost completely above me to accomodate this. shortly after, our rejection of the upside-down state kicks in, and we very awkwardly detach from that pose.
+- 536.5-547.6s: as a result of this entry orientation, as well as our general swing issues, our body is in a prone-ish position, instead of hanging upright from the grapple target. our body does several strange movements, swinging around, and violently glitching around, before this link is broken and I'm released. oh, I'm also maybe trying to parachute during this. very messy in general
+- 551.28s: head-camera detachment. can we suppress this very specific upper body animation where Rico bends forward as part of his landing?
+- 564.95s: another example of the explosion/fire distortion bubble
+- 594.958s: similar kind of distortion on this bike's (tire?) smoke (?) or maybe exhaust smoke? it's not in the same place in both eyes, so this could also be another displacement artifact
+- 608.079s: camera clipping through body. this is presumably because my head should be pointing upwards to match the motion, instead of being held fixed with the horizon
+- 614.9s-617.8s: while holding this NPC ragdoll, my hand is jerking/flickering violently between two positions, possibly on each frame?
+- 628.59s: detonator is hovering away from my hand. not sure if rendering artifact or placement issue, as it's in a slightly different position between the left and right eye. might have to check this with multipass?
+- 629-629.61s: distortion bubble explosion
+- 632.6s-632.9s: pretty rough transition into stunt position; I'm flipped around 180 degrees, presumably to match the facing direction of the car. needs to be suppressed
+- 636.5s: camera clipping into body. honestly, part of me wonders if we should just suppress this kind of animation/state transition and have Rico immediately recover. it's less realistic, but it's also much less nauseating than the alternatives
+- 642.15s: enemy NPC is entirely black during this getting-damaged post-processing effect. transitions back to normal at 642.49s
+- 650s: the desaturation only seems to apply in the centre of the frame, and not the outer regions? kind of weird. was that happening before?
+- 654s-658s: another clear example of the parachute being broken; parts of my body/grab circles move to where they should be, but my main body and camera stay in place, my limbs begin to stretch between where they are and where they should be, and then I teleport to where I should be
+- 665s-669s: I hijack a bike, and the camera-alignment calibration is wrong; it overshoots the actual alignment, and I'm ~40 degrees off from the camera forward. each step in the alignment process takes me further away. the same thing happens with my second attempt a few seconds later; I'm forced to physically turn my head/body to compensate at 675s
+- 680s-685s: when I attempt to assert control of the bike, it glitches out underneath me and explodes, similar to what happened with the F1 car before
+- 731s-731.9s: while exiting this car, I think Rico did a backflip. must suppress this animation; camera clips into the body and it also wouldn't be very fun to follow this through anyway
+- feedback during reloads seems limited but I think I'll need to pay attention and confirm this is the case. just verify that we are indeed playing everything we need to be here (haptics, sound, etc)
+- 751.59s: blood splatter effects are misplaced (similar to muzzle flash, probably)
+- 784s-787s: failed to hand off my rifle from my left hand to my right hand, eventually dropping it entirely
+- 821.4s-821.5s: as soon as I stepped onto this jeep, my camera/body yaw shifted, as before (stunt position does not preserve entry angle)
+- 838s-840.7s: another grapple swing gone wrong: parts of my body move forward to where they presumably should be, then I'm violently swung, then my body stretches between two places, and then they're reconciled violently
+- 849.6s-849.9s: odd things happening with the long shadow from the bridge on the left: it contracts with the angle I look at it
+- 904.6s: the scene behind the UI is not blurred. single-pass artifact: it is in multi-pass
+- 914.2s: ditto with the main menu. can we suppress the black bars at the top and bottom of the main menu? I also believe that it applies a subtle darkening to the scene behind as part of its UI; let's suppress that, but replicate it across the entire view (i.e. darken the scene in the same way that the main menu would have in 2D)
+    - this should also apply for more significant darkenings, like at 920.85s
+
+- can we have an easy way of switching between the single-pass stereo renderer and the multipass renderer to identify discrepancies?
+- are we sure our logs have all of the information we need to address these issues?
+- is the placement / font of the ammo displays tweakable through TOML?
