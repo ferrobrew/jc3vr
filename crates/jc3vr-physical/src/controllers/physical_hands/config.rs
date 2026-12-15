@@ -25,6 +25,10 @@ pub struct PhysicalHandsConfig {
     /// The grab view: what the grip and the reach saw drawn in the overlay around the hands, a
     /// diagnostic.
     pub grab_view: GrabViewConfig,
+    /// Whether a hand lets go of what it holds when the player comes down on it, so that the
+    /// player stands on it instead of sinking through (see
+    /// [`carry_collision`](crate::controllers::physical_hands::carry_collision)). On by default.
+    pub landing_release: bool,
 }
 
 impl PhysicalHandsConfig {
@@ -32,6 +36,7 @@ impl PhysicalHandsConfig {
         Self {
             collider_view: ColliderViewConfig::new(),
             grab_view: GrabViewConfig::new(),
+            landing_release: true,
         }
     }
 }

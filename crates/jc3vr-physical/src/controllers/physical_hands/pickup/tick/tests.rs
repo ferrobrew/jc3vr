@@ -117,6 +117,39 @@ fn run(state: &mut PickupState, join: bool, fake: &mut FakeBodies) -> TickOutcom
 }
 
 #[test]
+fn the_player_coming_down_on_a_held_object_lets_go_of_it_in_both_hands() {
+    let door = held(false, HeldKind::Door);
+    let mut state = PickupState::new();
+    state.held = [Some(door), Some(door)];
+    let other = Held {
+        object: NonZeroUsize::new(door.object.get() + 1).unwrap(),
+        ..door
+    };
+    // Another object a hand holds is left alone.
+    let mut kept = PickupState::new();
+    kept.held = [Some(other), None];
+    let mut outcome = TickOutcome::default();
+    let landing = Landing {
+        owner: door.object,
+        body: door.body,
+    };
+    release_landed(&mut kept, landing, &mut outcome);
+    assert!(kept.held[0].is_some());
+    assert_eq!(outcome.released, [false; 2]);
+    release_landed(&mut state, landing, &mut outcome);
+    assert_eq!(state.held, [None; 2]);
+    assert_eq!(outcome.released, [true; 2]);
+    assert_eq!(outcome.losses, [Some(HoldLoss::UnderFoot); 2]);
+    assert_eq!(outcome.lost, 1);
+    assert!(
+        outcome
+            .error
+            .as_deref()
+            .is_some_and(|why| why.contains("came down"))
+    );
+}
+
+#[test]
 fn a_fixture_activation_refusal_stops_before_reading_or_taking_the_body() {
     struct Fixture;
     impl BodyEngine for Fixture {

@@ -309,6 +309,40 @@ pub(crate) struct CarryCollisionTuning {
     /// The longest a let-go object still overlapping the player keeps passing through them,
     /// seconds.
     pub(crate) release_grace_s: f32,
+    /// When the player comes down on what a hand holds.
+    pub(crate) landing: LandingTuning,
+}
+
+/// When the player comes down on what a hand holds, and the hold ends.
+///
+/// A held body passes through the player, so the player who jumps or falls onto it would sink
+/// through. The player's feet over the body's top end the hold instead, and the player stands on
+/// it as on any loose object.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LandingTuning {
+    /// How far from the player's axis the held body's box may be and still lie under the feet,
+    /// metres.
+    ///
+    /// The feet's footprint: the player's axis, widened by this on every side.
+    pub(crate) footprint_m: f32,
+    /// How far below the held body's top the player's feet may be and still stand on it, metres.
+    ///
+    /// The feet's sink into a thin body such as a door; a body taller than this is walked past,
+    /// not stood on.
+    pub(crate) sink_m: f32,
+    /// How far above the held body's top the player's feet may be and still come down on it,
+    /// metres.
+    ///
+    /// Wide enough for a fall's step, so that the hold ends before the feet reach the body.
+    pub(crate) above_m: f32,
+    /// How long the feet must stay over the held body before the hold ends, seconds.
+    pub(crate) dwell_s: f32,
+    /// The least time between two notes of one held body overlapping the player, seconds.
+    ///
+    /// A note is made when a held body's box comes to overlap the player's, for the log and the
+    /// recording.
+    pub(crate) overlap_note_s: f32,
 }
 
 impl CarryCollisionTuning {
@@ -322,6 +356,20 @@ impl CarryCollisionTuning {
             "carry_collision.release_grace_s",
             self.release_grace_s,
             60.0,
+        )?;
+        let landing = &self.landing;
+        nonnegative(
+            "carry_collision.landing.footprint_m",
+            landing.footprint_m,
+            2.0,
+        )?;
+        nonnegative("carry_collision.landing.sink_m", landing.sink_m, 2.0)?;
+        nonnegative("carry_collision.landing.above_m", landing.above_m, 5.0)?;
+        nonnegative("carry_collision.landing.dwell_s", landing.dwell_s, 10.0)?;
+        nonnegative(
+            "carry_collision.landing.overlap_note_s",
+            landing.overlap_note_s,
+            600.0,
         )
     }
 }

@@ -14,7 +14,9 @@ use jc3vr_core::published::Stamp;
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::physical_hands::{
-    carry_collision, characters,
+    carry_collision,
+    carry_collision::Landing,
+    characters,
     characters::{Regrip, Seize},
     doors,
     doors::Latch,
@@ -157,6 +159,8 @@ pub(crate) enum HoldLoss {
     DoorGone,
     /// A held door's vehicle is gone, or the door is no longer the one gripped.
     DoorIdentity,
+    /// The player came down on the held body, which can no longer be held under their feet.
+    UnderFoot,
 }
 
 impl HoldLoss {
@@ -169,6 +173,7 @@ impl HoldLoss {
             HoldLoss::DriveRefused => "its carry was refused",
             HoldLoss::DoorGone => "the door latched shut or broke off",
             HoldLoss::DoorIdentity => "the door or its vehicle is no longer the one gripped",
+            HoldLoss::UnderFoot => "the player came down on it",
         }
     }
 }
@@ -303,6 +308,9 @@ unsafe fn tick_with(
         carrier_pose,
     } = inputs;
     let mut outcome = TickOutcome::default();
+    for landing in carry_collision::take_landings() {
+        release_landed(state, landing, &mut outcome);
+    }
     let previous_holds = state.held;
     let carried = carrier_change(state.carrier_velocity, carrier_velocity, config);
     let transport = Transport::between(
@@ -880,6 +888,27 @@ unsafe fn tick_with(
             .map(|h| (h.body, h.object))
     }));
     outcome
+}
+
+/// Let go of the object the player came down on, in every hand that holds it, and have it collide
+/// with the player from the next step: the player stands on it as on any loose object.
+fn release_landed(state: &mut PickupState, landing: Landing, outcome: &mut TickOutcome) {
+    let held = state
+        .held
+        .iter()
+        .flatten()
+        .find(|held| held.object == landing.owner)
+        .copied();
+    if let Some(held) = held {
+        lose(
+            state,
+            &held,
+            outcome,
+            HoldLoss::UnderFoot,
+            "physical hands: pickup: the player came down on the held object".to_owned(),
+        );
+    }
+    carry_collision::release_now(landing.owner);
 }
 
 /// The body reads and writes a pickup tick makes, which the tests stand in for.

@@ -127,6 +127,23 @@ release_margin_m = 0.01
 # The longest a let-go object still overlapping the player keeps passing through them, seconds.
 release_grace_s = 1.0
 
+# When the player comes down on what a hand holds.
+[carry_collision.landing]
+# How far from the player's axis the held body's box may be and still lie under the feet, metres.
+footprint_m = 0.15
+
+# How far below the held body's top the player's feet may be and still stand on it, metres.
+sink_m = 0.2
+
+# How far above the held body's top the player's feet may be and still come down on it, metres.
+above_m = 0.4
+
+# How long the feet must stay over the held body before the hold ends, seconds.
+dwell_s = 0.06
+
+# The least time between two notes of one held body overlapping the player, seconds.
+overlap_note_s = 1.0
+
 # How the grapple's snatch pulls a ragdoll and searches for objects near the aim.
 [remote]
 # How much of the grapple's pull on a limp character goes to the hooked body part, `0..=1`; the rest
