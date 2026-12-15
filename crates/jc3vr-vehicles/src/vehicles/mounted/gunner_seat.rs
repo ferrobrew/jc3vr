@@ -12,7 +12,7 @@
 //! [`NStateTask_InputVehicleEnterTask::Update`]: jc3gi::vehicle::vehicle::NStateTask_InputVehicleEnterTask::Update
 //! [`NStateTask_InputVehicleEnterTask::HasAvailableGunnerDestination`]: jc3gi::vehicle::vehicle::NStateTask_InputVehicleEnterTask::HasAvailableGunnerDestination
 
-use std::{num::NonZeroUsize, time::Instant};
+use std::time::Instant;
 
 use glam::{Vec2, Vec3};
 use jc3gi::{
@@ -22,13 +22,13 @@ use jc3gi::{
 use jc3vr_body::controllers::{
     held::native::weapon_at,
     intent::hold::{Desired, MapKind, Target, Want},
-    physics::{bodies::physics_object_of, refs::Weak, vehicles::vehicle_of},
+    physics::refs::Weak,
 };
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
 use crate::vehicles::{
-    mounted::{handle, pivot_and_barrel},
+    mounted::{handle, native, pivot_and_barrel},
     tuning::MOUNTED,
 };
 
@@ -211,12 +211,7 @@ unsafe fn unmanned_vehicle_gun(object: usize, weak: &Weak) -> Option<GunnerSpot>
     if weapon.m_State != WeaponState::E_WS_MOUNTED || !weapon.m_User[0].is_null() {
         return None;
     }
-    if weapon.m_Holder.pn.is_null() {
-        return None;
-    }
-    let holder = unsafe { Weak::of(&weapon.m_Holder) }.lock()?;
-    let holder = unsafe { physics_object_of(NonZeroUsize::new(holder.object() as usize)?) }?;
-    unsafe { vehicle_of(holder) }?;
+    unsafe { native::mounted_vehicle(weapon) }?;
     let (_, barrel) = unsafe { pivot_and_barrel(weapon) }?;
     let [left, right] = Hand::BOTH.map(|hand| unsafe { handle(weapon, hand) });
     let handles_mid = (left? + right?) * 0.5;

@@ -382,13 +382,11 @@ unsafe fn hide_standalone_prompts(hidden: bool) {
             }
             continue;
         }
-        let standalone = NonZeroUsize::new(record.object)
-            .is_none_or(|object| unsafe { resolve_vehicle(object) }.is_none());
-        if !standalone {
+        let weapon = unsafe { &mut *weapon_at(alive.object()) };
+        if unsafe { native::mounted_vehicle(weapon) }.is_some() {
             continue;
         }
         if record.prompt.is_none() {
-            let weapon = unsafe { &mut *weapon_at(alive.object()) };
             record.prompt = unsafe { native::prompt(weapon) };
         }
         if let Some(prompt) = &mut record.prompt {

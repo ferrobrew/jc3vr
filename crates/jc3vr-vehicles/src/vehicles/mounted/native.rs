@@ -1,4 +1,7 @@
-//! The native mount constraints and pickup prompt a physically gripped mounted weapon uses.
+//! The native mount constraints and pickup prompt a physically gripped mounted weapon uses, and
+//! the vehicle it is mounted on.
+
+use std::num::NonZeroUsize;
 
 use jc3gi::{
     equipment::weapon::WeaponBase,
@@ -6,7 +9,11 @@ use jc3gi::{
     interaction::{InteractionContext, InteractionContextFlags},
     physics::{Constraint, ConstraintFlags},
 };
-use jc3vr_body::controllers::physics::refs::{Strong, Weak};
+use jc3vr_body::controllers::physics::{
+    bodies::physics_object_of,
+    refs::{Strong, Weak},
+    vehicles::vehicle_of,
+};
 
 /// One mount constraint whose motor the mounted aim drives.
 pub(super) struct Motor {
@@ -213,6 +220,22 @@ pub(super) unsafe fn prompt(weapon: &mut WeaponBase) -> Option<Prompt> {
         weak,
         disabled: false,
     })
+}
+
+/// The vehicle the weapon is mounted on: the one its holder belongs to. `None` for a standalone
+/// gun, whose holder is no vehicle or part of one, and for a gun without a holder.
+///
+/// # Safety
+/// The weapon is live on the game thread.
+pub(super) unsafe fn mounted_vehicle(weapon: &WeaponBase) -> Option<NonZeroUsize> {
+    if weapon.m_Holder.pn.is_null() {
+        return None;
+    }
+    let holder = unsafe { Weak::of(&weapon.m_Holder) }.lock()?;
+    // The holder's reference names its `CGameObject` subobject; the vehicle test wants the physics
+    // game object it belongs to.
+    let holder = unsafe { physics_object_of(NonZeroUsize::new(holder.object() as usize)?) }?;
+    unsafe { vehicle_of(holder) }
 }
 
 /// Whether the weapon is in the middle of a deferred start/stop/equip/unequip/drop. A temporary
