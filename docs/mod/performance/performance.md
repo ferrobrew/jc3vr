@@ -142,7 +142,7 @@ Each scope costs two clock reads, a few thread-local accesses, and four relaxed 
 
 ### Hitches
 
-The ten-second breakdown averages a stall away: a single frame of 60 ms among 750 reads as a slot maximum that cannot be matched to a frame. The frame timing therefore also catches a hitch as it happens (`crates/jc3vr-core/src/frame_timing/hitch.rs`, tuned by `data/core/frame_timing.toml`).
+The ten-second breakdown averages a stall away: a single frame of 60 ms among 750 reads as a slot maximum that cannot be matched to a frame. The frame timing therefore also catches a hitch as it happens (`crates/jc3vr-core/src/frame_timing/hitch/`: the detector, the history of long scopes, lock waits, and card markers, the report, and the per-frame breakdown, each in a file of its own; tuned by `data/core/frame_timing.toml`).
 
 Each frame tick compares the frame's interval with the median of the last 64 frames. A frame is a hitch when it lasts at least `hitch.min_frame_ms` and at least `hitch.typical_ratio` times that median, or at least `hitch.always_frame_ms` whatever came before. A loading screen that holds a steady 40 ms is therefore not a string of hitches, and a 200 ms stall inside it is one. The first frames of a session, before the median is trusted, count whenever they pass the shortest length. Reports are rate limited (`hitch.burst`, then one per `hitch.refill_s`), and the report after a skipped stretch counts what it skipped.
 

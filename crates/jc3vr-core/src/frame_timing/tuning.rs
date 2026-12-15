@@ -88,6 +88,22 @@ pub struct HitchTuning {
     pub listed: usize,
 }
 
+impl HitchTuning {
+    /// The shortest scope the hitch history keeps, nanoseconds.
+    pub(crate) fn min_scope_ns(&self) -> u64 {
+        millis_to_ns(self.min_scope_ms)
+    }
+
+    /// The least self time a slot needs to be listed with a hitch's frame, nanoseconds.
+    pub(crate) fn min_slot_ns(&self) -> u64 {
+        millis_to_ns(self.min_slot_ms)
+    }
+}
+
+fn millis_to_ns(ms: f32) -> u64 {
+    (f64::from(ms) * 1e6) as u64
+}
+
 /// The most frames a report can wait: the history that keeps the stretches of the frame holds a
 /// few dozen frames' worth.
 pub(crate) const MAX_REPORT_DELAY_FRAMES: u32 = 8;
