@@ -34,12 +34,15 @@
 //!
 //! The original's divide becomes a zero, so the arithmetic after it leaves exactly the displacement
 //! (through the refraction shader's own scale, where it has one), and the sample's address is
-//! rebuilt from that displacement and the base:
+//! rebuilt from that displacement and the base. Where the refraction shader multiplies the whole
+//! scene address by a scale, the reconstructed base takes the same scale too, so a scale other than
+//! one does not leave the base unscaled:
 //!
 //! ```text
 //! resinfo r5.xy, l(0), t2.xyzw            // the copy's size
 //! div r6.xy, v0.xyxx, r5.xyxx             // the base UV
 //! ...                                     // the eye's span, scale, and clamp bounds
+//! mul r6.xy, r6.xyxx, cb1[0].xyxx         // the shader's own address scale, where it has one
 //! mov r2.xy, l(0)                         // was: div r2.xy, v2.xyxx, v2.wwww
 //! ...
 //! mad r5.x, r1.x, r6.w, r6.x              // the displacement, scaled to the eye, from the base
@@ -58,11 +61,12 @@ use crate::{
     isa::{
         INTERPOLATION_LINEAR_NOPERSPECTIVE, LENGTH_MASK, MODIFIER_NEG, OPCODE_ADD,
         OPCODE_DCL_CONSTANT_BUFFER, OPCODE_DCL_INPUT_PS_SIV, OPCODE_DCL_TEMPS, OPCODE_DIV,
-        OPCODE_GE, OPCODE_MAD, OPCODE_MAX, OPCODE_MIN, OPCODE_MOV, OPCODE_MOVC, OPCODE_RESINFO,
-        OPCODE_SAMPLE, OPERAND_CB_2D_SELECT_X, OPERAND_INPUT_MASK_XY, OPERAND_INPUT_SWIZZLE_XYXX,
-        OPERAND_TEMP_SWIZZLE_XYXX, OPERAND_TYPE_INPUT, OPERAND_TYPE_TEMP, RESOURCE_XXXX,
-        SB_NAME_POSITION, SELECTION_MASK, SELECTION_SWIZZLE, W, X, Y, Z, dst, dst_mask, imm, input,
-        instruction, src, src_mod,
+        OPCODE_GE, OPCODE_MAD, OPCODE_MAX, OPCODE_MIN, OPCODE_MOV, OPCODE_MOVC, OPCODE_MUL,
+        OPCODE_RESINFO, OPCODE_SAMPLE, OPERAND_CB_2D_SELECT_X, OPERAND_INPUT_MASK_XY,
+        OPERAND_INPUT_SWIZZLE_XYXX, OPERAND_TEMP_MASK_XY, OPERAND_TEMP_SWIZZLE_XYXX,
+        OPERAND_TYPE_CONSTANT_BUFFER, OPERAND_TYPE_IMMEDIATE32, OPERAND_TYPE_INPUT,
+        OPERAND_TYPE_TEMP, RESOURCE_XXXX, SB_NAME_POSITION, SELECTION_MASK, SELECTION_SWIZZLE, W,
+        X, Y, Z, dst, dst_mask, imm, input, instruction, src, src_mod,
     },
     rewrite::{
         camera::{EYE_CAMERA_BOUNDARY_ROW, EYE_CAMERA_CB_REGISTER, EYE_CAMERA_CB_ROWS},
@@ -138,6 +142,7 @@ pub fn localize_distortion(blob: &[u8]) -> Result<Vec<u8>, DxbcError> {
         out: tokens[..2].to_vec(),
         bases: 0,
         samples: 0,
+        scaled: false,
     };
     let mut prologue_emitted = false;
     for insn in stream.instructions() {
@@ -222,6 +227,8 @@ struct Rewriter<'a> {
     bases: usize,
     /// How many scene-copy samples were rebuilt.
     samples: usize,
+    /// Whether the shader's own scale of the whole scene address was found and applied to the base.
+    scaled: bool,
 }
 
 impl Rewriter<'_> {
@@ -270,6 +277,29 @@ impl Rewriter<'_> {
             self.emit_base();
             self.emit(OPCODE_MOV, &[&tokens[span(0)], &imm(0)]);
             self.bases += 1;
+            return Ok(());
+        }
+
+        // `mul rN.xy, rN.xyxx, scale`: the refraction shader's scale on the whole scene address.
+        // The multiply already scales the displacement, which is all the zeroed base leaves in
+        // the address; scale the reconstructed base by the same operand.
+        if insn.opcode == OPCODE_MUL
+            && self.bases == 1
+            && self.samples == 0
+            && !self.scaled
+            && offsets.len() == 3
+            && is_address_scale(&tokens[span(0)], &tokens[span(1)], &tokens[span(2)])
+        {
+            self.out.extend_from_slice(&tokens[insn.start..insn.end]);
+            self.emit(
+                OPCODE_MUL,
+                &[
+                    &dst_mask(self.registers.b, 0b0011),
+                    &[OPERAND_TEMP_SWIZZLE_XYXX, self.registers.b],
+                    &tokens[span(2)],
+                ],
+            );
+            self.scaled = true;
             return Ok(());
         }
 
@@ -400,6 +430,27 @@ fn is_projective_pair(
         && source_register == projective
         && divisor == [OPERAND_INPUT_SWIZZLE_WWWW, projective]
         && lanes == [X, Y]
+}
+
+/// Whether `destination = source * scale` is the refraction shader's scale on the whole scene
+/// address: both components of a temporary's `.xy`, by the temporary itself under `.xyxx`,
+/// multiplied by a constant buffer or an immediate scale.
+fn is_address_scale(destination: &[u32], source: &[u32], scale: &[u32]) -> bool {
+    let ([OPERAND_TEMP_MASK_XY, register], [OPERAND_TEMP_SWIZZLE_XYXX, source_register]) =
+        (destination, source)
+    else {
+        return false;
+    };
+    if register != source_register {
+        return false;
+    }
+    scale.first().is_some_and(|&token| {
+        token & (1 << 31) == 0
+            && matches!(
+                (token >> 12) & 0xff,
+                OPERAND_TYPE_CONSTANT_BUFFER | OPERAND_TYPE_IMMEDIATE32
+            )
+    })
 }
 
 #[cfg(test)]
