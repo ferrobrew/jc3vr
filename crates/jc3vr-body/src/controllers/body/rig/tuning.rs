@@ -313,6 +313,12 @@ fn validate_solver(file: &BodyRigTuning) -> Result<(), Invalid> {
         ("yaw.estimate.blend_s", e.blend_s, 0.0, 10.0),
         ("yaw.estimate.smooth_s", e.smooth_s, 0.0, 5.0),
         ("yaw.estimate.deadband_deg", e.deadband_deg, 0.0, 90.0),
+        (
+            "yaw.estimate.look_down_band_deg",
+            e.look_down_band_deg,
+            0.0,
+            90.0,
+        ),
         ("yaw.estimate.slew_deg_s", e.slew_deg_s, 1.0, 2000.0),
         ("yaw.estimate.centre_deg_s", e.centre_deg_s, 0.0, 360.0),
         ("yaw.estimate.still_deg_s", e.still_deg_s, 0.0, 360.0),

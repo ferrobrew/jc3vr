@@ -1,9 +1,10 @@
 //! The procedural torso: its status rows, its weight against the animation, the neck's error, the
-//! clavicles, and the wingsuit's arm targets; and the IK body's state, weights, and feet.
+//! clavicles, and the wingsuit's arm targets; and the IK body's state, weights, feet, and what the
+//! solve made of its targets.
 
 use egui::Ui;
 use jc3vr_body::controllers::body::{
-    ik_body,
+    ik_body::{self, solved::PassStep},
     procedural::{ProceduralStatus, owns_body},
 };
 use jc3vr_core::published::Stamp;
@@ -57,7 +58,8 @@ pub(super) fn procedural_readout(ui: &mut Ui, status: &ProceduralStatus) {
     ));
 }
 
-/// The IK body's readout: its state, why it stands down, its weights, and the feet.
+/// The IK body's readout: its state, why it stands down, its weights, the feet, and what the last
+/// solve made of its targets.
 pub(super) fn ik_body_readout(ui: &mut Ui) {
     let ik = ik_body::status();
     let w = ik.weights;
@@ -91,6 +93,15 @@ pub(super) fn ik_body_readout(ui: &mut Ui) {
         ik.hips_moved_m,
         ik.pelvis_drop_m,
         ik.max_drop_m,
+    ));
+    let gap = |gap: Option<f32>| gap.map_or_else(|| "-".to_owned(), |m| format!("{m:.3} m"));
+    ui.label(format!(
+        "Solve: {} · hips {} off · ankles: left {} right {} off · hips held {:.1}° toward the chest",
+        ik.solve_step.map_or("nothing queued", PassStep::label),
+        gap(ik.hips_gap_m),
+        gap(ik.ankle_gap_m[0]),
+        gap(ik.ankle_gap_m[1]),
+        ik.hips_held_deg,
     ));
     ui.label(format!(
         "Feet stand on {} · {} times on a moving body · {} moving supports tracked",

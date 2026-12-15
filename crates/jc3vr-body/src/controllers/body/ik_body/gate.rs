@@ -36,7 +36,7 @@ use crate::controllers::{
             config::IkBodyConfig,
             fk::{self, FkPose},
             probe,
-            seed::{self, ModelBody, Proportions},
+            seed::{self, ChestHold, ModelBody, Proportions},
             solved::{Applied, PassStep, SolveCheck},
             support,
             tuning::IK_BODY,
@@ -47,7 +47,7 @@ use crate::controllers::{
             solver::pose::RigPose,
             tuning::PROCEDURAL,
         },
-        rig::{grounded, tuning::RIG},
+        rig::{grounded, torso_turn, tuning::RIG},
     },
     locomotion::LocomotionFrame,
     scheme,
@@ -147,6 +147,9 @@ pub struct IkStatus {
     pub targets_queued: usize,
     /// How far the seeded hips stand from the clip's, metres.
     pub hips_moved_m: f32,
+    /// How far the seeded hips were turned back toward the chest's heading, past which the torso
+    /// could not twist the chest, degrees.
+    pub hips_held_deg: f32,
     /// Whether each foot holds a brace on the face while climbing.
     pub braced: [bool; 2],
     /// How many times a climbing foot has braced or moved to a new brace.
@@ -235,6 +238,7 @@ impl GateState {
                 max_drop_m: 0.0,
                 targets_queued: 0,
                 hips_moved_m: 0.0,
+                hips_held_deg: 0.0,
                 braced: [false; 2],
                 brace_moves: 0,
                 on_moving_support: false,
@@ -359,6 +363,7 @@ impl GateState {
             feet_weight = s.weights.feet,
             pelvis_drop_m = s.pelvis_drop_m,
             hips_moved_m = s.hips_moved_m,
+            hips_held_deg = s.hips_held_deg,
             targets = s.targets_queued,
             solve_step = s.solve_step.map_or("none", PassStep::label),
             hips_gap_m = s.hips_gap_m,
@@ -644,7 +649,12 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
             yaw: wrap(pose.yaw - geometry.world_yaw),
         })
     });
-    let unseeded = seed::seed(input.animated, &geometry.body, &weights, 0.0);
+    let chest = chest_hold(input);
+    state.status.hips_held_deg = chest
+        .zip(seed::ik_frame(&geometry.body))
+        .map_or(0.0, |(chest, frame)| chest.excess(frame).to_degrees())
+        * weights.pelvis_orientation;
+    let unseeded = seed::seed(input.animated, &geometry.body, &weights, chest, 0.0);
     let drop = seed::pelvis_drop(
         [
             unseeded.position(RigBone::LeftUpLeg),
@@ -654,7 +664,7 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
         geometry.rico.leg,
         tuning.max_pelvis_drop_m,
     );
-    let pose = seed::seed(input.animated, &geometry.body, &weights, drop);
+    let pose = seed::seed(input.animated, &geometry.body, &weights, chest, drop);
     state.status.pelvis_drop_m = drop * weights.feet;
     state.status.max_drop_m = state.status.max_drop_m.max(state.status.pelvis_drop_m);
     state.status.source = fk.source;
@@ -724,6 +734,16 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
         pose: Some(pose),
         feet_weight: weights.feet,
     }
+}
+
+/// The chest heading the torso's solve twists toward this tick, model space, and the yaw's clamp of
+/// the chest from the legs, which the seeded hips are held within.
+fn chest_hold(input: &GateInput<'_>) -> Option<ChestHold> {
+    let (_, rotation, _) = input.world.to_scale_rotation_translation();
+    torso_turn(rotation).map(|heading| ChestHold {
+        heading,
+        clamp: RIG.get().yaw.chest_clamp_deg.to_radians(),
+    })
 }
 
 /// The IK body's legs for the firm ragdoll's muscle target: the air pose the airborne body would

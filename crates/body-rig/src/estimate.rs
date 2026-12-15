@@ -17,6 +17,13 @@
 //!
 //! The chest's target is pulled toward the estimate's chest by [`EstimateTuning::chest_weight`].
 //!
+//! A look down at the body points the head at a holster rather than where the player faces, and a
+//! head turned to look carries the estimate part of the way with it. So as the head pitches into
+//! the look-down, the band widens toward [`EstimateTuning::look_down_band_deg`] and the settle
+//! fades out: a look at the body stays inside the band, while a turn of the whole body passes it
+//! and carries the legs as ever. The chest, whose own follow of the head means nothing then, takes
+//! the estimate's chest instead, by the estimate's say.
+//!
 //! The estimate's say is a weight between none and all ([`EstimateFollow::weight`]): it eases in
 //! over [`EstimateTuning::blend_s`] while an estimate arrives and out again once none does, scaled
 //! by the estimate's own confidence, and eases toward none while the stick walks the body, where
@@ -59,6 +66,12 @@ pub struct EstimateTuning {
     pub smooth_s: f32,
     /// How far the smoothed estimate may be from the legs before it carries them round.
     pub deadband_deg: f32,
+    /// How far the smoothed estimate may be from the legs before it carries them round while the
+    /// player looks down at the body: wider, since a look at the body swings the estimate part of
+    /// the way with the head.
+    ///
+    /// The band widens from the deadband over the yaw's look-down pitches.
+    pub look_down_band_deg: f32,
     /// The fastest the estimate turns the legs, in degrees per second.
     pub slew_deg_s: f32,
     /// How fast the legs settle onto an estimate that has stopped turning, in degrees per second.
@@ -89,6 +102,7 @@ impl EstimateTuning {
             blend_s: 0.5,
             smooth_s: 0.15,
             deadband_deg: 20.0,
+            look_down_band_deg: 30.0,
             slew_deg_s: 180.0,
             centre_deg_s: 20.0,
             still_deg_s: 15.0,
@@ -191,14 +205,15 @@ impl EstimateFollow {
         self.chest = self.chest.map(|yaw| wrap(yaw + turn));
     }
 
-    /// Fold this frame's estimate in and return what it makes of the legs at `legs`. `follow` is
-    /// the share of the estimate's change the head's pitch lets through, as the chest's.
+    /// Fold this frame's estimate in and return what it makes of the legs at `legs`. `look_down`
+    /// is how far into the look-down the head's pitch is, from none to all: it widens the band and
+    /// fades the settle.
     pub(crate) fn step(
         &mut self,
         estimate: Option<&BodyEstimate>,
         stick: bool,
         legs: f32,
-        follow: f32,
+        look_down: f32,
         dt: f32,
         tuning: &EstimateTuning,
     ) -> EstimateStep {
@@ -235,15 +250,24 @@ impl EstimateFollow {
         let Some(pelvis) = self.pelvis else {
             return EstimateStep { legs, weight };
         };
+        let look_down = if look_down.is_finite() {
+            look_down.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let off = wrap(pelvis - legs);
-        let band = tuning.deadband_deg.max(0.0).to_radians();
+        let level = tuning.deadband_deg.max(0.0);
+        let band = (level + (tuning.look_down_band_deg.max(0.0) - level) * look_down).to_radians();
         let carry = off.signum() * (off.abs() - band).max(0.0);
+        // Inside the band a look at the body is indistinguishable from a small turn, so the legs
+        // settle onto the estimate only while the head is up.
         let settle = smoothstep(self.still / tuning.still_s.max(f32::EPSILON))
             * tuning.centre_deg_s.max(0.0).to_radians()
+            * (1.0 - look_down)
             * dt;
         let centre = (off - carry).clamp(-settle, settle);
         let slew = tuning.slew_deg_s.max(0.0).to_radians() * dt;
-        let change = ((carry + centre) * follow.clamp(0.0, 1.0)).clamp(-slew, slew);
+        let change = (carry + centre).clamp(-slew, slew);
         EstimateStep {
             legs: wrap(legs + change),
             weight,
@@ -279,12 +303,18 @@ impl EstimateFollow {
     }
 
     /// The chest's target `wanted` pulled toward the smoothed estimate's chest by the tuning's
-    /// share and the estimate's say.
-    pub(crate) fn chest_target(&self, wanted: f32, tuning: &EstimateTuning) -> f32 {
+    /// share and the estimate's say, and all the way, by the say, as far into the look-down as
+    /// `look_down` (none to all).
+    pub(crate) fn chest_target(&self, wanted: f32, look_down: f32, tuning: &EstimateTuning) -> f32 {
+        let look_down = if look_down.is_finite() {
+            look_down.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let level = tuning.chest_weight.clamp(0.0, 1.0);
+        let share = (level + (1.0 - level) * look_down) * self.weight();
         match self.chest() {
-            Some(chest) => wrap(
-                wanted + wrap(chest - wanted) * tuning.chest_weight.clamp(0.0, 1.0) * self.weight(),
-            ),
+            Some(chest) => wrap(wanted + wrap(chest - wanted) * share),
             None => wanted,
         }
     }
@@ -409,6 +439,65 @@ mod tests {
         // The chest lies between the head's and the estimate's.
         let chest = follow.chest().unwrap().to_degrees();
         assert!(chest > 15.0 && chest < 45.0, "{chest}");
+    }
+
+    /// Run `seconds` of frames looking down at `pitch_deg` with the head and the estimate at
+    /// `at(t)`, returning the legs' heading in degrees at every frame.
+    fn run_looking_down(
+        follow: &mut YawFollow,
+        seconds: f32,
+        pitch_deg: f32,
+        at: impl Fn(f32) -> (f32, Option<BodyEstimate>),
+    ) -> Vec<f32> {
+        (0..(seconds / DT) as usize)
+            .map(|i| {
+                let (head, estimate) = at(i as f32 * DT);
+                let input = YawInput {
+                    head_pitch: pitch_deg.to_radians(),
+                    ..look(head)
+                };
+                follow
+                    .update_with(&input, estimate.as_ref(), false, &TUNING, &shipped().yaw)
+                    .to_degrees()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_body_turn_while_looking_down_turns_the_legs_and_the_chest() {
+        let mut follow = settled();
+        let down = -(TUNING.look_down_full_deg + 5.0);
+        // Looking down past the full look-down pitch, the body turns a hundred degrees over a
+        // second and stays, the head's heading pointing at the body on the way.
+        let turn = |t: f32| {
+            let body = 100.0 * t.min(1.0);
+            (0.5 * body, Some(estimate(body, body)))
+        };
+        let legs = run_looking_down(&mut follow, 3.0, down, turn);
+        // The legs are carried to the wider band's edge and no further, since nothing settles
+        // them while the head is down.
+        let last = *legs.last().unwrap();
+        let edge = 100.0 - TUNING.estimate.look_down_band_deg;
+        assert!((last - edge).abs() < 1.0, "{last}");
+        // The chest follows the estimate's chest rather than holding, as far as its clamp of the
+        // legs lets it.
+        let chest = follow.chest().unwrap().to_degrees();
+        let reach = (edge + TUNING.chest_clamp_deg).min(100.0);
+        assert!((chest - reach).abs() < 2.0, "{chest}");
+    }
+
+    #[test]
+    fn a_look_at_the_body_inside_the_wider_band_moves_no_legs() {
+        let mut follow = settled();
+        let down = -(TUNING.look_down_full_deg + 5.0);
+        // A look at a holster: the head turns 40 degrees and the estimate's pelvis swings three
+        // quarters of the way with it, inside the wider band but past the level one.
+        let swing = 28.0;
+        assert!(swing > TUNING.estimate.deadband_deg);
+        assert!(swing < TUNING.estimate.look_down_band_deg);
+        let look = |_| (40.0, Some(estimate(swing, 32.0)));
+        let legs = run_looking_down(&mut follow, 3.0, down, look);
+        assert!(legs.iter().all(|l| l.abs() < 0.5), "{:?}", legs.last());
     }
 
     #[test]

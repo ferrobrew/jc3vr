@@ -5,10 +5,15 @@
 //! The hand-over works with positions, not rotations, so no bone's rest frame has to be known: the
 //! clip's pelvis frame is read from its hip and spine joints' positions, the FK pelvis's from the
 //! FK hips and first spine joint, and the turn between the two frames is what the clip's hips take.
+//!
+//! The torso's solve twists the chest toward the rig's chest heading only so far over the hips, so
+//! the FK pelvis's heading is held within the yaw's chest clamp of that heading ([`ChestHold`]):
+//! hips turned further than the chest can follow would wring the waist.
 
 use body_rig::{
     fk::FkBody,
     ik_weight::{IkWeights, blend_rotation},
+    math::angle::{wrap, yaw_of},
 };
 use glam::{Mat3, Quat, Vec3};
 
@@ -80,13 +85,50 @@ pub(crate) fn ik_frame(body: &ModelBody) -> Option<Quat> {
     pelvis_frame(body.hips[1] - body.hips[0], body.spine1 - body.pelvis)
 }
 
-/// `animated` with its hips turned toward the FK pelvis's orientation by `weights`' pelvis
-/// orientation and moved toward its position by the pelvis position, carrying the whole posture
-/// with them, then lowered by `drop` metres. The clip's own pose where a frame cannot be read.
+/// The chest's heading the torso's solve twists toward, model space, and how far from it the
+/// seeded hips may face, radians.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct ChestHold {
+    pub heading: f32,
+    pub clamp: f32,
+}
+
+impl ChestHold {
+    /// `frame`, a pelvis frame facing along its -Z, turned about the vertical just far enough to
+    /// face within the clamp of the chest's heading.
+    pub(crate) fn hold(self, frame: Quat) -> Quat {
+        let excess = self.excess(frame);
+        if excess == 0.0 {
+            frame
+        } else {
+            (Quat::from_rotation_y(-excess) * frame).normalize()
+        }
+    }
+
+    /// How far past the clamp of the chest's heading `frame` faces, radians, signed as the turn
+    /// from the chest: zero within it.
+    pub(crate) fn excess(self, frame: Quat) -> f32 {
+        let Some(facing) = yaw_of(frame * Vec3::NEG_Z) else {
+            return 0.0;
+        };
+        if !self.heading.is_finite() || !self.clamp.is_finite() {
+            return 0.0;
+        }
+        let clamp = self.clamp.max(0.0);
+        let off = wrap(facing - self.heading);
+        off - off.clamp(-clamp, clamp)
+    }
+}
+
+/// `animated` with its hips turned toward the FK pelvis's orientation, held to `chest` where there
+/// is one, by `weights`' pelvis orientation and moved toward its position by the pelvis position,
+/// carrying the whole posture with them, then lowered by `drop` metres. The clip's own pose where
+/// a frame cannot be read.
 pub(crate) fn seed(
     animated: &RigPose,
     body: &ModelBody,
     weights: &IkWeights,
+    chest: Option<ChestHold>,
     drop: f32,
 ) -> RigPose {
     let mut pose = *animated;
@@ -94,6 +136,7 @@ pub(crate) fn seed(
     if weights.pelvis_orientation > 0.0
         && let (Some(clip), Some(ik)) = (clip_frame(animated), ik_frame(body))
     {
+        let ik = chest.map_or(ik, |chest| chest.hold(ik));
         let turn = blend_rotation(
             Quat::IDENTITY,
             ik * clip.inverse(),
@@ -207,7 +250,7 @@ mod tests {
         target.rotate_about(RigBone::Hips, Quat::from_rotation_y(0.5), pivot);
         target.translate(RigBone::Hips, Vec3::new(0.1, -0.05, 0.2));
         let body = body_at(&target);
-        let seeded = seed(&animated, &body, &full(), 0.0);
+        let seeded = seed(&animated, &body, &full(), None, 0.0);
         for bone in RigBone::ALL {
             assert!(
                 seeded.position(bone).distance(target.position(bone)) < 1e-4,
@@ -215,7 +258,10 @@ mod tests {
             );
         }
         // No weight leaves the clip.
-        assert_eq!(seed(&animated, &body, &IkWeights::ZERO, 0.0), animated);
+        assert_eq!(
+            seed(&animated, &body, &IkWeights::ZERO, None, 0.0),
+            animated
+        );
     }
 
     #[test]
@@ -230,10 +276,39 @@ mod tests {
             spine: 0.2,
             ..IkWeights::ZERO
         };
-        let seeded = seed(&animated, &body_at(&target), &walk, 0.0);
+        let seeded = seed(&animated, &body_at(&target), &walk, None, 0.0);
         assert_eq!(seeded.position(RigBone::Hips), pivot);
         let turned = clip_frame(&seeded).unwrap() * clip_frame(&animated).unwrap().inverse();
         assert!((turned.angle_between(Quat::IDENTITY) - 0.1).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_hips_turn_no_further_than_the_chest_can_follow() {
+        let animated = pose();
+        let mut target = animated;
+        let pivot = target.position(RigBone::Hips);
+        // The FK pelvis faces 100 degrees round, the chest 10.
+        target.rotate_about(
+            RigBone::Hips,
+            Quat::from_rotation_y(100f32.to_radians()),
+            pivot,
+        );
+        let chest = ChestHold {
+            heading: 10f32.to_radians(),
+            clamp: 45f32.to_radians(),
+        };
+        let seeded = seed(&animated, &body_at(&target), &full(), Some(chest), 0.0);
+        let facing = |pose: &RigPose| yaw_of(clip_frame(pose).unwrap() * Vec3::NEG_Z).unwrap();
+        let turned = wrap(facing(&seeded) - facing(&animated)).to_degrees();
+        assert!((turned - 55.0).abs() < 0.5, "{turned}");
+        // Within the clamp, the hold leaves the FK pelvis alone.
+        let near = ChestHold {
+            heading: 80f32.to_radians(),
+            ..chest
+        };
+        let seeded = seed(&animated, &body_at(&target), &full(), Some(near), 0.0);
+        let turned = wrap(facing(&seeded) - facing(&animated)).to_degrees();
+        assert!((turned - 100.0).abs() < 0.5, "{turned}");
     }
 
     #[test]

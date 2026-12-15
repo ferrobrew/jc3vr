@@ -15,6 +15,11 @@
 //! Where the learned body estimator runs, its estimate of the pelvis and the chest takes over the
 //! legs and pulls the chest ([`crate::estimate`]), blended in by its say, so the legs follow the
 //! body in small, continuous adjustments rather than discrete turns.
+//!
+//! Looking down at the body, the head's heading points at a holster rather than where the player
+//! faces, so past the look-down pitch the head starts no turn of the legs, and the chest trades the
+//! head's heading for the estimate's chest by the estimate's say, holding where it is for the rest.
+//! The estimate still carries the legs, past a wider band ([`crate::estimate`]).
 
 use glam::{Vec2, Vec3};
 
@@ -72,10 +77,14 @@ pub struct YawTuning {
     /// How fast the settle turns the legs, in degrees per second: slow enough to read as shifting
     /// one's weight rather than as a turn.
     pub steady_slew_deg_s: f32,
-    /// How far down the head must pitch for only the large turn to start, and for the chest's
-    /// follow to fade.
+    /// How far down the head must pitch for its heading to stop turning the legs, and for the
+    /// chest to start trading the head's heading for the body estimate's chest (or, without an
+    /// estimate, to start holding where it is).
     pub look_down_deg: f32,
-    /// How far down the head must pitch for the chest to hold where it is.
+    /// How far down the head must pitch for the chest to follow the body estimate's chest alone,
+    /// or to hold where it is without an estimate.
+    ///
+    /// The estimate's wider look-down band is fully open from here.
     pub look_down_full_deg: f32,
     /// How far the hands, held out, pull the chest from the head toward their own heading, as a
     /// share of the angle between them.
@@ -376,7 +385,7 @@ impl YawFollow {
                 estimate,
                 stick,
                 yaw,
-                look_down_follow(input.head_pitch, tuning),
+                look_down_share(input.head_pitch, tuning),
                 dt,
                 &tuning.estimate,
             );
@@ -495,7 +504,8 @@ impl YawFollow {
     }
 
     /// Move the chest toward the head, pulled by the hands, within the clamp of the legs. Looking
-    /// down at the body, the follow fades toward holding the chest where it is.
+    /// down at the body, the head's heading gives way to the estimate's chest by the estimate's
+    /// say, and the follow fades toward holding the chest where it is for the rest.
     fn update_chest(&mut self, yaw: f32, head: f32, input: &YawInput, dt: f32, tuning: &YawTuning) {
         let wanted = match input.hands {
             Some(hands) if hands.yaw.is_finite() && hands.weight.is_finite() => wrap(
@@ -505,11 +515,13 @@ impl YawFollow {
             ),
             _ => head,
         };
-        let wanted = self.estimate.chest_target(wanted, &tuning.estimate);
+        let down = look_down_share(input.head_pitch, tuning);
+        let wanted = self.estimate.chest_target(wanted, down, &tuning.estimate);
         let clamp = tuning.chest_clamp_deg.clamp(0.0, 180.0).to_radians();
         let goal = wrap(yaw + wrap(wanted - yaw).clamp(-clamp, clamp));
         let chest = self.chest.unwrap_or(goal);
-        let goal = wrap(chest + wrap(goal - chest) * look_down_follow(input.head_pitch, tuning));
+        let hold = down * (1.0 - self.estimate.weight());
+        let goal = wrap(chest + wrap(goal - chest) * (1.0 - hold));
         let (moved, rate) = damp_heading(chest, goal, self.chest_rate, tuning.chest_follow_s, dt);
         // The clamp holds however fast the legs turn under the chest.
         let chest = wrap(yaw + wrap(moved - yaw).clamp(-clamp, clamp));
@@ -518,21 +530,21 @@ impl YawFollow {
     }
 }
 
-/// How much of the chest's follow survives the head's pitch `pitch`: all of it above the look-down
-/// pitch, none past the full look-down pitch, and a linear fade between.
-pub(crate) fn look_down_follow(pitch: f32, tuning: &YawTuning) -> f32 {
+/// How far into the look-down the head's pitch `pitch` is: none above the look-down pitch, all past
+/// the full look-down pitch, and linearly between.
+pub(crate) fn look_down_share(pitch: f32, tuning: &YawTuning) -> f32 {
     if !pitch.is_finite() {
-        return 1.0;
+        return 0.0;
     }
     let start = tuning.look_down_deg.max(0.0).to_radians();
     let full = tuning.look_down_full_deg.max(0.0).to_radians();
     let down = -pitch;
     if down <= start {
-        1.0
-    } else if down >= full {
         0.0
+    } else if down >= full {
+        1.0
     } else {
-        1.0 - (down - start) / (full - start)
+        (down - start) / (full - start)
     }
 }
 

@@ -117,11 +117,13 @@ steady_settle_deg = 8.0
 # weight rather than as a turn.
 steady_slew_deg_s = 40.0
 
-# How far down the head must pitch for only the large turn to start, and for the chest's follow to
-# fade.
+# How far down the head must pitch for its heading to stop turning the legs, and for the chest to
+# start trading the head's heading for the body estimate's chest (or, without an estimate, to start
+# holding where it is).
 look_down_deg = 55.0
 
-# How far down the head must pitch for the chest to hold where it is.
+# How far down the head must pitch for the chest to follow the body estimate's chest alone, or to
+# hold where it is without an estimate.
 look_down_full_deg = 70.0
 
 # How far the hands, held out, pull the chest from the head toward their own heading, as a share of
@@ -141,6 +143,11 @@ smooth_s = 0.15
 
 # How far the smoothed estimate may be from the legs before it carries them round.
 deadband_deg = 20.0
+
+# How far the smoothed estimate may be from the legs before it carries them round while the player
+# looks down at the body: wider, since a look at the body swings the estimate part of the way with
+# the head.
+look_down_band_deg = 30.0
 
 # The fastest the estimate turns the legs, in degrees per second.
 slew_deg_s = 180.0
