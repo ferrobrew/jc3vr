@@ -238,7 +238,7 @@ mod tests {
         }
         history.waits.push(WaitEntry {
             slot: Slot::SubmitContextLock,
-            owner_thread_id: 22,
+            owner_thread_id: Some(22),
             end_ns: at(55),
             waited_ns: 50 * MS,
         });
@@ -272,6 +272,7 @@ mod tests {
         assert_eq!(reported.len(), 1, "{reported:?}");
         let hitch = &reported[0];
         assert_eq!(hitch.frame_ms, 60.0);
+        assert_eq!(hitch.end_ns, frame_start + 60 * MS);
         assert_eq!(hitch.skipped, 0);
         // Longest first, capped at the listed count, and the scope from before the frame left out.
         let listed: Vec<_> = hitch.scopes.iter().map(|s| (s.slot, s.thread_id)).collect();
@@ -292,7 +293,7 @@ mod tests {
         let slots: Vec<_> = hitch.slots.iter().map(|s| (s.slot, s.calls)).collect();
         assert_eq!(slots, [(Slot::Submit, 1), (Slot::DrawTask, 0)]);
         assert_eq!(hitch.waits.len(), 1);
-        assert_eq!(hitch.waits[0].owner_thread_id, 22);
+        assert_eq!(hitch.waits[0].owner_thread_id, Some(22));
         let gpu = hitch.gpu.expect("the marker came back");
         assert_eq!(gpu.markers, 1);
         assert_eq!(gpu.period_max_ms, 58.0);

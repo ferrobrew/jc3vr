@@ -13,6 +13,9 @@ use crate::frame_timing::{
 pub struct Hitch {
     /// The frame's interval, milliseconds.
     pub frame_ms: f32,
+    /// When the frame's interval ended, nanoseconds since [`Stamp`](crate::published::Stamp)'s
+    /// epoch. The report is built a few frames later; this is when the hitch itself ended.
+    pub end_ns: u64,
     /// The sim ticks the frame ran.
     pub ticks: u32,
     /// The hitches since the last report that went unreported for the rate limit.
@@ -56,8 +59,9 @@ pub struct HitchSlot {
 pub struct LockWait {
     /// The slot the wait was timed as.
     pub slot: Slot,
-    /// The Windows thread that held the lock when the wait began.
-    pub owner_thread_id: u32,
+    /// The Windows thread that held the lock when the wait began, when it was known. A wait seen
+    /// through `TryEnterCriticalSection` cannot read the owner safely, so it leaves this unset.
+    pub owner_thread_id: Option<u32>,
     pub waited_ms: f32,
 }
 
@@ -107,13 +111,11 @@ impl fmt::Display for Hitch {
         }
         write!(f, " | lock waits:")?;
         for wait in &self.waits {
-            write!(
-                f,
-                " {}={:.2} held by {}",
-                wait.slot.name(),
-                wait.waited_ms,
-                wait.owner_thread_id,
-            )?;
+            write!(f, " {}={:.2} ", wait.slot.name(), wait.waited_ms)?;
+            match wait.owner_thread_id {
+                Some(owner) => write!(f, "held by {owner}")?,
+                None => write!(f, "held by another thread")?,
+            }
         }
         match &self.gpu {
             Some(gpu) => write!(
@@ -196,6 +198,7 @@ impl Found {
 
         Hitch {
             frame_ms: ns_to_ms(self.interval_ns),
+            end_ns: self.end_ns,
             ticks: self.ticks,
             skipped: self.skipped,
             scopes,
@@ -254,6 +257,7 @@ mod tests {
     fn the_report_reads_as_one_line() {
         let hitch = Hitch {
             frame_ms: 62.5,
+            end_ns: 125_000_000,
             ticks: 1,
             skipped: 2,
             scopes: vec![LongScope {
@@ -270,7 +274,7 @@ mod tests {
             }],
             waits: vec![LockWait {
                 slot: Slot::SubmitContextLock,
-                owner_thread_id: 22,
+                owner_thread_id: Some(22),
                 waited_ms: 48.0,
             }],
             gpu: None,
@@ -281,5 +285,26 @@ mod tests {
              | slots: submit=50.00/1 | lock waits: submit_context_lock=48.00 held by 22 \
              | gpu: no markers"
         );
+    }
+
+    #[test]
+    fn an_unattributed_lock_wait_reads_as_another_thread() {
+        let hitch = Hitch {
+            frame_ms: 62.5,
+            end_ns: 125_000_000,
+            ticks: 1,
+            skipped: 0,
+            scopes: Vec::new(),
+            slots: Vec::new(),
+            waits: vec![LockWait {
+                slot: Slot::SubmitContextLock,
+                owner_thread_id: None,
+                waited_ms: 48.0,
+            }],
+            gpu: None,
+        };
+        assert!(hitch.to_string().ends_with(
+            "| lock waits: submit_context_lock=48.00 held by another thread | gpu: no markers"
+        ));
     }
 }

@@ -27,13 +27,19 @@ pub fn note(kind: EventKind) {
     if !collecting() {
         return;
     }
-    let at = Instant::now();
-    let mut pending = PENDING.lock();
-    if pending.len() >= MAX_PENDING {
-        DROPPED.fetch_add(1, Ordering::Relaxed);
+    push(Noted {
+        at: Instant::now(),
+        kind,
+    });
+}
+
+/// Note an event that happened at `at`, for a report built after the moment it describes. Any
+/// thread; takes only this module's leaf lock.
+pub fn note_at(kind: EventKind, at: Instant) {
+    if !collecting() {
         return;
     }
-    pending.push(Noted { at, kind });
+    push(Noted { at, kind });
 }
 
 /// Note the event `build` makes, building it only while a recording or the lookback collects.
@@ -41,6 +47,23 @@ pub fn note_with(build: impl FnOnce() -> EventKind) {
     if collecting() {
         note(build());
     }
+}
+
+/// Note the event `build` makes at `at`, building it only while a recording or the lookback
+/// collects.
+pub fn note_with_at(build: impl FnOnce() -> EventKind, at: Instant) {
+    if collecting() {
+        note_at(build(), at);
+    }
+}
+
+fn push(noted: Noted) {
+    let mut pending = PENDING.lock();
+    if pending.len() >= MAX_PENDING {
+        DROPPED.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+    pending.push(noted);
 }
 
 /// Events dropped because the pending list was full, since the payload loaded.

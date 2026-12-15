@@ -44,24 +44,23 @@ pub fn set_gpu_pending(pending: u32) {
 }
 
 /// Enter `section`, timing the wait as `slot`; when another thread holds it, the wait also goes
-/// into the hitch history with that thread's ID, so a hitch that is a wait on the engine's context
-/// names the thread that kept it. The caller leaves the section as it would after an
+/// into the hitch history as an unattributed wait, so a hitch that is a wait on the engine's
+/// context still records it. The owner is not read from the section: its fields are not safe to
+/// read while another thread holds it. The caller leaves the section as it would after an
 /// `EnterCriticalSection`.
 ///
 /// # Safety
 /// `section` must point to a live, initialized critical section.
 pub unsafe fn enter_critical_section(section: *mut CRITICAL_SECTION, slot: Slot) {
     let _timing = scope(slot);
-    // SAFETY: as the caller guarantees. The owner is read before the blocking enter, when it is
-    // the thread that is making this one wait.
+    // SAFETY: as the caller guarantees.
     unsafe {
         if TryEnterCriticalSection(section).as_bool() {
             return;
         }
-        let owner = (*section).OwningThread.0 as usize as u32;
         let started = Instant::now();
         EnterCriticalSection(section);
-        note_wait(slot, owner, started);
+        note_wait(slot, started);
     }
 }
 
@@ -125,7 +124,8 @@ pub(super) struct GpuEntry {
 #[derive(Clone, Copy)]
 pub(super) struct WaitEntry {
     pub(super) slot: Slot,
-    pub(super) owner_thread_id: u32,
+    /// The thread that held the lock when the wait began, when it could be read safely.
+    pub(super) owner_thread_id: Option<u32>,
     pub(super) end_ns: u64,
     pub(super) waited_ns: u64,
 }
@@ -181,14 +181,14 @@ fn keep_scope(slot: Slot, start: Instant, elapsed_ns: u64, class: ThreadClass) {
 }
 
 /// Keep a lock wait that ended now and began at `started`, when it was long enough.
-fn note_wait(slot: Slot, owner_thread_id: u32, started: Instant) {
+fn note_wait(slot: Slot, started: Instant) {
     let waited_ns = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
     if waited_ns < MIN_SCOPE_NS.load(Ordering::Relaxed) {
         return;
     }
     HISTORY.lock().waits.push(WaitEntry {
         slot,
-        owner_thread_id,
+        owner_thread_id: None,
         end_ns: Stamp::now().as_nanos(),
         waited_ns,
     });
@@ -231,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wait_on_a_lock_another_thread_holds_names_that_thread() {
+    fn a_wait_on_a_lock_another_thread_holds_is_kept_without_an_owner() {
         // The only test that publishes the minimum, so it has the wait history to itself.
         set_min_scope_ns(MS);
         let mut section = CRITICAL_SECTION::default();
@@ -244,12 +244,12 @@ mod tests {
             // SAFETY: as above.
             unsafe {
                 EnterCriticalSection(section);
-                held_tx.send(GetCurrentThreadId()).unwrap();
+                held_tx.send(()).unwrap();
                 std::thread::sleep(Duration::from_millis(30));
                 LeaveCriticalSection(section);
             }
         });
-        let owner = held_rx.recv().unwrap();
+        held_rx.recv().unwrap();
         // SAFETY: as above.
         unsafe {
             enter_critical_section(&raw mut section, Slot::SubmitContextLock);
@@ -263,9 +263,9 @@ mod tests {
         let wait = history
             .waits
             .iter()
-            .find(|wait| wait.owner_thread_id == owner)
+            .find(|wait| wait.slot == Slot::SubmitContextLock)
             .expect("the contended wait was kept");
-        assert_eq!(wait.slot, Slot::SubmitContextLock);
+        assert_eq!(wait.owner_thread_id, None);
         assert!(wait.waited_ns >= 5 * MS, "{}", wait.waited_ns);
     }
 }
