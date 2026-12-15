@@ -15,7 +15,8 @@ A recording needs a player character to mark its start at, and samples once per 
 Beside the frames the recording carries events (`tracking_format::event::EventKind`). The payload's enums are recorded as labels and nested values as `Debug` text, so the file does not change when the payload's types do. The ones a reader reaches for most:
 
 - `controller_state`, once per game frame: the mode, the hands' IK, the aim rays, the rig's posture and root, where the cockpit sits in the world, the camera's tick poses, the grapple, and the vehicle. Its fields are separately read snapshots, not one instant.
-- `pose`, twice per pose-finalization pass: Rico's bones before the HumanIK solves and after them and the mod's joint writes.
+- `pose`, twice per pose-finalization pass: Rico's bones before the HumanIK solves and after them and the mod's joint writes. The pre-IK sample is read at the solve gate after every supplier has queued its targets, with the solve step the pass ran at.
+- `ik_body`, at each pose pass's solve gate since version 9: the IK body's state and stand-down reason, weights, FK pelvis and seeded hips, each foot's contact and target, the hip and ankle targets it applied, the solve's step and gaps, and the estimator's headings, age, and staleness.
 - `rig` and `rig_config`: the grounded rig's inputs exactly as the payload built them and its outputs, so it can be replayed offline.
 - `grip_acquisition`, `grip_release`, `gun_release`, and `throw`: why a grip took what it took ([physical-hands.md](../input/physical-hands.md#interaction-evidence)) and how each item left a hand.
 - `bodies`, `held`, and `force`: the dynamic bodies near Rico, each hand's held body, and each velocity write or impulse the mod made with the source line that asked, so the mod's share of a body's motion can be told from the world's.

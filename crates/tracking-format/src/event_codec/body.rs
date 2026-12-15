@@ -1,4 +1,5 @@
-//! The encoding of the body's version 8 kinds: the pose samples and the grounded rig.
+//! The encoding of the body's kinds: the version 8 pose samples and grounded rig, and the version
+//! 9 IK body sample and the pose's solve step.
 //!
 //! A pose sample's bones are a `u32` mask of the bones present, then each present bone's
 //! model-space position as three `i16`s of a tenth of a millimetre and its rotation as its smallest
@@ -8,10 +9,12 @@ use glam::Vec2;
 
 use crate::{
     event::{
-        BoneSet, IkGoal, IkTarget, PoseSample, PoseStage, RigConfig, RigInput, RigResult, RigSample,
+        BoneSet, EstimateSample, IkBodySample, IkFootSample, IkGoal, IkTarget, IkWeightsSample,
+        PoseSample, PoseStage, RigConfig, RigInput, RigResult, RigSample,
     },
     event_codec::{
-        invalid, label, list, opt, opt_label, read_label, read_list, read_opt, read_opt_label,
+        IK_BODY_VERSION, invalid, label, list, opt, opt_f32, opt_label, opt_vec3, read_label,
+        read_list, read_opt, read_opt_f32, read_opt_label, read_opt_vec3,
     },
     model::Pose,
     quant::{self, BONE_POSITION_STEP},
@@ -42,9 +45,10 @@ pub(super) fn pose(out: &mut Encoder, pose: &PoseSample) {
         quant::rotation(out, bone.orientation);
     }
     list(out, &pose.targets, ik_target);
+    opt_label(out, &pose.solve_step);
 }
 
-pub(super) fn read_pose(input: &mut Decoder) -> Result<PoseSample, DecodeError> {
+pub(super) fn read_pose(input: &mut Decoder, version: u16) -> Result<PoseSample, DecodeError> {
     let pass = input.u64()?;
     let offset = input.offset();
     let stage = match input.u8()? {
@@ -75,13 +79,20 @@ pub(super) fn read_pose(input: &mut Decoder) -> Result<PoseSample, DecodeError> 
             }))
         })
         .collect::<Result<_, DecodeError>>()?;
+    let targets = read_list(input, "the IK target count", read_ik_target)?;
+    let solve_step = if version >= IK_BODY_VERSION {
+        read_opt_label(input, "the pose solve step")?
+    } else {
+        None
+    };
     Ok(PoseSample {
         pass,
         stage,
         character,
         set,
         bones,
-        targets: read_list(input, "the IK target count", read_ik_target)?,
+        targets,
+        solve_step,
     })
 }
 
@@ -226,5 +237,123 @@ pub(super) fn read_rig_config(input: &mut Decoder) -> Result<RigConfig, DecodeEr
         body_hip_height_m: input.f32()?,
         tuning_json: input.long_str("the rig tuning")?.into(),
         repeat: input.bool("the rig config repeat flag")?,
+    })
+}
+
+pub(super) fn ik_body(out: &mut Encoder, sample: &IkBodySample) {
+    label(out, &sample.state);
+    opt_label(out, &sample.stand_down);
+    label(out, &sample.case);
+    let w = &sample.weights;
+    out.f32(w.pelvis_position);
+    out.f32(w.pelvis_orientation);
+    out.f32(w.spine);
+    out.f32(w.feet);
+    out.f32(w.air_legs);
+    label(out, &sample.source);
+    out.f32(sample.estimate_weight);
+    opt_vec3(out, sample.fk_pelvis);
+    opt_vec3(out, sample.seeded_hips);
+    out.f32(sample.hips_moved_m);
+    out.f32(sample.hips_held_deg);
+    out.f32(sample.pelvis_drop_m);
+    for foot in &sample.feet {
+        label(out, &foot.contact);
+        out.bool(foot.planted);
+        out.bool(foot.braced);
+        opt_vec3(out, foot.target);
+    }
+    out.u32(sample.targets_queued);
+    opt_vec3(out, sample.hips_target);
+    for target in &sample.ankle_targets {
+        opt_vec3(out, *target);
+    }
+    opt_label(out, &sample.solve_step);
+    opt_f32(out, sample.hips_gap_m);
+    for gap in &sample.ankle_gap_m {
+        opt_f32(out, *gap);
+    }
+    opt(out, sample.estimate.as_ref(), |out, estimate| {
+        out.f32(estimate.pelvis_yaw);
+        out.f32(estimate.chest_yaw);
+        out.f32(estimate.age_s);
+        out.f32(estimate.readback_s);
+        out.bool(estimate.stale);
+        label(out, &estimate.posture);
+    });
+    out.bool(sample.on_moving_support);
+}
+
+pub(super) fn read_ik_body(input: &mut Decoder) -> Result<IkBodySample, DecodeError> {
+    let state = read_label(input, "the IK body state")?;
+    let stand_down = read_opt_label(input, "the IK body stand-down reason")?;
+    let case = read_label(input, "the IK body case")?;
+    let weights = IkWeightsSample {
+        pelvis_position: input.f32()?,
+        pelvis_orientation: input.f32()?,
+        spine: input.f32()?,
+        feet: input.f32()?,
+        air_legs: input.f32()?,
+    };
+    let source = read_label(input, "the FK pelvis source")?;
+    let estimate_weight = input.f32()?;
+    let fk_pelvis = read_opt_vec3(input, "the FK pelvis flag")?;
+    let seeded_hips = read_opt_vec3(input, "the seeded hips flag")?;
+    let hips_moved_m = input.f32()?;
+    let hips_held_deg = input.f32()?;
+    let pelvis_drop_m = input.f32()?;
+    let foot = |input: &mut Decoder| -> Result<IkFootSample, DecodeError> {
+        Ok(IkFootSample {
+            contact: read_label(input, "the foot contact")?,
+            planted: input.bool("the foot planted flag")?,
+            braced: input.bool("the foot braced flag")?,
+            target: read_opt_vec3(input, "the foot target flag")?,
+        })
+    };
+    let feet = [foot(input)?, foot(input)?];
+    let targets_queued = input.u32()?;
+    let hips_target = read_opt_vec3(input, "the hips target flag")?;
+    let ankle_targets = [
+        read_opt_vec3(input, "the left ankle target flag")?,
+        read_opt_vec3(input, "the right ankle target flag")?,
+    ];
+    let solve_step = read_opt_label(input, "the IK body solve step")?;
+    let hips_gap_m = read_opt_f32(input, "the hips gap flag")?;
+    let ankle_gap_m = [
+        read_opt_f32(input, "the left ankle gap flag")?,
+        read_opt_f32(input, "the right ankle gap flag")?,
+    ];
+    let estimate = read_opt(input, "the estimate flag", |input| {
+        Ok(EstimateSample {
+            pelvis_yaw: input.f32()?,
+            chest_yaw: input.f32()?,
+            age_s: input.f32()?,
+            readback_s: input.f32()?,
+            stale: input.bool("the estimate stale flag")?,
+            posture: read_label(input, "the estimate posture")?,
+        })
+    })?;
+    let on_moving_support = input.bool("the moving support flag")?;
+    Ok(IkBodySample {
+        state,
+        stand_down,
+        case,
+        weights,
+        source,
+        estimate_weight,
+        fk_pelvis,
+        seeded_hips,
+        hips_moved_m,
+        hips_held_deg,
+        pelvis_drop_m,
+        feet,
+        targets_queued,
+        hips_target,
+        ankle_targets,
+        solve_step,
+        hips_gap_m,
+        ankle_gap_m,
+        estimate,
+        on_moving_support,
     })
 }

@@ -18,9 +18,18 @@ use jc3gi::{
     character::character::{Character, Joint},
 };
 use jc3vr_core::published::Stamp;
+use jc3vr_view::recorder::{events, events::EventKind};
+use tracking_format::event::{EstimateSample, IkBodySample, IkFootSample, IkWeightsSample, Label};
 
 use crate::controllers::{
-    body::ik_body::{STATE, tuning::IK_BODY},
+    body::{
+        estimator,
+        ik_body::{
+            STATE,
+            gate::{FootLabel, GateTick, IkStatus},
+            tuning::IK_BODY,
+        },
+    },
     telemetry::report,
 };
 
@@ -264,53 +273,132 @@ pub(crate) struct GapTolerance {
 /// `character` must be the live local character at the end of its pose-finalization pass, on the
 /// thread running it.
 pub(crate) unsafe fn after_solve(character: &mut Character) {
-    let Some(applied) = STATE.lock().applied.take() else {
+    let (applied, tick) = {
+        let mut state = STATE.lock();
+        (state.applied.take(), state.pending_tick.take())
+    };
+    if applied.is_none() && tick.is_none() {
         return;
-    };
-    let step = unsafe { main_pass_step(&character.m_HIK) };
-    let Some(controller) = (unsafe { character.m_AnimatedModel.m_AnimationController.as_mut() })
-    else {
-        return;
-    };
-    let mut gap = |target: Option<AppliedTarget>| {
-        target.and_then(|target| {
-            let mut joint = Joint::default();
-            unsafe { controller.GetJoint(target.bone, &mut joint) };
-            let gap = Vec3::from_array(joint.m_Translation.data).distance(target.at);
-            gap.is_finite().then_some(gap)
-        })
-    };
-    let hips = gap(applied.hips);
-    let ankles = applied.ankles.map(&mut gap);
+    }
+    let step = applied.map(|_| unsafe { main_pass_step(&character.m_HIK) });
+    let controller = unsafe { character.m_AnimatedModel.m_AnimationController.as_mut() };
+    let mut gaps = None;
+    if let (Some(targets), Some(controller)) = (applied, controller) {
+        let mut gap = |target: Option<AppliedTarget>| {
+            target.and_then(|target| {
+                let mut joint = Joint::default();
+                unsafe { controller.GetJoint(target.bone, &mut joint) };
+                let gap = Vec3::from_array(joint.m_Translation.data).distance(target.at);
+                gap.is_finite().then_some(gap)
+            })
+        };
+        gaps = Some((gap(targets.hips), targets.ankles.map(&mut gap)));
+    }
+    let (hips, ankles) = gaps.unwrap_or((None, [None; 2]));
     let check = &IK_BODY.get().check;
     let tolerance = GapTolerance {
         gap_m: check.ankle_gap_m,
         hold: Duration::from_secs_f32(check.ankle_gap_s),
     };
-    let planted_gaps = [0, 1].map(|i| ankles[i].filter(|_| applied.planted[i]));
+    let planted_gaps = [0, 1].map(|i| ankles[i].filter(|_| applied.is_some_and(|a| a.planted[i])));
     let findings = {
         let mut state = STATE.lock();
         let state = &mut *state;
-        state.status.solve_step = Some(step);
-        state.status.hips_gap_m = hips;
-        state.status.ankle_gap_m = ankles;
-        if state.in_idle {
-            let episode = &mut state.episode;
-            episode.worst_hips_gap_m = episode.worst_hips_gap_m.max(hips.unwrap_or(0.0));
-            for gap in planted_gaps.into_iter().flatten() {
-                episode.worst_ankle_gap_m = episode.worst_ankle_gap_m.max(gap);
+        if let (Some(targets), Some(step), Some(_)) = (applied, step, gaps) {
+            state.status.solve_step = Some(step);
+            state.status.hips_gap_m = hips;
+            state.status.ankle_gap_m = ankles;
+            if state.in_idle {
+                let episode = &mut state.episode;
+                episode.worst_hips_gap_m = episode.worst_hips_gap_m.max(hips.unwrap_or(0.0));
+                for gap in planted_gaps.into_iter().flatten() {
+                    episode.worst_ankle_gap_m = episode.worst_ankle_gap_m.max(gap);
+                }
             }
+            state.check.note(
+                step,
+                targets.holds_legs(),
+                planted_gaps,
+                &tolerance,
+                Stamp::now(),
+            )
+        } else {
+            Vec::new()
         }
-        state.check.note(
-            step,
-            applied.holds_legs(),
-            planted_gaps,
-            &tolerance,
-            Stamp::now(),
-        )
     };
     for finding in findings {
         log(finding);
+    }
+    if let Some(tick) = tick {
+        let status = STATE.lock().status;
+        let step = step.map(|step| step.label());
+        events::note_with(|| {
+            EventKind::IkBody(Box::new(sample(status, tick, applied, step, hips, ankles)))
+        });
+    }
+}
+
+/// Build the IK body's recording event from the gate's status and snapshot, the targets it
+/// applied, the solve's step and gaps, and the latest estimate.
+fn sample(
+    status: IkStatus,
+    tick: GateTick,
+    applied: Option<Applied>,
+    step: Option<&'static str>,
+    hips_gap_m: Option<f32>,
+    ankle_gap_m: [Option<f32>; 2],
+) -> IkBodySample {
+    let estimate = estimator::latest().map(|estimate| EstimateSample {
+        pelvis_yaw: estimate.pelvis_yaw,
+        chest_yaw: estimate.chest_yaw,
+        age_s: estimate.age.as_secs_f32(),
+        readback_s: estimate.readback.as_secs_f32(),
+        stale: estimate.stale(),
+        posture: Label::Borrowed(estimate.posture.label()),
+    });
+    let feet = [0, 1].map(|i| {
+        let contact = match status.feet[i] {
+            FootLabel::None => "none",
+            FootLabel::Planted => "planted",
+            FootLabel::Swinging => "swinging",
+            FootLabel::Unsupported => "unsupported",
+        };
+        IkFootSample {
+            contact: Label::Borrowed(contact),
+            planted: applied.is_some_and(|a| a.planted[i]),
+            braced: status.braced[i],
+            target: tick.feet[i],
+        }
+    });
+    IkBodySample {
+        state: Label::Borrowed(status.state.label()),
+        stand_down: status
+            .stand_down
+            .map(|reason| Label::Borrowed(reason.label())),
+        case: Label::Borrowed(status.case.label()),
+        weights: IkWeightsSample {
+            pelvis_position: status.weights.pelvis_position,
+            pelvis_orientation: status.weights.pelvis_orientation,
+            spine: status.weights.spine,
+            feet: status.weights.feet,
+            air_legs: status.weights.air_legs,
+        },
+        source: Label::Borrowed(status.source.label()),
+        estimate_weight: tick.estimate_weight,
+        fk_pelvis: tick.fk_pelvis,
+        seeded_hips: tick.seeded_hips,
+        hips_moved_m: status.hips_moved_m,
+        hips_held_deg: status.hips_held_deg,
+        pelvis_drop_m: status.pelvis_drop_m,
+        feet,
+        targets_queued: u32::try_from(status.targets_queued).unwrap_or(u32::MAX),
+        hips_target: applied.and_then(|a| a.hips).map(|target| target.at),
+        ankle_targets: [0, 1].map(|i| applied.and_then(|a| a.ankles[i]).map(|t| t.at)),
+        solve_step: step.map(Label::Borrowed),
+        hips_gap_m,
+        ankle_gap_m,
+        estimate,
+        on_moving_support: status.on_moving_support,
     }
 }
 

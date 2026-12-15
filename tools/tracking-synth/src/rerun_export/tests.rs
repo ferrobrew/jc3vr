@@ -346,6 +346,7 @@ fn pose(stage: PoseStage, root: Vec3, index: usize) -> EventKind {
             ],
             PoseStage::Final => Vec::new(),
         },
+        solve_step: (stage == PoseStage::PreIk).then(|| "full body".into()),
     }))
 }
 

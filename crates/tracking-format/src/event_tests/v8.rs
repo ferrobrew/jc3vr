@@ -343,7 +343,7 @@ fn throw(release: Option<ReleasePose>) -> Throw {
     }
 }
 
-fn pose_sample(full: bool) -> PoseSample {
+pub(super) fn pose_sample(full: bool) -> PoseSample {
     PoseSample {
         pass: 77,
         stage: if full {
@@ -387,6 +387,7 @@ fn pose_sample(full: bool) -> PoseSample {
         } else {
             Vec::new()
         },
+        solve_step: full.then_some(Label::Borrowed("full body")),
     }
 }
 

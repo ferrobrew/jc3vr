@@ -188,6 +188,18 @@ pub(crate) struct GateState {
     /// The targets the effectors queued on the pass in progress, for the check after its solve.
     pub(crate) applied: Option<Applied>,
     pub(crate) check: SolveCheck,
+    /// What this gate read of the seeded pose for the IK body's recording event.
+    pub(crate) pending_tick: Option<GateTick>,
+}
+
+/// The seeded pose's points as the gate read them, for the IK body's recording event: model space.
+#[derive(Debug, Copy, Clone, PartialEq, Default)]
+pub(crate) struct GateTick {
+    pub fk_pelvis: Option<Vec3>,
+    pub seeded_hips: Option<Vec3>,
+    pub feet: [Option<Vec3>; 2],
+    /// The FK body's weight against its fallback at this gate.
+    pub estimate_weight: f32,
 }
 
 /// One spell of the standing body, for its summary in the log.
@@ -263,6 +275,7 @@ impl GateState {
             snaps: 0,
             applied: None,
             check: SolveCheck::new(),
+            pending_tick: None,
         }
     }
 
@@ -611,6 +624,10 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
     let mut state = crate::controllers::body::ik_body::STATE.lock();
     let state = &mut *state;
     state.check_resets(input.now);
+    state.pending_tick = Some(GateTick {
+        estimate_weight: fk.as_ref().map_or(0.0, |fk| fk.estimate_weight),
+        ..GateTick::default()
+    });
     let (target, reason) = classify(input, fk.as_ref(), &mut state.hold);
     state.log_state(target, reason, input.case);
     if reason == Some(StandDown::FirmRagdoll) && input.config.ragdoll_target {
@@ -712,6 +729,12 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
     if state.in_idle {
         state.log_standing(input.now, fk.estimate_weight);
     }
+    state.pending_tick = Some(GateTick {
+        fk_pelvis: Some(geometry.body.pelvis),
+        seeded_hips: Some(pose.position(RigBone::Hips)),
+        feet: model_feet.map(|foot| foot.map(|pose| pose.ankle)),
+        estimate_weight: fk.estimate_weight,
+    });
     let seeded_hips = [
         pose.position(RigBone::LeftUpLeg),
         pose.position(RigBone::RightUpLeg),

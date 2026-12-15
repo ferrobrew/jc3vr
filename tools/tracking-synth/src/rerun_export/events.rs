@@ -12,7 +12,9 @@ use rerun::{
     TextDocument, TextLog, components::TextLogLevel,
 };
 use tracking_format::{
-    event::{EventKind, FrameTiming, GripAcquisition, GripStage, GunRelease, Snatch, Throw},
+    event::{
+        EventKind, FrameTiming, GripAcquisition, GripStage, GunRelease, IkBodySample, Snatch, Throw,
+    },
     model::RecenterCause,
 };
 
@@ -130,6 +132,7 @@ pub(crate) fn log(context: &Context<'_>, (from, to): (u64, u64)) -> RecordingStr
                 log.frame_timing(timing)?;
                 log.text("events/timing", TextLogLevel::DEBUG, body(&event.kind))?;
             }
+            EventKind::IkBody(sample) => log.ik_body(sample)?,
             EventKind::Pose(_)
             | EventKind::Rig(_)
             | EventKind::Bodies(_)
@@ -164,6 +167,59 @@ struct Log<'a, 'c> {
 }
 
 impl Log<'_, '_> {
+    /// Note one gate of the IK body: its state lane, its text, and its estimate, gaps, and weights
+    /// as scalars.
+    fn ik_body(&mut self, sample: &IkBodySample) -> RecordingStreamResult<()> {
+        let context = self.context;
+        context.rec.log(
+            "states/ik_body",
+            &StateChange::single(sample.state.as_ref()),
+        )?;
+        self.text(
+            "events/ik_body",
+            TextLogLevel::DEBUG,
+            body(&EventKind::IkBody(Box::new(sample.clone()))),
+        )?;
+        let w = &sample.weights;
+        let mut scalars = vec![
+            ("weights/pelvis_position", w.pelvis_position),
+            ("weights/pelvis_orientation", w.pelvis_orientation),
+            ("weights/spine", w.spine),
+            ("weights/feet", w.feet),
+            ("weights/air_legs", w.air_legs),
+            ("estimate_weight", sample.estimate_weight),
+            ("hips_moved_m", sample.hips_moved_m),
+            ("hips_held_deg", sample.hips_held_deg),
+            ("pelvis_drop_m", sample.pelvis_drop_m),
+        ];
+        if let Some(gap) = sample.hips_gap_m {
+            scalars.push(("hips_gap_m", gap));
+        }
+        if let Some(gap) = sample.ankle_gap_m[0] {
+            scalars.push(("left_ankle_gap_m", gap));
+        }
+        if let Some(gap) = sample.ankle_gap_m[1] {
+            scalars.push(("right_ankle_gap_m", gap));
+        }
+        if let Some(estimate) = &sample.estimate {
+            scalars.extend([
+                ("estimate_pelvis_yaw_rad", estimate.pelvis_yaw),
+                ("estimate_chest_yaw_rad", estimate.chest_yaw),
+                ("estimate_age_s", estimate.age_s),
+                ("estimate_readback_s", estimate.readback_s),
+            ]);
+        }
+        for (name, value) in scalars {
+            if value.is_finite() {
+                context.rec.log(
+                    format!("plots/ik_body/{name}"),
+                    &Scalars::single(f64::from(value)),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     fn text(&mut self, path: &str, level: &'static str, text: String) -> RecordingStreamResult<()> {
         self.entries += 1;
         self.context.rec.log(

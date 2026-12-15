@@ -3,7 +3,7 @@
 use std::io::{self, Write};
 
 use glam::{EulerRot, Vec3};
-use tracking_format::event::{BodiesSample, EventKind, ForceKind, PoseSample};
+use tracking_format::event::{BodiesSample, EventKind, ForceKind, IkBodySample, PoseSample};
 
 /// An event's fields as its text line prints them, after the time and the kind, ending in a newline.
 pub(crate) fn write_event_body(kind: &EventKind, out: &mut impl Write) -> io::Result<()> {
@@ -281,6 +281,7 @@ pub(crate) fn write_event_body(kind: &EventKind, out: &mut impl Write) -> io::Re
                 top.join(" ")
             )
         }
+        EventKind::IkBody(sample) => ik_body_line(sample, out),
     }
 }
 
@@ -316,6 +317,94 @@ fn pose_line(pose: &PoseSample, out: &mut impl Write) -> io::Result<()> {
             .map(|target| target.effector.to_string())
             .collect();
         write!(out, ", IK targets on effectors {}", effectors.join(" "))?;
+    }
+    if let Some(step) = &pose.solve_step {
+        write!(out, ", solved at {step}")?;
+    }
+    writeln!(out)
+}
+
+fn ik_body_line(sample: &IkBodySample, out: &mut impl Write) -> io::Result<()> {
+    let w = &sample.weights;
+    write!(
+        out,
+        "{}{} ({}) weights p={:.2} o={:.2} s={:.2} f={:.2} air={:.2}",
+        sample.state,
+        sample
+            .stand_down
+            .as_ref()
+            .map_or(String::new(), |reason| format!(" [{reason}]")),
+        sample.case,
+        w.pelvis_position,
+        w.pelvis_orientation,
+        w.spine,
+        w.feet,
+        w.air_legs,
+    )?;
+    if let Some(pelvis) = sample.fk_pelvis {
+        write!(out, ", FK pelvis {}", vec3(pelvis))?;
+    }
+    if let Some(hips) = sample.seeded_hips {
+        write!(out, ", seeded hips {}", vec3(hips))?;
+    }
+    write!(
+        out,
+        ", {} {:.2}, moved {:.3} m, held {:.1} deg, drop {:.3} m",
+        sample.source,
+        sample.estimate_weight,
+        sample.hips_moved_m,
+        sample.hips_held_deg,
+        sample.pelvis_drop_m,
+    )?;
+    for (name, foot) in ["left", "right"].into_iter().zip(&sample.feet) {
+        write!(out, ", {name} {}", foot.contact)?;
+        if foot.planted {
+            write!(out, " planted")?;
+        }
+        if foot.braced {
+            write!(out, " braced")?;
+        }
+        if let Some(target) = foot.target {
+            write!(out, " at {}", vec3(target))?;
+        }
+    }
+    write!(out, ", {} targets", sample.targets_queued)?;
+    if let Some(hips) = sample.hips_target {
+        write!(out, ", hips {}", vec3(hips))?;
+    }
+    if let Some(ankle) = sample.ankle_targets[0] {
+        write!(out, ", left ankle {}", vec3(ankle))?;
+    }
+    if let Some(ankle) = sample.ankle_targets[1] {
+        write!(out, ", right ankle {}", vec3(ankle))?;
+    }
+    if let Some(step) = &sample.solve_step {
+        write!(out, ", solved at {step}")?;
+    }
+    if let Some(gap) = sample.hips_gap_m {
+        write!(out, ", hips gap {gap:.3} m")?;
+    }
+    for (name, gap) in ["left", "right"]
+        .into_iter()
+        .zip(sample.ankle_gap_m)
+        .filter_map(|(name, gap)| gap.map(|gap| (name, gap)))
+    {
+        write!(out, ", {name} ankle gap {gap:.3} m")?;
+    }
+    if let Some(estimate) = &sample.estimate {
+        write!(
+            out,
+            ", estimate pelvis {:+.1} chest {:+.1} deg, age {:.3} s, readback {:.3} s, {}{}",
+            estimate.pelvis_yaw.to_degrees(),
+            estimate.chest_yaw.to_degrees(),
+            estimate.age_s,
+            estimate.readback_s,
+            estimate.posture,
+            if estimate.stale { ", stale" } else { "" },
+        )?;
+    }
+    if sample.on_moving_support {
+        write!(out, ", on a moving support")?;
     }
     writeln!(out)
 }
@@ -354,9 +443,10 @@ mod tests {
     use glam::{Quat, Vec2};
     use tracking_format::{
         event::{
-            BODY_BONES, BodySample, BoneSet, Diagnostic, Force, FrameTiming, Haptic, Injected,
-            InjectedWrite, Label, PoseStage, RigConfig, RigInput, RigResult, RigSample, Settings,
-            SlotTiming, WorldMotion,
+            BODY_BONES, BodySample, BoneSet, Diagnostic, EstimateSample, Force, FrameTiming,
+            Haptic, IkBodySample, IkFootSample, IkWeightsSample, Injected, InjectedWrite, Label,
+            PoseStage, RigConfig, RigInput, RigResult, RigSample, Settings, SlotTiming,
+            WorldMotion,
         },
         model::{Hand, Pose},
     };
@@ -388,6 +478,7 @@ mod tests {
                 })
                 .collect(),
             targets: Vec::new(),
+            solve_step: Some("full body".into()),
         };
         let bodies = BodiesSample {
             step: 4,
@@ -408,7 +499,7 @@ mod tests {
         let cases = [
             (
                 EventKind::Pose(Box::new(pose)),
-                "pre_ik pass 12: Rico at (+10.000, +2.000, -5.000) heading +28.6 deg, 22 of 23 bones",
+                "pre_ik pass 12: Rico at (+10.000, +2.000, -5.000) heading +28.6 deg, 22 of 23 bones, hips (+0.000, +1.000, +0.000), solved at full body",
             ),
             (
                 EventKind::Bodies(Box::new(bodies)),
@@ -488,6 +579,57 @@ mod tests {
                     }],
                 })),
                 "90 frames over 1.0 s, 11.10 ms mean, 15.00 ms longest, 30 ticks; recorder=0.02/0.10",
+            ),
+            (
+                EventKind::IkBody(Box::new(IkBodySample {
+                    state: "idle".into(),
+                    stand_down: None,
+                    case: "on foot".into(),
+                    weights: IkWeightsSample {
+                        pelvis_position: 1.0,
+                        pelvis_orientation: 1.0,
+                        spine: 1.0,
+                        feet: 1.0,
+                        air_legs: 0.0,
+                    },
+                    source: "estimate".into(),
+                    estimate_weight: 1.0,
+                    fk_pelvis: Some(Vec3::new(0.1, 1.0, -0.2)),
+                    seeded_hips: Some(Vec3::new(0.1, 1.02, -0.15)),
+                    hips_moved_m: 0.04,
+                    hips_held_deg: 0.0,
+                    pelvis_drop_m: 0.0,
+                    feet: [
+                        IkFootSample {
+                            contact: "planted".into(),
+                            planted: true,
+                            braced: false,
+                            target: Some(Vec3::new(-0.1, 0.09, -0.1)),
+                        },
+                        IkFootSample {
+                            contact: "planted".into(),
+                            planted: false,
+                            braced: false,
+                            target: None,
+                        },
+                    ],
+                    targets_queued: 8,
+                    hips_target: Some(Vec3::new(0.1, 1.0, -0.18)),
+                    ankle_targets: [None, None],
+                    solve_step: Some("full body".into()),
+                    hips_gap_m: Some(0.004),
+                    ankle_gap_m: [Some(0.02), None],
+                    estimate: Some(EstimateSample {
+                        pelvis_yaw: 0.0,
+                        chest_yaw: 0.0,
+                        age_s: 0.03,
+                        readback_s: 0.001,
+                        stale: false,
+                        posture: "standing".into(),
+                    }),
+                    on_moving_support: false,
+                })),
+                "idle (on foot) weights p=1.00 o=1.00 s=1.00 f=1.00 air=0.00, FK pelvis (+0.100, +1.000, -0.200), seeded hips (+0.100, +1.020, -0.150)",
             ),
             (
                 EventKind::RigConfig(Box::new(RigConfig {

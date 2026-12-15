@@ -1,5 +1,7 @@
 //! The body's version 8 events: Rico's pose before and after the solves with the HumanIK targets
-//! queued for them, and the grounded rig's inputs, outputs, calibration, and tuning.
+//! queued for them, and the grounded rig's inputs, outputs, calibration, and tuning. From version
+//! 9, the pre-IK pose also carries the step its solve ran at, and the IK body notes its per-gate
+//! state with the estimate it read.
 
 use glam::{Quat, Vec2, Vec3};
 
@@ -123,9 +125,12 @@ pub struct PoseSample {
     /// position lies outside the encoding's range. Positions keep a tenth of a millimetre and
     /// rotations a hundredth of a degree.
     pub bones: Vec<Option<Pose>>,
-    /// The HumanIK `MAIN`-pass targets live when the pass entered its solve, the game's and the
-    /// mod's: recorded with the pre-IK stage.
+    /// The HumanIK `MAIN`-pass targets live after the solve gate queued this pass's, the game's
+    /// and the mod's: recorded with the pre-IK stage.
     pub targets: Vec<IkTarget>,
+    /// The `MAIN` pass's effective solve step, as the IK body names it, from version 9: recorded
+    /// with the pre-IK stage when the pass solved.
+    pub solve_step: Option<Label>,
 }
 
 /// One live HumanIK target.
@@ -222,4 +227,88 @@ pub struct RigConfig {
     pub tuning_json: Label,
     /// Whether nothing changed since the last note, and this one only repeats it.
     pub repeat: bool,
+}
+
+/// One gate of the IK body, from version 9: the state and weights it asked for, the FK pelvis and
+/// the seeded hips, the feet's contacts, the targets it queued, what the solve made of them, and
+/// the body estimate it read. The positions are in the character's model space.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct IkBodySample {
+    /// The state the gate asked for: `idle`, `walk`, `settle`, `clip`, `airborne`, `climb`, or
+    /// `unchanged`.
+    pub state: Label,
+    /// Why the IK body stood down, when it did.
+    pub stand_down: Option<Label>,
+    /// The procedural body's hand-over case.
+    pub case: Label,
+    /// The weights the blend left on each channel.
+    pub weights: IkWeightsSample,
+    /// The FK pelvis's source: `estimate`, `blending`, or `fallback`, and its weight.
+    pub source: Label,
+    pub estimate_weight: f32,
+    /// The FK pelvis and the seeded `Hips` bone while the gate seeded the pose.
+    pub fk_pelvis: Option<Vec3>,
+    pub seeded_hips: Option<Vec3>,
+    /// How far the seeded hips moved from the clip's and were turned back toward the chest, and
+    /// how far the pelvis was lowered for the feet, as in the readout.
+    pub hips_moved_m: f32,
+    pub hips_held_deg: f32,
+    pub pelvis_drop_m: f32,
+    /// Each foot's contact, its ankle target while it has one, and whether it is planted or braced.
+    pub feet: [IkFootSample; 2],
+    /// How many HumanIK targets the gate queued, and the targets the effectors applied for the
+    /// hips and each ankle.
+    pub targets_queued: u32,
+    pub hips_target: Option<Vec3>,
+    pub ankle_targets: [Option<Vec3>; 2],
+    /// The solved hips' and each solved ankle's distance from its target, metres, after the pass.
+    pub solve_step: Option<Label>,
+    pub hips_gap_m: Option<f32>,
+    pub ankle_gap_m: [Option<f32>; 2],
+    /// The body estimator's latest output, when there was one.
+    pub estimate: Option<EstimateSample>,
+    /// Whether the feet stand on a moving support.
+    pub on_moving_support: bool,
+}
+
+/// The IK body's channel weights, `0..=1`.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct IkWeightsSample {
+    pub pelvis_position: f32,
+    pub pelvis_orientation: f32,
+    pub spine: f32,
+    pub feet: f32,
+    pub air_legs: f32,
+}
+
+/// One foot's contact and target at the gate.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct IkFootSample {
+    /// The contact state: `none`, `planted`, `swinging`, or `unsupported`.
+    pub contact: Label,
+    /// Whether the target is a planted contact of the standing body.
+    pub planted: bool,
+    /// Whether the foot braces on a face while climbing.
+    pub braced: bool,
+    /// The foot's ankle target, model space, while it has one.
+    pub target: Option<Vec3>,
+}
+
+/// The published body estimate at the gate: its headings, age, readback time, staleness, and the
+/// posture its head-height remap was in.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct EstimateSample {
+    /// The pelvis's and upper chest's headings, radians.
+    pub pelvis_yaw: f32,
+    pub chest_yaw: f32,
+    /// How old the estimate's window is and how long the GPU took to read it back, seconds.
+    pub age_s: f32,
+    pub readback_s: f32,
+    /// Whether the estimate was older than the freshness window.
+    pub stale: bool,
+    pub posture: Label,
 }

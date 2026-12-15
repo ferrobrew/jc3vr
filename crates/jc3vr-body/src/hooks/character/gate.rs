@@ -24,7 +24,9 @@ use re_utilities::hook_library::HookLibrary;
 use crate::controllers::{body::procedural::at_solve_gate, hands::ik::queue_deferred};
 
 pub(super) fn hook_library() -> HookLibrary {
-    HookLibrary::new().with_static_binder(&HUMAN_IK_HAS_TARGETS_BINDER)
+    HookLibrary::new()
+        .with_static_binder(&HUMAN_IK_HAS_TARGETS_BINDER)
+        .with_static_binder(&HUMAN_IK_SOLVE_BINDER)
 }
 
 #[detour(address = jc3gi::animation::ik::HumanIK::HasTargets_ADDRESS)]
@@ -48,8 +50,10 @@ fn human_ik_has_targets(hik: *mut HumanIK, pass: Pass) -> bool {
                 }));
             }
             let wrote = unsafe { at_solve_gate(character, dt) };
-            // The wrist targets kept for the gate are queued on the torso it just wrote.
+            // The wrist targets kept for the gate are queued on the torso it just wrote; the pose
+            // observer reads the targets after every supplier has queued.
             unsafe { queue_deferred(character) };
+            unsafe { crate::hooks::character::pose_observer::before_solve(character) };
             drop(_timing);
             let has_targets = HUMAN_IK_HAS_TARGETS.get().unwrap().call(hik, pass);
             if wrote && !has_targets {
@@ -62,6 +66,39 @@ fn human_ik_has_targets(hik: *mut HumanIK, pass: Pass) -> bool {
         }
     }
     HUMAN_IK_HAS_TARGETS.get().unwrap().call(hik, pass)
+}
+
+/// A pre-call on `HumanIK::Solve`: hand the observer the local player's `MAIN` pass's effective
+/// solve step just before the solver runs on it.
+#[detour(address = jc3gi::animation::ik::HumanIK::Solve_ADDRESS)]
+fn human_ik_solve(hik: *mut HumanIK) {
+    if !hik.is_null() {
+        // SAFETY: the solver is embedded in its character, and the pass runs on the thread that
+        // owns that character for its duration. The C-like enums are read as their raw values.
+        let (character, step) = unsafe {
+            let raw = hik;
+            let hik = &*raw;
+            let current = (&raw const hik.m_CurrentPass).cast::<i32>().read();
+            if current == Pass::MAIN as i32 {
+                let character = raw
+                    .cast::<u8>()
+                    .wrapping_sub(offset_of!(Character, m_HIK))
+                    .cast::<Character>();
+                let step = (&raw const hik.m_PassInfo[Pass::MAIN as usize].m_SolveStep)
+                    .cast::<i32>()
+                    .read();
+                (Some(character), step)
+            } else {
+                (None, 0)
+            }
+        };
+        if let Some(character) = character
+            && let Some(character) = unsafe { character.as_mut() }.filter(|c| c.m_IsLocalCharacter)
+        {
+            unsafe { crate::hooks::character::pose_observer::solve_step(character, step) };
+        }
+    }
+    HUMAN_IK_SOLVE.get().unwrap().call(hik);
 }
 
 /// Record the step of the local player's pose-finalization pass that starts on this thread, for

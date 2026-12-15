@@ -91,14 +91,14 @@ use crate::{
 pub const EXTENSION: &str = "jc3trk";
 
 /// The newest supported format version. Legacy entry points retain versions 1 through 3.
-pub const VERSION: u16 = 8;
+pub const VERSION: u16 = 9;
 
 /// The joint-flag schema of a frame, independent of the input and decision schemas.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum FrameSchema {
     /// Versions 1 through 3 store only the conjunctions of the component flags.
     Legacy,
-    /// Versions 4 through 8 preserve each component flag and validate the aggregate bits.
+    /// Versions 4 through 9 preserve each component flag and validate the aggregate bits.
     V4,
 }
 
@@ -107,7 +107,7 @@ impl FrameSchema {
     pub fn for_version(version: u16) -> Result<Self, DecodeError> {
         match version {
             1..=3 => Ok(Self::Legacy),
-            4..=8 => Ok(Self::V4),
+            4..=9 => Ok(Self::V4),
             _ => Err(DecodeError {
                 offset: 0,
                 kind: DecodeErrorKind::UnsupportedVersion(version),

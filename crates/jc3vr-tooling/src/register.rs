@@ -42,6 +42,7 @@ pub fn register(body: &mut BodyContributions, check: &mut RegistrationCheck) {
     set_mark_handler(session_recording::mark);
     body.pose_observer = Some(PoseObserver {
         before_solve: pose::sample_pre_ik,
+        solve_step: pose::sample_solve_step,
         after_pass: pose::sample_final,
     });
     register_post_step(bodies::after_step);

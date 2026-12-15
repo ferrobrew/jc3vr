@@ -16,8 +16,8 @@
 //!
 //! - [`body_ik`]: the pre-solve anchor capture and the head, torso, and hand-pin targets.
 //! - [`head`]: the post-solve head override and the render-block head-hide inputs.
-//! - [`pose_observer`]: the observer of the local player's pose before the solves and after the
-//!   pass.
+//! - [`pose_observer`]: the observer of the local player's pose at the gate before the solve, at
+//!   the solve's step, and after the pass.
 //! - [`pose`]: checked joint access during the pass.
 //! - [`gate`]: the HumanIK solve gate, where the procedural body writes the pose.
 //! - [`acts`]: the local player's act filter.
@@ -142,9 +142,6 @@ fn character_update_pass_finalize_pose_parallel(
         // where the torso they are solved on exists.
         if let Some(plan) = plan {
             hands::ik::queue_or_defer(character, plan);
-        }
-        if pose_ready {
-            pose_observer::before_solve(character);
         }
     }
     drop(timing);

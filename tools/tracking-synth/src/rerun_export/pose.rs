@@ -102,6 +102,10 @@ fn log_sample(context: &Context<'_>, sample: &PoseSample) -> RecordingStreamResu
     )?;
     match sample.stage {
         PoseStage::PreIk => {
+            let solved = sample
+                .solve_step
+                .as_deref()
+                .map_or(String::new(), |step| format!(" at {step}"));
             let (targets, labels): (Vec<[f32; 3]>, Vec<String>) = sample
                 .targets
                 .iter()
@@ -109,7 +113,7 @@ fn log_sample(context: &Context<'_>, sample: &PoseSample) -> RecordingStreamResu
                     IkGoal::Position(position) => Some((
                         position.to_array(),
                         format!(
-                            "effector {} reach {:.2} pull {:.2}",
+                            "effector {} reach {:.2} pull {:.2}{solved}",
                             target.effector, target.reach, target.pull
                         ),
                     )),

@@ -11,7 +11,8 @@
 //! read against the recording's build stamp; they are evidence, not a schema.
 //!
 //! Version 8 adds the body's poses and rig ([`body`]), the world around Rico ([`world`]), and the
-//! diagnostic notes ([`notes`]).
+//! diagnostic notes ([`notes`]). Version 9 adds the IK body's per-gate sample and the pre-IK pose's
+//! solve step ([`body`]).
 
 mod body;
 mod notes;
@@ -23,8 +24,9 @@ use glam::{Quat, Vec2, Vec3};
 
 pub use crate::event::{
     body::{
-        BODY_BONE_PARENTS, BODY_BONES, BoneSet, IkGoal, IkTarget, PoseSample, PoseStage, RigConfig,
-        RigInput, RigResult, RigSample,
+        BODY_BONE_PARENTS, BODY_BONES, BoneSet, EstimateSample, IkBodySample, IkFootSample, IkGoal,
+        IkTarget, IkWeightsSample, PoseSample, PoseStage, RigConfig, RigInput, RigResult,
+        RigSample,
     },
     notes::{Diagnostic, FrameTiming, Haptic, Injected, InjectedWrite, Settings, SlotTiming},
     world::{
@@ -95,6 +97,8 @@ pub enum EventKind {
     Settings(Box<Settings>),
     /// The frame-time breakdown over a reporting window, from version 8.
     FrameTiming(Box<FrameTiming>),
+    /// One gate of the IK body with the estimate it read, from version 9.
+    IkBody(Box<IkBodySample>),
 }
 
 impl EventKind {
@@ -122,6 +126,7 @@ impl EventKind {
             EventKind::Haptic(_) => "haptic",
             EventKind::Settings(_) => "settings",
             EventKind::FrameTiming(_) => "frame_timing",
+            EventKind::IkBody(_) => "ik_body",
         }
     }
 }

@@ -1,21 +1,26 @@
 //! The observer of the local player's pose-finalization pass: called with the character at the
-//! pass's entry, after every target queued there and before the solves, and at the pass's end,
-//! after the solves and every joint written after them. The observer is a field of the body's
-//! contributions ([`crate::contributions::BodyContributions::pose_observer`]).
+//! solve gate after the procedural body and the deferred hand targets are queued, before the
+//! solve, with the pass's effective solve step before the solve, and at the pass's end, after the
+//! solve and every joint written after it. The observer is a field of the body's contributions
+//! ([`crate::contributions::BodyContributions::pose_observer`]).
 //!
-//! Both calls run on the thread that owns the character's pass. The entry call comes only for a
-//! local character whose live pose is readable; the end call comes for every character, and may
-//! pass null.
+//! All calls run on the thread that owns the character's pass. The gate and solve-step calls come
+//! only for the local player's `MAIN` pass before its solve; the end call comes for every
+//! character, and may pass null.
 
 use jc3gi::character::character::Character;
 
 use crate::contributions;
 
-/// The two points of the pose-finalization pass an observer sees.
+/// The points of the pose-finalization pass an observer sees.
 pub struct PoseObserver {
-    /// Called at the pass's entry, after every target queued there and before the solves.
+    /// Called at the solve gate after the procedural body and the deferred hand targets are
+    /// queued, before the solve.
     pub before_solve: unsafe fn(*mut Character),
-    /// Called at the end of the pass, after the solves and every joint written after them.
+    /// Called before the `MAIN` pass's solve, with the pass's effective solve step as a raw game
+    /// value.
+    pub solve_step: unsafe fn(*mut Character, i32),
+    /// Called at the end of the pass, after the solve and every joint written after them.
     pub after_pass: unsafe fn(*mut Character),
 }
 
@@ -23,11 +28,23 @@ pub struct PoseObserver {
 ///
 /// # Safety
 ///
-/// `character` must be a live character at the entry of its pose-finalization pass, after every
-/// target queued there, on the thread that owns the pass.
+/// `character` must be a live character at the solve gate of its pose-finalization pass, after
+/// every target queued there, on the thread that owns the pass.
 pub(super) unsafe fn before_solve(character: *mut Character) {
     if let Some(observer) = observer() {
         unsafe { (observer.before_solve)(character) };
+    }
+}
+
+/// Call the observer's [`PoseObserver::solve_step`], when one is registered.
+///
+/// # Safety
+///
+/// `character` must be a live character before the `MAIN` pass's solve of its pose-finalization
+/// pass, on the thread that owns the pass.
+pub(super) unsafe fn solve_step(character: *mut Character, step: i32) {
+    if let Some(observer) = observer() {
+        unsafe { (observer.solve_step)(character, step) };
     }
 }
 
