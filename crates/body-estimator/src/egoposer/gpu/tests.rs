@@ -5,8 +5,7 @@
 //! The tests need a Direct3D 11 device: a hardware one where there is one, WARP otherwise. Under
 //! wine, `./scripts/xwin_test.sh -p body-estimator` runs them on wine's own Direct3D; see
 //! `docs/mod/body/body-estimator.md` for running them on the real GPU through DXVK. Like the CPU
-//! golden tests, those that need the weights read their path from `JC3VR_EGOPOSER_WEIGHTS` and
-//! skip without it.
+//! golden tests, they run on the weights the payload ships.
 //!
 //! With 16-bit weights, the kernels are checked against the CPU ops on the same rounded weights,
 //! which isolates the kernels; how far the rounding itself moves the estimate is reported against
@@ -39,13 +38,10 @@ use crate::{
         weights::{Decoder, Weights},
     },
     features::HandVisibility,
-    fixture::{Fixture, max_abs_diff},
+    fixture::{Fixture, max_abs_diff, weights},
     ops::{Linear, layer_norm, relu},
     smpl::{PELVIS, SPINE3, room_yaw},
 };
-
-/// The environment variable naming the weights (a safetensors file).
-const WEIGHTS_VAR: &str = "JC3VR_EGOPOSER_WEIGHTS";
 
 /// The largest error tolerated where the GPU and the CPU compute the same thing, relative to the
 /// largest magnitude in the reference tensor: summation order and the GPU's transcendentals.
@@ -59,9 +55,7 @@ const F16_TOLERANCE: f64 = 5e-3;
 
 #[test]
 fn every_kernel_matches_the_cpu_op_on_its_own_input() {
-    let Some((device, context, model)) = setup() else {
-        return;
-    };
+    let (device, context, model) = setup();
     let fixture = Fixture::load();
     for precision in [WeightPrecision::F32, WeightPrecision::F16] {
         eprintln!("{precision:?} weights:");
@@ -201,9 +195,7 @@ fn every_kernel_matches_the_cpu_op_on_its_own_input() {
 
 #[test]
 fn every_stage_matches_the_cpu_reference() {
-    let Some((device, context, model)) = setup() else {
-        return;
-    };
+    let (device, context, model) = setup();
     let fixture = Fixture::load();
     for precision in [WeightPrecision::F32, WeightPrecision::F16] {
         eprintln!("{precision:?} weights, against the CPU on the same weights:");
@@ -233,9 +225,7 @@ fn every_stage_matches_the_cpu_reference() {
 
 #[test]
 fn every_window_matches_the_cpu_reference() {
-    let Some((device, context, model)) = setup() else {
-        return;
-    };
+    let (device, context, model) = setup();
     let fixture = Fixture::load();
     let (left, right) = (fixture.tensor("w0.fov_l"), fixture.tensor("w0.fov_r"));
     let hidden_hands = HandVisibility {
@@ -293,9 +283,7 @@ fn every_window_matches_the_cpu_reference() {
 
 #[test]
 fn polling_collects_in_order_without_waiting_and_drops_the_overwritten() {
-    let Some((device, context, model)) = setup() else {
-        return;
-    };
+    let (device, context, model) = setup();
     let fixture = Fixture::load();
     let mut gpu =
         GpuEgoPoser::new(&device, &model, WeightPrecision::F32).unwrap_or_else(|e| panic!("{e}"));
@@ -328,16 +316,10 @@ fn polling_collects_in_order_without_waiting_and_drops_the_overwritten() {
 
 /// A device, its immediate context, and the model, or `None` (with the reason printed) when the
 /// weights are not given.
-fn setup() -> Option<(ID3D11Device, ID3D11DeviceContext, EgoPoser)> {
-    let Some(path) = std::env::var_os(WEIGHTS_VAR) else {
-        eprintln!(
-            "skipping: set {WEIGHTS_VAR} to EgoPoser's weights (a safetensors file) to run this test"
-        );
-        return None;
-    };
-    let model = EgoPoser::load(&path).unwrap_or_else(|e| panic!("{e}"));
+fn setup() -> (ID3D11Device, ID3D11DeviceContext, EgoPoser) {
+    let model = weights();
     let (device, context) = create_device();
-    Some((device, context, model))
+    (device, context, model)
 }
 
 /// A hardware device where there is one, WARP otherwise.

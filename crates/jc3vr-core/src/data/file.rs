@@ -26,9 +26,9 @@ pub trait Data: DeserializeOwned + Send + Sync + 'static {
     }
 }
 
-/// Where a data file lives: its path under the data root, as `<directory>/<file>.toml`. The
+/// Where a file lives under the data root: `<directory>/<file>.toml` for a data file. The
 /// directory names the file's subject, which may span crates, so it need not match the owning
-/// crate.
+/// crate. The few shipped files that are not data files sit there too ([`crate::paths`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Location {
     /// The file's path relative to the data root, with `/` between its directory and its name.

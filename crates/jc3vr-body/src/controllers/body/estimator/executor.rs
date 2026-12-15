@@ -22,7 +22,7 @@ use body_estimator::{
     egoposer::gpu::{GpuEgoPoser, GpuError, Readback, WeightPrecision},
 };
 use jc3vr_core::{
-    paths::{self, ESTIMATOR_WEIGHTS_FILE},
+    paths::{self, DATA_DIR, ESTIMATOR_WEIGHTS},
     published::Stamp,
 };
 use parking_lot::Mutex;
@@ -31,7 +31,7 @@ use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext};
 use crate::controllers::{
     body::{
         config::BODY_REMAP_CONFIG,
-        estimator::{Reading, config::WEIGHTS_SCRIPT, producer, publish, withdraw},
+        estimator::{Reading, producer, publish, withdraw},
     },
     roomscale::posture::EffectivePosture,
 };
@@ -39,7 +39,7 @@ use crate::controllers::{
 /// Why the estimator could not run.
 #[derive(Debug)]
 pub(crate) enum EstimatorError {
-    /// Neither the settings nor the payload's own location name the weights' file.
+    /// Neither the settings nor the install root name the weights' file.
     NoWeightsPath,
     /// The weights' file is not there.
     MissingWeights { path: PathBuf },
@@ -59,13 +59,14 @@ impl fmt::Display for EstimatorError {
         match self {
             EstimatorError::NoWeightsPath => write!(
                 f,
-                "no weights path: set `controllers.body.estimator.weights_path`, or put \
-                 {ESTIMATOR_WEIGHTS_FILE} in the install root ({WEIGHTS_SCRIPT} produces it)"
+                "no weights path: the install root is unknown, so set \
+                 `controllers.body.estimator.weights_path` to the weights (which ship as \
+                 {DATA_DIR}/{ESTIMATOR_WEIGHTS} in the install root)"
             ),
             EstimatorError::MissingWeights { path } => write!(
                 f,
-                "the weights are not at {}: produce them from the authors' checkpoint with \
-                 {WEIGHTS_SCRIPT} (docs/mod/body/body-estimator.md), or set \
+                "the weights are not at {}: they ship as {DATA_DIR}/{ESTIMATOR_WEIGHTS} in the \
+                 install root (docs/mod/body/body-estimator.md), so restore the file, or set \
                  `controllers.body.estimator.weights_path`, or turn the estimator off",
                 path.display()
             ),

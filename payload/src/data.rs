@@ -1,6 +1,6 @@
 //! Every data file of every layer crate, which the startup loads before anything reads one
-//! (`docs/mod/tuning.md`). A file added under `data/` is listed here; the test below fails until it
-//! is.
+//! (`docs/mod/tuning.md`). A file added under `data/` is listed here, or, if it is not a data file,
+//! named in `jc3vr_core::paths`; the test below fails until it is.
 
 use jc3vr_body::{
     controllers::{
@@ -150,11 +150,17 @@ static FILES: &[&dyn AnyDataFile] = &[
 mod tests {
     use std::{collections::BTreeSet, fs, path::Path};
 
+    use jc3vr_core::data::Location;
     use pretty_assertions::assert_eq;
 
     use super::*;
 
-    /// Every `<directory>/<file>` under the data root is listed once.
+    /// The files under the data root that are not data files, which `jc3vr_core::paths` names.
+    const OTHER_SHIPPED: [Location; 2] =
+        [paths::ESTIMATOR_WEIGHTS, paths::ESTIMATOR_WEIGHTS_LICENSE];
+
+    /// Every `<directory>/<file>` under the data root is listed once, as a data file or as one of
+    /// the other shipped files.
     #[test]
     fn every_shipped_file_is_listed() {
         let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
@@ -171,7 +177,9 @@ mod tests {
 
         let listed: Vec<_> = FILES
             .iter()
-            .map(|file| file.location().to_string())
+            .map(|file| *file.location())
+            .chain(OTHER_SHIPPED)
+            .map(|location| location.to_string())
             .collect();
         let unique: BTreeSet<_> = listed.iter().cloned().collect();
         assert_eq!(unique.len(), listed.len(), "a file is listed twice");

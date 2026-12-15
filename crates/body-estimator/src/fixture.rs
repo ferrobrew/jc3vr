@@ -1,15 +1,26 @@
 //! The golden fixture the tests compare against: real windows from a recorded take, run through
 //! the reference Python pipeline and the original PyTorch model (`tests/fixtures/`). It holds the
-//! inputs and outputs only, never the weights.
+//! inputs and outputs only; the weights are the ones the payload ships, in the repository's
+//! `data/` ([`weights`]).
 
 use glam::{DMat3, DQuat, DVec3};
 use safetensors::SafeTensors;
 
 use crate::{
+    egoposer::EgoPoser,
     features::{SparseFrame, WINDOW_POSES},
     smpl::JointPose,
     tracking::TrackedFrame,
 };
+
+/// The model the fixture's outputs came from: the weights the payload ships.
+pub(crate) fn weights() -> EgoPoser {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../data/body/egoposer.safetensors"
+    );
+    EgoPoser::load(path).unwrap_or_else(|e| panic!("{e}"))
+}
 
 pub(crate) struct Fixture {
     bytes: Vec<u8>,

@@ -2,8 +2,8 @@
 //!
 //! The injector hands the payload the install root when it starts it, and the payload keeps it for
 //! the rest of its life ([`set_root`]). Everything the mod ships and loads at run time is named
-//! relative to it here: the tuning under [`data_dir`], the OpenXR loader, and the body estimator's
-//! weights. A new shipped file gets its path function in this module, so that the install layout
+//! relative to it here: the tuning and the body estimator's weights under [`data_dir`], and the
+//! OpenXR loader. A new shipped file gets its path function in this module, so that the install layout
 //! can be read off one file (`docs/mod/tuning.md`, "Install layout").
 //!
 //! The player's own files (the settings, the logs, the sessions) are per-user locations and are
@@ -16,14 +16,23 @@ use std::{
     sync::OnceLock,
 };
 
+use crate::data::Location;
+
 /// The directory of the install root that holds the tuning, one directory per layer crate.
 pub const DATA_DIR: &str = "data";
 
 /// The OpenXR loader's file name in the install root.
 pub const OPENXR_LOADER_FILE: &str = "openxr_loader.dll";
 
-/// The body estimator's default weights' file name in the install root.
-pub const ESTIMATOR_WEIGHTS_FILE: &str = "egoposer.safetensors";
+/// The body estimator's default weights under the data directory.
+pub const ESTIMATOR_WEIGHTS: Location = Location {
+    relative_path: "body/egoposer.safetensors",
+};
+
+/// The licence the estimator's weights ship under, beside them.
+pub const ESTIMATOR_WEIGHTS_LICENSE: Location = Location {
+    relative_path: "body/egoposer.LICENSE",
+};
 
 /// The longest path, in UTF-16 units, that the injector's buffer may hold.
 const MAX_ROOT_UNITS: usize = 32767;
@@ -77,9 +86,9 @@ pub fn openxr_loader() -> Option<PathBuf> {
     Some(root()?.join(OPENXR_LOADER_FILE))
 }
 
-/// The body estimator's weights shipped in the install root.
+/// The body estimator's weights shipped under the data directory.
 pub fn estimator_weights() -> Option<PathBuf> {
-    Some(root()?.join(ESTIMATOR_WEIGHTS_FILE))
+    Some(ESTIMATOR_WEIGHTS.path(&data_dir()?))
 }
 
 /// The repository's `data/` directory, as a test binary can open it. A build made on the Linux host
@@ -109,6 +118,10 @@ mod tests {
         assert_eq!(
             openxr_loader(),
             Some(PathBuf::from("C:\\mod\\openxr_loader.dll"))
+        );
+        assert_eq!(
+            estimator_weights(),
+            Some(PathBuf::from("C:\\mod\\data\\body\\egoposer.safetensors"))
         );
         // SAFETY: both are valid reads.
         unsafe {

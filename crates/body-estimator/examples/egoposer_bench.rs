@@ -3,22 +3,23 @@
 //! the GPU time from timestamp queries, the CPU time `submit` takes to record the pass, and how
 //! many frames later the estimate can be read back.
 //!
-//! Usage: `JC3VR_EGOPOSER_WEIGHTS=<weights.safetensors> cargo run --release --example
-//! egoposer_bench`. The GPU half wants the real GPU: see `docs/mod/body/body-estimator.md` for
-//! running it on Linux through DXVK.
+//! Usage: `cargo run --release --example egoposer_bench`, on the weights the payload ships, in the
+//! repository's `data/body/`. The GPU half wants the real GPU: see
+//! `docs/mod/body/body-estimator.md` for running it on Linux through DXVK.
 
 use std::time::{Duration, Instant};
 
 use body_estimator::{EgoPoser, HandVisibility, SparseWindow};
 use safetensors::SafeTensors;
 
-const WEIGHTS_VAR: &str = "JC3VR_EGOPOSER_WEIGHTS";
+const WEIGHTS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../data/body/egoposer.safetensors"
+);
 const CPU_ITERATIONS: u32 = 500;
 
 fn main() {
-    let path = std::env::var_os(WEIGHTS_VAR)
-        .unwrap_or_else(|| panic!("egoposer bench: set {WEIGHTS_VAR} to the weights"));
-    let model = EgoPoser::load(&path).unwrap_or_else(|e| panic!("egoposer bench: {e}"));
+    let model = EgoPoser::load(WEIGHTS).unwrap_or_else(|e| panic!("egoposer bench: {e}"));
     let window = fixture_window();
 
     for _ in 0..50 {

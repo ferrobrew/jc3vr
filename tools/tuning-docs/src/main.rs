@@ -129,7 +129,9 @@ fn usage() -> String {
     "usage: tuning-docs <check|write> [--json-dir DIR] [--data-dir DIR]".to_owned()
 }
 
-/// Every file under the data directory, as `<directory>/<file>`.
+/// Every data file under the data directory, as `<directory>/<file>.toml`. The other files there
+/// (the body estimator's weights and their licence) have no comments to check, and the payload's
+/// own test accounts for them.
 fn files_on_disk(data_dir: &Path) -> Result<Vec<String>, String> {
     let mut files = Vec::new();
     let directories = fs::read_dir(data_dir).map_err(|e| format!("{}: {e}", data_dir.display()))?;
@@ -146,6 +148,12 @@ fn files_on_disk(data_dir: &Path) -> Result<Vec<String>, String> {
         };
         for entry in entries {
             let entry = entry.map_err(|e| e.to_string())?.path();
+            if entry
+                .extension()
+                .is_none_or(|extension| extension != "toml")
+            {
+                continue;
+            }
             if let Some(file) = entry.file_name() {
                 files.push(format!("{name}/{}", file.to_string_lossy()));
             }

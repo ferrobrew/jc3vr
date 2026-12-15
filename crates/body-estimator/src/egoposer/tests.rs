@@ -1,29 +1,15 @@
-//! Golden tests against the original PyTorch model. Those that need the weights read their path
-//! from `JC3VR_EGOPOSER_WEIGHTS` and skip without it; the input pipeline's tests always run.
+//! Golden tests against the original PyTorch model, on the weights the payload ships.
 
 use super::*;
 use crate::{
     egoposer::network::network_input,
     features::{HandVisibility, SparseFrame, WINDOW_FRAMES, WINDOW_POSES},
-    fixture::{Fixture, max_abs_diff},
+    fixture::{Fixture, max_abs_diff, weights},
     tracking::GripOffset,
 };
 
-/// The environment variable naming the weights (a safetensors file).
-const WEIGHTS_VAR: &str = "JC3VR_EGOPOSER_WEIGHTS";
-
 /// The largest error tolerated, relative to the largest magnitude in the reference tensor.
 const RELATIVE_TOLERANCE: f64 = 1e-4;
-
-fn weights() -> Option<EgoPoser> {
-    let Some(path) = std::env::var_os(WEIGHTS_VAR) else {
-        eprintln!(
-            "skipping: set {WEIGHTS_VAR} to EgoPoser's weights (a safetensors file) to run this test"
-        );
-        return None;
-    };
-    Some(EgoPoser::load(&path).unwrap_or_else(|e| panic!("{e}")))
-}
 
 /// A window of the fixture's own features, so a network test does not depend on the pipeline.
 fn fixture_window(fixture: &Fixture, window: usize) -> SparseWindow {
@@ -85,7 +71,7 @@ fn the_masks_zero_only_the_hidden_hand() {
 
 #[test]
 fn every_stage_matches_the_reference() {
-    let Some(model) = weights() else { return };
+    let model = weights();
     let fixture = Fixture::load();
     assert!(
         !model.estimates_shape(),
@@ -107,7 +93,7 @@ fn every_stage_matches_the_reference() {
 
 #[test]
 fn every_window_matches_the_reference() {
-    let Some(model) = weights() else { return };
+    let model = weights();
     let fixture = Fixture::load();
     for window in 0..fixture.windows() {
         let output = model.infer(&fixture_window(&fixture, window));
@@ -122,7 +108,7 @@ fn every_window_matches_the_reference() {
 
 #[test]
 fn hidden_hands_match_the_reference() {
-    let Some(model) = weights() else { return };
+    let model = weights();
     let fixture = Fixture::load();
     let (left, right) = (fixture.tensor("w0.fov_l"), fixture.tensor("w0.fov_r"));
     let visibility = HandVisibility {
@@ -137,7 +123,7 @@ fn hidden_hands_match_the_reference() {
 
 #[test]
 fn yaws_from_tracking_match_the_reference_end_to_end() {
-    let Some(model) = weights() else { return };
+    let model = weights();
     let fixture = Fixture::load();
     for window in 0..fixture.windows() {
         let poses: Vec<SparseFrame> = fixture

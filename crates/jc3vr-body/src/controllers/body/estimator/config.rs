@@ -11,13 +11,10 @@ use serde::{Deserialize, Serialize};
 pub struct EstimatorConfig {
     /// Run the estimator under the controller scheme, and let the grounded rig take its estimate.
     pub enabled: bool,
-    /// The checkpoint's safetensors file. Unset, it is the weights shipped in the install root
+    /// The checkpoint's safetensors file. Unset, it is the weights shipped under the data directory
     /// ([`jc3vr_core::paths::estimator_weights`]).
     pub weights_path: Option<String>,
 }
-
-/// The script that converts the authors' checkpoint into the file the estimator loads.
-pub(crate) const WEIGHTS_SCRIPT: &str = "scripts/egoposer_weights.sh";
 
 impl EstimatorConfig {
     pub const fn new() -> Self {

@@ -14,8 +14,8 @@
 //!
 //! The CPU pass is the reference implementation: clear rather than fast, and checked against the
 //! original PyTorch model's outputs by golden tests (`tests/fixtures/egoposer_golden.safetensors`);
-//! the GPU pass is tested against it. The weights are not in the repository; the tests that need
-//! them read the path from `JC3VR_EGOPOSER_WEIGHTS` and skip without it.
+//! the GPU pass is tested against it. Both run on the weights the payload ships, in the
+//! repository's `data/body/`.
 
 pub mod egoposer;
 pub mod features;
