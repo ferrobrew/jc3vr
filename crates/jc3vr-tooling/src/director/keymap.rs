@@ -16,10 +16,13 @@
 
 use std::borrow::Cow;
 
+use jc3vr_core::config::{Parts, edit_parts};
+use jc3vr_render::hooks::graphics_engine::shader;
+use jc3vr_view::stereo::config::{STEREO_CONFIG, set_single_pass_feature};
 use jc3vr_weapons::controllers::spawn;
 use serde::{Deserialize, Serialize};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VK_ADD, VK_CONTROL, VK_DECIMAL, VK_DIVIDE, VK_F3, VK_MENU, VK_MULTIPLY,
+    GetKeyState, VK_ADD, VK_CONTROL, VK_DECIMAL, VK_DIVIDE, VK_F3, VK_F11, VK_MENU, VK_MULTIPLY,
     VK_NUMPAD0, VK_NUMPAD1, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD7,
     VK_NUMPAD8, VK_NUMPAD9, VK_SHIFT, VK_SUBTRACT,
 };
@@ -47,6 +50,7 @@ pub enum Action {
     Spawn,
     ToggleRecording,
     ToggleColliderView,
+    ToggleSinglePass,
 }
 impl Action {
     /// A short label for the debug tab.
@@ -67,6 +71,7 @@ impl Action {
             Action::Spawn => "Spawn the configured tags",
             Action::ToggleRecording => "Start or stop a session recording",
             Action::ToggleColliderView => "Show or hide the physics colliders",
+            Action::ToggleSinglePass => "Switch single-pass and multipass stereo",
         }
     }
 }
@@ -238,11 +243,27 @@ pub fn run(action: Action) {
         Action::ToggleColliderView => {
             jc3vr_physical::controllers::physical_hands::collider_view::toggle()
         }
+        Action::ToggleSinglePass => toggle_single_pass(),
     }
 }
 
+/// Flip the single-pass stereo group the way the debug UI's one button does, request the shader
+/// reload that applies it, and drop a take marker naming the mode the game switched to.
+fn toggle_single_pass() {
+    let mut config = edit_parts();
+    let enabled = !config.part(&STEREO_CONFIG).single_pass.enabled;
+    set_single_pass_feature(&mut config, enabled);
+    drop(config);
+    shader::request_reload();
+    markers::mark(if enabled {
+        "single-pass stereo"
+    } else {
+        "multipass stereo"
+    });
+}
+
 /// The stock layout [`Keymap::new`] borrows.
-const DEFAULT_BINDINGS: [Binding; 15] = [
+const DEFAULT_BINDINGS: [Binding; 16] = [
     Binding {
         action: Action::ToggleSlowMotion,
         chord: Chord::plain(VK_NUMPAD1.0),
@@ -302,6 +323,10 @@ const DEFAULT_BINDINGS: [Binding; 15] = [
     Binding {
         action: Action::ToggleColliderView,
         chord: Chord::plain(VK_F3.0),
+    },
+    Binding {
+        action: Action::ToggleSinglePass,
+        chord: Chord::plain(VK_F11.0),
     },
 ];
 
@@ -408,5 +433,9 @@ mod tests {
         chords.sort_by_key(|c| (c.key, c.ctrl, c.shift, c.alt));
         chords.dedup();
         assert_eq!(chords.len(), map.bindings.len());
+        assert_eq!(
+            map.resolve(VK_F11.0, false, false, false),
+            Some(Action::ToggleSinglePass)
+        );
     }
 }

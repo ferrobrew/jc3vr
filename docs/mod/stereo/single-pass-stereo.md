@@ -7,13 +7,15 @@ Multipass stereo walks the render-pass list once per eye. The frame is bound by 
 - [single-pass-render-blocks.md](single-pass-render-blocks.md): the render blocks that need their own intercept, and which draws are still submitted once per eye;
 - [single-pass-validation.md](single-pass-validation.md): comparing single-pass with the isolated eyes and multipass.
 
-Single-pass is the default while a VR session runs. The debug UI's single-pass section (the Experimental page) has one button that turns the whole feature off or on (`jc3vr_view::stereo::config::set_single_pass_feature`), and the choice is saved.
+Single-pass is the default while a VR session runs. The debug UI's single-pass section (the Experimental page) has one button that turns the whole feature off or on (`jc3vr_view::stereo::config::set_single_pass_feature`), and the choice is saved. The director's keymap binds the same flip to F11 by default (`Action::ToggleSinglePass`, rebindable under `director.keymap`), and each press drops a take marker naming the mode it switched to (`single-pass stereo` or `multipass stereo`), so a take can compare the modes without leaving the headset; the save writes its `settings` event into the recording and the reload logs `single-pass activity changed`.
 
 ## Turning on and off
 
 The feature is live when its master switch is on, a VR session is running, and the device reports the viewport-routing capability (`jc3vr_render::stereo::single_pass::active`). The session state is latched at the frame start's configuration refresh, so a session that starts or stops changes every reader of the next frame at once. Without a session (on the desktop, with the runtime missing, or with the headset disconnected) the game renders as it ships.
 
 The rewrites are applied when the engine creates a shader, so the live shader set has to be re-created whenever that state changes. The frame driver (`payload/src/hooks/game.rs`) compares it each frame with the state the live set was built under (`jc3vr_render::hooks::graphics_engine::shader::reconcile_single_pass`) and requests a reload, which runs in the same frame before the draws. That brings single-pass up after a late injection and on the first frame of a session with nothing toggled; a session that stops, and an eject (`restore_original_shaders_on_eject`), take the shaders back to the pristine set. The double-wide target follows from the same state the next time the resolution driver runs.
+
+Switching live takes that same path as startup and the capture harness's per-configuration change: the shaders are re-created and the resolution driver resizes the engine between eye width and double width, costing a hitch of about 0.4 s with the frame held. A live toggle cannot show a transient effect twice on the same frame; the capture harness can stage it, hold the clock, and compare both modes on one frozen frame ([fast-comparison.md](../testing/fast-comparison.md)), with the director's slow-motion keys stretching the window.
 
 Switching single-pass off writes the group's switches as `false` under `[stereo.single_pass]` ([settings.md](../settings.md)). A file from before the format carried a version held the group off as it then shipped, so its upgrade drops the group's `false` values.
 
