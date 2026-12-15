@@ -86,7 +86,7 @@ The game's reload only reloads the wielded weapon, and an armed weapon's own req
 
 ## Haptics and sounds
 
-Each step plays a weapons-category cue ([haptics.md](haptics.md)); a seat's thud is followed by a double pulse once the gun can fire.
+Each step plays a cue in the weapons category ([haptics.md](haptics.md)). Eject and well catch use long clicks stronger than the pouch-take click. A seat plays a thud, followed by a double pulse once the gun can fire. The cues are tuned in `data/haptics/cues.toml`.
 
 ### Sounds
 
@@ -94,7 +94,7 @@ The game voices a reload from its clips' track messages and its reload start ([w
 
 ## The readout
 
-The debug UI's Weapons > Reload and gun action page shows the `Magazines` status row ([debug-ui.md](../debug-ui.md#status-rows)), the serial mailbox, and each reloaded weapon's state. The session log carries each step under `reload:`.
+The debug UI's Weapons > Reload and gun action page shows the `Magazines` status row ([debug-ui.md](../debug-ui.md#status-rows)), the serial mailbox, and each reloaded weapon's state. The session log carries each step under `reload:`. Seat, refusal, and hand-worked action sound requests are logged at info level with the weapon address, gun index, and the usage activated by the engine. A usage of `None` means no sound was activated.
 
 ## Outstanding checks
 

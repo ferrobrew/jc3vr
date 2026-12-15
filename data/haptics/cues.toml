@@ -189,7 +189,7 @@ dock_attraction = { primitive = "Tick", strength = 0.4, length = "Normal" }
 socket_swap = { primitive = "Bump", strength = 0.7, length = "Normal" }
 
 # The magazine or the rounds ejected.
-eject = { primitive = "Click", strength = 0.6, length = "Normal" }
+eject = { primitive = "Click", strength = 0.8, length = "Long" }
 
 # A round or a magazine taken from the pouch.
 pouch_take = { primitive = "Click", strength = 0.25, length = "Normal" }
@@ -198,7 +198,7 @@ pouch_take = { primitive = "Click", strength = 0.25, length = "Normal" }
 pouch_empty = { primitive = "Tick", strength = 0.75, length = "Normal" }
 
 # A round or a magazine caught by the well.
-well_catch = { primitive = "Click", strength = 0.4, length = "Normal" }
+well_catch = { primitive = "Click", strength = 0.6, length = "Long" }
 
 # A magazine seated. The heaviest cue on the gun hand, as the magazine's seat is the knock the gun
 # takes.

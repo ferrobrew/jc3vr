@@ -775,8 +775,14 @@ fn log_magazine_change(hand: Hand, before: Option<WeaponReadout>, after: Option<
 ///
 /// As [`engine::play_seat_sound`].
 pub(super) unsafe fn seat_sound(weapon: usize, gun: usize) {
-    let sound = unsafe { engine::play_seat_sound(weapon, gun) };
-    tracing::debug!(target: "controllers", ?sound, "reload: played the seat's sound");
+    let usage = unsafe { engine::play_seat_sound(weapon, gun) };
+    tracing::info!(
+        target: "controllers",
+        weapon = format_args!("{weapon:#x}"),
+        gun,
+        ?usage,
+        "reload: seat sound request"
+    );
 }
 
 /// Play the dry-fire click where a well refused the round pushed at it, on gun `gun` of the weapon
@@ -786,8 +792,14 @@ pub(super) unsafe fn seat_sound(weapon: usize, gun: usize) {
 ///
 /// As [`engine::play_refuse_sound`].
 pub(super) unsafe fn refuse_sound(weapon: usize, gun: usize) {
-    let sound = unsafe { engine::play_refuse_sound(weapon, gun) };
-    tracing::debug!(target: "controllers", ?sound, "reload: played the refusal's sound");
+    let usage = unsafe { engine::play_refuse_sound(weapon, gun) };
+    tracing::info!(
+        target: "controllers",
+        weapon = format_args!("{weapon:#x}"),
+        gun,
+        ?usage,
+        "reload: refusal sound request"
+    );
 }
 
 /// Play `sound` at gun `gun` of the weapon at `weapon`, for a move of the hands the game's clips
@@ -798,11 +810,13 @@ pub(super) unsafe fn refuse_sound(weapon: usize, gun: usize) {
 /// As [`engine::play_sound`].
 pub(super) unsafe fn gun_sound(weapon: usize, gun: usize, sound: GunSound) {
     let usage = unsafe { engine::play_sound(weapon, gun, sound) };
-    tracing::debug!(
+    tracing::info!(
         target: "controllers",
+        weapon = format_args!("{weapon:#x}"),
+        gun,
         ?sound,
-        played = usage.is_some(),
-        "reload: played the gun's sound"
+        ?usage,
+        "reload: gun action sound request"
     );
 }
 
