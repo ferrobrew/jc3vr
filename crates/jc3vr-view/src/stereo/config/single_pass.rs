@@ -207,6 +207,25 @@ single_pass_switches! {
                 position from the centred render camera in both eyes, which is wrong for \
                 asymmetric or canted eyes. Reloads shaders to apply.",
     }
+    /// Draw the particle vertex shader families from each eye under the double-wide collapse. Their
+    /// shaders write clip from a view-projection baked into their own constant buffers, or from the
+    /// full view-projection in `cb0`, so neither the `cb0` remap nor the pre-existing allowlist
+    /// reaches them: without this they take the unpatched per-eye re-issue, which draws each eye's
+    /// copy of the sprite from the centred render camera with eye 0's projection and no display
+    /// cant, so a sprite lands left of the object it belongs to in the left eye and right of it in
+    /// the right. The families (`particleeffect*` but for the tessellated and flare permutations,
+    /// `distortionparticle`, `meshparticle`, `bulletsmoke`, `fxmeshfire`) take the `M_eye`
+    /// reprojection, or the eye's own full view-projection for those that read it. Needs a shader
+    /// reload. On by default.
+    ParticlesPerEye => particles_per_eye {
+        default: true,
+        rebuilds: true,
+        label: "Particles per eye",
+        hover: "Draws the particle shader families from each eye instead of re-issuing them \
+                through the centred camera. Off, sprites, smoke, sparks, muzzle flashes, and the \
+                distortion bubbles land at one eye-local position in both eyes. Reloads shaders to \
+                apply.",
+    }
     /// Draw the bark and foliage blocks once for both eyes instead of re-issuing them per eye. The
     /// block's `Draw` runs once with each draw's vertex shader swapped for a reprojected variant
     /// (built when the engine creates the shader, while single-pass is enabled): a plain draw is

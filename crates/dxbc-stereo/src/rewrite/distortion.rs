@@ -1,8 +1,9 @@
 //! Address the scene-colour copy the distortion particles refract from by the pixel position.
 //!
-//! The `distortionparticle` and `distortionparticleadditive` pixel shaders bend the scene behind a
-//! sprite by sampling a copy of the scene colour at a displaced screen UV. The vertex shader hands
-//! them the sprite's clip position mapped to `[0, 1]`, and the pixel shader divides by `w`:
+//! The `distortionparticle` and `distortionparticleadditive` pixel shaders, and the
+//! `particleeffectrefraction` one, bend the scene behind a sprite by sampling a copy of the scene
+//! colour at a displaced screen UV. The vertex shader hands them the sprite's clip position mapped
+//! to `[0, 1]`, and the pixel shader divides by `w`:
 //!
 //! ```text
 //! div r1.z, v1.z, v2.w                // the displacement's magnitude, in UV units
@@ -11,6 +12,9 @@
 //! mad r1.xy, r1.xyxx, r1.zzzz, r2.xyxx
 //! sample r1.xyz, r1.xyxx, t2.xyzw, s2    // the scene copy
 //! ```
+//!
+//! The refraction shader forms the same UV into the `.yz` of a temporary and multiplies the displaced
+//! coordinate by a scale from its own constant buffer before the sample.
 //!
 //! That UV is `[0, 1]` over one view, which addresses the whole of the copy only when one view
 //! fills the target. A double-wide target holds both eyes side by side, so the same UV reaches
@@ -28,20 +32,20 @@
 //! Where the boundary lies past every pixel, the eye is the whole copy, the scale is one, and the
 //! shader samples what the original does.
 //!
-//! The base UV replaces the original's divide in place, so the displacement arithmetic around it is
-//! untouched, and the sample's address is rebuilt from the displaced coordinate and the base:
+//! The original's divide becomes a zero, so the arithmetic after it leaves exactly the displacement
+//! (through the refraction shader's own scale, where it has one), and the sample's address is
+//! rebuilt from that displacement and the base:
 //!
 //! ```text
 //! resinfo r5.xy, l(0), t2.xyzw            // the copy's size
 //! div r6.xy, v0.xyxx, r5.xyxx             // the base UV
 //! ...                                     // the eye's span, scale, and clamp bounds
-//! mov r2.xy, r6.xyxx                      // was: div r2.xy, v2.xyxx, v2.wwww
+//! mov r2.xy, l(0)                         // was: div r2.xy, v2.xyxx, v2.wwww
 //! ...
-//! add r5.x, r1.x, -r6.x                   // the displacement, scaled to the eye and clamped
-//! mad r5.x, r5.x, r6.w, r6.x
-//! max r5.x, r5.x, r5.z
+//! mad r5.x, r1.x, r6.w, r6.x              // the displacement, scaled to the eye, from the base
+//! max r5.x, r5.x, r5.z                    // and clamped to the eye's half
 //! min r5.x, r5.x, r5.w
-//! mov r5.y, r1.y
+//! add r5.y, r1.y, r6.y
 //! sample r1.xyz, r5.xyxx, t2.xyzw, s2
 //! ```
 //!
@@ -56,8 +60,8 @@ use crate::{
         OPCODE_DCL_CONSTANT_BUFFER, OPCODE_DCL_INPUT_PS_SIV, OPCODE_DCL_TEMPS, OPCODE_DIV,
         OPCODE_GE, OPCODE_MAD, OPCODE_MAX, OPCODE_MIN, OPCODE_MOV, OPCODE_MOVC, OPCODE_RESINFO,
         OPCODE_SAMPLE, OPERAND_CB_2D_SELECT_X, OPERAND_INPUT_MASK_XY, OPERAND_INPUT_SWIZZLE_XYXX,
-        OPERAND_TEMP_MASK_XY, OPERAND_TEMP_SWIZZLE_XYXX, OPERAND_TYPE_INPUT, OPERAND_TYPE_TEMP,
-        RESOURCE_XXXX, SB_NAME_POSITION, SELECTION_SWIZZLE, W, X, Y, Z, dst, dst_mask, imm, input,
+        OPERAND_TEMP_SWIZZLE_XYXX, OPERAND_TYPE_INPUT, OPERAND_TYPE_TEMP, RESOURCE_XXXX,
+        SB_NAME_POSITION, SELECTION_MASK, SELECTION_SWIZZLE, W, X, Y, Z, dst, dst_mask, imm, input,
         instruction, src, src_mod,
     },
     rewrite::{
@@ -250,25 +254,21 @@ impl Rewriter<'_> {
         };
         let projective = self.registers.projective;
 
-        // `div rN.xy, vP.xyxx, vP.wwww`: the projective UV.
+        // `div rN.xy, vP.xyxx, vP.wwww`: the projective UV, formed in two components of a temporary.
         if insn.opcode == OPCODE_DIV
             && offsets.len() == 3
-            && tokens[span(1)] == [OPERAND_INPUT_SWIZZLE_XYXX, projective]
-            && tokens[span(2)] == [OPERAND_INPUT_SWIZZLE_WWWW, projective]
+            && is_projective_pair(
+                &tokens[span(0)],
+                &tokens[span(1)],
+                &tokens[span(2)],
+                projective,
+            )
         {
-            let destination = &tokens[span(0)];
-            let [OPERAND_TEMP_MASK_XY, register] = destination[..] else {
-                return Err(DxbcError::NoDistortion);
-            };
             if self.bases != 0 || self.samples != 0 {
                 return Err(DxbcError::NoDistortion);
             }
             self.emit_base();
-            let Registers { b, .. } = self.registers;
-            self.emit(
-                OPCODE_MOV,
-                &[&dst_mask(register, 0b0011), &[OPERAND_TEMP_SWIZZLE_XYXX, b]],
-            );
+            self.emit(OPCODE_MOV, &[&tokens[span(0)], &imm(0)]);
             self.bases += 1;
             return Ok(());
         }
@@ -356,18 +356,14 @@ impl Rewriter<'_> {
         self.emit(OPCODE_DIV, &[&dst(a, W), &src(a, W), &src(a, X)]);
     }
 
-    /// Emit the sample's address in `a.xy`: the displacement from the base UV scaled to the eye and
-    /// clamped to the eye's half, beside the vertical coordinate unchanged.
+    /// Emit the sample's address in `a.xy`: the base UV, plus the displacement in `u` and `v` scaled
+    /// to the eye and clamped to the eye's half horizontally.
     fn emit_address(&mut self, u: &[u32; 2], v: &[u32; 2]) {
         let Registers { a, b, .. } = self.registers;
-        self.emit(OPCODE_ADD, &[&dst(a, X), u, &src_mod(b, X, MODIFIER_NEG)]);
-        self.emit(
-            OPCODE_MAD,
-            &[&dst(a, X), &src(a, X), &src(b, W), &src(b, X)],
-        );
+        self.emit(OPCODE_MAD, &[&dst(a, X), u, &src(b, W), &src(b, X)]);
         self.emit(OPCODE_MAX, &[&dst(a, X), &src(a, X), &src(a, Z)]);
         self.emit(OPCODE_MIN, &[&dst(a, X), &src(a, X), &src(a, W)]);
-        self.emit(OPCODE_MOV, &[&dst(a, Y), v]);
+        self.emit(OPCODE_ADD, &[&dst(a, Y), v, &src(b, Y)]);
     }
 
     fn emit(&mut self, opcode: u32, operands: &[&[u32]]) {
@@ -378,6 +374,32 @@ impl Rewriter<'_> {
             self.out.extend_from_slice(operand);
         }
     }
+}
+
+/// Whether `destination = source / divisor` forms the projective UV of the interpolated coordinate in
+/// register `projective`: a temporary's two selected components written from that register's `x` and
+/// `y` over its `w`.
+fn is_projective_pair(
+    destination: &[u32],
+    source: &[u32],
+    divisor: &[u32],
+    projective: u32,
+) -> bool {
+    let (&[destination_token, _], &[source_token, source_register]) = (destination, source) else {
+        return false;
+    };
+    let mask = (destination_token >> 4) & 0xf;
+    let lanes: Vec<u32> = (0..4)
+        .filter(|component| mask & (1 << component) != 0)
+        .map(|component| (source_token >> (4 + 2 * component)) & 0x3)
+        .collect();
+    (destination_token >> 12) & 0xff == OPERAND_TYPE_TEMP
+        && (destination_token >> 2) & 0x3 == SELECTION_MASK
+        && (source_token >> 12) & 0xff == OPERAND_TYPE_INPUT
+        && (source_token >> 2) & 0x3 == SELECTION_SWIZZLE
+        && source_register == projective
+        && divisor == [OPERAND_INPUT_SWIZZLE_WWWW, projective]
+        && lanes == [X, Y]
 }
 
 #[cfg(test)]

@@ -82,7 +82,7 @@ The buffer is uploaded when the frame's cameras or the target's size change and 
 
 - The WaveWorks water and the terrain detail, re-issued as blocks.
 - The terrain patch system's tessellated and GPU-indirect passes, pinned-eye re-issues.
-- The tessellated particles (`particleeffecttess*`).
+- The tessellated particles (`particleeffecttess*`), whose domain shader builds clip from the full view-projection and needs the pinned-eye treatment the terrain patch system has (`rebase_pinned_domain_shader`, with its marker). The other particle families are drawn once ([single-pass-stereo.md](single-pass-stereo.md), "Particles").
 - The fullscreen passes split per eye (the subsurface skin, the light assignment and clustered resolve, the atmospheric scattering, and the fog volume's blur), a second masked run each.
 
 Nothing in the prepasses is issued twice: under the collapse `PreDraw` runs once, and the per-dispatch passes multipass runs twice (the vegetation interaction volumes and the rain occluder) run once. The census scenes measured about a third fewer routed-range submissions than multipass ([single-pass-validation.md](single-pass-validation.md) has the census).

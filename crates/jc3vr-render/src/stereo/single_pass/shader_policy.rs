@@ -23,12 +23,13 @@ use crate::{
 
 /// Vertex-shader name prefixes whose no-`cb0` shaders are reprojected for single-pass: the scene
 /// geometry that writes clip as `scene-VP · world` (skinned characters/NPCs, static and dynamic
-/// models, roads). NDC writers -- sky, UI, post, particles, water -- are deliberately absent, so they
-/// stay double-drawn; `M_eye` would corrupt them and the bytecode can't tell them apart. Terrain and
-/// vegetation are absent too: the terrain VS writes no position (its clip is built in the domain
-/// shader, and the terrain path eye-injects it) and vegetation is GPU-indirect, which the vegetation
-/// paths handle. Names come from `CreateVertexProgramParams.m_Name`; matched by prefix to cover each
-/// family's permutations.
+/// models, roads). NDC writers -- sky, UI, post, the particle flares and glows, water -- are
+/// deliberately absent, so they stay double-drawn; `M_eye` would corrupt them and the bytecode can't
+/// tell them apart. The particle families that write a world-space clip are in
+/// [`is_particle_family`]. Terrain and vegetation are absent too: the terrain VS writes no position
+/// (its clip is built in the domain shader, and the terrain path eye-injects it) and vegetation is
+/// GPU-indirect, which the vegetation paths handle. Names come from
+/// `CreateVertexProgramParams.m_Name`; matched by prefix to cover each family's permutations.
 const REPROJECT_NAME_PREFIXES: &[&str] = &[
     // Skinned and rigid characters, creatures (the NPCs).
     "character",
@@ -109,8 +110,39 @@ const WATER_PLANE_REPROJECT_NAME: &str = "watermask";
 /// alongside it (`hooks::graphics_engine::screen::ss_decal`).
 const SSDECAL_REPROJECT_NAME: &str = "ssdecal";
 
+/// The particle vertex shaders, besides the `particleeffect` permutations, that write clip as a
+/// view-projection times a world position: through a matrix baked into the block's own constant
+/// buffer (`meshparticle`, `fxmeshfire`) or through the full view-projection in `cb0`
+/// (`distortionparticle`, `bulletsmoke`). Matched by exact name, because the bundle names the effect
+/// shaders that write screen-space positions (`halo`, `halomask`, `lensflare`, `lightglow`) alike.
+const PARTICLE_EXACT_NAMES: &[&str] = &[
+    "distortionparticle",
+    "meshparticle",
+    "bulletsmoke",
+    "fxmeshfire",
+];
+
+/// The `particleeffect` permutations that are not on the reprojection. The flares
+/// (`particleeffectflare*`) write a screen-space position scaled by a size in their own constants,
+/// with depth zero and `w` one, so `M_eye` would move them off the screen. The tessellated
+/// permutations (`particleeffecttess*`) build clip in a domain shader and write no `SV_Position`;
+/// they stay with the remap and the per-eye re-issue of the draws a domain shader feeds.
+const PARTICLE_EXCLUDED_PREFIXES: &[&str] = &["particleeffectflare", "particleeffecttess"];
+
+/// Whether `name` is a particle vertex shader that takes the per-eye transform under
+/// [`ParticlesPerEye`](SinglePassSwitch::ParticlesPerEye): a `particleeffect` permutation that is not
+/// a flare or tessellated, or one of [`PARTICLE_EXACT_NAMES`].
+fn is_particle_family(name: &str) -> bool {
+    PARTICLE_EXACT_NAMES.contains(&name)
+        || (name.starts_with("particleeffect")
+            && !PARTICLE_EXCLUDED_PREFIXES
+                .iter()
+                .any(|excluded| name.starts_with(excluded)))
+}
+
 /// Whether a no-`cb0` vertex shader named `name` should be reprojected for single-pass: the
-/// `reproject` switch is on and the name is on [`REPROJECT_NAME_PREFIXES`], the name is on
+/// `reproject` switch is on and the name is on [`REPROJECT_NAME_PREFIXES`], the particle switch is on
+/// and the name passes [`is_particle_family`], the name is on
 /// [`VEGETATION_REPROJECT_NAME_PREFIXES`] or [`STATIC_LIGHT_REPROJECT_NAME_PREFIXES`], the
 /// ambient-occlusion volume switch is on and the name is [`AO_VOLUME_REPROJECT_NAME`], the name is
 /// [`WATER_PLANE_REPROJECT_NAME`] or [`STARS_REPROJECT_NAME`], the cloud switch is on and the name
@@ -132,6 +164,7 @@ pub(crate) fn should_reproject(name: Option<&str>) -> bool {
             .iter()
             .any(|p| name.starts_with(p))
         || (flags.has(SinglePassSwitch::AoVolumesPerEye) && name == AO_VOLUME_REPROJECT_NAME)
+        || (flags.has(SinglePassSwitch::ParticlesPerEye) && is_particle_family(name))
         || name == WATER_PLANE_REPROJECT_NAME
         || (flags.has(SinglePassSwitch::CloudsPerEye) && CLOUD_REPROJECT_NAMES.contains(&name))
         || name == STARS_REPROJECT_NAME
@@ -559,4 +592,41 @@ pub(crate) fn reset_census() {
     ERRORED.store(0, Ordering::Relaxed);
     TERRAIN_HS_FORWARDED.store(0, Ordering::Relaxed);
     TERRAIN_DS_REPROJECTED.store(0, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use test_case::test_case;
+
+    use super::*;
+
+    /// The names the bundle gives the particle and effect vertex shaders, and whether each takes the
+    /// per-eye transform: the world-space clip writers do, the flares, glows, halos, and the
+    /// tessellated permutations do not.
+    #[test_case("particleeffect", true; "the plain sprite")]
+    #[test_case("particleeffectblend", true; "the blended sprite")]
+    #[test_case("particleeffectblendnormal", true; "the normal-mapped sprite")]
+    #[test_case("particleeffectdepthonly", true; "the depth-only sprite")]
+    #[test_case("particleeffectdistancelight", true; "the distance-lit sprite")]
+    #[test_case("particleeffectdistancelightblend", true; "the blended distance-lit sprite")]
+    #[test_case("particleeffecterosion", true; "the eroding sprite")]
+    #[test_case("particleeffectnormal", true; "the normal sprite")]
+    #[test_case("particleeffectrefraction", true; "the refracting sprite")]
+    #[test_case("distortionparticle", true; "the distortion sprite")]
+    #[test_case("meshparticle", true; "the mesh particle")]
+    #[test_case("bulletsmoke", true; "the bullet smoke")]
+    #[test_case("fxmeshfire", true; "the mesh fire")]
+    #[test_case("particleeffectflare", false; "the flare")]
+    #[test_case("particleeffectflareblend", false; "the blended flare")]
+    #[test_case("particleeffecttess", false; "the tessellated sprite")]
+    #[test_case("particleeffecttessblendnormal", false; "the tessellated blended sprite")]
+    #[test_case("halo", false; "the light halo")]
+    #[test_case("halomask", false; "the halo mask")]
+    #[test_case("lensflare", false; "the lens flare")]
+    #[test_case("lightglow", false; "the light glow")]
+    #[test_case("fxaa", false; "the anti-aliasing pass")]
+    #[test_case("particle", false; "a prefix of a family is not the family")]
+    fn particle_families(name: &str, expected: bool) {
+        assert_eq!(is_particle_family(name), expected, "{name}");
+    }
 }

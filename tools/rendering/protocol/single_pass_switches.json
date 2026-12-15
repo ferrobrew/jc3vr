@@ -5,6 +5,7 @@
     {"name": "terrain", "default": true, "rebuilds_shaders": true},
     {"name": "terrain_patch_per_eye", "default": true, "rebuilds_shaders": true},
     {"name": "clouds_per_eye", "default": true, "rebuilds_shaders": true},
+    {"name": "particles_per_eye", "default": true, "rebuilds_shaders": true},
     {"name": "vegetation_once", "default": true, "rebuilds_shaders": false},
     {"name": "instanced_per_eye", "default": true, "rebuilds_shaders": false},
     {"name": "hw_instanced_once", "default": true, "rebuilds_shaders": false},
