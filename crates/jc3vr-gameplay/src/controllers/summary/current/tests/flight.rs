@@ -76,6 +76,6 @@ fn flight_labels_name_the_bilateral_motion_and_request_scope() {
     );
     assert_eq!(
         ModText::GestureBrake.english(),
-        "Spread Arms, Turn Both Palms Forward: Brake; Hold It Low over Level Ground to Land"
+        "Spread Both Arms Wide, Roll Both Palms into the Wind: Brake; Hold Low over Level Ground to Land"
     );
 }

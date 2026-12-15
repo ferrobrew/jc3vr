@@ -10,7 +10,7 @@
 
 use jc3gi::input::input_action_map::Action::{self, *};
 use jc3vr_body::controllers::{
-    intent::rows::{Control, Effect, ModAction, Row},
+    intent::rows::{Control, Effect, Gesture, ModAction, Row},
     mode::{AirborneVariant, Mode},
 };
 
@@ -26,7 +26,8 @@ pub(crate) struct Evidence {
 /// The essential subset of `rows` in `mode`: each row with a known source, keeping only its
 /// essential actions.
 pub(crate) fn rows(mode: Mode, rows: &[Row], evidence: Evidence) -> Vec<Row> {
-    rows.iter()
+    let mut kept: Vec<Row> = rows
+        .iter()
         .filter(|row| row.control != Control::Unbound)
         .filter_map(|row| {
             let effect = match &row.effect {
@@ -48,7 +49,22 @@ pub(crate) fn rows(mode: Mode, rows: &[Row], evidence: Evidence) -> Vec<Row> {
                 effect,
             })
         })
-        .collect()
+        .collect();
+    kept.extend(fixed_rows(mode));
+    kept
+}
+
+/// The mod's own gesture rows that stay on the wrist as essentials: the wingsuit's brake pose,
+/// which no binding table names, so the pose stays readable however the player's hands are used.
+fn fixed_rows(mode: Mode) -> Vec<Row> {
+    match mode {
+        Mode::Airborne(AirborneVariant::Wingsuit) => vec![Row {
+            control: Control::EitherMotion,
+            gesture: Gesture::Press,
+            effect: Effect::Mod(ModAction::GestureBrake),
+        }],
+        _ => Vec::new(),
+    }
 }
 
 /// The context that projects `rows` (from [`rows`]) as if every one were usable: both hands
@@ -124,6 +140,9 @@ fn essential_action(mode: Mode, action: Action, evidence: Evidence) -> bool {
                 | WINGSUIT_BOOST
                 | FIRE_WINGSUIT_WEAPON_MAIN
                 | FIRE_WINGSUIT_WEAPON_SECONDARY
+                // The air brake's button, beside the pose in [`fixed_rows`].
+                | CANCEL
+                | WINGSUIT_AIRBRAKE
         ),
         Mode::Airborne(AirborneVariant::Parachute) => {
             matches!(action, FIRE_GRAPPLE | RETRACT_GRAPPLE | OPEN_WINGSUIT)
@@ -405,6 +424,26 @@ mod tests {
         assert!(!left.is_empty() && !right.is_empty());
         // The grapple hand also lists the yank beside its four buttons.
         assert!(left.len() <= 5 && right.len() <= 4, "{projected:?}");
+    }
+
+    #[test]
+    fn the_wingsuit_essentials_list_the_air_brake_button_and_pose() {
+        let suit = Mode::Airborne(AirborneVariant::Wingsuit);
+        assert!(essential_action(suit, CANCEL, Evidence::default()));
+        assert!(essential_action(
+            suit,
+            WINGSUIT_AIRBRAKE,
+            Evidence::default()
+        ));
+        assert_eq!(
+            fixed_rows(suit),
+            vec![row(
+                Control::EitherMotion,
+                Gesture::Press,
+                Effect::Mod(ModAction::GestureBrake),
+            )]
+        );
+        assert!(fixed_rows(GROUND).is_empty());
     }
 
     #[test]

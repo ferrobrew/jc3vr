@@ -470,7 +470,7 @@ impl ModText {
                 "Spread Both Arms to Arm; Hold Both Withdrawn: Request Wingsuit Close"
             }
             ModText::GestureBrake => {
-                "Spread Arms, Turn Both Palms Forward: Brake; Hold It Low over Level Ground to Land"
+                "Spread Both Arms Wide, Roll Both Palms into the Wind: Brake; Hold Low over Level Ground to Land"
             }
             ModText::Wheel => "Hold at the Wheel: Steer",
             ModText::Handlebars => "Hold at the Handlebars: Steer; Twist the Right Grip: Throttle",
