@@ -589,6 +589,21 @@ impl UIManager {
             f(self as *const Self as _)
         }
     }
+    pub const UpdatePostEffects_ADDRESS: usize = 0x140F89DC0;
+    /// Updates the UI's post-effect contribution: advances the menu blur's weight and, while the
+    /// weight is positive, enables the post-effects manager's UI bokeh flag
+    /// ([`m_BokehFromUi`](crate::graphics_engine::post_effects::PostEffectsManager::m_BokehFromUi)) and
+    /// requests the menu's near blur amount and near and far focus distances through
+    /// [`PostEffectsManager::SetParameter`](crate::graphics_engine::post_effects::PostEffectsManager::SetParameter).
+    /// Runs on the UI render path before the UI draws.
+    pub unsafe fn UpdatePostEffects(&mut self, dt: f32, dtf: f32) {
+        unsafe {
+            let f: unsafe extern "system" fn(this: *mut Self, dt: f32, dtf: f32) = ::std::mem::transmute(
+                Self::UpdatePostEffects_ADDRESS,
+            );
+            f(self as *mut Self as _, dt, dtf)
+        }
+    }
     pub const PreUpdate_ADDRESS: usize = 0x141049000;
     /// The per-frame UI input step: computes gamepad use, runs
     /// [`MousePointerVisibility`](crate::ui::ui_manager::UIManager::MousePointerVisibility), dispatches the

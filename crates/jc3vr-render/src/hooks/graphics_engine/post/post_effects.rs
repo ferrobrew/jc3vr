@@ -5,11 +5,13 @@
 //! neither runs while a VR session runs ([`vr_forces_blurs_off`]): the motion blur's `Apply` is
 //! skipped (it returns its source slot index, so returning `input` is a clean pass-through), and the
 //! depth of field's own passes are dropped by answering `IsBokehActive` with false, which leaves the
-//! chain on the plain blur and the composite without depth of field. The composite itself is the
-//! HDR-to-LDR tonemap, so `DepthOfFieldEffect::Apply` always runs in VR. Outside VR the
-//! `post_fx.skip_*` switches skip the passes as bisection aids. Second, the manager-level filter
-//! enqueues (`ApplyWorldFilters` / `ApplyGlobalFilters`) step dt-driven accumulators that must only
-//! advance once per real frame, so their `dt` is zeroed on later scene dispatches.
+//! chain on the plain blur and the composite without depth of field -- except while a world-locked
+//! menu is up, where the engine's own answer is let through so the game's menu blur runs (see
+//! `is_bokeh_active`). The composite itself is the HDR-to-LDR tonemap, so
+//! `DepthOfFieldEffect::Apply` always runs in VR. Outside VR the `post_fx.skip_*` switches skip the
+//! passes as bisection aids. Second, the manager-level filter enqueues (`ApplyWorldFilters` /
+//! `ApplyGlobalFilters`) step dt-driven accumulators that must only advance once per real frame, so
+//! their `dt` is zeroed on later scene dispatches.
 
 use std::{
     cell::Cell,
@@ -18,17 +20,23 @@ use std::{
 };
 
 use detours_macro::detour;
-use jc3gi::graphics_engine::{
-    graphics_engine::RenderContextFlags,
-    post_effects::{
-        AAMode, AntiAliasingEffect, PostEffectContext, PostEffectsManager, SunHaloEffect,
+use jc3gi::{
+    graphics_engine::{
+        graphics_engine::RenderContextFlags,
+        post_effects::{
+            AAMode, AntiAliasingEffect, PostEffectContext, PostEffectsManager, SunHaloEffect,
+        },
+        texture::Texture,
     },
-    texture::Texture,
+    ui::ui_manager::GetIUIManager,
 };
 use jc3vr_view::{
     fsr::{AntiAliasing, FSR_CONFIG},
-    hooks::graphics_engine::capture::{
-        POST_STAGE_DOF, POST_STAGE_MB, capture_post_stage, previews_visible,
+    hooks::{
+        camera::world_ticks,
+        graphics_engine::capture::{
+            POST_STAGE_DOF, POST_STAGE_MB, capture_post_stage, previews_visible,
+        },
     },
     stereo,
     stereo::{config::SinglePassSwitch, draw_index, later_scene},
@@ -55,7 +63,8 @@ use crate::{
 
 /// Whether the motion blur and the depth of field are forced off: while a VR session runs, whatever
 /// the `post_fx` switches say. The eye images then go to the headset, where both effects would blur
-/// the view with the player's own head motion and gaze.
+/// the view with the player's own head motion and gaze. The depth of field is let through behind a
+/// world-locked menu by `is_bokeh_active`.
 pub fn vr_forces_blurs_off() -> bool {
     jc3vr_view::vr::is_running_published()
 }
@@ -547,13 +556,62 @@ fn dof_apply(
 // PostEffectsManager::IsBokehActive -- the post block's choice between the depth of field's own
 // passes (the downscale-and-focus prepass, the bokeh blur, and the depth-of-field composite) and the
 // plain blur with the plain composite. Answering false in VR drops the depth of field and keeps the
-// blur the glare reads and the tonemap.
+// blur the glare reads and the tonemap, except while a world-locked menu is up: the engine's own
+// menu blur drives this gate from `CUIManager::UpdatePostEffects`, and the frozen world behind the
+// menu can take the blur without smearing the player's own head motion. Every change in the
+// engine's answer or the override is logged so a take shows the game asking for a blur that VR
+// refused.
 #[detour(address = jc3gi::graphics_engine::post_effects::PostEffectsManager::IsBokehActive_ADDRESS)]
 fn is_bokeh_active(this: *const PostEffectsManager) -> bool {
-    if vr_forces_blurs_off() {
-        return false;
+    let engine = IS_BOKEH_ACTIVE.get().unwrap().call(this);
+    if !vr_forces_blurs_off() {
+        LAST_BOKEH_DECISION.store(NO_BOKEH_DECISION, Ordering::Relaxed);
+        return engine;
     }
-    IS_BOKEH_ACTIVE.get().unwrap().call(this)
+    let menu_up = menu_world_lock();
+    let answer = bokeh_answer(engine, true, menu_up);
+    let state = ((menu_up as u8) << 2) | ((engine as u8) << 1) | answer as u8;
+    if LAST_BOKEH_DECISION.swap(state, Ordering::Relaxed) != state {
+        tracing::info!(
+            engine,
+            menu = menu_up,
+            answer,
+            "post: IsBokehActive (VR override)"
+        );
+    }
+    answer
+}
+
+/// The last `(menu, engine, answer)` state [`is_bokeh_active`] logged, or [`NO_BOKEH_DECISION`]
+/// before the first VR call.
+static LAST_BOKEH_DECISION: AtomicU8 = AtomicU8::new(NO_BOKEH_DECISION);
+const NO_BOKEH_DECISION: u8 = 0xFF;
+
+/// Whether the engine's bokeh answer passes through: always outside VR, and in VR only behind a
+/// world-locked menu.
+fn bokeh_answer(engine: bool, vr: bool, menu_up: bool) -> bool {
+    engine && (!vr || menu_up)
+}
+
+/// Whether a menu with a live world behind it is up: an in-game static-background menu (pause,
+/// map, mission) while the game runs, or the frontend's main menu over the loaded world. Mirrors
+/// the HUD's `menu_world_lock` condition; the world is frozen or held in place then.
+fn menu_world_lock() -> bool {
+    let gameplay = jc3vr_core::hooks::in_gameplay();
+    // SAFETY: `GetIUIManager` returns the live UI singleton or null; `IsUsingStaticBackGround` is a
+    // const getter.
+    let static_background = gameplay
+        && unsafe {
+            GetIUIManager()
+                .as_ref()
+                .is_some_and(|ui| ui.IsUsingStaticBackGround())
+        };
+    menu_condition(gameplay, static_background, world_ticks())
+}
+
+/// [`menu_world_lock`]'s condition over its two queries, split out to test.
+fn menu_condition(gameplay: bool, static_background: bool, world_ticks: bool) -> bool {
+    (gameplay && static_background) || (!gameplay && world_ticks)
 }
 
 // FadeEffect::Apply -- alpha-blended fade quad. Skip = no-op (the u64 return is discarded).
@@ -666,5 +724,45 @@ mod tests {
             copy_family(DXGI_FORMAT_R8G8B8A8_UNORM),
             copy_family(DXGI_FORMAT_B8G8R8A8_UNORM)
         );
+    }
+
+    #[test]
+    fn vr_lets_the_engine_bokeh_through_only_behind_a_menu() {
+        for (engine, vr, menu, expected) in [
+            (false, false, false, false),
+            (false, false, true, false),
+            (false, true, false, false),
+            (false, true, true, false),
+            (true, false, false, true),
+            (true, false, true, true),
+            (true, true, false, false),
+            (true, true, true, true),
+        ] {
+            assert_eq!(
+                bokeh_answer(engine, vr, menu),
+                expected,
+                "engine={engine} vr={vr} menu={menu}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_live_world_is_held_only_by_an_in_game_static_background_menu_or_the_main_menu() {
+        for (gameplay, static_background, world_ticks, expected) in [
+            (false, false, false, false),
+            (false, false, true, true),
+            (false, true, false, false),
+            (false, true, true, true),
+            (true, false, false, false),
+            (true, false, true, false),
+            (true, true, false, true),
+            (true, true, true, true),
+        ] {
+            assert_eq!(
+                menu_condition(gameplay, static_background, world_ticks),
+                expected,
+                "gameplay={gameplay} static_background={static_background} world_ticks={world_ticks}"
+            );
+        }
     }
 }

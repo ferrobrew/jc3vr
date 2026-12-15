@@ -479,12 +479,47 @@ pub struct PostEffectsManager {
     pub m_WorldContext: *mut crate::graphics_engine::post_effects::PostEffectContext,
     /// The post-effect context of the global-filter pass.
     pub m_GlobalContext: *mut crate::graphics_engine::post_effects::PostEffectContext,
-    _field_178: [u8; 150],
+    _field_178: [u8; 4],
+    /// The smoothed near focus distance used by the bokeh depth-of-field focal parameters.
+    pub m_NearFocusDistance: f32,
+    /// The smoothed far focus distance used by the bokeh depth-of-field focal parameters.
+    pub m_FarFocusDistance: f32,
+    _field_184: [u8; 60],
+    /// The smoothed near maximum depth of field: the near focal range is active only when this and
+    /// [`m_NearFocusDistance`](crate::graphics_engine::post_effects::PostEffectsManager::m_NearFocusDistance) are both positive.
+    pub m_NearMaxDof: f32,
+    /// The smoothed far maximum depth of field: the far focal range is active only when this and
+    /// [`m_FarFocusDistance`](crate::graphics_engine::post_effects::PostEffectsManager::m_FarFocusDistance) are both positive.
+    pub m_FarMaxDof: f32,
+    /// The smoothed near focus differential, which scales the near focal coefficients
+    /// [`DOFUtil::GetFocalParams`](crate::graphics_engine::post_effects::GetFocalParams) builds.
+    pub m_NearFocusDifferential: f32,
+    /// The smoothed far focus differential, which scales the far focal coefficients
+    /// [`DOFUtil::GetFocalParams`](crate::graphics_engine::post_effects::GetFocalParams) builds.
+    pub m_FarFocusDifferential: f32,
+    _field_1d0: [u8; 4],
+    /// The smoothed heat-haze strength; a positive value makes [`IsBokehActive`](crate::graphics_engine::post_effects::PostEffectsManager::IsBokehActive)
+    /// true even without a focal range.
+    pub m_HeatHazeStrength: f32,
+    _field_1d8: [u8; 54],
     /// Master enable for the post-effects chain. When clear, [`DepthOfFieldEffect::Apply`](crate::graphics_engine::post_effects::DepthOfFieldEffect::Apply) swaps the
     /// full composite (exposure, grading, depth of field) for the tonemap-only or passthrough
     /// shader, and the manager skips the sun halo, fade, and global-pass enqueue.
     pub m_Enabled: bool,
-    _field_20f: [u8; 113],
+    _field_20f: [u8; 1],
+    /// One of the three bokeh enable flags [`IsBokehActive`](crate::graphics_engine::post_effects::PostEffectsManager::IsBokehActive) ORs; cleared at
+    /// creation, and its writer is unverified.
+    pub m_EnableBokeh: bool,
+    /// One of the three bokeh enable flags: set by
+    /// [`EnableBokehWhenForceLowQualityVisuals`](crate::graphics_engine::post_effects::PostEffectsManager::EnableBokehWhenForceLowQualityVisuals) from
+    /// the sequence effect's start and deactivation.
+    pub m_BokehWhenForceLowQualityVisuals: bool,
+    /// One of the three bokeh enable flags: set by
+    /// [`EnableBokehWhenForceLowQualityVisuals_UIManagerVersion`](crate::graphics_engine::post_effects::PostEffectsManager::EnableBokehWhenForceLowQualityVisuals_UIManagerVersion)
+    /// from [`UIManager::UpdatePostEffects`](crate::ui::ui_manager::UIManager::UpdatePostEffects) while the
+    /// UI's post-effect weight is positive (the pause and map backdrop blur).
+    pub m_BokehFromUi: bool,
+    _field_213: [u8; 109],
     /// The sRGB views of the post chain's full-screen temporary textures, one per ring slot.
     pub m_FullscreenSrgbTempTexture: [*mut crate::graphics_engine::graphics_engine::HTexture_t; 3],
     /// The linear views of the post chain's full-screen temporary textures, one per ring slot: the
@@ -561,13 +596,79 @@ impl PostEffectsManager {
     }
     pub const IsBokehActive_ADDRESS: usize = 0x1400A0270;
     /// Whether the bokeh depth-of-field path is active, selecting the downscale plus bokeh blur over
-    /// the plain [`BlurEffect`](crate::graphics_engine::post_effects::BlurEffect).
+    /// the plain [`BlurEffect`](crate::graphics_engine::post_effects::BlurEffect). Holds while the chain is enabled
+    /// ([`m_Enabled`](crate::graphics_engine::post_effects::PostEffectsManager::m_Enabled)), at least one of the three bokeh enable flags is set
+    /// ([`m_EnableBokeh`](crate::graphics_engine::post_effects::PostEffectsManager::m_EnableBokeh),
+    /// [`m_BokehWhenForceLowQualityVisuals`](crate::graphics_engine::post_effects::PostEffectsManager::m_BokehWhenForceLowQualityVisuals), or
+    /// [`m_BokehFromUi`](crate::graphics_engine::post_effects::PostEffectsManager::m_BokehFromUi)), and either a focal range is active (a positive
+    /// focus distance with its maximum depth of field positive) or the heat haze strength is
+    /// positive.
     pub unsafe fn IsBokehActive(&self) -> bool {
         unsafe {
             let f: unsafe extern "system" fn(this: *const Self) -> bool = ::std::mem::transmute(
                 Self::IsBokehActive_ADDRESS,
             );
             f(self as *const Self as _)
+        }
+    }
+    pub const SetParameter_ADDRESS: usize = 0x1400F9D00;
+    /// Stores a post-effect parameter request: when `threshold` exceeds the current threshold for
+    /// parameter `parameter`, stores `value` and the new threshold. Applies to the manager's
+    /// parameter table, which [`UpdateParameterRequests`](crate::graphics_engine::post_effects::PostEffectsManager::UpdateParameterRequests) smooths
+    /// into the active values each frame.
+    pub unsafe fn SetParameter(&mut self, parameter: i32, value: f32, threshold: f32) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                parameter: i32,
+                value: f32,
+                threshold: f32,
+            ) = ::std::mem::transmute(Self::SetParameter_ADDRESS);
+            f(self as *mut Self as _, parameter, value, threshold)
+        }
+    }
+    pub const UpdateParameterRequests_ADDRESS: usize = 0x1400FA180;
+    /// Smooths the pending parameter requests into the manager's active parameter values and
+    /// resets the request thresholds.
+    pub unsafe fn UpdateParameterRequests(&mut self) {
+        unsafe {
+            let f: unsafe extern "system" fn(this: *mut Self) = ::std::mem::transmute(
+                Self::UpdateParameterRequests_ADDRESS,
+            );
+            f(self as *mut Self as _)
+        }
+    }
+    pub const SetEnabled_ADDRESS: usize = 0x1400F9B20;
+    /// Sets the chain's master enable ([`m_Enabled`](crate::graphics_engine::post_effects::PostEffectsManager::m_Enabled)).
+    pub unsafe fn SetEnabled(&mut self, enabled: bool) {
+        unsafe {
+            let f: unsafe extern "system" fn(this: *mut Self, enabled: bool) = ::std::mem::transmute(
+                Self::SetEnabled_ADDRESS,
+            );
+            f(self as *mut Self as _, enabled)
+        }
+    }
+    pub const EnableBokehWhenForceLowQualityVisuals_ADDRESS: usize = 0x1400FA120;
+    /// Sets [`m_BokehWhenForceLowQualityVisuals`](crate::graphics_engine::post_effects::PostEffectsManager::m_BokehWhenForceLowQualityVisuals).
+    pub unsafe fn EnableBokehWhenForceLowQualityVisuals(&mut self, enabled: bool) {
+        unsafe {
+            let f: unsafe extern "system" fn(this: *mut Self, enabled: bool) = ::std::mem::transmute(
+                Self::EnableBokehWhenForceLowQualityVisuals_ADDRESS,
+            );
+            f(self as *mut Self as _, enabled)
+        }
+    }
+    pub const EnableBokehWhenForceLowQualityVisuals_UIManagerVersion_ADDRESS: usize = 0x1400FA130;
+    /// Sets [`m_BokehFromUi`](crate::graphics_engine::post_effects::PostEffectsManager::m_BokehFromUi).
+    pub unsafe fn EnableBokehWhenForceLowQualityVisuals_UIManagerVersion(
+        &mut self,
+        enabled: bool,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(this: *mut Self, enabled: bool) = ::std::mem::transmute(
+                Self::EnableBokehWhenForceLowQualityVisuals_UIManagerVersion_ADDRESS,
+            );
+            f(self as *mut Self as _, enabled)
         }
     }
     pub const IsMotionBlurActive_ADDRESS: usize = 0x1400FA3E0;
@@ -788,5 +889,24 @@ pub unsafe fn GetViewProjInverse(
             GetViewProjInverse_ADDRESS,
         );
         f(out, ctx)
+    }
+}
+pub const GetFocalParams_ADDRESS: usize = 0x1400A7B70;
+/// Builds the bokeh depth-of-field's four focal coefficients into `out`, which is also returned,
+/// from the manager's smoothed focus distances, maximum depths of field, and focus differentials.
+/// A side with a non-positive focus distance leaves its coefficient pair zero; a positive distance
+/// clamps its differential to a minimum and its reciprocal becomes the pair's scale.
+pub unsafe fn GetFocalParams(
+    out: *mut crate::types::math::Vector4,
+    mgr: *mut crate::graphics_engine::post_effects::PostEffectsManager,
+) -> *mut crate::types::math::Vector4 {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            out: *mut crate::types::math::Vector4,
+            mgr: *mut crate::graphics_engine::post_effects::PostEffectsManager,
+        ) -> *mut crate::types::math::Vector4 = ::std::mem::transmute(
+            GetFocalParams_ADDRESS,
+        );
+        f(out, mgr)
     }
 }
