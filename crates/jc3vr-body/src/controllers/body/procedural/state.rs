@@ -81,6 +81,7 @@ impl StateTracker {
         let bits = unsafe { StateBits::of(character) };
         let has = |flag| bits.has(flag);
         let motion = character.m_CurrentMotionState;
+        let rule_state = unsafe { active_state_type_id(character) };
         // The movement task runs in the state machines' pass, before this one, on every tick Rico
         // is on foot on the ground: it ran this tick when its stamp moved since the last gate.
         let movement_task = locomotion.at.is_some() && locomotion.at != self.task_seen_at;
@@ -122,7 +123,7 @@ impl StateTracker {
             in_gameplay: in_gameplay(),
             sequence: character.m_InSequence,
             dead: unsafe { character.GetHealth() } <= 0 || has(StateBitFlag::SB_IS_IN_DEAD_STATE),
-            ragdoll: motion == Character::MOTION_STATE_RAGDOLL || has(StateBitFlag::SB_IN_RAGDOLL),
+            ragdoll: is_ragdoll(motion, has(StateBitFlag::SB_IN_RAGDOLL), rule_state),
             getting_up: has(StateBitFlag::SB_IS_GETTING_UP_FROM_RAGDOLL),
             vehicle: matches!(detection.mode, Mode::Vehicle(_))
                 || has(StateBitFlag::SB_INSIDE_VEHICLE)
@@ -140,7 +141,7 @@ impl StateTracker {
                 || stunt_traversing
                 || unsafe { character.IsGrappleHanging() }
                 || has(StateBitFlag::SB_IN_GRAPPLE_STRUGGLE),
-            grapple_attach: unsafe { grapple_attached(character) },
+            grapple_attach: grapple_attached(rule_state),
             ledge_climb: in_ledge_climb(now),
             hit_reaction: in_hit_reaction(now),
             hand_climb: climb::climbing(),
@@ -166,21 +167,23 @@ impl StateTracker {
     }
 }
 
-/// Whether the body rule system is in the grapple's wall attach: Rico hangs against the wall the
-/// reel brought him to, in a reclining pose the clip holds still, which none of the grapple's own
-/// predicates report.
-///
-/// # Safety
-///
-/// `character` must be live, on the thread running its update.
-unsafe fn grapple_attached(character: &Character) -> bool {
-    static ATTACH: OnceLock<u32> = OnceLock::new();
-    let attach = *ATTACH.get_or_init(|| hashlittle(GRAPPLE_ATTACH_STATE.as_bytes()));
-    (unsafe { active_state_type_id(character) }) == Some(attach)
+fn is_ragdoll(motion: u32, ragdoll_bit: bool, rule_state: Option<u32>) -> bool {
+    static COVERING: OnceLock<u32> = OnceLock::new();
+    // The covering state runs the ragdolling task without either of the character's ragdoll signals.
+    motion == Character::MOTION_STATE_RAGDOLL
+        || ragdoll_bit
+        || rule_state.is_some_and(|state| {
+            state == *COVERING.get_or_init(|| hashlittle(b"S_RAGDOLL_COVERING"))
+        })
 }
 
-/// The body rule state of the grapple's wall attach, from the shipped animation graph.
-const GRAPPLE_ATTACH_STATE: &str = "S_GRAPPLE_ATTACH_0";
+/// Whether the body rule system is in the grapple's wall attach. The clip holds Rico against the
+/// wall the reel brought him to, which none of the grapple's own predicates report.
+fn grapple_attached(rule_state: Option<u32>) -> bool {
+    static ATTACH: OnceLock<u32> = OnceLock::new();
+    rule_state
+        .is_some_and(|state| state == *ATTACH.get_or_init(|| hashlittle(b"S_GRAPPLE_ATTACH_0")))
+}
 
 /// The state bits of an authored motion: the animation carries the body through it.
 const AUTHORED_MOTION: [StateBitFlag; 7] = [
@@ -224,5 +227,38 @@ impl StateBits {
 
     fn authored_motion(&self) -> bool {
         AUTHORED_MOTION.into_iter().any(|flag| self.has(flag))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controllers::body::procedural::authority::{Case, classify};
+
+    #[test]
+    fn ragdoll_covering_takes_precedence_over_the_jump_grace() {
+        let motion = Character::MOTION_STATE_TASK_DEFINED;
+        let mut state = CharacterState {
+            in_headset: true,
+            in_gameplay: true,
+            jump: true,
+            ragdoll: is_ragdoll(motion, false, Some(hashlittle(b"S_RAGDOLL_COVERING"))),
+            ..Default::default()
+        };
+        assert_eq!(classify(&state), Case::Ragdoll);
+
+        state.ragdoll = is_ragdoll(motion, false, Some(hashlittle(b"S_JUMP")));
+        assert_eq!(classify(&state), Case::Jump);
+    }
+
+    #[test]
+    fn either_character_ragdoll_signal_suffices_without_a_rule_state() {
+        assert!(is_ragdoll(Character::MOTION_STATE_RAGDOLL, false, None));
+        assert!(is_ragdoll(Character::MOTION_STATE_TASK_DEFINED, true, None));
+        assert!(!is_ragdoll(
+            Character::MOTION_STATE_TASK_DEFINED,
+            false,
+            None
+        ));
     }
 }

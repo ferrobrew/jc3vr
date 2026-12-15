@@ -401,7 +401,7 @@ unsafe fn run_gate(character: &mut Character, dt: f32) -> bool {
         _ => 0,
     };
     let animated = ik.pose.unwrap_or(animated);
-    state.log_case(case, target, weight);
+    state.log_case(case, target, weight, active_state);
     state.status.case = case;
     state.status.weight = weight;
     if state.leg_weight <= 0.0 {

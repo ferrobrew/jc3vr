@@ -116,8 +116,14 @@ impl State {
     }
 
     /// Log a change of the hand-over table's case, or of the torso's target within one (a flight's
-    /// hold on the torso running out), with the torso's weight it leaves.
-    pub(super) fn log_case(&mut self, case: Case, target: f32, weight: f32) {
+    /// hold on the torso running out), with the torso's weight and the current rule state.
+    pub(super) fn log_case(
+        &mut self,
+        case: Case,
+        target: f32,
+        weight: f32,
+        rule_state: Option<u32>,
+    ) {
         if self.logged == Some((case, target)) {
             return;
         }
@@ -126,6 +132,7 @@ impl State {
             target: "body",
             from = self.status.case.label(),
             to = case.label(),
+            rule_state,
             torso = target,
             torso_now = weight,
             "procedural body: the hand-over case changes",
