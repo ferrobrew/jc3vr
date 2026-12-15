@@ -3,6 +3,13 @@
 //! A claim owns only the magazine, not the gun or its foregrip. Until the pull completes the
 //! magazine remains inserted; cancellation therefore changes neither ammunition nor the chamber.
 //! Completion hands the exact retained engine prop to the existing loose-magazine insertion path.
+//!
+//! While the pull is under way the gun's magazine part is drawn sliding out of the well with the
+//! hand ([`PulledPart`]), and a pull that ends without freeing the magazine says why in the log and
+//! the recording ([`pull::CancelReason`]).
+
+mod notes;
+mod pull;
 
 use glam::Vec3;
 use jc3vr_body::controllers::{
@@ -19,9 +26,11 @@ use crate::controllers::weapons::{
     foregrip,
     reload::{
         FinishInputs, GunTick, STATE, State, Tick, WeaponTick, engine,
+        extraction::pull::{Acquired, Cancelled, Step},
         insert::{InsertInputs, InsertionSource},
         loose,
         plan::{LoadKind, WellFrame},
+        render::PulledPart,
         serial,
         tuning::{ExtractionTuning, Reload},
         zones,
@@ -50,7 +59,8 @@ pub(super) struct Sample {
     world_scale: f32,
 }
 
-/// An acquired pull. Distances are measured in the moving gun frame at the player's scale.
+/// An acquired pull. Distances are measured in the moving gun frame at the player's scale
+/// ([`pull`]).
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
 pub(super) struct Pull {
     held: Option<Acquired>,
@@ -59,60 +69,6 @@ pub(super) struct Pull {
 impl Pull {
     pub(super) const fn new() -> Self {
         Self { held: None }
-    }
-
-    pub(super) fn hand(&self) -> Option<Hand> {
-        self.held.map(|h| h.id.holder.other())
-    }
-
-    pub(super) fn reset(&mut self) {
-        self.held = None;
-    }
-
-    /// Only `claimed` starts a pull; a held grip over the magazine never acquires it implicitly.
-    pub(super) fn step(
-        &mut self,
-        sample: Option<Sample>,
-        claimed: bool,
-        grip_held: bool,
-        config: &ExtractionTuning,
-    ) -> bool {
-        let Some(sample) = sample.filter(|s| valid(s, config) && grip_held) else {
-            self.reset();
-            return false;
-        };
-        let local = sample.frame.orientation.inverse() * (sample.grip - sample.frame.position);
-        let Some(acquired) = self.held else {
-            if claimed && (local.length() <= config.grab_radius_m || sample.in_zone) {
-                self.held = Some(Acquired {
-                    id: sample.id,
-                    expected: sample.expected,
-                    local,
-                    world_scale: sample.world_scale,
-                });
-            }
-            return false;
-        };
-        if acquired.id != sample.id
-            || acquired.expected != sample.expected
-            || acquired.world_scale != sample.world_scale
-        {
-            self.reset();
-            return false;
-        }
-        let delta = local - acquired.local;
-        let outward = sample.frame.orientation.inverse() * sample.outward;
-        let travel = delta.dot(outward);
-        let sideways = (delta - outward * travel).length();
-        if sideways > config.lateral_tolerance_m || travel < -config.grab_radius_m {
-            self.reset();
-            return false;
-        }
-        if travel >= config.pull_m {
-            self.reset();
-            return true;
-        }
-        false
     }
 }
 
@@ -143,6 +99,9 @@ pub(super) struct PendingDetach {
     request: DetachRequest,
     world_scale: f32,
     insertion_taken: u64,
+    /// The magazine part where the pull left it, still drawn at the hand until the engine's
+    /// detach hides it.
+    part: Option<PulledPart>,
 }
 
 /// The input side submits and later polls. The implementation executes only inside the verified
@@ -286,11 +245,29 @@ impl State {
     }
 
     pub(super) fn cancel_extraction(&mut self) {
-        self.extraction.reset();
-        if let Some(pending) = self.pending_detach.take() {
+        let pulling = self.extraction.reset();
+        let pending = self.pending_detach.take();
+        if let Some(pending) = pending {
             serial::cancel(pending.request);
         }
+        if let Some(hand) = pulling.or(pending.map(|p| p.request.id.holder.other())) {
+            notes::interrupted(hand, pending.is_some());
+        }
         self.extraction_needs_neutral = [true; 2];
+    }
+
+    /// The magazine part as the pull draws it, for the render thread: sliding out of the well with
+    /// the pulling hand while the pull is under way, and where the pull left it until the engine
+    /// takes the magazine out.
+    pub(super) fn pulled_part(&self, tick: &Tick, reload: &Reload) -> Option<PulledPart> {
+        if let Some(pending) = self.pending_detach {
+            return pending.part;
+        }
+        let grab = self.extraction.grab()?;
+        let holder = self.extraction.hand()?.other();
+        let (weapon, gun) = tick.gun(holder)?;
+        let sample = sample(tick, weapon, gun, holder, reload)?;
+        pulled_part(tick, weapon, gun, &sample, grab, &reload.extraction)
     }
 
     pub(super) fn extraction_hand(&self) -> Option<Hand> {
@@ -416,12 +393,23 @@ impl State {
         let claimed =
             hand.is_some_and(|h| inputs.grabs[h.index()] == Some(GrabVolume::InsertedMagazine));
         let held = hand.is_some_and(|h| inputs.grips[h.index()].held());
-        if !self
+        let step = self
             .extraction
-            .step(current, claimed, held, &reload.extraction)
-        {
-            return;
-        }
+            .step(current, claimed, held, inputs.dt, &reload.extraction);
+        let progress = match step {
+            Step::Idle => return,
+            Step::Pulling(progress) => {
+                if let (Some(sample), Some((_, _, gun))) = (current, target) {
+                    notes::pulling(&sample, gun.well, &progress);
+                }
+                return;
+            }
+            Step::Cancelled(cancelled) => {
+                self.pull_cancelled(&cancelled);
+                return;
+            }
+            Step::Completed(progress) => progress,
+        };
         let Some(current) = current else {
             return;
         };
@@ -437,23 +425,62 @@ impl State {
             kind: DetachKind::Pull,
         };
         if adapter.submit(request) {
+            let part = target.and_then(|(_, weapon, gun)| {
+                pulled_part(
+                    tick,
+                    &weapon,
+                    &gun,
+                    &current,
+                    progress.grab,
+                    &reload.extraction,
+                )
+            });
+            notes::completed(&progress, current.id.holder.other());
             self.pending_detach = Some(PendingDetach {
                 request,
                 world_scale: current.world_scale,
                 insertion_taken: self.status.insertion.taken,
+                part,
             });
         } else {
             self.cancel_extraction();
         }
     }
+
+    /// Say why a pull ended without freeing the magazine, and tell the hand when it was the hand's
+    /// own motion that spoiled it.
+    fn pull_cancelled(&self, cancelled: &Cancelled) {
+        notes::cancelled(cancelled);
+        if cancelled.reason.refused() {
+            haptics::play(cancelled.hand, Event::PouchRefused);
+        }
+    }
 }
 
-#[derive(Debug, Copy, Clone, PartialEq)]
-struct Acquired {
-    id: MagazineId,
-    expected: serial::Identity,
-    local: Vec3,
-    world_scale: f32,
+/// The magazine part's slide for the render thread: the pull grabbed at `grab` (gun frame) of
+/// `sample`'s gun, expressed in the gun hand's wrist frame so that the late update can follow the
+/// drawn hands.
+fn pulled_part(
+    tick: &Tick,
+    weapon: &WeaponTick,
+    gun: &GunTick,
+    sample: &Sample,
+    grab: Vec3,
+    config: &ExtractionTuning,
+) -> Option<PulledPart> {
+    let grab = sample.frame.position + sample.frame.orientation * grab;
+    let inverse = gun.wrist.orientation.inverse();
+    let part = PulledPart {
+        weapon: weapon.address,
+        gun: u32::try_from(gun.index).ok()?,
+        holder: sample.id.holder,
+        puller: sample.id.holder.other(),
+        grab: inverse * (grab - gun.wrist.position) * tick.world_scale,
+        axis: inverse * sample.outward,
+        reach_world_m: config.pull_m * tick.world_scale,
+    };
+    (part.grab.is_finite() && part.axis.is_finite() && part.reach_world_m.is_finite())
+        .then_some(part)
 }
 
 fn valid(sample: &Sample, config: &ExtractionTuning) -> bool {
@@ -469,8 +496,10 @@ fn valid(sample: &Sample, config: &ExtractionTuning) -> bool {
         && config.grab_radius_m > 0.0
         && config.pull_m.is_finite()
         && config.pull_m > 0.0
-        && config.lateral_tolerance_m.is_finite()
-        && config.lateral_tolerance_m > 0.0
+        && config.cone_deg.is_finite()
+        && config.cone_deg > 0.0
+        && config.abandon_m.is_finite()
+        && config.abandon_m >= config.pull_m
 }
 
 fn sample(

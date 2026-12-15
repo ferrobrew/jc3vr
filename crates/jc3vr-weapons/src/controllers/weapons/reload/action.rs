@@ -405,6 +405,7 @@ impl State {
             weapons: tick.weapons.map(|w| w.map_or(0, |w| w.address)),
             actions,
             held,
+            pulled: self.pulled_part(tick, reload),
             cylinders,
         });
     }

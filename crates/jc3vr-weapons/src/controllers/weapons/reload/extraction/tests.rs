@@ -3,7 +3,7 @@ use jc3vr_body::controllers::grab::{Mark, MarkAt, resolve::resolve};
 use test_case::test_case;
 
 use super::*;
-use crate::controllers::weapons::reload::tuning::RELOAD;
+use crate::controllers::weapons::reload::{extraction::pull::CancelReason, tuning::RELOAD};
 
 fn config() -> &'static ExtractionTuning {
     &RELOAD.get().extraction
@@ -25,50 +25,104 @@ fn sample(holder: Hand, outward_m: f32) -> Sample {
     }
 }
 
+fn step(pull: &mut Pull, sample: Option<Sample>, claimed: bool, held: bool) -> Step {
+    pull.step(sample, claimed, held, 0.01, config())
+}
+
+fn freed(step: Step) -> bool {
+    matches!(step, Step::Completed(_))
+}
+
+fn cancelled(step: Step) -> Option<CancelReason> {
+    match step {
+        Step::Cancelled(cancelled) => Some(cancelled.reason),
+        _ => None,
+    }
+}
+
+/// A sample whose hand has come `along_m` down the well's axis (the sample's -Y) and `across_m`
+/// toward the muzzle (the sample's +Z), from the grab at the magazine.
+fn moved(holder: Hand, along_m: f32, across_m: f32) -> Sample {
+    let mut moved = sample(holder, along_m);
+    moved.grip.z = across_m;
+    moved
+}
+
 #[test_case(Hand::Left; "left gun")]
 #[test_case(Hand::Right; "right gun")]
 fn only_a_claim_then_a_full_pull_extracts(holder: Hand) {
     let mut pull = Pull::new();
-    assert!(!pull.step(Some(sample(holder, 0.0)), false, true, config()));
+    assert_eq!(
+        step(&mut pull, Some(sample(holder, 0.0)), false, true),
+        Step::Idle
+    );
     assert_eq!(pull.hand(), None);
-    assert!(!pull.step(Some(sample(holder, 0.0)), true, true, config()));
+    assert_eq!(
+        step(&mut pull, Some(sample(holder, 0.0)), true, true),
+        Step::Idle
+    );
     assert_eq!(pull.hand(), Some(holder.other()));
-    assert!(!pull.step(
-        Some(sample(holder, config().pull_m * 0.9)),
-        false,
-        true,
-        config()
+    assert!(matches!(
+        step(
+            &mut pull,
+            Some(sample(holder, config().pull_m * 0.9)),
+            false,
+            true
+        ),
+        Step::Pulling(_)
     ));
-    assert!(pull.step(Some(sample(holder, config().pull_m)), false, true, config()));
+    assert!(freed(step(
+        &mut pull,
+        Some(sample(holder, config().pull_m)),
+        false,
+        true
+    )));
     assert_eq!(pull.hand(), None);
-    assert!(!pull.step(Some(sample(holder, config().pull_m)), false, true, config()));
+    assert_eq!(
+        step(
+            &mut pull,
+            Some(sample(holder, config().pull_m)),
+            false,
+            true
+        ),
+        Step::Idle
+    );
 }
 
 #[test]
 fn returning_to_the_magazine_and_releasing_does_not_extract() {
     let mut pull = Pull::new();
-    pull.step(Some(sample(Hand::Right, 0.0)), true, true, config());
-    pull.step(
+    step(&mut pull, Some(sample(Hand::Right, 0.0)), true, true);
+    step(
+        &mut pull,
         Some(sample(Hand::Right, config().pull_m * 0.5)),
         false,
         true,
-        config(),
     );
-    assert!(!pull.step(Some(sample(Hand::Right, 0.0)), false, true, config()));
-    assert!(!pull.step(Some(sample(Hand::Right, 0.0)), false, false, config()));
-    assert_eq!(pull.hand(), None);
-    assert!(!pull.step(
-        Some(sample(Hand::Right, config().pull_m)),
+    assert!(!freed(step(
+        &mut pull,
+        Some(sample(Hand::Right, 0.0)),
         false,
-        true,
-        config()
-    ));
+        true
+    )));
+    let released = step(&mut pull, Some(sample(Hand::Right, 0.0)), false, false);
+    assert_eq!(cancelled(released), Some(CancelReason::Released));
+    assert_eq!(pull.hand(), None);
+    assert_eq!(
+        step(
+            &mut pull,
+            Some(sample(Hand::Right, config().pull_m)),
+            false,
+            true
+        ),
+        Step::Idle
+    );
 }
 
 #[test]
 fn the_pull_follows_the_rotating_and_translating_gun_not_world_motion() {
     let mut pull = Pull::new();
-    pull.step(Some(sample(Hand::Right, 0.0)), true, true, config());
+    step(&mut pull, Some(sample(Hand::Right, 0.0)), true, true);
     let rotation = Quat::from_rotation_z(0.8);
     let position = Vec3::new(1.0, 2.0, -3.0);
     let mut moved = sample(Hand::Right, 0.0);
@@ -78,19 +132,99 @@ fn the_pull_follows_the_rotating_and_translating_gun_not_world_motion() {
     };
     moved.outward = rotation * Vec3::NEG_Y;
     moved.grip = position;
-    assert!(!pull.step(Some(moved), false, true, config()));
+    assert!(!freed(step(&mut pull, Some(moved), false, true)));
     moved.grip += moved.outward * (config().pull_m + 0.001);
-    assert!(pull.step(Some(moved), false, true, config()));
+    assert!(freed(step(&mut pull, Some(moved), false, true)));
 }
 
 #[test]
-fn sideways_motion_aborts_instead_of_detaching() {
+fn a_pull_that_rocks_toward_the_muzzle_inside_the_cone_frees_the_magazine() {
+    // The failed attempts of the 15 December session drifted 6 to 9 cm toward the muzzle over
+    // their travel; the cone takes them where a fixed band across the axis refused them.
+    let cone = config().cone_deg.to_radians();
     let mut pull = Pull::new();
-    pull.step(Some(sample(Hand::Left, 0.0)), true, true, config());
-    let mut sideways = sample(Hand::Left, config().pull_m);
-    sideways.grip.x = config().lateral_tolerance_m + 0.001;
-    assert!(!pull.step(Some(sideways), false, true, config()));
+    step(&mut pull, Some(sample(Hand::Right, 0.0)), true, true);
+    let reach = config().pull_m * 1.05;
+    let inside = moved(
+        Hand::Right,
+        reach * (cone * 0.95).cos(),
+        reach * (cone * 0.95).sin(),
+    );
+    assert!(freed(step(&mut pull, Some(inside), false, true)));
+}
+
+#[test]
+fn a_pull_outside_the_cone_waits_until_it_comes_back_in_or_goes_too_far() {
+    let cone = config().cone_deg.to_radians();
+    let mut pull = Pull::new();
+    step(&mut pull, Some(sample(Hand::Left, 0.0)), true, true);
+    let reach = config().pull_m * 1.05;
+    let outside = moved(
+        Hand::Left,
+        reach * (cone * 1.2).cos(),
+        reach * (cone * 1.2).sin(),
+    );
+    let waiting = step(&mut pull, Some(outside), false, true);
+    assert!(matches!(waiting, Step::Pulling(_)));
+    assert_eq!(pull.hand(), Some(Hand::Right));
+    // Coming back in line with the axis frees it.
+    assert!(freed(step(
+        &mut pull,
+        Some(moved(Hand::Left, reach, 0.0)),
+        false,
+        true
+    )));
+    // Going out past the abandon distance outside the cone gives the pull up.
+    let mut pull = Pull::new();
+    step(&mut pull, Some(sample(Hand::Left, 0.0)), true, true);
+    let far = config().abandon_m * 1.05;
+    let given_up = step(
+        &mut pull,
+        Some(moved(
+            Hand::Left,
+            far * (cone * 1.2).cos(),
+            far * (cone * 1.2).sin(),
+        )),
+        false,
+        true,
+    );
+    assert_eq!(cancelled(given_up), Some(CancelReason::OffAxis));
     assert_eq!(pull.hand(), None);
+}
+
+#[test]
+fn a_hand_pushed_back_into_the_well_gives_the_pull_up() {
+    let mut pull = Pull::new();
+    step(&mut pull, Some(sample(Hand::Left, 0.0)), true, true);
+    let pushed = step(
+        &mut pull,
+        Some(sample(Hand::Left, -config().grab_radius_m * 1.5)),
+        false,
+        true,
+    );
+    assert_eq!(cancelled(pushed), Some(CancelReason::PushedBack));
+    assert_eq!(pull.hand(), None);
+}
+
+#[test]
+fn a_cancelled_pull_reports_the_hand_the_travel_and_the_time() {
+    let mut pull = Pull::new();
+    step(&mut pull, Some(sample(Hand::Left, 0.0)), true, true);
+    for _ in 0..4 {
+        step(&mut pull, Some(moved(Hand::Left, 0.02, 0.01)), false, true);
+    }
+    let Step::Cancelled(cancelled) =
+        step(&mut pull, Some(moved(Hand::Left, 0.03, 0.02)), false, false)
+    else {
+        panic!("the open grip did not cancel the pull");
+    };
+    assert_eq!(cancelled.hand, Hand::Right);
+    let progress = cancelled.progress.unwrap();
+    assert!((progress.travel_m - 0.03).abs() < 1e-6);
+    assert!((progress.sideways_m - 0.02).abs() < 1e-6);
+    assert!((progress.elapsed_s - 0.05).abs() < 1e-6);
+    assert!(!cancelled.reason.refused());
+    assert!(CancelReason::OffAxis.refused() && CancelReason::PushedBack.refused());
 }
 
 #[test]
@@ -115,25 +249,32 @@ fn hand_loss_removal_identity_scale_and_mode_changes_require_a_new_claim() {
         Some(invalid),
     ] {
         let mut pull = Pull::new();
-        pull.step(Some(start), true, true, config());
-        assert!(!pull.step(changed, false, true, config()));
+        step(&mut pull, Some(start), true, true);
+        let lost = step(&mut pull, changed, false, true);
+        assert_eq!(cancelled(lost), Some(CancelReason::Lost));
         assert_eq!(pull.hand(), None);
-        assert!(!pull.step(
-            Some(sample(Hand::Right, config().pull_m)),
-            false,
-            true,
-            config()
-        ));
+        assert_eq!(
+            step(
+                &mut pull,
+                Some(sample(Hand::Right, config().pull_m)),
+                false,
+                true
+            ),
+            Step::Idle
+        );
     }
     let mut pull = Pull::new();
-    pull.step(Some(start), true, true, config());
-    pull.reset();
-    assert!(!pull.step(
-        Some(sample(Hand::Right, config().pull_m)),
-        false,
-        true,
-        config()
-    ));
+    step(&mut pull, Some(start), true, true);
+    assert_eq!(pull.reset(), Some(Hand::Left));
+    assert_eq!(
+        step(
+            &mut pull,
+            Some(sample(Hand::Right, config().pull_m)),
+            false,
+            true
+        ),
+        Step::Idle
+    );
 }
 
 #[test]
@@ -311,10 +452,10 @@ fn a_claim_anywhere_in_the_zone_acquires_the_pull() {
         in_zone: true,
         ..sample(Hand::Right, config().grab_radius_m * 2.0)
     };
-    assert!(!pull.step(Some(far), true, true, config()));
+    step(&mut pull, Some(far), true, true);
     assert_eq!(pull.hand(), Some(Hand::Left));
     let mut pull = Pull::new();
     let outside = sample(Hand::Right, config().grab_radius_m * 2.0);
-    assert!(!pull.step(Some(outside), true, true, config()));
+    step(&mut pull, Some(outside), true, true);
     assert_eq!(pull.hand(), None);
 }

@@ -143,8 +143,12 @@ grab_radius_m = 0.06
 # How far the hand must pull the magazine out to free it, metres at the player's scale.
 pull_m = 0.08
 
-# How far the hand may drift sideways while pulling, metres at the player's scale.
-lateral_tolerance_m = 0.06
+# How far off the well's axis the hand's travel may lie and still free the magazine, degrees.
+cone_deg = 60.0
+
+# How far the hand may go from where it grabbed without freeing the magazine before the pull is
+# given up, metres at the player's scale.
+abandon_m = 0.16
 
 # How a magazine or round let go of near the well floats into it.
 [float]

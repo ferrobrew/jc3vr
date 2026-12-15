@@ -430,3 +430,57 @@ fn state_active_pull_cancels_fresh_and_already_pushing_belt_without_engine_work(
         assert_eq!(state.extraction_hand(), Some(Hand::Left));
     }
 }
+
+#[test]
+fn state_draws_the_magazine_part_with_the_pull_until_the_engine_takes_the_magazine() {
+    let mut state = state();
+    let mut engine = FakeEngine {
+        authority: true,
+        ..FakeEngine::default()
+    };
+    let config = Reload::shipped();
+    assert!(state.pulled_part(&tick(0.0, 17), &config).is_none());
+    state.extract_with(&tick(0.0, 17), &inputs(true, true), &config, &mut engine);
+    state.extract_with(&tick(0.03, 17), &inputs(false, true), &config, &mut engine);
+    let part = state.pulled_part(&tick(0.03, 17), &config).unwrap();
+    assert_eq!((part.holder, part.puller), (Hand::Right, Hand::Left));
+    assert_eq!((part.weapon, part.gun), (1, 0));
+    assert!((part.axis - Vec3::NEG_Y).length() < 1e-6);
+    assert!((part.grab - Vec3::NEG_Y * config.loose.half_length_m).length() < 1e-6);
+    assert!((part.reach_world_m - config.extraction.pull_m).abs() < 1e-6);
+    // Freed, the part stays drawn with the hand while the engine's detach is pending.
+    state.extract_with(&tick(0.1, 17), &inputs(false, true), &config, &mut engine);
+    assert!(state.pending_detach.is_some());
+    assert_eq!(state.pulled_part(&tick(0.1, 17), &config), Some(part));
+    engine.result = Some(DetachOutcome::NoThrow);
+    state.extract_with(&tick(0.1, 17), &inputs(false, true), &config, &mut engine);
+    assert!(state.pulled_part(&tick(0.1, 17), &config).is_none());
+}
+
+#[test]
+fn state_gives_a_pull_that_leaves_the_cone_up_and_waits_for_a_new_claim() {
+    let mut state = state();
+    let mut engine = FakeEngine {
+        authority: true,
+        ..FakeEngine::default()
+    };
+    let config = Reload::shipped();
+    state.extract_with(&tick(0.0, 17), &inputs(true, true), &config, &mut engine);
+    let mut across = tick(0.0, 17);
+    let grip = Pose {
+        position: Vec3::new(0.0, -0.06, config.extraction.abandon_m * 1.1),
+        ..Pose::IDENTITY
+    };
+    across.hands[0] = Some(CockpitHand {
+        wrist: grip,
+        grip,
+        aim: grip,
+    });
+    state.extract_with(&across, &inputs(false, true), &config, &mut engine);
+    assert_eq!(state.extraction_hand(), None);
+    assert!(engine.submitted.is_empty());
+    assert!(state.pulled_part(&across, &config).is_none());
+    // The hand stays closed over the magazine: only a new claim acquires it again.
+    state.extract_with(&tick(0.1, 17), &inputs(false, true), &config, &mut engine);
+    assert!(engine.submitted.is_empty());
+}

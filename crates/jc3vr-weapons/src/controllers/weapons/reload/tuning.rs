@@ -392,19 +392,26 @@ pub(crate) struct ExtractionTuning {
     pub grab_radius_m: f32,
     /// How far the hand must pull the magazine out to free it, metres at the player's scale.
     pub pull_m: f32,
-    /// How far the hand may drift sideways while pulling, metres at the player's scale.
-    pub(crate) lateral_tolerance_m: f32,
+    /// How far off the well's axis the hand's travel may lie and still free the magazine, degrees.
+    ///
+    /// The pull is judged by the direction the hand has gone from where it grabbed, once it is
+    /// [`pull_m`](Self::pull_m) away: a pull that rocks toward the muzzle as it comes down still
+    /// counts, and one that goes mostly across the gun does not.
+    pub(crate) cone_deg: f32,
+    /// How far the hand may go from where it grabbed without freeing the magazine before the pull
+    /// is given up, metres at the player's scale.
+    ///
+    /// Farther than [`pull_m`](Self::pull_m): a hand that is that far out of the cone has gone
+    /// somewhere other than the well's axis.
+    pub(crate) abandon_m: f32,
 }
 
 impl ExtractionTuning {
     fn validate(&self) -> Result<(), Invalid> {
         positive("extraction.grab_radius_m", self.grab_radius_m, 1.0)?;
         positive("extraction.pull_m", self.pull_m, 1.0)?;
-        positive(
-            "extraction.lateral_tolerance_m",
-            self.lateral_tolerance_m,
-            1.0,
-        )
+        range("extraction.cone_deg", self.cone_deg, 1.0, 89.0)?;
+        range("extraction.abandon_m", self.abandon_m, self.pull_m, 2.0)
     }
 }
 

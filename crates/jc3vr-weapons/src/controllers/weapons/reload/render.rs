@@ -101,6 +101,27 @@ pub(super) enum HeldDraw {
     Part,
 }
 
+/// A gun's magazine part drawn sliding out of the well with the hand that pulls it. The part's
+/// slide is the hand's travel along the well's axis since it grabbed, read from the drawn hands at
+/// render time so the magazine keeps up with the hand between input ticks.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(super) struct PulledPart {
+    /// The address of the weapon the gun belongs to.
+    pub weapon: usize,
+    /// The gun's index in the weapon, which a separate part names as its own.
+    pub gun: u32,
+    /// The hand that holds the gun, whose wrist frame the grab and the axis are in.
+    pub holder: Hand,
+    /// The hand that pulls.
+    pub puller: Hand,
+    /// Where the pulling hand grabbed, in the holder's wrist frame, in the world's metres.
+    pub grab: Vec3,
+    /// The direction the magazine comes out of the well, in the holder's wrist frame, unit length.
+    pub axis: Vec3,
+    /// The farthest the part slides, in the world's metres.
+    pub reach_world_m: f32,
+}
+
 /// What the input tick publishes for the render thread.
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
 pub(super) struct Published {
@@ -109,6 +130,8 @@ pub(super) struct Published {
     /// Each hand's gun's action part, by [`Hand::index`].
     pub actions: [Option<ActionPart>; 2],
     pub held: Option<HeldPart>,
+    /// The inserted magazine's part sliding out with the hand that pulls it.
+    pub pulled: Option<PulledPart>,
     /// Each hand's revolver's cylinder, by [`Hand::index`].
     pub(crate) cylinders: [Option<CylinderPart>; 2],
 }
@@ -188,12 +211,18 @@ pub(crate) fn adjust(
         };
         return slide_matrix(matrix, action.share, game_share, recoil.m_RecoilMaxLength);
     }
-    let held = published
-        .held
-        .filter(|h| h.weapon == weapon && h.drawn == HeldDraw::Part)?;
     if !is_round_part(part.m_NameHash) {
         return None;
     }
+    if let Some(pulled) = published
+        .pulled
+        .filter(|p| p.weapon == weapon && p.gun == part.m_WeaponDataIndex)
+    {
+        return pulled_matrix(pulled, matrix, dtf);
+    }
+    let held = published
+        .held
+        .filter(|h| h.weapon == weapon && h.drawn == HeldDraw::Part)?;
     round_matrix(held, dtf)
 }
 
@@ -225,6 +254,30 @@ fn round_matrix(held: HeldPart, dtf: f32) -> Option<Mat4> {
     }
     let grip = drawn[held.hand.index()]?.grip;
     Some(held_matrix(grip, held))
+}
+
+/// `matrix` with the pulled magazine slid out of the well to where the pulling hand has drawn it
+/// at `dtf`: the hand's travel from its grab along the well's axis, from nothing up to the pull's
+/// reach.
+fn pulled_matrix(pulled: PulledPart, matrix: Mat4, dtf: f32) -> Option<Mat4> {
+    let drawn = late::drawn_hands(dtf);
+    let wrist = drawn[pulled.holder.index()]?.wrist;
+    let grip = drawn[pulled.puller.index()]?.grip.position;
+    slid_matrix(pulled, wrist, grip, matrix)
+}
+
+/// `matrix` slid along the axis of `pulled` (in `wrist`'s frame) by the travel of `grip` from the
+/// grab, clamped to the reach. `None` when the magazine is where it sits.
+fn slid_matrix(pulled: PulledPart, wrist: Pose, grip: Vec3, matrix: Mat4) -> Option<Mat4> {
+    let axis = wrist.orientation * pulled.axis;
+    let grab = wrist.position + wrist.orientation * pulled.grab;
+    let travel = (grip - grab).dot(axis).clamp(0.0, pulled.reach_world_m);
+    if !travel.is_finite() || travel == 0.0 {
+        return None;
+    }
+    let mut moved = matrix;
+    moved.w_axis += (axis * travel).extend(0.0);
+    Some(moved)
 }
 
 /// `matrix` moved along its own Z axis by the difference between the slide's wanted share and the
@@ -454,5 +507,47 @@ mod tests {
         assert!(!is_round_part(
             ModelAttachementWeaponComponent::CARTRIDGE_EMPTY_NAME_HASH
         ));
+    }
+
+    fn pulled() -> PulledPart {
+        PulledPart {
+            weapon: 1,
+            gun: 0,
+            holder: Hand::Right,
+            puller: Hand::Left,
+            grab: Vec3::new(0.0, -0.1, 0.0),
+            axis: Vec3::NEG_Y,
+            reach_world_m: 0.08,
+        }
+    }
+
+    #[test]
+    fn a_pulled_magazine_slides_along_the_well_with_the_hands_travel() {
+        let wrist = Pose {
+            position: Vec3::new(1.0, 1.5, -0.5),
+            orientation: Quat::from_rotation_y(0.7),
+        };
+        let matrix = Mat4::from_translation(Vec3::new(1.0, 1.4, -0.5));
+        let axis = wrist.orientation * Vec3::NEG_Y;
+        let grab = wrist.position + wrist.orientation * pulled().grab;
+        // A rock toward the muzzle as the hand comes down moves the magazine by the part of the
+        // travel along the axis alone.
+        let across = wrist.orientation * Vec3::NEG_Z;
+        let grip = grab + axis * 0.05 + across * 0.04;
+        let moved = slid_matrix(pulled(), wrist, grip, matrix).unwrap();
+        assert!(
+            (moved.w_axis.truncate() - (matrix.w_axis.truncate() + axis * 0.05)).length() < 1e-5
+        );
+    }
+
+    #[test]
+    fn a_pulled_magazine_stays_in_the_well_until_the_hand_comes_out_and_stops_at_the_reach() {
+        let wrist = Pose::IDENTITY;
+        let matrix = Mat4::IDENTITY;
+        let grab = pulled().grab;
+        assert!(slid_matrix(pulled(), wrist, grab, matrix).is_none());
+        assert!(slid_matrix(pulled(), wrist, grab + Vec3::Y * 0.05, matrix).is_none());
+        let far = slid_matrix(pulled(), wrist, grab + Vec3::NEG_Y * 0.5, matrix).unwrap();
+        assert!((far.w_axis.truncate() - Vec3::NEG_Y * 0.08).length() < 1e-6);
     }
 }
