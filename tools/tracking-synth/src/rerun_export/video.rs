@@ -7,6 +7,11 @@
 //! cut's frames are placed on the recording's clock through the sidecar: a video time is the
 //! video's start on the wall clock plus that time, and the wall clock maps to the recording's.
 //!
+//! A stretch from the take's first frame takes the video from the video's own start. The tracking
+//! recording begins only once there is a player to mark its start at, while the video begins as the
+//! game loads, so the video before the first frame lands at negative recording times, where notes
+//! can name it.
+//!
 //! A long stretch is cut into segments of [`SEGMENT_S`], each its own asset logged at its first
 //! frame's time, so that a frame reference finds its own segment as the latest asset. One asset for
 //! an hour-long take is a blob of over a gigabyte, and the viewer shows no video for it.
@@ -90,10 +95,25 @@ pub(crate) fn log(
             ))
         })
         .ok_or(VideoError::OutsideVideo)?;
-    let start_s = start_s.max(0.0);
+    let from_take_start =
+        context.recording.frames.first().map(|frame| frame.time_ns) == Some(frames[0].time_ns);
+    let start_s = if from_take_start {
+        0.0
+    } else {
+        start_s.max(0.0)
+    };
     if end_s <= start_s {
         return Err(VideoError::OutsideVideo);
     }
+    let placement = Placement {
+        video_start_unix_ms: clock.start_unix_ms(),
+        wall,
+        earliest_ns: if from_take_start {
+            i64::MIN
+        } else {
+            frames[0].time_ns as i64
+        },
+    };
     let cut = out.with_extension("cut.mp4");
     let mut placed = 0;
     let mut segment_start_s = start_s;
@@ -116,8 +136,7 @@ pub(crate) fn log(
                 context,
                 &cut,
                 segment_start_s,
-                clock.start_unix_ms(),
-                wall,
+                &placement,
                 segment_start_s == start_s,
             )
         });
@@ -188,12 +207,21 @@ fn encode(
     Ok(())
 }
 
+/// Where a cut's frames go on the recording's clock.
+struct Placement<'a> {
+    /// The video's first frame on the wall clock, milliseconds since the Unix epoch.
+    video_start_unix_ms: f64,
+    wall: &'a WallClock,
+    /// The earliest recording time a frame is placed at: the stretch's first frame, or none when
+    /// the stretch starts the take and the video before it is kept.
+    earliest_ns: i64,
+}
+
 fn log_cut(
     context: &Context<'_>,
     cut: &Path,
     start_s: f64,
-    video_start_unix_ms: f64,
-    wall: &WallClock,
+    placement: &Placement<'_>,
     first_segment: bool,
 ) -> Result<usize, VideoError> {
     let asset = AssetVideo::from_file_path(cut).map_err(|error| VideoError::Read {
@@ -211,29 +239,35 @@ fn log_cut(
     let mut times = Vec::new();
     let mut walls = Vec::new();
     for pts in pts {
-        let unix_ms = video_start_unix_ms + (start_s + pts as f64 / 1.0e9) * 1000.0;
-        let Some(time_ns) = wall.time_ns(unix_ms) else {
+        let unix_ms = placement.video_start_unix_ms + (start_s + pts as f64 / 1.0e9) * 1000.0;
+        let Some(time_ns) = placement.wall.recording_ns(unix_ms) else {
             continue;
         };
-        if !(first..=last).contains(&time_ns) {
+        if !(placement.earliest_ns..=last as i64).contains(&time_ns) {
             continue;
         }
         timestamps.push(VideoTimestamp::from_nanos(pts));
-        times.push(time_ns as i64);
+        times.push(time_ns);
         walls.push((unix_ms * 1.0e6) as i64);
     }
     let placed = timestamps.len();
-    let Some(&asset_time) = times.first() else {
+    let Some((&asset_time, &asset_wall)) = times.first().zip(walls.first()) else {
         return Ok(0);
     };
     // Logged at the segment's first frame rather than statically, so each segment, and each
     // stretch exported under one recording id, keeps its own cut. The stretch's first segment is
-    // logged at the stretch's start, so the video panel has its asset from the first frame on.
-    context.set_time(if first_segment {
-        first
+    // logged at the stretch's start, or at its own first frame when the video starts before the
+    // stretch, so the video panel has its asset from the first frame on.
+    let at = if first_segment {
+        asset_time.min(first as i64)
     } else {
-        asset_time as u64
-    });
+        asset_time
+    };
+    match u64::try_from(at) {
+        Ok(at) => context.set_time(at),
+        // Only the video reaches before the first frame, and its own wall clock places it.
+        Err(_) => context.set_time_before_start(at, asset_wall),
+    }
     context.rec.log("video", &asset).map_err(VideoError::Log)?;
     context.rec.reset_time();
     context

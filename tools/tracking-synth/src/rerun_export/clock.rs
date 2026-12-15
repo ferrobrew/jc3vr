@@ -75,8 +75,8 @@ impl WallClock {
     }
 
     /// The recording time of a wall-clock time: the inverse of [`unix_ms`](Self::unix_ms), and
-    /// absent before the recording's clock starts.
-    pub fn time_ns(&self, unix_ms: f64) -> Option<u64> {
+    /// negative before the recording's clock starts, where only the take's video reaches.
+    pub fn recording_ns(&self, unix_ms: f64) -> Option<i64> {
         let index = self.points.partition_point(|p| p.1 < unix_ms);
         let time = if index > 0 && index < self.points.len() {
             let ((t0, u0), (t1, u1)) = (self.points[index - 1], self.points[index]);
@@ -93,7 +93,7 @@ impl WallClock {
             };
             t as f64 + (unix_ms - u) * 1.0e6
         };
-        (time.is_finite() && time >= 0.0).then_some(time.round() as u64)
+        time.is_finite().then_some(time.round() as i64)
     }
 }
 
@@ -109,19 +109,20 @@ mod tests {
     fn the_wall_clock_interpolates_and_inverts() {
         let wall = clock(vec![(1_000_000_000, 5_000.0), (2_000_000_000, 6_010.0)]);
         assert_eq!(wall.unix_ms(1_500_000_000), 5_505.0);
-        assert_eq!(wall.time_ns(5_505.0), Some(1_500_000_000));
+        assert_eq!(wall.recording_ns(5_505.0), Some(1_500_000_000));
         // Past either end, real time.
         assert_eq!(wall.unix_ms(3_000_000_000), 7_010.0);
         assert_eq!(wall.unix_ms(0), 4_000.0);
-        assert_eq!(wall.time_ns(7_010.0), Some(3_000_000_000));
-        assert_eq!(wall.time_ns(4_000.0), Some(0));
-        assert_eq!(wall.time_ns(3_000.0), None);
+        assert_eq!(wall.recording_ns(7_010.0), Some(3_000_000_000));
+        assert_eq!(wall.recording_ns(4_000.0), Some(0));
+        // Before the recording's clock starts, negative.
+        assert_eq!(wall.recording_ns(3_000.0), Some(-1_000_000_000));
     }
 
     #[test]
     fn one_anchor_runs_at_real_time() {
         let wall = clock(vec![(2_000_000_000, 10_000.0)]);
         assert_eq!(wall.unix_ms(2_500_000_000), 10_500.0);
-        assert_eq!(wall.time_ns(9_000.0), Some(1_000_000_000));
+        assert_eq!(wall.recording_ns(9_000.0), Some(1_000_000_000));
     }
 }

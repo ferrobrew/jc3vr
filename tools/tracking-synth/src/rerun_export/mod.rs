@@ -37,7 +37,7 @@ use std::{
 };
 
 use glam::Vec3;
-use rerun::{RecordingStream, RecordingStreamBuilder, TextDocument, ViewCoordinates};
+use rerun::{RecordingStream, RecordingStreamBuilder, TextDocument, TimeCell, ViewCoordinates};
 use tracking_format::{
     Frame, Recording,
     event::{ControllerState, EventKind},
@@ -273,6 +273,16 @@ pub(crate) struct Context<'a> {
 }
 
 impl Context<'_> {
+    /// Log what follows at a recording time before the recording's first frame, which only the
+    /// take's video reaches, at its own wall-clock time.
+    pub fn set_time_before_start(&self, time_ns: i64, unix_ns: i64) {
+        // `set_duration_secs` goes through an unsigned `Duration`; a negative time needs the cell.
+        self.rec
+            .set_time(TIMELINE, TimeCell::from_duration_nanos(time_ns));
+        self.rec
+            .set_timestamp_nanos_since_epoch(WALL_TIMELINE, unix_ns);
+    }
+
     /// Log what follows at a recording time.
     pub fn set_time(&self, time_ns: u64) {
         self.rec.set_duration_secs(TIMELINE, time_ns as f64 / 1.0e9);
