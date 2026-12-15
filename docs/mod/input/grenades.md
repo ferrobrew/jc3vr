@@ -50,7 +50,9 @@ Three things pull the pin (`grenade::pin`, logged with `by`):
 
 - a trigger press on the holding hand;
 - the other hand's squeeze on the pin, offered to a free hand as a grip target at the top of the fuse head (`GrabVolume::GrenadePin`, a red ring labelled "pull pin") ranked over the grenade, while a squeeze elsewhere on the grenade takes it into that hand;
-- the teeth: with the other hand occupied, holding the pin at the mouth for a short dwell.
+- the teeth: holding the pin at the mouth (`pin.mouth_radius_m` of the point `pin.mouth_in_head_m` from the eyes) for `pin.teeth_dwell_s`. With the other hand occupied (holding something, its grip closed, or untracked), which has no way to pull the pin, the dwell pulls it. With the other hand free, the dwell only has the teeth take the pin, with a faint tick on the holding hand (`Event::VolumeEnter`), and the grenade yanked away from the mouth pulls it: the pin moving away from the mouth, relative to the head, faster than `pin.yank_mps`, either at the mouth or within `pin.yank_window_s` of leaving its reach. Held at the mouth, the teeth keep the pin for as long as it stays. A grenade that leaves the mouth slower than that lets the teeth go and buzzes the hand (`Event::PouchRefused`), and one that passes the face before the dwell does nothing.
+
+Each visit to the mouth is logged at info with the time spent there and the pin's peak speed away from it: `grenade: the teeth have the pin`, `the teeth pulled the pin` (with `by` the dwell or the yank), or `the teeth let go of the pin` (with the speed the departure reached, against `pin.yank_mps`). A grenade that only passed the mouth is logged at debug level.
 
 Pulling the pin raises `m_ShouldTickDetonationTimer` and pulses the hand (`Event::GrenadePin`); nothing puts it back, and a grenade held too long explodes in the hand. The pin comes out only once the grenade has its physics body, at the end of the tick it is drawn in. A live grenade can pass to the other hand but cannot be holstered or returned.
 

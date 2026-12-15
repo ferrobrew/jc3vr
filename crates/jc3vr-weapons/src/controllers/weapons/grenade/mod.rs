@@ -72,10 +72,10 @@ use crate::controllers::{
         grenade::{
             catch::{CatchCounts, Caught, Sighting},
             native::PinPull,
-            pin::{PinSource, TeethPull, TeethTick},
+            pin::{PinSource, Teeth, TeethPull, TeethTick},
             pouch::{draw_from_pouch, return_to_pouch},
             stock::Stock,
-            tuning::{GRENADE, GrenadeTuning},
+            tuning::{GRENADE, GrenadeTuning, PinTuning},
             warning::{most_urgent, warning},
         },
         in_hand,
@@ -520,6 +520,7 @@ pub(super) fn input_tick(game: &GameTick<'_>, inputs: &TickInputs, desired: &mut
                 TeethTick {
                     pin_in: safe::pin_in(hand),
                     at_mouth: seen.is_some_and(|seen| seen.at_mouth),
+                    from_mouth: seen.map_or(Vec3::ZERO, |seen| seen.from_mouth),
                     other_occupied: seen.is_some_and(|seen| seen.other_occupied),
                     dt: inputs.dt,
                 },
@@ -528,11 +529,14 @@ pub(super) fn input_tick(game: &GameTick<'_>, inputs: &TickInputs, desired: &mut
         })
     };
     for hand in Hand::BOTH {
+        note_teeth(hand, teeth[hand.index()], &tuning.pin);
+    }
+    for hand in Hand::BOTH {
         let source = if inputs.triggers[hand.index()].pressed {
             PinSource::Trigger
         } else if inputs.pin_grabs[hand.index()] {
             PinSource::OtherHand
-        } else if teeth[hand.index()] {
+        } else if matches!(teeth[hand.index()], Teeth::Pulled(..)) {
             PinSource::Teeth
         } else {
             continue;
@@ -680,6 +684,8 @@ struct State {
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Mouth {
     at_mouth: bool,
+    /// Where the pin is from the mouth, cockpit metres.
+    from_mouth: Vec3,
     other_occupied: bool,
 }
 
@@ -739,11 +745,61 @@ fn at_mouth(inputs: &BeginInputs, tuning: &GrenadeTuning) -> [Option<Mouth>; 2] 
         let other = hand.other();
         Some(Mouth {
             at_mouth: pin::at_mouth(pin, mouth, &tuning.pin),
+            from_mouth: pin - mouth,
             other_occupied: !inputs.free[other.index()]
                 || intent::hand_closed(other)
                 || inputs.active.hands[other.index()].is_none(),
         })
     })
+}
+
+/// Say what the teeth did this tick: a faint tick when they have the pin, a buzz when they let it
+/// go without pulling it, and the time at the mouth with each.
+fn note_teeth(hand: Hand, teeth: Teeth, tuning: &PinTuning) {
+    match teeth {
+        Teeth::Idle => {}
+        Teeth::Armed => {
+            haptics::play(hand, Event::VolumeEnter);
+            tracing::info!(
+                target: "controllers",
+                hand = hand.label(),
+                dwell_s = tuning.teeth_dwell_s,
+                yank_mps = tuning.yank_mps,
+                "grenade: the teeth have the pin; yanking the grenade away from the mouth pulls it"
+            );
+        }
+        Teeth::Pulled(visit, by) => {
+            tracing::info!(
+                target: "controllers",
+                hand = hand.label(),
+                by = by.label(),
+                at_mouth_s = visit.held_s,
+                peak_mps = visit.peak_mps,
+                "grenade: the teeth pulled the pin"
+            );
+        }
+        Teeth::Declined(visit) => {
+            haptics::play(hand, Event::PouchRefused);
+            tracing::info!(
+                target: "controllers",
+                hand = hand.label(),
+                at_mouth_s = visit.held_s,
+                peak_mps = visit.peak_mps,
+                yank_mps = tuning.yank_mps,
+                window_s = tuning.yank_window_s,
+                "grenade: the teeth let go of the pin: the grenade left the mouth too slowly to pull it"
+            );
+        }
+        Teeth::Passed(visit) => {
+            tracing::debug!(
+                target: "controllers",
+                hand = hand.label(),
+                at_mouth_s = visit.held_s,
+                dwell_s = tuning.teeth_dwell_s,
+                "grenade: the grenade left the mouth before the teeth's dwell"
+            );
+        }
+    }
 }
 
 /// The held grenade's model in `hand`'s grip frame.

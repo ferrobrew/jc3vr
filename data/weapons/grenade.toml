@@ -61,9 +61,17 @@ max_carry_mps = 25.0
 # the ring, so reaching for the top of the grenade is enough.
 radius_m = 0.05
 
-# How long the pin must stay at the mouth before the teeth pull it. Longer than a grenade passing
+# How long the pin must stay at the mouth before the teeth take it. Longer than a grenade passing
 # the face takes.
 teeth_dwell_s = 0.15
+
+# How fast the grenade must be pulled away from the mouth, once the teeth have the pin, to pull it,
+# metres per second at the player's scale.
+yank_mps = 1.5
+
+# How long after the pin leaves the mouth the teeth still take a yank, seconds. Past it the teeth
+# let go of the pin.
+yank_window_s = 0.3
 
 # Where the mouth is relative to the eyes, metres: -Z forward and +Y up.
 mouth_in_head_m = [0.0, -0.08, -0.07]

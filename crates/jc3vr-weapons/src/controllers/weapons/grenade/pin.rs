@@ -4,10 +4,11 @@
 //! ([`GrabVolume::GrenadePin`]) at the top of the fuse head, marked always so that the player
 //! knows that a squeeze there pulls the pin, while a squeeze anywhere else on the grenade takes it
 //! into that hand. The pin ranks over the grenade itself ([`Tier::Handle`]), so a hand within the
-//! pin's reach takes the pin however near the grenade's body is. When the other hand is occupied,
-//! the grenade brought up to the mouth and held there for a moment pulls the pin by the teeth
-//! ([`TeethPull`]). A trigger press on the holding hand pulls it as well, whatever the other hand
-//! does. The design is in `docs/mod/input/grenades.md`.
+//! pin's reach takes the pin however near the grenade's body is. The grenade brought up to the
+//! mouth and held there for a moment pulls the pin by the teeth ([`TeethPull`]) when the other hand
+//! is occupied, and with the other hand free once the grenade is yanked away from the mouth. A
+//! trigger press on the holding hand pulls it as well, whatever the other hand does. The design is
+//! in `docs/mod/input/grenades.md`.
 //!
 //! [`Tier::Handle`]: jc3vr_body::controllers::grab::Tier::Handle
 
@@ -78,16 +79,34 @@ pub(crate) fn at_mouth(pin: Vec3, mouth: Vec3, tuning: &PinTuning) -> bool {
     pin.is_finite() && mouth.is_finite() && pin.distance(mouth) <= tuning.mouth_radius_m
 }
 
-/// The teeth pull for one hand's grenade: the grenade's pin held at the mouth for
-/// [`PinTuning::teeth_dwell_s`] while the other hand is occupied pulls the pin, once per visit to
-/// the mouth. A grenade only passing the face, or one brought there while the other hand is free to
-/// pull the pin itself, pulls nothing.
+/// The teeth pull for one hand's grenade, one visit to the mouth at a time.
+///
+/// The pin held at the mouth for [`PinTuning::teeth_dwell_s`] has the teeth take it. With the other
+/// hand occupied there is nothing else to pull it, so the teeth pull it then. With the other hand
+/// free, which could pull the pin itself, the teeth only have it, and the grenade yanked away from
+/// the mouth at [`PinTuning::yank_mps`] pulls it. A grenade only passing the face never has the
+/// teeth take it, and one that leaves too slowly lets them go.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct TeethPull {
-    /// How long the pin has been at the mouth with the other hand occupied, seconds.
+    /// How long the pin has been at the mouth on this visit, seconds.
     held_s: f32,
-    /// Whether this visit to the mouth already pulled, so a pin left there does not pull again.
-    pulled: bool,
+    phase: Phase,
+    /// Where the pin was from the mouth on the last tick, for its speed.
+    last: Option<Vec3>,
+    /// How long the pin has been out of the mouth's reach since the teeth had it, seconds.
+    away_s: f32,
+    /// The fastest the pin has moved away from the mouth since the teeth had it, metres per second.
+    peak_mps: f32,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Phase {
+    /// The dwell is not met.
+    Waiting,
+    /// The teeth have the pin, and a yank pulls it.
+    Armed,
+    /// The visit already pulled the pin.
+    Spent,
 }
 
 /// One tick of [`TeethPull::step`].
@@ -97,6 +116,8 @@ pub(crate) struct TeethTick {
     pub pin_in: bool,
     /// Whether the pin is at the mouth ([`at_mouth`]).
     pub(crate) at_mouth: bool,
+    /// Where the pin is from the mouth, cockpit metres, which moves with the head.
+    pub(crate) from_mouth: Vec3,
     /// Whether the other hand is occupied: it holds something, its grip is closed on something, or
     /// it is not tracked.
     pub(crate) other_occupied: bool,
@@ -104,32 +125,145 @@ pub(crate) struct TeethTick {
     pub dt: f32,
 }
 
+/// What a tick of the teeth found.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) enum Teeth {
+    Idle,
+    /// The dwell was met with the other hand free: the teeth have the pin, and a yank pulls it.
+    Armed,
+    /// The teeth pulled the pin.
+    Pulled(Visit, Pulled),
+    /// The grenade left the mouth, with the teeth having its pin, without the yank that pulls it.
+    Declined(Visit),
+    /// The grenade left the mouth before the dwell was met.
+    Passed(Visit),
+}
+
+/// How the teeth pulled the pin.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(crate) enum Pulled {
+    /// The dwell, with the other hand occupied.
+    Dwell,
+    /// The yank away from the mouth.
+    Yank,
+}
+
+impl Pulled {
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Pulled::Dwell => "the dwell at the mouth",
+            Pulled::Yank => "the yank away from the mouth",
+        }
+    }
+}
+
+/// One visit to the mouth, for the log.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct Visit {
+    /// How long the pin was at the mouth, seconds.
+    pub held_s: f32,
+    /// The fastest the pin moved away from the mouth once the teeth had it, metres per second.
+    pub peak_mps: f32,
+}
+
 impl TeethPull {
     /// Nothing at the mouth yet.
     pub(crate) const NEW: Self = Self {
         held_s: 0.0,
-        pulled: false,
+        phase: Phase::Waiting,
+        last: None,
+        away_s: 0.0,
+        peak_mps: 0.0,
     };
 
-    /// Advance one tick. `true` on the tick the teeth pull the pin.
-    pub(crate) fn step(&mut self, tick: TeethTick, tuning: &PinTuning) -> bool {
-        if !tick.at_mouth {
+    /// Advance one tick.
+    pub(crate) fn step(&mut self, tick: TeethTick, tuning: &PinTuning) -> Teeth {
+        let dt = if tick.dt.is_finite() && tick.dt > 0.0 {
+            tick.dt
+        } else {
+            0.0
+        };
+        let speed = match self.last {
+            Some(last) if dt > 0.0 && tick.from_mouth.is_finite() => {
+                (tick.from_mouth.length() - last.length()) / dt
+            }
+            _ => 0.0,
+        };
+        let last = Some(tick.from_mouth).filter(|p| p.is_finite());
+        if !tick.pin_in {
             *self = TeethPull::NEW;
-            return false;
+            return Teeth::Idle;
         }
-        if !tick.pin_in || !tick.other_occupied || self.pulled {
-            self.held_s = 0.0;
-            return false;
+        let outcome = if tick.at_mouth {
+            self.at_mouth(tick.other_occupied, dt, speed, tuning)
+        } else {
+            self.away(dt, speed, tuning)
+        };
+        self.last = last;
+        outcome
+    }
+
+    fn at_mouth(&mut self, other_occupied: bool, dt: f32, speed: f32, tuning: &PinTuning) -> Teeth {
+        self.away_s = 0.0;
+        self.held_s += dt;
+        match self.phase {
+            Phase::Waiting if self.held_s >= tuning.teeth_dwell_s => {
+                self.peak_mps = 0.0;
+                if other_occupied {
+                    self.phase = Phase::Spent;
+                    Teeth::Pulled(self.visit(), Pulled::Dwell)
+                } else {
+                    self.phase = Phase::Armed;
+                    Teeth::Armed
+                }
+            }
+            Phase::Armed => self.armed(speed, tuning),
+            Phase::Waiting | Phase::Spent => Teeth::Idle,
         }
-        if tick.dt.is_finite() && tick.dt > 0.0 {
-            self.held_s += tick.dt;
+    }
+
+    fn away(&mut self, dt: f32, speed: f32, tuning: &PinTuning) -> Teeth {
+        match self.phase {
+            Phase::Armed => {
+                self.away_s += dt;
+                let yanked = self.armed(speed, tuning);
+                if yanked != Teeth::Idle {
+                    return yanked;
+                }
+                if self.away_s >= tuning.yank_window_s {
+                    let visit = self.visit();
+                    *self = TeethPull::NEW;
+                    return Teeth::Declined(visit);
+                }
+                Teeth::Idle
+            }
+            Phase::Waiting if self.held_s > 0.0 => {
+                let visit = self.visit();
+                *self = TeethPull::NEW;
+                Teeth::Passed(visit)
+            }
+            Phase::Waiting | Phase::Spent => {
+                *self = TeethPull::NEW;
+                Teeth::Idle
+            }
         }
-        if self.held_s >= tuning.teeth_dwell_s {
-            self.pulled = true;
-            self.held_s = 0.0;
-            return true;
+    }
+
+    /// A tick with the teeth holding the pin: a yank pulls it.
+    fn armed(&mut self, speed: f32, tuning: &PinTuning) -> Teeth {
+        self.peak_mps = self.peak_mps.max(speed);
+        if speed >= tuning.yank_mps {
+            self.phase = Phase::Spent;
+            return Teeth::Pulled(self.visit(), Pulled::Yank);
         }
-        false
+        Teeth::Idle
+    }
+
+    fn visit(&self) -> Visit {
+        Visit {
+            held_s: self.held_s,
+            peak_mps: self.peak_mps,
+        }
     }
 }
 
@@ -238,42 +372,181 @@ mod tests {
         assert!(!at_mouth(Vec3::NAN, mouth, config()));
     }
 
-    fn tick(at_mouth: bool, other_occupied: bool, dt: f32) -> TeethTick {
+    /// A tick with the pin `from_mouth` metres out from the mouth along +Y.
+    fn tick(at_mouth: bool, other_occupied: bool, dt: f32, from_mouth: f32) -> TeethTick {
         TeethTick {
             pin_in: true,
             at_mouth,
+            from_mouth: Vec3::Y * from_mouth,
             other_occupied,
             dt,
         }
     }
 
+    /// Hold the pin at the mouth for `s` seconds in ticks of 10 ms, returning what the last said.
+    fn dwell(teeth: &mut TeethPull, other_occupied: bool, s: f32) -> Teeth {
+        let mut last = Teeth::Idle;
+        for _ in 0..(s / 0.01).round() as usize {
+            let found = teeth.step(tick(true, other_occupied, 0.01, 0.02), config());
+            if found != Teeth::Idle {
+                last = found;
+            }
+        }
+        last
+    }
+
+    /// Move the pin out from the mouth at `mps` for `ticks` ticks of 10 ms from `from`, returning
+    /// the first thing the teeth reported.
+    fn pull_away(teeth: &mut TeethPull, from: f32, mps: f32, ticks: usize) -> Teeth {
+        for n in 1..=ticks {
+            let at = from + mps * 0.01 * n as f32;
+            let at_mouth = at <= config().mouth_radius_m;
+            let found = teeth.step(tick(at_mouth, false, 0.01, at), config());
+            if found != Teeth::Idle {
+                return found;
+            }
+        }
+        Teeth::Idle
+    }
+
     #[test]
-    fn the_teeth_pull_after_a_moment_at_the_mouth() {
+    fn the_teeth_pull_after_a_moment_at_the_mouth_while_the_other_hand_is_occupied() {
         let mut teeth = TeethPull::NEW;
-        assert!(!teeth.step(tick(true, true, config().teeth_dwell_s * 0.5), config()));
-        assert!(teeth.step(tick(true, true, config().teeth_dwell_s * 0.6), config()));
+        assert_eq!(
+            dwell(&mut teeth, true, config().teeth_dwell_s * 0.5),
+            Teeth::Idle
+        );
+        assert!(matches!(
+            dwell(&mut teeth, true, config().teeth_dwell_s * 0.6),
+            Teeth::Pulled(_, Pulled::Dwell)
+        ));
         // Left there, the pin is not pulled again.
-        assert!(!teeth.step(tick(true, true, 1.0), config()));
+        assert_eq!(dwell(&mut teeth, true, 1.0), Teeth::Idle);
         // Away and back, it can be.
-        assert!(!teeth.step(tick(false, true, 0.1), config()));
-        assert!(teeth.step(tick(true, true, config().teeth_dwell_s), config()));
+        assert!(matches!(
+            teeth.step(tick(false, true, 0.1, 0.3), config()),
+            Teeth::Idle
+        ));
+        assert!(matches!(
+            dwell(&mut teeth, true, config().teeth_dwell_s * 1.1),
+            Teeth::Pulled(_, Pulled::Dwell)
+        ));
     }
 
     #[test]
-    fn a_grenade_passing_the_face_pulls_nothing() {
+    fn a_grenade_passing_the_face_pulls_nothing_and_reports_its_time_there() {
         let mut teeth = TeethPull::NEW;
-        assert!(!teeth.step(tick(true, true, config().teeth_dwell_s * 0.6), config()));
-        assert!(!teeth.step(tick(false, true, 0.01), config()));
-        assert!(!teeth.step(tick(true, true, config().teeth_dwell_s * 0.6), config()));
+        assert_eq!(
+            dwell(&mut teeth, true, config().teeth_dwell_s * 0.6),
+            Teeth::Idle
+        );
+        let Teeth::Passed(visit) = teeth.step(tick(false, true, 0.01, 0.2), config()) else {
+            panic!("the visit was not reported");
+        };
+        assert!((visit.held_s - config().teeth_dwell_s * 0.6).abs() < 0.02);
+        assert_eq!(
+            dwell(&mut teeth, true, config().teeth_dwell_s * 0.6),
+            Teeth::Idle
+        );
+        // Away without ever being at the mouth, nothing is reported.
+        let mut teeth = TeethPull::NEW;
+        assert_eq!(
+            teeth.step(tick(false, true, 0.01, 0.3), config()),
+            Teeth::Idle
+        );
     }
 
     #[test]
-    fn the_teeth_wait_while_the_other_hand_is_free() {
+    fn with_the_other_hand_free_the_dwell_arms_the_teeth_and_a_yank_pulls() {
         let mut teeth = TeethPull::NEW;
-        assert!(!teeth.step(tick(true, false, 1.0), config()));
-        // Its dwell starts once the other hand is occupied.
-        assert!(!teeth.step(tick(true, true, config().teeth_dwell_s * 0.5), config()));
-        assert!(teeth.step(tick(true, true, config().teeth_dwell_s * 0.6), config()));
+        assert_eq!(
+            dwell(&mut teeth, false, config().teeth_dwell_s * 0.5),
+            Teeth::Idle
+        );
+        assert_eq!(
+            teeth.step(
+                tick(true, false, config().teeth_dwell_s * 0.6, 0.02),
+                config()
+            ),
+            Teeth::Armed
+        );
+        // Held there, the teeth keep the pin without pulling it, however long.
+        assert_eq!(dwell(&mut teeth, false, 2.0), Teeth::Idle);
+        // The reviewer's yank, 4.8 m/s from the mouth.
+        let Teeth::Pulled(visit, Pulled::Yank) = pull_away(&mut teeth, 0.02, 4.8, 10) else {
+            panic!("the yank did not pull");
+        };
+        assert!(visit.peak_mps >= config().yank_mps);
+        assert!(visit.held_s > config().teeth_dwell_s);
+    }
+
+    #[test]
+    fn the_yank_before_the_dwell_pulls_nothing() {
+        let mut teeth = TeethPull::NEW;
+        assert_eq!(
+            dwell(&mut teeth, false, config().teeth_dwell_s * 0.5),
+            Teeth::Idle
+        );
+        let found = pull_away(&mut teeth, 0.02, 4.8, 10);
+        assert!(matches!(found, Teeth::Passed(_)), "{found:?}");
+    }
+
+    /// Drift the pin out of the mouth's reach slowly, from the dwell's 2 cm to 12 cm, which is
+    /// beyond the mouth radius, and return the distance it ended at.
+    fn drift_out(teeth: &mut TeethPull) -> f32 {
+        let slow = config().yank_mps * 0.2;
+        let ticks = ((0.12 - 0.02) / (slow * 0.01)).round() as usize;
+        assert_eq!(pull_away(teeth, 0.02, slow, ticks), Teeth::Idle);
+        assert!(0.12 > config().mouth_radius_m);
+        0.12
+    }
+
+    #[test]
+    fn a_yank_that_starts_beyond_the_mouth_within_the_window_still_pulls() {
+        let mut teeth = TeethPull::NEW;
+        dwell(&mut teeth, false, config().teeth_dwell_s * 1.2);
+        let out = drift_out(&mut teeth);
+        let found = pull_away(&mut teeth, out, config().yank_mps * 2.0, 3);
+        assert!(matches!(found, Teeth::Pulled(_, Pulled::Yank)), "{found:?}");
+    }
+
+    #[test]
+    fn a_slow_departure_lets_the_teeth_go_and_reports_how_slow() {
+        let mut teeth = TeethPull::NEW;
+        dwell(&mut teeth, false, config().teeth_dwell_s * 1.2);
+        let slow = config().yank_mps * 0.3;
+        let ticks = (config().yank_window_s / 0.01).ceil() as usize + 20;
+        let found = pull_away(&mut teeth, 0.02, slow, ticks);
+        let Teeth::Declined(visit) = found else {
+            panic!("the slow departure was not declined: {found:?}");
+        };
+        assert!(visit.peak_mps < config().yank_mps);
+        assert!(visit.peak_mps > 0.0);
+        // The next visit starts afresh.
+        assert_eq!(
+            dwell(&mut teeth, true, config().teeth_dwell_s * 0.5),
+            Teeth::Idle
+        );
+    }
+
+    #[test]
+    fn a_yank_after_the_window_is_too_late() {
+        let mut teeth = TeethPull::NEW;
+        dwell(&mut teeth, false, config().teeth_dwell_s * 1.2);
+        let out = drift_out(&mut teeth);
+        let mut found = Teeth::Idle;
+        let waiting = (config().yank_window_s / 0.01).ceil() as usize + 1;
+        for _ in 0..waiting {
+            let tick = teeth.step(tick(false, false, 0.01, out), config());
+            if tick != Teeth::Idle {
+                found = tick;
+            }
+        }
+        assert!(matches!(found, Teeth::Declined(_)), "{found:?}");
+        assert_eq!(
+            pull_away(&mut teeth, out, config().yank_mps * 3.0, 5),
+            Teeth::Idle
+        );
     }
 
     #[test]
@@ -281,11 +554,14 @@ mod tests {
         let mut teeth = TeethPull::NEW;
         let out = TeethTick {
             pin_in: false,
-            ..tick(true, true, 1.0)
+            ..tick(true, true, 1.0, 0.02)
         };
-        assert!(!teeth.step(out, config()));
+        assert_eq!(teeth.step(out, config()), Teeth::Idle);
         for dt in [f32::NAN, -1.0, 0.0] {
-            assert!(!teeth.step(tick(true, true, dt), config()));
+            assert_eq!(
+                teeth.step(tick(true, true, dt, 0.02), config()),
+                Teeth::Idle
+            );
         }
     }
 }

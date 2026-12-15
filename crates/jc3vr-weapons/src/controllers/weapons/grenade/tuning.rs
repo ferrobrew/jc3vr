@@ -216,9 +216,21 @@ pub struct PinTuning {
     /// [`handle_radius_m`](crate::controllers::weapons::hold::tuning::HoldTuning::handle_radius_m)),
     /// so that a hand closing on the grenade's body still takes the grenade.
     pub radius_m: f32,
-    /// How long the pin must stay at the mouth before the teeth pull it. Longer than a grenade
+    /// How long the pin must stay at the mouth before the teeth take it. Longer than a grenade
     /// passing the face takes.
+    ///
+    /// With the other hand occupied the teeth pull the pin then. With it free, they have the pin
+    /// and wait for the grenade to be yanked away ([`yank_mps`](Self::yank_mps)).
     pub(crate) teeth_dwell_s: f32,
+    /// How fast the grenade must be pulled away from the mouth, once the teeth have the pin, to
+    /// pull it, metres per second at the player's scale.
+    ///
+    /// The speed is of the pin away from the mouth, relative to the head. A hand moves slowly
+    /// while it holds still at the mouth, so a small value separates a held grenade from a yank.
+    pub(crate) yank_mps: f32,
+    /// How long after the pin leaves the mouth the teeth still take a yank, seconds. Past it the
+    /// teeth let go of the pin.
+    pub(crate) yank_window_s: f32,
     /// Where the mouth is relative to the eyes, metres: -Z forward and +Y up.
     ///
     /// The head's frame has its origin at the eye midpoint.
@@ -231,6 +243,8 @@ impl PinTuning {
     fn validate(&self) -> Result<(), Invalid> {
         positive("pin.radius_m", self.radius_m, 1.0)?;
         positive("pin.teeth_dwell_s", self.teeth_dwell_s, 10.0)?;
+        positive("pin.yank_mps", self.yank_mps, 50.0)?;
+        positive("pin.yank_window_s", self.yank_window_s, 5.0)?;
         vec3("pin.mouth_in_head_m", self.mouth_in_head_m, 1.0)?;
         positive("pin.mouth_radius_m", self.mouth_radius_m, 1.0)
     }
