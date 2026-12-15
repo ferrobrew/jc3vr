@@ -8,7 +8,7 @@ fn params(layout: EyeLayout) -> FoveationParams {
         inner_fraction: 0.5,
         outer_fraction: 1.0,
         max_drop: 0.8,
-        mask_bit: 0x80,
+        mask_bit: MASK_BIT,
         debug_show_mask: false,
         cell_px: 2,
         occlusion_size: None,
@@ -174,4 +174,21 @@ fn side_by_side_eyes_get_eye_sized_radii_and_eye_local_centres() {
             0.0, 0.0
         ]
     );
+}
+
+#[test]
+fn the_forced_tests_compare_only_the_mask_bit_against_zero() {
+    for (bits, comparison) in [
+        (packed_stencil_test(MASK_BIT), 3u64),
+        (packed_stencil_complement(MASK_BIT), 6u64),
+    ] {
+        assert_eq!(bits & (1 << 6), 1 << 6, "stencil enable");
+        assert_eq!((bits >> 7) & 0xF, comparison, "stencil func");
+        assert_eq!((bits >> 11) & 0xFF, u64::from(MASK_BIT), "read mask");
+        assert_eq!((bits >> 19) & 0xFF, 0, "write mask");
+        assert_eq!((bits >> 27) & 0xF, 1, "fail op");
+        assert_eq!(bits & 0xF, 0, "depth bits untouched");
+        assert_eq!((bits >> 32) & 0xF, 1, "depth-fail op");
+        assert_eq!((bits >> 36) & 0xF, 1, "pass op");
+    }
 }

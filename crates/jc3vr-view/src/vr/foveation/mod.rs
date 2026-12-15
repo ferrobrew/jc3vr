@@ -16,7 +16,8 @@
 //!    their depth test intact.
 //! 3. **Fill-in** ([`fill_in`]): a full-screen pass over the main colour buffer that reconstructs each
 //!    dropped pixel from the average of its kept neighbours (`foveation_fill_ps.hlsl`), reading a copy of
-//!    the colour buffer taken just before. Runs once per eye, after the last foveated pass
+//!    the colour buffer taken just before, and clears the mask bit on the dropped pixels so no later pass,
+//!    the damage effect included, sees the dropped set. Runs once per eye, after the last foveated pass
 //!    ([`FoveatedPasses::fill_before`]).
 //!
 //! [`FoveatedPasses`] names the passes the test is forced through: always the models, the vegetation,
@@ -65,9 +66,11 @@ const STENCIL_INDEX_MASK: u64 = 0x0000_00FF_7FFF_FFC0;
 /// stencil for its own purpose and is left alone.
 const STENCIL_ENABLE_BIT: u64 = 1 << 6;
 
-/// The stencil bit the mask tags dropped pixels with, which the engine's own stencil use leaves
-/// free.
-pub const MASK_BIT: u32 = 0x80;
+/// The stencil bit the mask tags dropped pixels with. The engine's own stencil use leaves this bit
+/// free: the damage effect's masked dynamic pass marks its models with the top bit, SMAA with its
+/// edge mask, and the model, skin, road, water, screen-space reflection, outline, and ambient
+/// occlusion passes the remaining bits.
+pub const MASK_BIT: u32 = 0x04;
 
 /// Parameters for the mask-write and fill-in passes, in surface-independent units; the passes
 /// convert them to pixels against the live main-buffer size.
@@ -328,16 +331,18 @@ pub fn mask_write(params: FoveationParams) -> anyhow::Result<()> {
 }
 
 /// Run the fill-in pass for one eye: reconstruct the dropped peripheral pixels in the main colour buffer
-/// from their kept neighbours, drawing every pixel (the kept ones pass through). For a point in the
-/// frame where the mask bit may no longer be in the stencil. Acquires the engine context internally
-/// under its mutex.
+/// from their kept neighbours, drawing every pixel (the kept ones pass through), and clear the mask
+/// bit on the dropped pixels. For a point in the frame where the mask bit may no longer be in the
+/// stencil. Acquires the engine context internally under its mutex.
 #[inline]
 pub fn fill_in(params: FoveationParams) -> anyhow::Result<()> {
     fill_in_with(params, false)
 }
 
 /// Run the fill-in pass for one eye under a stencil test against the mask bit, so only the dropped
-/// pixels run the pixel shader. The mask bit must still be in the main depth surface's stencil.
+/// pixels run the pixel shader, and clear the mask bit on them so no later pass sees the dropped
+/// set. The mask bit must still be in the main depth surface's stencil. Acquires the engine context
+/// internally under its mutex.
 #[inline]
 pub fn fill_in_dropped(params: FoveationParams) -> anyhow::Result<()> {
     fill_in_with(params, true)

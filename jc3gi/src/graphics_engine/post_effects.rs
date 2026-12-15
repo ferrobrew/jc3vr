@@ -369,15 +369,29 @@ impl std::convert::AsMut<MotionBlurEffect> for MotionBlurEffect {
     }
 }
 #[repr(C, align(8))]
-/// The red damage vignette. Returns the input slot index unchanged.
+/// The red damage vignette.
 pub struct PlayerDamageEffect {}
 impl PlayerDamageEffect {
     pub const Apply_ADDRESS: usize = 0x1400F76E0;
+    /// Clamps [`PostEffectContext::m_DamageAmount`](crate::graphics_engine::post_effects::PostEffectContext::m_DamageAmount) to the unit range and stores it as the effect's
+    /// strength. When the strength is zero, draws nothing and returns `input` unchanged. Otherwise
+    /// uploads four fragment constants to the effect's full-screen draw -- the strength, the
+    /// contrast enable, the contrast scale, and zero: the strength blends the scene towards
+    /// greyscale, and when the contrast enable is set the contrast scale first stretches the luma
+    /// about mid-grey, clamped to the unit range. The contrast enable is set, and the draw runs
+    /// with no stencil test, when [`PostEffectContext::m_DamageContrast`](crate::graphics_engine::post_effects::PostEffectContext::m_DamageContrast) is set. Otherwise the
+    /// contrast enable is clear, the draw tests stencil `NOT_EQUAL` against
+    /// [`damage_effect_stencil_bit`](get_damage_effect_stencil_bit) with both the reference and read mask taking that bit and
+    /// all stencil operations `KEEP`, and a second draw through the `2DTexSimple` pass-through
+    /// program tests `EQUAL` against the same bit: the first overlays every pixel but those the
+    /// masked dynamic pass marked, and the second copies the marked pixels back from the input.
+    /// The stencil test is disabled again afterwards. Returns the next of the effect's two
+    /// alternating render setups, `(input + 1) % 2`.
     pub unsafe fn Apply(
         &mut self,
         ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
         pec: *mut crate::graphics_engine::post_effects::PostEffectContext,
-        a4: *mut ::std::ffi::c_void,
+        mgr: *mut crate::graphics_engine::post_effects::PostEffectsManager,
         input: u32,
     ) -> u32 {
         unsafe {
@@ -385,10 +399,10 @@ impl PlayerDamageEffect {
                 this: *mut Self,
                 ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
                 pec: *mut crate::graphics_engine::post_effects::PostEffectContext,
-                a4: *mut ::std::ffi::c_void,
+                mgr: *mut crate::graphics_engine::post_effects::PostEffectsManager,
                 input: u32,
             ) -> u32 = ::std::mem::transmute(Self::Apply_ADDRESS);
-            f(self as *mut Self as _, ctx, pec, a4, input)
+            f(self as *mut Self as _, ctx, pec, mgr, input)
         }
     }
 }
@@ -424,10 +438,20 @@ pub struct PostEffectContext {
     /// The auto-exposure target numerator. [`ToneMappingEffect::Update`](crate::graphics_engine::tone_mapping::ToneMappingEffect::Update) sets the exposure target to
     /// this divided by the raw-brightness histogram mid-point.
     pub m_AutoExposureKey: f32,
+    _field_a0: [u8; 160],
+    /// The player's damage amount, which [`PlayerDamageEffect::Apply`](crate::graphics_engine::post_effects::PlayerDamageEffect::Apply) clamps to the unit range and
+    /// uses as the blend from the scene towards its greyscale form.
+    pub m_DamageAmount: f32,
+    _field_144: [u8; 2],
+    /// When set, [`PlayerDamageEffect::Apply`](crate::graphics_engine::post_effects::PlayerDamageEffect::Apply) applies its contrast form over every pixel and skips
+    /// the stencil test that leaves the marked dynamic models untouched; clear, it draws the plain
+    /// blend and stencils around those models.
+    pub m_DamageContrast: bool,
+    _field_147: [u8; 1],
 }
 fn _PostEffectContext_size_check() {
     unsafe {
-        ::std::mem::transmute::<[u8; 0xA0], PostEffectContext>([0u8; 0xA0]);
+        ::std::mem::transmute::<[u8; 0x148], PostEffectContext>([0u8; 0x148]);
     }
     unreachable!()
 }
@@ -448,7 +472,14 @@ pub struct PostEffectsManager {
     /// The anti-aliasing effect, which [`ApplySubsampleJitter`](crate::graphics_engine::post_effects::PostEffectsManager::ApplySubsampleJitter) forwards
     /// to.
     pub m_AntiAliasing: *mut crate::graphics_engine::post_effects::AntiAliasingEffect,
-    _field_118: [u8; 246],
+    _field_118: [u8; 80],
+    /// The post-effect context of the world pass chain, whose
+    /// [`m_DamageContrast`](crate::graphics_engine::post_effects::PostEffectContext::m_DamageContrast) selects the damage effect's
+    /// contrast form.
+    pub m_WorldContext: *mut crate::graphics_engine::post_effects::PostEffectContext,
+    /// The post-effect context of the global-filter pass.
+    pub m_GlobalContext: *mut crate::graphics_engine::post_effects::PostEffectContext,
+    _field_178: [u8; 150],
     /// Master enable for the post-effects chain. When clear, [`DepthOfFieldEffect::Apply`](crate::graphics_engine::post_effects::DepthOfFieldEffect::Apply) swaps the
     /// full composite (exposure, grading, depth of field) for the tonemap-only or passthrough
     /// shader, and the manager skips the sun halo, fade, and global-pass enqueue.
@@ -707,6 +738,11 @@ fn _ToneMappingTechnique_size_check() {
         ::std::mem::transmute::<[u8; 0x4], ToneMappingTechnique>([0u8; 0x4]);
     }
     unreachable!()
+}
+/// The stencil bit [`PlayerDamageEffect::Apply`](crate::graphics_engine::post_effects::PlayerDamageEffect::Apply) compares against: its reference and read mask
+/// are this bit (`g_PlayerDamageStencilBit`, statically initialised in the module image).
+pub unsafe fn get_damage_effect_stencil_bit() -> &'static mut u8 {
+    unsafe { &mut *(0x142D3BB50 as *mut u8) }
 }
 /// The stencil bits SMAA's edge detection writes and its blend pass tests (`g_EdgeStencilBitMask`,
 /// statically initialised in the module image).

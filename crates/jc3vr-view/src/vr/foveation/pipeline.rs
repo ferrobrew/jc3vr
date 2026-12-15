@@ -14,10 +14,11 @@ use windows::Win32::{
             D3D11_COMPARISON_ALWAYS, D3D11_COMPARISON_EQUAL, D3D11_CULL_NONE,
             D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_STENCILOP_DESC, D3D11_DEPTH_WRITE_MASK_ZERO,
             D3D11_FILL_SOLID, D3D11_RASTERIZER_DESC, D3D11_STENCIL_OP_KEEP,
-            D3D11_STENCIL_OP_REPLACE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_VIEWPORT,
-            ID3D11Buffer, ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device,
-            ID3D11DeviceContext, ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView,
-            ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
+            D3D11_STENCIL_OP_REPLACE, D3D11_STENCIL_OP_ZERO, D3D11_TEXTURE2D_DESC,
+            D3D11_USAGE_DEFAULT, D3D11_VIEWPORT, ID3D11Buffer, ID3D11DepthStencilState,
+            ID3D11DepthStencilView, ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader,
+            ID3D11RasterizerState, ID3D11RenderTargetView, ID3D11ShaderResourceView,
+            ID3D11Texture2D, ID3D11VertexShader,
         },
         Dxgi::Common::{DXGI_FORMAT, DXGI_SAMPLE_DESC},
     },
@@ -25,7 +26,7 @@ use windows::Win32::{
 };
 
 use crate::vr::foveation::{
-    FoveationParams,
+    FoveationParams, MASK_BIT,
     d3d::{capture_state, resource_as_texture, restore_state, view_ptr},
     pass_constants,
 };
@@ -79,6 +80,9 @@ pub(super) struct Foveation {
     mask_state: ID3D11DepthStencilState,
     /// Passes only the pixels carrying the mask bit, writing nothing (depth off).
     fill_state: ID3D11DepthStencilState,
+    /// Clears the mask bit on the pixels the mask shader keeps (the dropped ones), whatever the
+    /// stencil held before (depth off).
+    clear_state: ID3D11DepthStencilState,
     rasterizer: ID3D11RasterizerState,
     /// The `FoveationParams` constant buffer (`b0`), updated per pass.
     params_cb: ID3D11Buffer,
@@ -120,9 +124,10 @@ impl Foveation {
             let fill_shader =
                 fill_shader.context("foveation: the fill pixel shader was not created")?;
 
-            let mask_state_bit = 0x80;
+            let mask_state_bit = MASK_BIT;
             let mask_state = create_mask_state(d3d, mask_state_bit)?;
             let fill_state = create_fill_state(d3d, mask_state_bit)?;
+            let clear_state = create_clear_state(d3d, mask_state_bit)?;
 
             let mut rasterizer = None;
             d3d.CreateRasterizerState(
@@ -145,6 +150,7 @@ impl Foveation {
                 fill_shader,
                 mask_state,
                 fill_state,
+                clear_state,
                 rasterizer,
                 params_cb,
                 mask_state_bit,
@@ -163,11 +169,7 @@ impl Foveation {
         context: &ID3D11DeviceContext,
         params: FoveationParams,
     ) -> anyhow::Result<()> {
-        if params.mask_bit != self.mask_state_bit {
-            self.mask_state = unsafe { create_mask_state(&device.m_Device, params.mask_bit)? };
-            self.fill_state = unsafe { create_fill_state(&device.m_Device, params.mask_bit)? };
-            self.mask_state_bit = params.mask_bit;
-        }
+        self.ensure_states(device, params.mask_bit)?;
         let (dsv, width, height) = self.main_depth()?;
         unsafe {
             let backup = capture_state(context);
@@ -192,16 +194,9 @@ impl Foveation {
         params: FoveationParams,
         stenciled: bool,
     ) -> anyhow::Result<()> {
-        if params.mask_bit != self.mask_state_bit {
-            self.mask_state = unsafe { create_mask_state(&device.m_Device, params.mask_bit)? };
-            self.fill_state = unsafe { create_fill_state(&device.m_Device, params.mask_bit)? };
-            self.mask_state_bit = params.mask_bit;
-        }
-        let dsv = if stenciled {
-            Some(self.main_depth()?.0)
-        } else {
-            None
-        };
+        self.ensure_states(device, params.mask_bit)?;
+        let dsv = self.main_depth()?.0;
+        let stenciled_view = stenciled.then_some(dsv.clone());
         let (rtv, color_tex, width, height, format) = self.main_color()?;
         let srv = self.ensure_copy(device, &color_tex, width, height, format)?;
         unsafe {
@@ -215,8 +210,8 @@ impl Foveation {
             context.CopyResource(&copy_tex, &color_tex);
             let backup = capture_state(context);
             self.update_params(context, params, width, height);
-            context.OMSetRenderTargets(Some(&[Some(rtv.clone())]), dsv.as_ref());
-            if dsv.is_some() {
+            context.OMSetRenderTargets(Some(&[Some(rtv.clone())]), stenciled_view.as_ref());
+            if stenciled {
                 context.OMSetDepthStencilState(&self.fill_state, params.mask_bit);
             } else {
                 context.OMSetDepthStencilState(None, 0);
@@ -225,6 +220,15 @@ impl Foveation {
             context.PSSetShaderResources(0, Some(&[Some(srv.clone())]));
             context.Draw(3, 0);
             context.PSSetShaderResources(0, Some(&[None]));
+            if !stenciled {
+                // The mask bit may have been overwritten since the mask-write; clear it on every
+                // dropped pixel wherever it still is, so later passes see the stencil as the
+                // engine left it.
+                context.OMSetRenderTargets(None, Some(&dsv));
+                context.OMSetDepthStencilState(&self.clear_state, 0);
+                self.bind_fullscreen(context, &self.mask_shader, width, height);
+                context.Draw(3, 0);
+            }
             restore_state(context, &backup);
         }
         Ok(())
@@ -265,6 +269,19 @@ impl Foveation {
             // pose-latched global brightness flips).
             context.OMSetBlendState(None, None, 0xFFFF_FFFF);
         }
+    }
+
+    /// Ensure the mask-write, fill-in, and clear states match `mask_bit`, rebuilding them when it
+    /// changed.
+    fn ensure_states(&mut self, device: &Device, mask_bit: u32) -> anyhow::Result<()> {
+        if mask_bit != self.mask_state_bit {
+            let d3d = &device.m_Device;
+            self.mask_state = unsafe { create_mask_state(d3d, mask_bit)? };
+            self.fill_state = unsafe { create_fill_state(d3d, mask_bit)? };
+            self.clear_state = unsafe { create_clear_state(d3d, mask_bit)? };
+            self.mask_state_bit = mask_bit;
+        }
+        Ok(())
     }
 
     /// Update the params constant buffer for this pass.
@@ -404,7 +421,8 @@ unsafe fn create_mask_state(
 }
 
 /// Create the fill-in's depth-stencil state: the stencil test passes only where the mask bit is set
-/// (`EQUAL` against a reference of the mask bit through the mask bit), and nothing is written.
+/// (`EQUAL` against a reference of the mask bit through the mask bit), and the pass operation zeroes
+/// the masked bits, so every pixel the fill-in reconstructs leaves with the mask bit clear.
 ///
 /// # Safety
 /// `d3d` must be the live engine device.
@@ -415,7 +433,7 @@ unsafe fn create_fill_state(
     let op = D3D11_DEPTH_STENCILOP_DESC {
         StencilFailOp: D3D11_STENCIL_OP_KEEP,
         StencilDepthFailOp: D3D11_STENCIL_OP_KEEP,
-        StencilPassOp: D3D11_STENCIL_OP_KEEP,
+        StencilPassOp: D3D11_STENCIL_OP_ZERO,
         StencilFunc: D3D11_COMPARISON_EQUAL,
     };
     let desc = D3D11_DEPTH_STENCIL_DESC {
@@ -424,7 +442,7 @@ unsafe fn create_fill_state(
         DepthFunc: D3D11_COMPARISON_ALWAYS,
         StencilEnable: true.into(),
         StencilReadMask: (mask_bit & 0xFF) as u8,
-        StencilWriteMask: 0,
+        StencilWriteMask: (mask_bit & 0xFF) as u8,
         FrontFace: op,
         BackFace: op,
     };
@@ -432,6 +450,37 @@ unsafe fn create_fill_state(
     unsafe { d3d.CreateDepthStencilState(&desc, Some(&mut state)) }
         .context("foveation: creating the fill-in depth-stencil state")?;
     state.context("foveation: the fill-in depth-stencil state was not created")
+}
+
+/// Create the clear state for the unstenciled fill-in: draws every fragment the mask shader keeps
+/// (the dropped ones) and zeroes the masked bits through the mask bit, whatever the stencil held.
+///
+/// # Safety
+/// `d3d` must be the live engine device.
+unsafe fn create_clear_state(
+    d3d: &ID3D11Device,
+    mask_bit: u32,
+) -> anyhow::Result<ID3D11DepthStencilState> {
+    let op = D3D11_DEPTH_STENCILOP_DESC {
+        StencilFailOp: D3D11_STENCIL_OP_KEEP,
+        StencilDepthFailOp: D3D11_STENCIL_OP_KEEP,
+        StencilPassOp: D3D11_STENCIL_OP_ZERO,
+        StencilFunc: D3D11_COMPARISON_ALWAYS,
+    };
+    let desc = D3D11_DEPTH_STENCIL_DESC {
+        DepthEnable: false.into(),
+        DepthWriteMask: D3D11_DEPTH_WRITE_MASK_ZERO,
+        DepthFunc: D3D11_COMPARISON_ALWAYS,
+        StencilEnable: true.into(),
+        StencilReadMask: 0,
+        StencilWriteMask: (mask_bit & 0xFF) as u8,
+        FrontFace: op,
+        BackFace: op,
+    };
+    let mut state = None;
+    unsafe { d3d.CreateDepthStencilState(&desc, Some(&mut state)) }
+        .context("foveation: creating the mask-bit clear depth-stencil state")?;
+    state.context("foveation: the mask-bit clear depth-stencil state was not created")
 }
 
 /// Create the 32-byte `FoveationParams` constant buffer (`b0`).
