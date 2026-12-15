@@ -24,7 +24,8 @@
 //!
 //! A frame that shows the room panel ([`crate::vr::room_panel`]) blits no eyes: it is armed for the
 //! panel's quad swapchain instead, whose image the HUD's post-draw fills, and it submits the quad
-//! layer alone.
+//! layer alone. If the HUD's copy does not reach the quad, the frame releases it and falls back to
+//! the projection layer from the eye captures.
 //!
 //! The gamma bridge (display-referred source vs `_SRGB` target): the blit always linearizes the
 //! sampled colour, so the target's hardware encode cancels it (`vr_blit_ps.hlsl`). The blit also
@@ -324,6 +325,15 @@ pub fn teardown() {
     *VR_BLIT.lock() = None;
 }
 
+/// Drop the cached render-target views over swapchain images, for a swapchain that is being
+/// replaced: the views hold COM references to its images, which would otherwise keep them alive
+/// after the swapchain goes.
+pub(super) fn evict_rtvs() {
+    if let Some(blit) = VR_BLIT.lock().as_mut() {
+        blit.rtv_cache.clear();
+    }
+}
+
 /// The swapchain image the frame's dispatches blit into on the direct route, and which eyes they
 /// have reached. Present from [`arm_direct`] until the submit takes it, before it releases the
 /// image.
@@ -531,17 +541,54 @@ fn end(frame: FrameContext) {
     }
 }
 
+/// What the submit does with a frame's room panel after the HUD's copy result is known.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum RoomRoute {
+    /// The frame shows no room panel: blit the world normally.
+    World,
+    /// The HUD's texture reached the panel's image: submit the panel alone.
+    Room,
+    /// The panel's image was acquired but the HUD's texture did not reach it: release the quad and
+    /// fall back to the world layer, whose eye captures still hold the UI.
+    Fallback,
+}
+
+/// The submit's route for a frame with a room panel: only a copied panel submits the quad layer;
+/// a missed copy falls back to the world blit.
+fn room_route(has_room: bool, drawn: bool) -> RoomRoute {
+    match (has_room, drawn) {
+        (true, true) => RoomRoute::Room,
+        (true, false) => RoomRoute::Fallback,
+        (false, _) => RoomRoute::World,
+    }
+}
+
 /// The acquire → blit → release body, factored out so [`present_and_submit`] can end the frame on
 /// either success or failure.
 fn submit(frame: &mut FrameContext) -> anyhow::Result<()> {
     // A frame that shows the room panel has copied the HUD's texture into its quad image, and has
-    // no eyes to blit.
-    if frame.room().is_some() {
+    // no eyes to blit. If the copy did not land, release the quad and fall back to the world
+    // layer: the eye captures still hold the UI drawn through each eye's view.
+    let route = if frame.room().is_some() {
         let drawn = room_panel::take_drawn();
         frame.set_room_drawn(drawn);
-        return frame
-            .release_room()
-            .context("vr: releasing the room panel's image");
+        room_route(true, drawn)
+    } else {
+        room_route(false, false)
+    };
+    match route {
+        RoomRoute::Room => {
+            return frame
+                .release_room()
+                .context("vr: releasing the room panel's image");
+        }
+        RoomRoute::Fallback => {
+            frame
+                .release_room()
+                .context("vr: releasing the room panel's image")?;
+            frame.clear_room();
+        }
+        RoomRoute::World => {}
     }
     // Clone (AddRef) the captured eye textures under a brief EGUI lock, dropped before the blit
     // state / context work, so the context work never nests under the capture lock.
@@ -645,8 +692,8 @@ pub(super) struct VrBlit {
     /// The GPU timing of the submit's blit, for a benchmark run that times passes.
     tail_timer: TailBlitTimer,
     /// Render-target views over swapchain slices, keyed by `(texture pointer, array slice)`. The
-    /// swapchain images are enumerated once and stable, so this cache is valid for the runtime's
-    /// lifetime.
+    /// stereo swapchain images are enumerated once and stable; the cached views are dropped by
+    /// [`evict_rtvs`] when the room panel's swapchain is replaced.
     rtv_cache: Vec<(usize, u32, ID3D11RenderTargetView)>,
     /// Source shader-resource views over the captured eye textures, keyed by texture pointer, so a
     /// resize (which rebuilds the capture textures) rebuilds the SRV.
@@ -996,4 +1043,17 @@ pub unsafe fn texture_size(texture: &ID3D11Texture2D) -> (u32, u32) {
         texture.GetDesc(&mut desc);
     }
     (desc.Width, desc.Height)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missed_hud_copy_falls_back_to_the_world_blit() {
+        assert_eq!(room_route(true, true), RoomRoute::Room);
+        assert_eq!(room_route(true, false), RoomRoute::Fallback);
+        assert_eq!(room_route(false, false), RoomRoute::World);
+        assert_eq!(room_route(false, true), RoomRoute::World);
+    }
 }

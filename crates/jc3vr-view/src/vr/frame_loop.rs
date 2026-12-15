@@ -346,6 +346,12 @@ impl FrameContext {
         }
     }
 
+    /// Drop the room panel from the frame once its image is released, so a frame whose HUD copy
+    /// did not land falls back to the world layer.
+    pub(crate) fn clear_room(&mut self) {
+        self.room = None;
+    }
+
     /// Release the room panel's quad swapchain image after the blit. No-op if not acquired.
     pub(crate) fn release_room(&mut self) -> anyhow::Result<()> {
         if !self.room.as_ref().is_some_and(|room| room.image_acquired) {
@@ -370,9 +376,10 @@ impl FrameContext {
         Ok(())
     }
 
-    /// End the frame: submit the room panel's quad layer when the frame showed it, else the world
-    /// projection layer (or an empty frame when [`should_render`](Self::should_render) is false or
-    /// the swapchain was never acquired), and consume the context, releasing the submit side.
+    /// End the frame: submit the room panel's quad layer when the frame showed it and its HUD copy
+    /// landed, else the world projection layer (or an empty frame when
+    /// [`should_render`](Self::should_render) is false or the world image was never acquired), and
+    /// consume the context, releasing the submit side.
     pub(crate) fn frame_end(mut self) -> anyhow::Result<()> {
         // Release any still-held image before submitting, so a caller that forgot to release does
         // not deadlock the swapchain.
@@ -380,13 +387,15 @@ impl FrameContext {
             self.release()?;
         }
         self.release_room()?;
-        let layers = match &self.room {
-            // A frame that showed the room panel submits the panel alone, or an empty frame when
-            // the HUD's texture never reached it: the world layer's eyes were not blitted.
-            Some(room) if self.frame.should_render && room.drawn => Layers::Room(&room.frame),
-            Some(_) => Layers::Empty,
-            None if self.frame.should_render && self.frame.image_ever_acquired => Layers::World,
-            None => Layers::Empty,
+        let kind = frame_layer(
+            self.frame.should_render,
+            self.room.as_ref().map(|room| room.drawn),
+            self.frame.image_ever_acquired,
+        );
+        let layers = match (&self.room, kind) {
+            (Some(room), FrameLayer::Room) => Layers::Room(&room.frame),
+            (_, FrameLayer::World) => Layers::World,
+            _ => Layers::Empty,
         };
         let submit_world = matches!(layers, Layers::World);
         let _timing = frame_timing::scope(Slot::VrEndFrame);
@@ -671,6 +680,31 @@ impl VrState {
     }
 }
 
+/// Which layer a frame submits.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum FrameLayer {
+    /// No layer: the runtime shows black.
+    Empty,
+    /// The world projection layer over the stereo swapchain.
+    World,
+    /// The room panel's quad layer, and no world layer.
+    Room,
+}
+
+/// Choose the frame's layer: a drawn room panel submits the quad layer alone; a panel whose HUD
+/// copy did not land falls back to the world layer when its eyes were blitted.
+fn frame_layer(
+    should_render: bool,
+    room_drawn: Option<bool>,
+    image_ever_acquired: bool,
+) -> FrameLayer {
+    match (should_render, room_drawn, image_ever_acquired) {
+        (true, Some(true), _) => FrameLayer::Room,
+        (true, _, true) => FrameLayer::World,
+        _ => FrameLayer::Empty,
+    }
+}
+
 /// What a frame submits.
 enum Layers<'a> {
     /// No layer: the runtime shows black.
@@ -877,5 +911,19 @@ fn fov_from_xr(fov: xr::Fovf) -> Fov {
         right: fov.angle_right,
         up: fov.angle_up,
         down: fov.angle_down,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missed_room_panel_copy_falls_back_to_the_blitted_world_layer() {
+        assert_eq!(frame_layer(true, Some(true), false), FrameLayer::Room);
+        assert_eq!(frame_layer(true, Some(false), true), FrameLayer::World);
+        assert_eq!(frame_layer(true, None, true), FrameLayer::World);
+        assert_eq!(frame_layer(true, Some(false), false), FrameLayer::Empty);
+        assert_eq!(frame_layer(false, Some(true), true), FrameLayer::Empty);
     }
 }

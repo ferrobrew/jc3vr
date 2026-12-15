@@ -22,7 +22,7 @@ use openxr as xr;
 use parking_lot::{Mutex, MutexGuard};
 
 use crate::vr::{
-    VrConfig,
+    VrConfig, blit,
     state::report_forbidden_lock,
     swapchain::{Shape, Swapchain},
 };
@@ -101,6 +101,11 @@ impl Submitter {
             .as_ref()
             .is_none_or(|room| (room.width, room.height) != size)
         {
+            if self.room_swapchain.is_some() {
+                // The old swapchain's views hold COM references to its images; drop them before
+                // the swapchain is replaced so those images are released with it.
+                blit::evict_rtvs();
+            }
             self.room_swapchain = None;
             self.room_swapchain = Some(Swapchain::create_shaped(
                 &self.session,

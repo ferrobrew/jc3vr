@@ -108,7 +108,8 @@ pub(crate) struct StepTaken {
     pub facing: Option<f32>,
 }
 
-/// The end of the steps: the player faces the body's heading within the settled band.
+/// The end of the vehicle-alignment steps: the player faces the body's heading within the settled
+/// band.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct Settled {
     /// The turn of the body under the view that is left, now frozen.
@@ -124,7 +125,7 @@ pub(crate) struct Settled {
 pub(crate) struct Outcome {
     /// The view took a hard step, which turns it in one tick rather than over a turn.
     pub step: Option<StepTaken>,
-    /// The steps ended.
+    /// The vehicle-alignment steps ended.
     pub settled: Option<Settled>,
 }
 
@@ -232,6 +233,9 @@ impl BodyFollow {
     /// turns the view in one tick rather than over a turn, and the end of the steps.
     pub fn tick(&mut self, tick: FollowTick) -> Outcome {
         let mut outcome = Outcome::default();
+        // A hold is not a vehicle-alignment step: its end freezes and banks generically, without
+        // the settle receipt that records vehicle alignment for the seat lock.
+        let was_holding = self.holding;
         if !tick.follow && tick.body.is_finite() {
             match self.steps(tick) {
                 Steps::Stepped(step) => {
@@ -247,11 +251,13 @@ impl BodyFollow {
             self.holding = false;
             if let Some((_, current)) = self.view.take() {
                 self.frozen = wrap(tick.body - current);
-                outcome.settled = was_stepping.map(|stepping| Settled {
-                    frozen: self.frozen,
-                    steps: stepping.taken,
-                    seconds: stepping.elapsed,
-                });
+                if !was_holding {
+                    outcome.settled = was_stepping.map(|stepping| Settled {
+                        frozen: self.frozen,
+                        steps: stepping.taken,
+                        seconds: stepping.elapsed,
+                    });
+                }
             }
             return outcome;
         }
@@ -702,10 +708,12 @@ mod tests {
             assert_eq!(outcome.step, None);
             settled = settled.or(outcome.settled);
         }
-        assert!(settled.is_some());
+        // The hold's end freezes and banks the turn generically, not as a vehicle settle receipt.
+        assert!(settled.is_none());
         assert_eq!(follow.mode(), FollowMode::Riding);
         let view = wrap(deg(190.0) - follow.offset(deg(190.0), true));
         assert!((view - held).abs() < 1e-4, "{}", view.to_degrees());
+        assert!((follow.frozen() - wrap(deg(190.0) - held)).abs() < 1e-4);
     }
 
     #[test]
@@ -737,7 +745,8 @@ mod tests {
         let view = wrap(deg(30.0) - follow.offset(deg(30.0), true));
         assert!(view.abs() < 1e-4, "{}", view.to_degrees());
         // The hold ends with the body back at the held heading: the view faces it again.
-        follow.tick(stepping_tick(false, 0.0));
+        let outcome = follow.tick(stepping_tick(false, 0.0));
+        assert!(outcome.settled.is_none());
         assert!(follow.offset(0.0, true).abs() < 1e-4);
         assert!(!follow.is_stepping());
     }
