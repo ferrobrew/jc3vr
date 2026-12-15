@@ -15,6 +15,14 @@
 //! of the player's bodies it parts a held object from ([`is_proxy`]), so a held prop meets them.
 //! They exist while the procedural torso poses the body under the controllers.
 //!
+//! The player's system group is not fixed: the game moves the character's proxy into a vehicle's
+//! group as an entry begins, and back as it ends. A capsule left in the old group would collide
+//! with the vehicle the player sits in, and a keyframed body that overlaps one pushes it out at its
+//! own speed, so each step compares the group a capsule was made in with the player's now
+//! ([`removal`]) and remakes it when they differ. In a vehicle sequence (any seat phase but out)
+//! the capsules are left out altogether: the hand bodies are out of the world in a seat too, and
+//! nothing held needs a torso to meet there.
+//!
 //! A held object stopped against them leaves the holding hand lagging, which is the player's own
 //! body in the way rather than the world: [`rests_against`] tells the hold so, and the hold's tear
 //! does not count that lag as the object being caught. Their contacts never reach the held
@@ -29,6 +37,7 @@ use jc3gi::character::character::Character;
 use jc3vr_body::controllers::{
     body::procedural::{solver::arms::Capsule as KeepOutCapsule, torso_keep_out},
     physics::bodies,
+    roomscale::{frame_shared, seat::SeatPhase},
     scheme,
 };
 use jc3vr_core::published::Stamp;
@@ -133,14 +142,24 @@ pub(super) unsafe fn step() {
         .map(|keep_out| keep_out.capsules.map(|capsule| target(capsule, tuning)));
     let mut bodies = BODIES.lock();
     let Some(targets) = targets.filter(|targets| targets.iter().all(Option::is_some)) else {
-        unsafe { remove(&mut bodies) };
+        unsafe { remove(&mut bodies, "the procedural torso does not pose the body") };
+        return;
+    };
+    let wanted = wanted(unsafe { player_system_group() }, seat_phase());
+    let Wanted::In(group) = wanted else {
+        unsafe { remove(&mut bodies, wanted.reason()) };
         return;
     };
     let targets = targets.map(|target| target.expect("checked above"));
     *CAPSULES.lock() = targets.map(|target| Some(target.segment()));
     for (i, target) in targets.iter().enumerate() {
+        if let Some(body) = &bodies[i]
+            && let Some(reason) = removal(body.spec().system_group, wanted)
+        {
+            unsafe { remove_one(&mut bodies, i, reason) };
+        }
         if bodies[i].is_none() {
-            bodies[i] = unsafe { make(*target, tuning) };
+            bodies[i] = unsafe { make(*target, group, tuning) };
             if let Some(body) = &bodies[i] {
                 IDS[i].store(body.body_id(), Ordering::Relaxed);
             }
@@ -149,10 +168,7 @@ pub(super) unsafe fn step() {
             continue;
         };
         if unsafe { drive(body, *target, tuning) }.is_err() {
-            if let Some(body) = bodies[i].take() {
-                unsafe { body.destroy() };
-            }
-            IDS[i].store(u32::MAX, Ordering::Relaxed);
+            unsafe { remove_one(&mut bodies, i, "the body could not be driven") };
         }
     }
 }
@@ -163,7 +179,27 @@ pub(super) unsafe fn step() {
 ///
 /// As [`step`].
 pub(super) unsafe fn clear() {
-    unsafe { remove(&mut BODIES.lock()) };
+    unsafe { remove(&mut BODIES.lock(), "the mod shuts down") };
+}
+
+/// Where the capsules are wanted this step: the system group to make them in, or why they are not
+/// wanted.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Wanted {
+    In(u32),
+    InSeatSequence,
+    NoPlayerGroup,
+}
+
+impl Wanted {
+    /// Why the capsules are not wanted, for the removal's log line.
+    fn reason(self) -> &'static str {
+        match self {
+            Wanted::In(_) => "the capsules are wanted",
+            Wanted::InSeatSequence => "the player is in a vehicle sequence",
+            Wanted::NoPlayerGroup => "the player has no collision group to share",
+        }
+    }
 }
 
 /// Where a capsule is to land: its centre, its orientation with the capsule's axis along local Z,
@@ -227,13 +263,12 @@ fn target(capsule: KeepOutCapsule, tuning: &DrawnBodyTuning) -> Option<Target> {
     })
 }
 
-/// Make a capsule at `target`, keyframed and in the simulation.
+/// Make a capsule at `target` in system group `group`, keyframed and in the simulation.
 ///
 /// # Safety
 ///
 /// As [`step`].
-unsafe fn make(target: Target, tuning: &DrawnBodyTuning) -> Option<HandBody> {
-    let group = unsafe { player_system_group() }?;
+unsafe fn make(target: Target, group: u32, tuning: &DrawnBodyTuning) -> Option<HandBody> {
     let spec = BodySpec {
         shape: BodyShape::Capsule(target.capsule),
         mass_kg: tuning.mass_kg,
@@ -257,6 +292,8 @@ unsafe fn make(target: Target, tuning: &DrawnBodyTuning) -> Option<HandBody> {
     tracing::info!(
         target: "controllers",
         body = body.body_id(),
+        system_group = group,
+        filter_info = ?unsafe { body.filter_info() }.map(|f| format!("{f:#010x}")).map_err(|e| e.to_string()),
         "drawn body: made a torso capsule for held objects to meet"
     );
     Some(body)
@@ -290,19 +327,64 @@ unsafe fn drive(body: &mut HandBody, target: Target, tuning: &DrawnBodyTuning) -
     unsafe { body.set_velocities(offset / dt, angular) }.map_err(|_| ())
 }
 
-/// Remove every capsule.
+/// Remove every capsule, because of `reason`.
 ///
 /// # Safety
 ///
 /// As [`step`].
-unsafe fn remove(bodies: &mut [Option<HandBody>; 2]) {
-    for (i, slot) in bodies.iter_mut().enumerate() {
-        if let Some(body) = slot.take() {
-            unsafe { body.destroy() };
-        }
-        IDS[i].store(u32::MAX, Ordering::Relaxed);
+unsafe fn remove(bodies: &mut [Option<HandBody>; 2], reason: &str) {
+    for i in 0..bodies.len() {
+        unsafe { remove_one(bodies, i, reason) };
     }
     *CAPSULES.lock() = [None; 2];
+}
+
+/// Remove capsule `i`, because of `reason`, and log it when there was one.
+///
+/// # Safety
+///
+/// As [`step`].
+unsafe fn remove_one(bodies: &mut [Option<HandBody>; 2], i: usize, reason: &str) {
+    if let Some(body) = bodies[i].take() {
+        tracing::info!(
+            target: "controllers",
+            body = body.body_id(),
+            made_in_group = body.spec().system_group,
+            reason,
+            "drawn body: removed a torso capsule"
+        );
+        unsafe { body.destroy() };
+    }
+    IDS[i].store(u32::MAX, Ordering::Relaxed);
+}
+
+/// Where the capsules are wanted: in the player's system group, unless the player has none or is in
+/// a vehicle sequence.
+fn wanted(player_group: Option<u32>, seat: SeatPhase) -> Wanted {
+    match (player_group, seat) {
+        (_, SeatPhase::Entering | SeatPhase::Locked | SeatPhase::Shuffle | SeatPhase::Exiting) => {
+            Wanted::InSeatSequence
+        }
+        (None, SeatPhase::Out) => Wanted::NoPlayerGroup,
+        (Some(group), SeatPhase::Out) => Wanted::In(group),
+    }
+}
+
+/// Why a capsule made in system group `made_in` must go, if it must: the game moved the player's
+/// proxy into another group since, which a keyframed body left behind would ram.
+fn removal(made_in: u32, wanted: Wanted) -> Option<&'static str> {
+    match wanted {
+        Wanted::In(group) if group == made_in => None,
+        Wanted::In(_) => Some("the player's collision group changed"),
+        other => Some(other.reason()),
+    }
+}
+
+/// The seat tracker's phase, out when the roomscale frame has not run lately.
+fn seat_phase() -> SeatPhase {
+    frame_shared()
+        .filter(|shared| shared.fresh(Stamp::now()))
+        .map_or(SeatPhase::Out, |shared| shared.seat)
 }
 
 static BODIES: Mutex<[Option<HandBody>; 2]> = Mutex::new([None, None]);
@@ -338,6 +420,39 @@ mod tests {
         // Once clear, it rests no longer, and a contact without the box reaching is stale.
         assert!(!episode(true, false, false));
         assert!(!episode(false, true, false));
+    }
+
+    #[test]
+    fn a_capsule_is_remade_when_the_players_group_changes() {
+        // On foot, the capsules stay in the group they were made in.
+        let on_foot = wanted(Some(7), SeatPhase::Out);
+        assert_eq!(on_foot, Wanted::In(7));
+        assert_eq!(removal(7, on_foot), None);
+        // The game moved the player's proxy into a vehicle's group.
+        let moved = wanted(Some(9), SeatPhase::Out);
+        assert_eq!(
+            removal(7, moved),
+            Some("the player's collision group changed")
+        );
+        assert_eq!(removal(9, moved), None);
+    }
+
+    #[test]
+    fn the_capsules_are_left_out_of_a_vehicle_sequence_and_a_missing_group() {
+        for seat in [
+            SeatPhase::Entering,
+            SeatPhase::Locked,
+            SeatPhase::Shuffle,
+            SeatPhase::Exiting,
+        ] {
+            // Even in the vehicle's own group, as the entry's first step puts the player there.
+            let seated = wanted(Some(9), seat);
+            assert_eq!(seated, Wanted::InSeatSequence);
+            assert!(removal(9, seated).is_some());
+        }
+        let none = wanted(None, SeatPhase::Out);
+        assert_eq!(none, Wanted::NoPlayerGroup);
+        assert!(removal(7, none).is_some());
     }
 
     #[test]

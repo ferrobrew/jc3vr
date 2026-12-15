@@ -487,7 +487,12 @@ pub struct Vehicle {
     _field_4938: [u8; 552],
     /// The vehicle's damage-immune mode. Vehicle damage admission suppresses part damage while set.
     pub m_InJesusMode: bool,
-    _field_4b61: [u8; 161],
+    _field_4b61: [u8; 107],
+    /// Whether the vehicle is out of action: its explosion, its destruction, its annihilation, and
+    /// an EMP's hit set it, and a repair clears it. Setting it from clear notifies the vehicle
+    /// through a virtual.
+    pub m_Incapacitated: bool,
+    _field_4bcd: [u8; 53],
     /// Whether the holstered weapons of the characters seated in the vehicle are hidden: the
     /// seat states' hide task
     /// ([`NWeaponHideInVehicleTask_OnEnter`](crate::equipment::weapon_animation::NWeaponHideInVehicleTask_OnEnter))

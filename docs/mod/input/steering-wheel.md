@@ -33,3 +33,5 @@ The game never turns a car's steering wheel. A detour on [`Vehicle::UpdateRender
 ## Settings and diagnostics
 
 The pause menu's `VR: CONTROLS` page has `WHEEL TURNED BY` and `WHEEL FULL LOCK` (`controllers.vehicles.physical.wheel.turned_by` and `lock_deg`). The debug UI's Vehicles feature reads out the wheel, the bars, and the driving view.
+
+The log notes when the occupied vehicle goes out of action ([`Vehicle::m_Incapacitated`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/vehicle::vehicle::Vehicle##field-m_Incapacitated): a car or a bike that explodes, is destroyed, or is hit by an EMP) with its type and how long the player had been in it (`vehicles::health`), and again when it is repaired, so a vehicle that fails soon after a seat locks reads as one.

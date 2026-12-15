@@ -48,6 +48,16 @@ impl VehicleEntry {
         // SAFETY: the retained owner keeps the vehicle alive; read on the game thread.
         unsafe { self.vehicle().GetCurrentEffectiveNitrousUpgradeLevel() > NO_NITROUS }
     }
+
+    /// Whether the vehicle is out of action ([`Vehicle::m_Incapacitated`]).
+    pub(super) fn incapacitated(&self) -> bool {
+        self.vehicle().m_Incapacitated
+    }
+
+    /// The hash of the vehicle's type name ([`Vehicle::m_VehicleTypeNameHash`]).
+    pub(super) fn type_hash(&self) -> u32 {
+        self.vehicle().m_VehicleTypeNameHash
+    }
 }
 
 /// The nitrous upgrade level of a vehicle without nitrous (`NVehicle::EVehicleModUpgradeLevel`).
