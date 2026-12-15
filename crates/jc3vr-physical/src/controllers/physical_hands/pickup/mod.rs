@@ -72,6 +72,7 @@ use jc3vr_input::{frame::Hand, haptics::cues::Event};
 pub(super) use reach::{REACH_DIRECTIONS, ReachObservations, ReachTuning, floor_weapons, reach};
 pub(super) use state::{Held, HeldKind, PickupState, Request};
 pub(super) use tick::{JointInputs, TickInputs, TickOutcome, tick};
+pub(crate) use tuning::RestTuning;
 pub use tuning::{HandStrength, PICKUP, PickupTuning};
 
 use crate::controllers::physical_hands::{STATE, grab_view};

@@ -60,7 +60,17 @@ pub(crate) fn take_body(
                     Some(Held {
                         object: reach.object,
                         body: reach.body,
-                        grip: Grip::of(palm.pose, body.pose, reach.point),
+                        grip: match reach.kind {
+                            // A hand carrying a loose object, a part, or a hinged object rests on
+                            // the surface it took if the object cannot follow it.
+                            TargetKind::Prop { .. }
+                            | TargetKind::Door(_)
+                            | TargetKind::Articulated { .. } => {
+                                Grip::of(palm.pose, body.pose, reach.point)
+                                    .on_surface(reach.normal, body.pose)
+                            }
+                            _ => Grip::of(palm.pose, body.pose, reach.point),
+                        },
                         mass_kg,
                         ragdoll: match reach.kind {
                             TargetKind::Character(target) if target.ragdoll => {

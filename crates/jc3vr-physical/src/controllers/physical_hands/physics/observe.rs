@@ -20,11 +20,12 @@ use jc3vr_view::{headpose, headpose::teleport};
 
 use crate::controllers::physical_hands::{
     physics::{
-        PHYSICS, blows, callback, drawn_body,
-        lifecycle::HANDS,
+        PHYSICS, blows, callback, drawn_body, joined,
+        lifecycle::{HANDS, RenderTuning},
         render::{RenderOffset, apply_offsets},
         state::{CLEANUP_REGISTERED, SHARED, TRACKERS_AT_REST, Target, acting_palms},
     },
+    pickup::PICKUP,
     tuning::PHYSICAL_HANDS,
 };
 
@@ -217,7 +218,7 @@ fn braced_by_hold() -> Option<Hand> {
 /// The game thread, after simulation and outside the physics step.
 pub unsafe fn sample_render_offsets() {
     let now = Stamp::now();
-    let (targets, rotation, scale, shown, fallback) = {
+    let (targets, rotation, scale, shown, fallback, holds) = {
         let shared = SHARED.lock();
         if !shared.fresh(now) || !shared.stepped_lately(now) {
             RENDER_OFFSETS.clear();
@@ -232,6 +233,7 @@ pub unsafe fn sample_render_offsets() {
             shared.world_scale.max(1e-3),
             shared.shown,
             shared.offset_timeline.latest(),
+            shared.holds,
         )
     };
     let physics = PHYSICS.get();
@@ -253,6 +255,30 @@ pub unsafe fn sample_render_offsets() {
         // back. The led palm comes from the palm `acting_palms` published, after the two-handed
         // gun pose moved it, so the offset does not undo that move when it is applied.
         let palm = hands.sent_palm(hand)?;
+        // A hand on a ragdoll or an articulated object is drawn at its seat on the held body, as
+        // the step draws it: its own body can leave the seat from one step to the next.
+        if !on_gun[i]
+            && holds[i].is_some_and(|hold| hold.constrained)
+            && let Some(joint) = hands.joints[i].as_ref()
+            // SAFETY: the caller excludes the physics step.
+            && let Some(seat) = unsafe { joint.seat() }
+        {
+            let offset = joined::drawn_at_seat(
+                Pose {
+                    position: palm.position,
+                    orientation: palm.orientation,
+                },
+                seat,
+                motion.orientation,
+                joint.kind(),
+                &RenderTuning {
+                    max_shift_m: PICKUP.get().tear_distance_m,
+                    deadband_rad: physics.render.turn_deadband_rad,
+                    max_turn_rad: physics.render.max_turn_rad,
+                },
+            );
+            return Some(offset.to_cockpit(rotation, scale));
+        }
         let offset = RenderOffset::between(
             Pose {
                 position: palm.position,

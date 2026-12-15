@@ -564,6 +564,7 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
     let outcome = unsafe { pickup::tick(&mut state.pickup, inputs, pickup_tuning) };
     let joined = outcome.joints;
     let pins = outcome.pins;
+    let rests = outcome.rests;
     let refused = outcome.refused.clone();
     state.record_pickup(outcome, &mut hand_status);
     for hand in Hand::BOTH {
@@ -585,8 +586,9 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
         };
         // Physical hand bodies follow carry pins; only nonphysical hands need this offset.
         if !physics::drives(hand) {
-            let offset =
-                (held.anchor - held.target).clamp_length_max(pickup_tuning.tear_distance_m);
+            let offset = rests[i]
+                .unwrap_or(held.anchor - held.target)
+                .clamp_length_max(pickup_tuning.tear_distance_m);
             clamp[i] = xf.offset_to_cockpit(offset);
         }
         let deadband = hold::resist_deadband_m(state.pickup.props()[i].is_some(), palms_tuning);

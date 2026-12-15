@@ -56,6 +56,10 @@ pub enum PanelRefusal {
     OutOfReach,
     NoOpenBody,
     LatchedWithOwnBody,
+    /// The hit is on a vehicle part's own object, but no door of the vehicle's controller owns it.
+    NoDoorOwns,
+    /// The hit is on a door's glass, which is not taken.
+    Glass,
 }
 
 /// What a palm at `palm` takes of `door`: a latched door anywhere within the box reach, closing on

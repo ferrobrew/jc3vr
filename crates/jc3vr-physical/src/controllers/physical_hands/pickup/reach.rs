@@ -24,7 +24,7 @@ use crate::controllers::physical_hands::{
     collider_view::nearby,
     contact::{Surface, SurfaceHit},
     doors,
-    doors::{acquisition::PanelReach, tuning::DOORS},
+    doors::{acquisition::PanelReach, engine::Attachment, tuning::DOORS},
     engine as hand_engine,
     grab_view::model::{RayOutcome, ReachRay},
     grasp,
@@ -651,7 +651,21 @@ unsafe fn judge(
         return;
     }
     judged.scan.push(entry);
-    note(format!("{what}, {at}: in reach"));
+    // A prop that is a part of a vehicle is one that came off it: say why it counts as off.
+    // SAFETY: forwarded from the caller; the hit was found this tick.
+    let broken_off = match kind {
+        TargetKind::Prop { .. } => match unsafe { doors::engine::attachment(object, body) } {
+            Attachment::Off(reason) => Some(reason),
+            Attachment::NotAPart | Attachment::Hangs(_) => None,
+        },
+        _ => None,
+    };
+    match broken_off {
+        Some(reason) => note(format!(
+            "{what}, {at}: in reach, a loose prop since it is broken off: {reason}"
+        )),
+        None => note(format!("{what}, {at}: in reach")),
+    }
     judged.reaches.push(Reach {
         object,
         body,

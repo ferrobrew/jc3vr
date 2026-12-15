@@ -63,6 +63,17 @@ max_angular_speed_rps = 30.0
 # The fastest motion of the character a carried object follows, metres per second.
 max_linear_speed_mps = 150.0
 
+# How a hand drawn on a held object that cannot follow it rests on the surface.
+[rest]
+# The lag below which the palm is not lifted off the grab point, metres.
+lag_from_m = 0.02
+
+# The lag from which the palm is lifted clear of the surface whole, metres.
+lag_full_m = 0.06
+
+# How far the palm box stays from the surface it rests on, metres of the player's hand.
+clearance_m = 0.005
+
 # How much one hand's grab check keeps each tick.
 [reach]
 # The most notes one hand's grab check keeps for the grip press's log.

@@ -41,6 +41,7 @@ use crate::controllers::physical_hands::{
         transport::Transport,
     },
     stale_after,
+    tuning::PHYSICAL_HANDS,
 };
 
 mod carry;
@@ -112,6 +113,9 @@ pub(crate) struct TickOutcome {
     pub joints: [Option<HoldTarget>; 2],
     /// Where each hand gripping a latched door is held, world space.
     pub pins: [Option<Vec3>; 2],
+    /// How far each hand that carries what it holds is drawn from where its controller has it, to
+    /// rest on the object's surface ([`Grip::rest_shift`]), world space.
+    pub(crate) rests: [Option<Vec3>; 2],
     /// The latches the hands undid this tick.
     pub(crate) unlatched: [bool; 2],
     /// Grips taken on a latched door this tick.
@@ -820,6 +824,15 @@ unsafe fn tick_with(
             };
             if let Some(palm) = palms[k] {
                 outcome.pins[k] = Some(palm.pose.position + hold.anchor - hold.target.point);
+            }
+            if let Some(palm) = palms[k] {
+                outcome.rests[k] = Some(held.grip.rest_shift(
+                    body.pose,
+                    palm.pose,
+                    PHYSICAL_HANDS.get().palms.palm_half_extents_m.abs() * world_scale,
+                    hold.anchor.distance(hold.target.point),
+                    &config.rest,
+                ));
             }
             outcome.reports[k] = Some(HeldReport {
                 mass_kg: held.mass_kg,

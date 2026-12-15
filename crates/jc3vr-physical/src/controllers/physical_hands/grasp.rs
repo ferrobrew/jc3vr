@@ -16,7 +16,10 @@ use jc3vr_body::controllers::{
 };
 use jc3vr_input::frame::Pose;
 
-use crate::controllers::physical_hands::{pickup::PickupTuning, tuning::PHYSICAL_HANDS};
+use crate::controllers::physical_hands::{
+    pickup::{PickupTuning, RestTuning},
+    tuning::PHYSICAL_HANDS,
+};
 
 /// The nearest of `reaches`.
 pub fn nearest(reaches: impl IntoIterator<Item = Reach>) -> Option<Reach> {
@@ -36,6 +39,9 @@ pub struct Grip {
     in_palm: Vec3,
     /// The body's orientation in the palm's frame.
     rotation: Quat,
+    /// The surface's outward normal at the grab point in the body's frame; zero when the grab
+    /// found none.
+    normal: Vec3,
 }
 
 /// Where a grip would have its body: the grab point and the body's orientation, world space.
@@ -53,6 +59,17 @@ impl Grip {
             on_body: body.local(point),
             in_palm: inverse * (point - palm.position),
             rotation: (inverse * body.orientation).normalize(),
+            normal: Vec3::ZERO,
+        }
+    }
+
+    /// This grip, taken on a surface whose outward normal was `normal` (world space) when the body
+    /// was at `body`: what a hand drawn on the body rests against.
+    pub(crate) fn on_surface(self, normal: Vec3, body: BodyPose) -> Self {
+        let local = body.orientation.inverse() * normal;
+        Self {
+            normal: local.try_normalize().unwrap_or(Vec3::ZERO),
+            ..self
         }
     }
 
@@ -76,6 +93,44 @@ impl Grip {
     /// The grab point on the body at `body`, world space.
     pub fn anchor(&self, body: BodyPose) -> Vec3 {
         body.point(self.on_body)
+    }
+
+    /// How far a hand with its palm at `palm` is drawn from there to rest on the body at `body`:
+    /// the grab point is put on the body, and, as the hold lags (`lag_m`, the grab point's
+    /// distance from where the hand would have it), the palm is lifted clear of the surface it
+    /// grabbed, on the normal's side, by the palm box's extent along the normal and
+    /// [`RestTuning::clearance_m`]. A grip that found no normal is only put on the body.
+    pub(crate) fn rest_shift(
+        &self,
+        body: BodyPose,
+        palm: Pose,
+        half_extents: Vec3,
+        lag_m: f32,
+        rest: &RestTuning,
+    ) -> Vec3 {
+        let anchor = self.anchor(body);
+        let mut shift = anchor - self.target(palm).point;
+        let Some(normal) = (body.orientation * self.normal).try_normalize() else {
+            return shift;
+        };
+        let span = rest.lag_full_m - rest.lag_from_m;
+        let weight = if span > 0.0 && lag_m.is_finite() {
+            ((lag_m - rest.lag_from_m) / span).clamp(0.0, 1.0)
+        } else {
+            f32::from(lag_m >= rest.lag_full_m)
+        };
+        if weight <= 0.0 {
+            return shift;
+        }
+        let extent = (palm.orientation.inverse() * normal)
+            .abs()
+            .dot(half_extents.abs());
+        let height = (palm.position + shift - anchor).dot(normal);
+        let wanted = extent + rest.clearance_m;
+        if height < wanted {
+            shift += normal * (wanted - height) * weight;
+        }
+        shift
     }
 
     /// Where the body should be with the palm at `palm`.
@@ -651,5 +706,58 @@ mod tests {
         // A point 0.5 m along -Z is swung toward -X by the turn, cancelling the palm's own +X.
         let v = palm.point_velocity(Vec3::new(0.0, 0.0, -0.5));
         assert!(v.length() < 1e-5);
+    }
+
+    fn rest() -> RestTuning {
+        RestTuning {
+            lag_from_m: 0.02,
+            lag_full_m: 0.06,
+            clearance_m: 0.005,
+        }
+    }
+
+    #[test]
+    fn a_hand_on_a_body_that_cannot_follow_rests_on_its_surface_instead_of_in_it() {
+        // A lid's top, normal up, grabbed by a palm laid on it.
+        let lid = body(Vec3::new(0.0, 1.0, 0.0), Quat::IDENTITY);
+        let palm = pose(Vec3::new(0.0, 1.0, 0.0), Quat::IDENTITY);
+        let grab = Vec3::new(0.0, 1.0, 0.0);
+        let grip = Grip::of(palm, lid, grab).on_surface(Vec3::Y, lid);
+        let half = Vec3::new(0.045, 0.02, 0.05);
+        // The controller then sinks 0.3 m below the grab point while the lid stays: the palm is
+        // drawn lifted from there onto the surface, its box clear of it.
+        let sunk = pose(Vec3::new(0.0, 0.7, 0.0), Quat::IDENTITY);
+        let shift = grip.rest_shift(lid, sunk, half, 0.3, &rest());
+        let drawn = sunk.position + shift;
+        assert!((drawn.y - (1.0 + 0.02 + 0.005)).abs() < 1e-4, "{drawn}");
+        // The hand's sideways position is the grab point's, unchanged.
+        assert!(drawn.x.abs() < 1e-5 && drawn.z.abs() < 1e-5);
+        // A grip with no normal is only put on the body.
+        let bare = Grip::of(palm, lid, grab);
+        let bare_shift = bare.rest_shift(lid, sunk, half, 0.3, &rest());
+        assert!(bare_shift.abs_diff_eq(grab - bare.target(sunk).point, 1e-5));
+    }
+
+    #[test]
+    fn a_hold_that_follows_the_hand_is_drawn_where_the_controller_is() {
+        let lid = body(Vec3::new(0.0, 1.0, 0.0), Quat::IDENTITY);
+        let palm = pose(Vec3::new(0.0, 1.0, 0.0), Quat::IDENTITY);
+        let grip = Grip::of(palm, lid, Vec3::new(0.0, 1.0, 0.0)).on_surface(Vec3::Y, lid);
+        let half = Vec3::new(0.045, 0.02, 0.05);
+        // The grab point is where the hand has it: no lag, so no lift, however low the palm's box
+        // sits on the surface.
+        assert!(grip.rest_shift(lid, palm, half, 0.0, &rest()).length() < 1e-5);
+        // Part way through the blend the lift is part of what the palm is short of.
+        let part = grip.rest_shift(lid, palm, half, 0.04, &rest());
+        assert!((part.y - 0.5 * 0.025).abs() < 1e-5, "{part}");
+        // The body turning takes the normal with it: the lid turned over, the lift is downward.
+        let turned = body(
+            Vec3::new(0.0, 1.0, 0.0),
+            Quat::from_rotation_x(std::f32::consts::PI),
+        );
+        let down = grip.rest_shift(turned, palm, half, 0.3, &rest());
+        assert!(down.y < 0.0, "{down}");
+        // A lag that is not a number draws no lift.
+        assert!(grip.rest_shift(lid, palm, half, f32::NAN, &rest()).length() < 1e-5);
     }
 }

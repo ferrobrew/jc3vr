@@ -76,6 +76,9 @@ strut_rising_rad_s = 0.2
 # canopy counts as still below the same speed.
 resting_rad_s = 0.05
 
+# How close to its hinge's largest angle a held door counts as standing at it, degrees.
+limit_margin_deg = 1.0
+
 # How an aircraft canopy stays open where it is left and gives way to a palm.
 [hinge.canopy]
 # The least time a canopy gives way after a palm pushes it, seconds.

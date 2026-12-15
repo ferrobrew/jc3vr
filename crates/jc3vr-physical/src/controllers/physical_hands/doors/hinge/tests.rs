@@ -577,3 +577,16 @@ fn the_lids_are_the_slots_hinged_across_the_vehicle() {
     assert!(!is_lid(DoorSlot::FRONT_LEFT, None));
     assert!(!is_lid(DoorSlot::REAR_RIGHT, None));
 }
+
+#[test]
+fn only_a_held_door_near_its_largest_angle_stands_at_it() {
+    let config = config();
+    let range = 0.5;
+    let margin = config.limit_margin_deg.to_radians();
+    assert!(at_largest_angle(true, range, range, config));
+    assert!(at_largest_angle(true, range - margin * 0.5, range, config));
+    assert!(!at_largest_angle(true, range - margin * 2.0, range, config));
+    // A door nobody holds stands wherever it is, and a hinge with no travel has no largest angle.
+    assert!(!at_largest_angle(false, range, range, config));
+    assert!(!at_largest_angle(true, 0.0, 0.0, config));
+}

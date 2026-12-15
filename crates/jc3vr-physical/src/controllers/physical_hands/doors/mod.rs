@@ -49,7 +49,7 @@ use jc3vr_input::frame::Pose;
 use crate::controllers::physical_hands::{
     contact::SurfaceHit,
     doors::{
-        acquisition::{PanelBody, PanelReach},
+        acquisition::{PanelBody, PanelReach, PanelRefusal},
         engine::DoorError,
         geometry::pull,
         tuning::DOORS,
@@ -100,11 +100,31 @@ pub(crate) unsafe fn observed_reach(
         .truncate();
     let tuning = &DOORS.get().grip;
     if unsafe { vehicles::is_vehicle_part(object) } {
-        // An open door's own body: the door is held where the hand touched it.
-        let door = doors
+        // An open door's own object: the door is held where the hand touched it. The hit is on a
+        // body the door owns, the world-collision body or the raycast body beside it, so it is on
+        // the door whatever its box says: a box measured on the vehicle's frame does not follow a
+        // door that swings.
+        let mut refuse = |why: PanelRefusal| {
+            scan.push(ScanEntry {
+                branch: Branch::DoorPanel,
+                object: Some(object),
+                body: Some(body),
+                door: None,
+                point: Some(hit.position),
+                distance: Some(hit.position.distance(palm)),
+                mass_kg: None,
+                result: ScanResult::PanelRefused(why),
+            });
+        };
+        let Some(door) = doors
             .iter()
-            .find(|d| d.body.is_some_and(|(owner, _)| owner == object))?;
-        if !panel_hit(door, hit, tuning.panel_slack_m) {
+            .find(|d| d.body.is_some_and(|(owner, _)| owner == object))
+        else {
+            refuse(PanelRefusal::NoDoorOwns);
+            return None;
+        };
+        if on_glass(door, hit) {
+            refuse(PanelRefusal::Glass);
             return None;
         }
         let (owner, door_body) = door.body?;
@@ -179,11 +199,16 @@ pub(crate) unsafe fn observed_reach(
 /// Whether `hit` is on `door`'s panel: within `slack_m` of its box, and not on glass unless the
 /// door is a canopy.
 pub(crate) fn panel_hit(door: &engine::DoorRead, hit: &SurfaceHit, slack_m: f32) -> bool {
-    (hit.material != Some(GameMaterialId::EGameMaterialId_Glass as u32)
-        || table::is_canopy(door.part_hash))
+    !on_glass(door, hit)
         && door
             .door_box
             .is_some_and(|bounds| bounds.reach(hit.position, slack_m).is_some())
+}
+
+/// Whether `hit` is on glass that `door` does not offer: a canopy's is its panel.
+fn on_glass(door: &engine::DoorRead, hit: &SurfaceHit) -> bool {
+    hit.material == Some(GameMaterialId::EGameMaterialId_Glass as u32)
+        && !table::is_canopy(door.part_hash)
 }
 
 /// A door slot's name, for the readouts and the log.
@@ -422,6 +447,42 @@ mod tests {
         assert!(panel_hit(&door, &hit, slack_m));
         hit.position = Vec3::splat(2.0);
         assert!(!panel_hit(&door, &hit, slack_m));
+    }
+
+    #[test]
+    fn a_hit_on_a_doors_own_object_is_the_doors_wherever_its_box_is() {
+        // A door swung open: its box, from the vehicle's frame, is where it was shut, so the hit
+        // on its panel is outside the box. The object owning the hit body is the door's all the
+        // same; only its glass, which a canopy's is not, is not offered.
+        let door = engine::DoorRead {
+            slot: DoorSlot::HOOD,
+            part_index: 24,
+            latched: false,
+            door_box: geometry::DoorBox::new(Mat4::IDENTITY, Mat4::IDENTITY, Vec3::ZERO, Vec3::ONE),
+            body: None,
+            part_hash: None,
+        };
+        let mut hit = SurfaceHit {
+            position: Vec3::splat(3.0),
+            normal: Vec3::Y,
+            surface: crate::controllers::physical_hands::contact::Surface::Solid {
+                object: NonZeroUsize::new(8),
+                body: 1672,
+            },
+            material: None,
+        };
+        let slack_m = DOORS.get().grip.panel_slack_m;
+        assert!(!panel_hit(&door, &hit, slack_m));
+        assert!(!on_glass(&door, &hit));
+        hit.material = Some(GameMaterialId::EGameMaterialId_Glass as u32);
+        assert!(on_glass(&door, &hit));
+        let canopy = engine::DoorRead {
+            part_hash: table::by_part("fighterjet_door_f")
+                .cloned()
+                .map(|entry| entry.part_hash),
+            ..door
+        };
+        assert!(!on_glass(&canopy, &hit));
     }
 
     fn latch() -> Latch {

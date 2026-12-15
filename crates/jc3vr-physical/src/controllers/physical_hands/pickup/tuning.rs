@@ -91,6 +91,8 @@ pub struct PickupTuning {
     pub(crate) unlatch_settle_s: f32,
     /// How a carried object follows the player's turns and movement.
     pub transport: TransportTuning,
+    /// How a hand drawn on a held object that cannot follow it rests on the surface.
+    pub(crate) rest: RestTuning,
     /// How much one hand's grab check keeps each tick.
     pub reach: ReachLimits,
     /// The scan for dropped weapons and bodies near the hands.
@@ -108,6 +110,22 @@ pub struct TransportTuning {
     pub max_angular_speed_rps: f32,
     /// The fastest motion of the character a carried object follows, metres per second.
     pub(crate) max_linear_speed_mps: f32,
+}
+
+/// How a hand drawn on a held object that cannot follow it rests on the surface it took.
+///
+/// A hold the hand cannot move, a hood at its hinge's stop or a car, lags behind the hand. The hand
+/// is drawn at the grab point then, and as the lag grows the palm is lifted clear of the surface
+/// ([`Grip::rest_shift`](crate::controllers::physical_hands::grasp::Grip::rest_shift)).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RestTuning {
+    /// The lag below which the palm is not lifted off the grab point, metres.
+    pub(crate) lag_from_m: f32,
+    /// The lag from which the palm is lifted clear of the surface whole, metres.
+    pub(crate) lag_full_m: f32,
+    /// How far the palm box stays from the surface it rests on, metres of the player's hand.
+    pub(crate) clearance_m: f32,
 }
 
 /// How much one hand's grab check keeps each tick.
@@ -213,6 +231,11 @@ impl Data for PickupTuning {
             self.transport.max_linear_speed_mps,
             10_000.0,
         )?;
+
+        let rest = &self.rest;
+        nonnegative("rest.lag_from_m", rest.lag_from_m, 10.0)?;
+        nonnegative("rest.lag_full_m", rest.lag_full_m, 10.0)?;
+        nonnegative("rest.clearance_m", rest.clearance_m, 1.0)?;
 
         count("reach.max_notes", self.reach.max_notes, 1024)?;
         count("reach.max_hit_vehicles", self.reach.max_hit_vehicles, 1024)?;

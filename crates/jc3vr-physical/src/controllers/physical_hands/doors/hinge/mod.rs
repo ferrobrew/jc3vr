@@ -23,11 +23,14 @@ use std::num::NonZeroUsize;
 
 use glam::Vec3;
 use jc3gi::vehicle::vehicle::{DoorInfo, DoorSlot};
-use jc3vr_body::controllers::physics::{
-    bodies,
-    bodies::BodyState,
-    rigid::{BodyPose, Velocities},
-    vehicles,
+use jc3vr_body::controllers::{
+    physics::{
+        bodies,
+        bodies::BodyState,
+        rigid::{BodyPose, Velocities},
+        vehicles,
+    },
+    telemetry::report,
 };
 use parking_lot::Mutex;
 
@@ -58,6 +61,7 @@ pub(crate) fn opened(vehicle: NonZeroUsize, vehicle_body: u32, part_index: u32, 
         angle_rad: None,
         rested_s: 0.0,
         strut: false,
+        at_limit: false,
     });
 }
 
@@ -209,6 +213,8 @@ struct Opened {
     rested_s: f32,
     /// Whether the strut held it on the last tick.
     strut: bool,
+    /// Whether a hand held it at its hinge's largest angle on the last tick.
+    at_limit: bool,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -387,8 +393,14 @@ unsafe fn keep(door: &mut Opened, dt: f32, held: &[u32], config: &HingeTuning, g
         door.canopy = table::is_canopy(part_hash);
         door.lid = Some(is_lid(door.slot, part_hash));
     }
+    // A hand may hold either of the part's two bodies, the one the hinge drives or the raycast
+    // body a ray hit.
+    let held_now = body.is_some_and(|(_, own)| {
+        held.iter()
+            .any(|&held| unsafe { engine::part_owns(own, held) })
+    });
     let tick = HingeTick {
-        held: body.is_some_and(|(_, body)| held.contains(&body)),
+        held: held_now,
         lid: door.lid.unwrap_or(false),
         angle_rad: angle,
         range_rad: hinge.range_rad,
@@ -403,14 +415,36 @@ unsafe fn keep(door: &mut Opened, dt: f32, held: &[u32], config: &HingeTuning, g
     };
     let strut = swing == Swing::Strut;
     if strut != door.strut {
-        tracing::debug!(
+        tracing::info!(
             target: "controllers",
             slot = ?door.slot,
+            part = door.part_index,
             angle_deg = angle.to_degrees(),
+            range_deg = hinge.range_rad.to_degrees(),
             "physical hands: doors: {}",
             if strut { "the strut holds a lid" } else { "the strut let a lid go" }
         );
         door.strut = strut;
+    }
+    let at_limit = at_largest_angle(held_now, angle, hinge.range_rad, config);
+    if at_limit != door.at_limit {
+        door.at_limit = at_limit;
+        if at_limit {
+            report(
+                "door",
+                None,
+                "a held door sits at its hinge's largest angle",
+                || {
+                    Some(format!(
+                        "slot {:?}, part {}, open {:.1} of {:.1} degrees",
+                        door.slot,
+                        door.part_index,
+                        angle.to_degrees(),
+                        hinge.range_rad.to_degrees(),
+                    ))
+                },
+            );
+        }
     }
     match swing {
         Swing::Held | Swing::Free => true,
@@ -468,6 +502,12 @@ unsafe fn keep(door: &mut Opened, dt: f32, held: &[u32], config: &HingeTuning, g
             true
         }
     }
+}
+
+/// Whether a held door stands at its hinge's largest angle: within the tuning's
+/// `hinge.limit_margin_deg` of its `range_rad`.
+fn at_largest_angle(held: bool, angle_rad: f32, range_rad: f32, config: &HingeTuning) -> bool {
+    held && range_rad > 0.0 && angle_rad >= range_rad - config.limit_margin_deg.to_radians()
 }
 
 fn hinge_velocities(

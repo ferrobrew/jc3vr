@@ -15,19 +15,26 @@
 //!
 //! Every function here runs on the game thread outside the physics step.
 
-use std::{ffi::CStr, fmt, num::NonZeroUsize, ptr};
+use std::{ffi::CStr, fmt, mem::MaybeUninit, num::NonZeroUsize, ptr};
 
 use glam::{Mat4, Vec3};
 use jc3gi::{
+    physics::hknpBody,
     types::math::Vector3,
     vehicle::{
-        parts::{PartEventReason, PartInstance},
+        parts::{ConstraintInfo, PartEventReason, PartInstance},
         vehicle::{DoorInfo, DoorMapNode, DoorSlot, DoorState, Vehicle},
     },
 };
-use jc3vr_body::controllers::physics::{bodies::owner_of, vehicles};
+use jc3vr_body::controllers::physics::{
+    bodies::{owner_of, slot},
+    vehicles,
+};
 
-use crate::controllers::physical_hands::doors::{geometry::DoorBox, hinge};
+use crate::controllers::physical_hands::{
+    doors::{geometry::DoorBox, hinge},
+    world::World,
+};
 
 /// Why a door could not be worked.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -81,35 +88,119 @@ pub(crate) struct DoorRead {
 /// come off its vehicle: no part of the vehicle still hangs from it by that body, such as a door or
 /// hood torn off, or the vehicle is gone. A part hanging by its own constraint is still on the
 /// vehicle, whatever it is: a door open on its hinge, a turret, or a hood or trunk lid loosened in
-/// an explosion.
+/// an explosion. A part owns two bodies on one motion, its world-collision body and the raycast
+/// body a ray hits, and either is the part's ([`part_owns`]).
 ///
 /// # Safety
 ///
 /// `object` must be a live physics game object, on the game thread outside the physics step.
 pub unsafe fn broken_off(object: NonZeroUsize, body: u32) -> bool {
+    matches!(unsafe { attachment(object, body) }, Attachment::Off(_))
+}
+
+/// How a vehicle part's body stands to its vehicle, and why, for the reach's log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Attachment {
+    /// The object is no vehicle part.
+    NotAPart,
+    /// The part at this index hangs from its vehicle by its own constraint.
+    Hangs(u32),
+    /// The part is off its vehicle.
+    Off(OffReason),
+}
+
+/// Why a vehicle part's body counts as off its vehicle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum OffReason {
+    /// The vehicle is gone, or has no physics body or parts.
+    NoVehicle,
+    /// No part of the vehicle owns the body; these are the bodies the parts do own, one for a
+    /// part with a body of its own.
+    NoPartOwns(Vec<u32>),
+    /// The part at this index owns the body but no longer hangs by a constraint: it broke off, or
+    /// was merged back.
+    NotHanging(u32),
+}
+
+impl fmt::Display for OffReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            OffReason::NoVehicle => f.write_str("its vehicle is gone"),
+            OffReason::NoPartOwns(bodies) => {
+                write!(
+                    f,
+                    "no part of the vehicle owns the body (the parts' bodies: "
+                )?;
+                for (k, body) in bodies.iter().enumerate() {
+                    write!(f, "{}{body}", if k == 0 { "" } else { ", " })?;
+                }
+                f.write_str(")")
+            }
+            OffReason::NotHanging(part) => {
+                write!(
+                    f,
+                    "the part {part} that owns the body no longer hangs by a constraint"
+                )
+            }
+        }
+    }
+}
+
+/// How the vehicle part at `object`, owning its body `body`, stands to its vehicle.
+///
+/// # Safety
+///
+/// As [`broken_off`].
+pub(crate) unsafe fn attachment(object: NonZeroUsize, body: u32) -> Attachment {
     if !unsafe { vehicles::is_vehicle_part(object) } {
-        return false;
+        return Attachment::NotAPart;
     }
     let Some(vehicle) = (unsafe { vehicles::vehicle_of(object) }) else {
-        return true;
+        return Attachment::Off(OffReason::NoVehicle);
     };
     let vehicle = unsafe { &mut *(vehicle.get() as *mut Vehicle) };
     let Some(pfx) = (unsafe { vehicle.m_PfxVehicle.as_mut() }) else {
-        return true;
+        return Attachment::Off(OffReason::NoVehicle);
     };
     if pfx.m_PartInstances.is_null() || pfx.m_ValidPartIndices.is_null() {
-        return true;
+        return Attachment::Off(OffReason::NoVehicle);
     }
     let parts = (0..pfx.m_NumberOfValidParts as usize).map(|k| {
         let index = unsafe { *pfx.m_ValidPartIndices.add(k) };
         let part = unsafe { &mut *pfx.m_PartInstances.add(index as usize) };
         let part_body = unsafe { part.GetPfxVehiclePartIfAny().as_ref() }.map(|pfx| pfx.m_BodyId);
         PartAttachment {
+            index,
             body: part_body,
+            owns: part_body.is_some_and(|own| unsafe { part_owns(own, body) }),
             hangs: unsafe { part.IsConstraintActive() && !part.BrokeOffOrAncestorBrokeOff() },
         }
     });
-    detached(parts, body)
+    detached(parts)
+}
+
+/// Whether `body` is a body of the part whose own (world-collision) body is `part_body`: that one,
+/// or the raycast body the part keeps beside it, which shares its motion.
+///
+/// # Safety
+///
+/// The game thread, outside the physics step.
+pub(crate) unsafe fn part_owns(part_body: u32, body: u32) -> bool {
+    if part_body == body {
+        return true;
+    }
+    let Some(world) = (unsafe { World::get() }) else {
+        return false;
+    };
+    let (Some(own), Some(other)) = (unsafe { slot(world.world(), part_body) }, unsafe {
+        slot(world.world(), body)
+    }) else {
+        return false;
+    };
+    shares_motion(
+        (own.m_motionId, own.m_flags),
+        (other.m_motionId, other.m_flags),
+    )
 }
 
 /// Every door of `vehicle` that has not broken off.
@@ -234,6 +325,91 @@ pub(crate) unsafe fn hinge(vehicle: NonZeroUsize, part_index: u32) -> Option<Hin
         })
     };
     read
+}
+
+/// A door's hinge limits, from the door controller's entry and from the part's physics prototype.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct HingeLimits {
+    /// The door entry's smallest and largest hinge angles, radians.
+    pub(crate) door_rad: (f32, f32),
+    /// The prototype's limited hinge's signed angular limits, radians, when it reads as one.
+    pub(crate) prototype_rad: Option<(f32, f32)>,
+}
+
+/// The hinge limits of the door at part index `part_index` of `vehicle`; `None` for a part that is
+/// no door, or broke off.
+///
+/// # Safety
+///
+/// `vehicle` must be a live vehicle, on the game thread outside the physics step.
+pub(crate) unsafe fn hinge_limits(vehicle: NonZeroUsize, part_index: u32) -> Option<HingeLimits> {
+    let mut read = None;
+    unsafe {
+        each_door(vehicle, |info, _, part| {
+            if part.m_PartInstanceIndex == part_index {
+                read = Some((
+                    (info.m_HingeMinAngle_Rad, info.m_HingeMaxAngle_Rad),
+                    part.m_PartProperties.as_ref().map(|p| p.m_name.m_hash),
+                ));
+            }
+        })
+    };
+    let (door_rad, hash) = read?;
+    let prototype_rad = hash.and_then(|hash| {
+        let vehicle = unsafe { &mut *(vehicle.get() as *mut Vehicle) };
+        let pfx = unsafe { vehicle.m_PfxVehicle.as_mut() }?;
+        // SAFETY: the constraint info is plain numbers the call fills in.
+        let mut info: ConstraintInfo = unsafe { MaybeUninit::zeroed().assume_init() };
+        unsafe { pfx.GetConstraintInfoFromPrototype(hash, &mut info) }
+            .then_some((info.m_MinAngle, info.m_MaxAngle))
+    });
+    Some(HingeLimits {
+        door_rad,
+        prototype_rad,
+    })
+}
+
+/// A door's hinge as the log reads it: the part's name, its limits, and the angle it stands open at.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HingeReadout {
+    pub(crate) name: Option<String>,
+    pub(crate) limits: Option<HingeLimits>,
+    /// The angle above the hinge's smallest, radians.
+    pub(crate) open_rad: f32,
+}
+
+impl HingeReadout {
+    /// Read the hinge of the door at part index `part_index` of `vehicle` now.
+    ///
+    /// # Safety
+    ///
+    /// `vehicle` must be a live vehicle, on the game thread outside the physics step.
+    pub(crate) unsafe fn of(vehicle: NonZeroUsize, part_index: u32) -> Self {
+        Self {
+            name: unsafe { part_name(vehicle, part_index) },
+            limits: unsafe { hinge_limits(vehicle, part_index) },
+            open_rad: unsafe { open_angle(vehicle, part_index) },
+        }
+    }
+}
+
+impl fmt::Display for HingeReadout {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let degrees =
+            |(min, max): (f32, f32)| format!("{:.1} to {:.1}", min.to_degrees(), max.to_degrees());
+        match self.limits {
+            Some(limits) => write!(
+                f,
+                "door entry {} deg, prototype {} deg",
+                degrees(limits.door_rad),
+                limits
+                    .prototype_rad
+                    .map_or_else(|| "unreadable".to_owned(), degrees),
+            )?,
+            None => f.write_str("no door entry")?,
+        }
+        write!(f, ", open {:.1} deg", self.open_rad.to_degrees())
+    }
 }
 
 /// Whether the door controller's own latch acts on the door at part index `part_index` of
@@ -386,20 +562,36 @@ unsafe fn each_door(
     }
 }
 
-/// A vehicle part's own body, if it has one, and whether it still hangs from the vehicle.
+/// One of a vehicle's parts, as it stands to a body asked about: whether the part owns the body,
+/// and whether it still hangs from the vehicle.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 struct PartAttachment {
+    index: u32,
+    /// The part's own (world-collision) body, if it has one.
     body: Option<u32>,
+    owns: bool,
     hangs: bool,
 }
 
-/// Whether `body` is off its vehicle, given each of the vehicle's parts: the part that owns it
-/// decides, and a body no part owns any more has left with its part.
-fn detached(parts: impl IntoIterator<Item = PartAttachment>, body: u32) -> bool {
-    parts
-        .into_iter()
-        .find(|part| part.body == Some(body))
-        .is_none_or(|part| !part.hangs)
+/// How the body asked about stands to its vehicle, given each of the vehicle's parts: the part
+/// that owns it decides, and a body no part owns any more has left with its part.
+fn detached(parts: impl IntoIterator<Item = PartAttachment>) -> Attachment {
+    let parts: Vec<PartAttachment> = parts.into_iter().collect();
+    match parts.iter().find(|part| part.owns) {
+        Some(part) if part.hangs => Attachment::Hangs(part.index),
+        Some(part) => Attachment::Off(OffReason::NotHanging(part.index)),
+        None => Attachment::Off(OffReason::NoPartOwns(
+            parts.iter().filter_map(|part| part.body).collect(),
+        )),
+    }
+}
+
+/// Whether two bodies, each given as its motion and flags, are one part's: they share a dynamic
+/// motion. The engine makes a part's raycast body on the motion of its world-collision body, so
+/// the two move as one.
+fn shares_motion(a: (u32, u32), b: (u32, u32)) -> bool {
+    let ((motion, flags), (other, _)) = (a, b);
+    motion == other && motion != hknpBody::INVALID_MOTION_ID && flags & hknpBody::IS_DYNAMIC != 0
 }
 
 /// A door state's raw value, read without assuming the engine wrote a known one.
@@ -464,31 +656,88 @@ unsafe fn loose_body(part: &mut PartInstance) -> Option<(NonZeroUsize, u32)> {
 mod tests {
     use super::*;
 
+    fn part(index: u32, body: Option<u32>, owns: bool, hangs: bool) -> PartAttachment {
+        PartAttachment {
+            index,
+            body,
+            owns,
+            hangs,
+        }
+    }
+
     #[test]
     fn a_hanging_part_is_on_its_vehicle_whether_or_not_it_is_a_door() {
         // A hood loosened onto its hinge in an explosion: no door owns its body, but it hangs.
-        let parts = [
-            PartAttachment {
-                body: None,
-                hangs: false,
-            },
-            PartAttachment {
-                body: Some(7),
-                hangs: true,
-            },
-        ];
-        assert!(!detached(parts, 7));
+        let parts = [part(3, None, false, false), part(24, Some(7), true, true)];
+        assert_eq!(detached(parts), Attachment::Hangs(24));
     }
 
     #[test]
     fn a_part_off_its_constraint_or_owned_by_no_part_is_detached() {
-        let torn = [PartAttachment {
-            body: Some(7),
-            hangs: false,
-        }];
-        assert!(detached(torn, 7));
-        assert!(detached(torn, 9));
-        assert!(detached([], 7));
+        let torn = [part(24, Some(7), true, false)];
+        assert_eq!(detached(torn), Attachment::Off(OffReason::NotHanging(24)));
+        // A body no part owns says which bodies the parts do own.
+        let others = [part(24, Some(7), false, true), part(5, None, false, true)];
+        assert_eq!(
+            detached(others),
+            Attachment::Off(OffReason::NoPartOwns(vec![7]))
+        );
+        assert_eq!(detached([]), Attachment::Off(OffReason::NoPartOwns(vec![])));
+    }
+
+    #[test]
+    fn a_parts_raycast_body_is_the_parts_while_it_hangs() {
+        // The ray hit the part's raycast body, a different body on the same motion: the part's
+        // world-collision body is 1716 and the ray reports 1672.
+        let dynamic = hknpBody::IS_DYNAMIC;
+        assert!(shares_motion((40, dynamic), (40, dynamic)));
+        assert!(shares_motion((40, dynamic), (40, 0)));
+        assert!(!shares_motion((40, dynamic), (41, dynamic)));
+        // Bodies on the world's static motion, or a freed slot's, are no part's.
+        assert!(!shares_motion(
+            (0, hknpBody::IS_STATIC),
+            (0, hknpBody::IS_STATIC)
+        ));
+        assert!(!shares_motion(
+            (hknpBody::INVALID_MOTION_ID, dynamic),
+            (hknpBody::INVALID_MOTION_ID, dynamic)
+        ));
+        let hood = [part(24, Some(1716), true, true)];
+        assert_eq!(detached(hood), Attachment::Hangs(24));
+    }
+
+    #[test]
+    fn the_reason_a_part_is_off_reads_in_the_log() {
+        assert_eq!(
+            OffReason::NoPartOwns(vec![1716, 1191]).to_string(),
+            "no part of the vehicle owns the body (the parts' bodies: 1716, 1191)"
+        );
+        assert_eq!(
+            OffReason::NotHanging(24).to_string(),
+            "the part 24 that owns the body no longer hangs by a constraint"
+        );
+    }
+
+    #[test]
+    fn a_hinge_reads_with_its_limits_and_its_open_angle() {
+        let readout = HingeReadout {
+            name: Some("oldmini_hood".to_owned()),
+            limits: Some(HingeLimits {
+                door_rad: (0.0, 1.0),
+                prototype_rad: Some((-1.2, 0.0)),
+            }),
+            open_rad: 0.5,
+        };
+        assert_eq!(
+            readout.to_string(),
+            "door entry 0.0 to 57.3 deg, prototype -68.8 to 0.0 deg, open 28.6 deg"
+        );
+        let unread = HingeReadout {
+            name: None,
+            limits: None,
+            open_rad: 0.0,
+        };
+        assert_eq!(unread.to_string(), "no door entry, open 0.0 deg");
     }
 
     #[test]

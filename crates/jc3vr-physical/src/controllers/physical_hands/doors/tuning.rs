@@ -153,6 +153,11 @@ pub(crate) struct HingeTuning {
     ///
     /// Applies to a door within the latch angle; the canopy is a yielding one.
     pub(crate) resting_rad_s: f32,
+    /// How close to its hinge's largest angle a held door counts as standing at it, degrees.
+    ///
+    /// Only the log reads it: a held door that reaches it is noted once, so that a door that
+    /// stops against its hinge is told from one that something else stops.
+    pub(crate) limit_margin_deg: f32,
     /// How an aircraft canopy stays open where it is left and gives way to a palm.
     pub canopy: CanopyTuning,
 }
@@ -329,6 +334,7 @@ impl HingeTuning {
         range("hinge.strut_fraction", self.strut_fraction, 0.0, 1.0)?;
         nonnegative("hinge.strut_rising_rad_s", self.strut_rising_rad_s, 100.0)?;
         positive("hinge.resting_rad_s", self.resting_rad_s, 100.0)?;
+        nonnegative("hinge.limit_margin_deg", self.limit_margin_deg, 90.0)?;
         let canopy = &self.canopy;
         nonnegative("hinge.canopy.yield_s", canopy.yield_s, MAX_TIME_S)?;
         nonnegative("hinge.canopy.quiet_s", canopy.quiet_s, MAX_TIME_S)?;

@@ -13,7 +13,7 @@ use crate::controllers::physical_hands::{
     characters,
     characters::{GunnerOut, Regrip, SeatOut, Seize, SeizeStep, tuning::CHARACTERS},
     doors,
-    doors::LatchStep,
+    doors::{LatchStep, engine::HingeReadout},
     grasp,
     grasp::{Grip, PalmMotion},
     physics,
@@ -78,11 +78,16 @@ pub(super) unsafe fn keep_latch(
                                 return;
                             }
                         };
+                    // SAFETY: forwarded from the caller; the vehicle is the latched door's.
+                    let hinge =
+                        unsafe { HingeReadout::of(latch.door.vehicle, latch.door.part_index) };
                     tracing::info!(
                         hand = hand.label(),
                         slot = doors::slot_label(latch.door.slot),
                         part = latch.door.part_index,
                         body,
+                        part_name = hinge.name.as_deref().unwrap_or("unknown"),
+                        hinge = %hinge,
                         "physical hands: doors: the latch gave, and the hand holds the door"
                     );
                     let world = unsafe { vehicles::vehicle_frame(latch.door.vehicle) };
@@ -92,7 +97,8 @@ pub(super) unsafe fn keep_latch(
                         Some(Held {
                             object,
                             body,
-                            grip: Grip::of(latch.handle_palm(world), read.pose, grab),
+                            grip: Grip::of(latch.handle_palm(world), read.pose, grab)
+                                .on_surface(latch.door.outward, read.pose),
                             mass_kg: read.mass_kg.unwrap_or(f32::INFINITY),
                             ragdoll: None,
                             // A new fixed joint would retain the pre-opening relative pose and

@@ -262,7 +262,9 @@ impl PartInstance {
     /// The part's own body, a `CPfxVehiclePart` (a [`PfxRigidBody`](crate::physics::PfxRigidBody)), when
     /// the part has been loosened or broken off into one; null while the part is merged into its
     /// body's own rigid body. It reads the part's world-collision rigid body and keeps it only when
-    /// its type test says it is a vehicle part.
+    /// its type test says it is a vehicle part. It is one of the part's two bodies: loosening also
+    /// makes a raycast body, a second body on the same motion that ray queries hit, which this
+    /// does not return.
     pub unsafe fn GetPfxVehiclePartIfAny(
         &mut self,
     ) -> *mut crate::physics::PfxRigidBody {
@@ -405,7 +407,11 @@ impl std::convert::AsMut<PfxBreakable> for PfxBreakable {
 #[repr(C, align(8))]
 /// `CVehiclePartGameObject`: the rigid object (`CRigidObject`) a vehicle spawns for a part that
 /// loosens or breaks off (`CVehicle::SpawnPhysicalPart`), such as an open door: it owns the part's
-/// own body and draws the part. Only some members are bound.
+/// own body and draws the part. The part has two bodies on one motion
+/// (`CPartInstance::CreatePartBodies`): a dynamic body for the part's world-collision shape and a
+/// second for its raycast shape, which this object keeps beside the first
+/// (`CVehiclePartGameObject::CreateRaycastBody`) and links to its own engine instance, so a ray
+/// that hits the part reports this object on the second body. Only some members are bound.
 pub struct VehiclePartGameObject {}
 impl VehiclePartGameObject {
     pub const TYPE_ID_ADDRESS: usize = 0x140733650;
