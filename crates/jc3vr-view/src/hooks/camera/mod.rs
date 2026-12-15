@@ -4,7 +4,7 @@
 //! same camera (`GameCameraManager::GetCameraMatrix`), and hold the light-propagation volume on the
 //! capture harness's frozen camera (`LightManager::UpdatePlayerLightingTransforms`). The module
 //! also owns the eye point the cockpit frame composes onto, and the loading view the render camera
-//! is head-tracked around while the game owns its camera outside gameplay.
+//! is head-tracked around while the game owns its camera in the loads.
 
 use std::ffi::c_void;
 
@@ -147,7 +147,7 @@ fn setup_render_camera(camera: *mut Camera, jitter: bool) -> *mut c_void {
         camera.m_Projection = vr.projection_standard;
     }
 
-    // Outside gameplay (loading screens, fast-travel teleports) the engine parks its own camera at the
+    // In the loads (loading screens, fast-travel teleports) the engine parks its own camera at the
     // teleport destination and drives world streaming from it, so the mod must leave that sim camera
     // untouched or the load never completes (issue #27). Head-track the *render* copy only -- which the
     // streaming/LOD system does not read -- around the frozen upright loading base, so the player can
@@ -346,15 +346,18 @@ fn camera_update_render(camera: *mut Camera, dt: f32, dtf: f32) {
                 return;
             }
 
-            // Outside gameplay (loading screens, fast-travel teleports, the frontend) the engine resets
-            // its own camera to the teleport destination and drives world streaming from it, so the mod
-            // must leave this sim camera entirely alone: pinning it to Rico's head bone -- or to any
-            // frozen pose -- feeds the streaming/LOD system the wrong position and the loading screen
-            // never completes (issue #27). Stop absolute placement here and touch nothing. The player's
-            // head-tracking for the *view* is applied to the render camera copy in `setup_render_camera`
-            // (which the streaming system does not read); absolute placement resumes and the
-            // auto-recenter re-bases onto Rico's updated head once gameplay returns.
-            if !in_gameplay() {
+            // In the loads (loading screens, fast-travel teleports, the frontend's loads) the engine
+            // resets its own camera to the teleport destination and drives world streaming from it,
+            // so the mod must leave this sim camera entirely alone: pinning it to Rico's head bone
+            // -- or to any frozen pose -- feeds the streaming/LOD system the wrong position and the
+            // loading screen never completes (issue #27). Stop absolute placement here and touch
+            // nothing. The player's head-tracking for the *view* is applied to the render camera
+            // copy in `setup_render_camera` (which the streaming system does not read); absolute
+            // placement resumes and the auto-recenter re-bases onto Rico's updated head once
+            // gameplay returns. The main menu is not a load: the world is up behind it and the
+            // camera moves only from the menu's fixed view to Rico's head, so the camera is placed
+            // there as in play ([`world_ticks`]).
+            if !world_ticks() {
                 LAST_CAMERA_WORLD.set(None);
                 CAMERA_UPDATE_RENDER.get().unwrap().call(camera, dt, dtf);
                 return;
@@ -402,11 +405,11 @@ fn camera_update_render(camera: *mut Camera, dt: f32, dtf: f32) {
                 camera.m_TransformT0.data[14] = head_position_t0.z;
             }
 
-            // Capture this gameplay frame's viewpoint as the upright loading base (issue #27): its
-            // world position and yaw only, dropping pitch and roll so the base stays comfortable.
-            // Refreshed every gameplay frame and read (frozen) while the game parks its own camera
-            // outside gameplay, giving the loading-screen head-tracking a stable, well-formed base to
-            // look around and the floating panel a fixed world anchor.
+            // Capture this frame's viewpoint as the upright loading base (issue #27): its world
+            // position and yaw only, dropping pitch and roll so the base stays comfortable.
+            // Refreshed every frame the camera is placed and read (frozen) while the game parks its
+            // own camera in a load, giving the loading-screen head-tracking a stable, well-formed
+            // base to look around.
             let (_, gameplay_rotation, gameplay_position) =
                 glam::Mat4::from(camera.m_TransformT1).to_scale_rotation_translation();
             LOADING_BASE.set((
@@ -601,14 +604,15 @@ fn write_camera_transform(target: &mut Matrix4, orientation: glam::Quat, positio
     }
 }
 
-/// Whether the mod should present the VR loading view this frame: outside gameplay
-/// (`GameState != E_GAME_RUN`), VR is the headpose source, and a gameplay frame has captured a
+/// Whether the mod should present the VR loading view this frame: the world is not ticking behind
+/// the UI ([`world_ticks`]: a load, not play and not the main menu), VR is the headpose source, and
+/// a frame that placed the camera has captured a
 /// [`LOADING_BASE`] to present against. The single source of truth for the loading-presentation regime,
 /// shared by the render-camera head-track ([`head_track_render_camera`], gated on this in
 /// `setup_render_camera`) and the floating panel's world-lock in `crate::hud`, so the render camera and
 /// the panel always agree on when it is active and hand off together.
 pub(crate) fn vr_loading_view_active() -> bool {
-    !in_gameplay() && source() == Source::Vr && LOADING_BASE.get().is_some()
+    !world_ticks() && source() == Source::Vr && LOADING_BASE.get().is_some()
 }
 
 /// Head-track the *render* camera around the [`LOADING_BASE`] (the last gameplay viewpoint, upright)
@@ -696,11 +700,11 @@ fn game_camera_manager_get_camera_matrix(manager: *const GameCameraManager, matr
     if !is_active() {
         return;
     }
-    // Outside gameplay the render-phase hooks stop absolute placement and `LAST_CAMERA_WORLD` holds
+    // In the loads the render-phase hooks stop absolute placement and `LAST_CAMERA_WORLD` holds
     // the last gameplay pose, which no longer matches where the engine has moved its camera for the
     // teleport. Feeding that stale pose to the sim-phase readers would desync them from the engine's
     // own camera during the transition, so let the engine's value pass through (issue #27).
-    if !in_gameplay() {
+    if !world_ticks() {
         return;
     }
     if let Some(data) = LAST_CAMERA_WORLD.get().flatten()
@@ -764,11 +768,11 @@ fn camera_tree_update_render_contexts(
             return;
         }
 
-        // Outside gameplay the engine owns the camera (issue #27): leave its render contexts alone so
+        // In the loads the engine owns the camera (issue #27): leave its render contexts alone so
         // its teleport can move the camera to the destination and stream the world from it. Absolute
         // placement stops entirely here; the player's head-tracking for the view is applied to the
         // render camera copy in `setup_render_camera`, which does not touch these contexts.
-        if !in_gameplay() {
+        if !world_ticks() {
             return;
         }
 

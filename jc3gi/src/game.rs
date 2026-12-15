@@ -575,9 +575,10 @@ impl GameStateFrontend {
     /// `CGameStateFrontend::Update`: the frontend's tick, stepping its sub-state machine (waiting
     /// for IO, the title, login, language, loading the global data, the spawn, landscape, and
     /// location loads, and the main menu). Before the main menu's sub-states it calls
-    /// [`GameState::PreUpdate`](crate::game::GameState::PreUpdate) inline on the game thread with its own reduced update. Once the
-    /// world is loaded behind the main menu it calls [`GameStateRun::Update`](crate::game::GameStateRun::Update) instead, so the input
-    /// job runs as it does in play.
+    /// [`GameState::PreUpdate`](crate::game::GameState::PreUpdate) inline on the game thread with its own reduced update. From the
+    /// load wait onward ([`GameStateFrontendSubState::LOAD_WAIT`](crate::game::GameStateFrontendSubState::LOAD_WAIT)) it calls [`GameStateRun::Update`](crate::game::GameStateRun::Update)
+    /// instead, so the input job runs as it does in play. The camera is made active only when the
+    /// load wait hands over to [`GameStateFrontendSubState::MAIN_MENU`](crate::game::GameStateFrontendSubState::MAIN_MENU).
     pub unsafe fn Update(update_contexts: *mut crate::game::UpdateContexts) {
         unsafe {
             let f: unsafe extern "system" fn(
@@ -606,6 +607,41 @@ impl std::convert::AsRef<GameStateFrontend> for GameStateFrontend {
 impl std::convert::AsMut<GameStateFrontend> for GameStateFrontend {
     fn as_mut(&mut self) -> &mut GameStateFrontend {
         self
+    }
+}
+#[repr(u32)]
+#[derive(PartialEq, Eq, PartialOrd, Ord, Debug, Copy, Clone)]
+/// The step of [`GameStateFrontend`](crate::game::GameStateFrontend)'s state machine, which [`GameStateFrontend::Update`](crate::game::GameStateFrontend::Update) runs a
+/// tick of. The machine begins at the title and loads, in order, the spawn point, the landscape,
+/// and the locations before the main menu, and returns to the title when the player quits to it.
+pub enum GameStateFrontendSubState {
+    WAIT_IO = 0isize as _,
+    AWAIT_UNLOAD = 1isize as _,
+    WAIT_DLC_ENUMERATION = 2isize as _,
+    WAIT_DLC_VERSION_MSG = 3isize as _,
+    WAIT_RESOURCES = 4isize as _,
+    LOAD_GLOBAL = 5isize as _,
+    TITLE = 6isize as _,
+    LOGIN = 7isize as _,
+    LANGUAGE = 8isize as _,
+    WAIT_LOGIN = 9isize as _,
+    LOAD_SPAWN = 10isize as _,
+    LOAD_LANDSCAPE = 11isize as _,
+    LOAD_LOCATIONS = 12isize as _,
+    LOAD_WAIT = 13isize as _,
+    MAIN_MENU = 14isize as _,
+    DONE = 15isize as _,
+    QUIT = 16isize as _,
+}
+fn _GameStateFrontendSubState_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x4], GameStateFrontendSubState>([0u8; 0x4]);
+    }
+    unreachable!()
+}
+impl GameStateFrontendSubState {
+    pub unsafe fn get() -> Self {
+        unsafe { *(0x142D6F8AC as *const Self) }
     }
 }
 #[repr(C, align(8))]
@@ -669,8 +705,8 @@ pub struct GameStateRun {}
 impl GameStateRun {
     pub const Update_ADDRESS: usize = 0x1409F0EE0;
     /// `CGameStateRun::Update`: the run state's sim tick, called by [`Game::UpdateGame`](crate::game::Game::UpdateGame) once per
-    /// tick in play and by [`GameStateFrontend::Update`](crate::game::GameStateFrontend::Update) once its sub-state reaches the main menu
-    /// with the world loaded behind it. It queues the frame's raycast fragments, then the input
+    /// tick in play and by [`GameStateFrontend::Update`](crate::game::GameStateFrontend::Update) from its load wait onward, once the
+    /// world is behind the title. It queues the frame's raycast fragments, then the input
     /// job ([`RunInputThread`](crate::game::RunInputThread)), and runs the network, traffic and ambient-spawn starts, the task
     /// pool's continuations, the road decorations, the water, the effects' pre-simulation update,
     /// the world time, the render cameras' transform history, the character manager's

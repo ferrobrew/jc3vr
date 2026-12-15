@@ -25,6 +25,13 @@ pub(crate) fn egui_debug_hud(ui: &mut egui::Ui, renderer: &mut egui_directx11::R
             &mut hud.redirect,
             "Redirect HUD into our texture (drops it from the scene composite)",
         );
+        ui.add_enabled(
+            hud.redirect,
+            egui::Checkbox::new(
+                &mut hud.room_panel,
+                "Hold full-screen UI with no world behind it in the room (quad layer)",
+            ),
+        );
         hud.redirect
     };
 

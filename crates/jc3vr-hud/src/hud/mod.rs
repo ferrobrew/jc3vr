@@ -22,9 +22,9 @@
 //! The panel has two modes (see [`HudMode`], chosen per frame by [`current_mode`]) that set its
 //! aspect (the tuning's `panel.hud_aspect` / `MOVIE_ASPECT`). Its placement is chosen separately:
 //! it lazily follows the head's orientation with critically-damped quaternion slerp, except while
-//! an in-game modal menu is up ([`menu_world_lock`]), when it is latched in place so the head can
-//! look away from it. Movies and the frontend follow the head, but full-screen UI with no world
-//! behind it (the boot, the legal screen, and the loads) is held in the room as a quad layer
+//! an in-game modal menu or the frontend's main menu is up ([`menu_world_lock`]), when it is latched
+//! in place so the head can look away from it. Movies follow the head, but full-screen UI with no
+//! world behind it (the boot, the legal screen, and the loads) is held in the room as a quad layer
 //! instead ([`room`]).
 //! The panel's world-space corners are computed once per frame (eye 0) and projected through each
 //! eye's own per-eye VP, so it sits at a finite world position with correct stereo depth rather than
@@ -91,6 +91,7 @@ use jc3gi::{
 };
 use jc3vr_core::{config::disable_automatically, hooks::in_gameplay, switch};
 use jc3vr_view::{
+    hooks::camera::world_ticks,
     hud::{
         panel::{RenderedPanel, note_panel, publish_panel, rendered_camera},
         render_camera_pose,
@@ -157,19 +158,28 @@ pub(crate) fn gameplay_hints_active() -> bool {
 }
 
 /// Whether the floating panel should world-lock this frame: an in-game modal menu (pause /
-/// full-screen map), where the render camera still has a valid pose. Narrower than [`current_mode`]'s
-/// Movie result -- it excludes the frontend and loading screens (not `E_GAME_RUN`), whose degenerate
-/// camera would strand the latched pose. In-game the issue-#7 fix keeps `m_DrawScene` on, so the
-/// camera pose is real and the frozen world stays visible behind the panel.
+/// full-screen map), where the render camera still has a valid pose, or the frontend's main menu
+/// over the loaded world, where the camera is placed from Rico's head as in play. Narrower than
+/// [`current_mode`]'s Movie result -- it excludes the loading screens (not `E_GAME_RUN`), whose
+/// camera is the game's own and would strand the latched pose. In-game the issue-#7 fix keeps
+/// `m_DrawScene` on, so the camera pose is real and the frozen world stays visible behind the
+/// panel.
 pub(crate) fn menu_world_lock() -> bool {
     // SAFETY: GetIUIManager returns the live UI singleton (or null); IsUsingStaticBackGround is a
     // const getter.
-    in_gameplay()
+    let in_game_menu = in_gameplay()
         && unsafe {
             GetIUIManager()
                 .as_ref()
                 .is_some_and(|ui| ui.IsUsingStaticBackGround())
-        }
+        };
+    in_game_menu || main_menu_up()
+}
+
+/// Whether the frontend's main menu is up over the loaded world: the world ticks behind the UI
+/// outside play.
+fn main_menu_up() -> bool {
+    !in_gameplay() && world_ticks()
 }
 
 /// Aspect ratio (width / height) for full-screen UI -- movies, loading screens, and menus
