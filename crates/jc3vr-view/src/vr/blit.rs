@@ -37,6 +37,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use anyhow::Context as _;
 use jc3gi::graphics_engine::device::Device;
+use jc3vr_core::{frame_timing, frame_timing::Slot};
 use parking_lot::Mutex;
 use windows::{
     Win32::{
@@ -579,7 +580,8 @@ fn submit(frame: &mut FrameContext) -> anyhow::Result<()> {
     // route takes it inside the same section (the section, then `DIRECT`, then `VR_BLIT`), so the
     // two never take them in opposite orders.
     // SAFETY: the engine's immediate context and its mutex are live for the session.
-    unsafe { EnterCriticalSection(context.m_Mutex) };
+    unsafe { frame_timing::enter_critical_section(context.m_Mutex, Slot::SubmitContextLock) };
+    let blit_timing = frame_timing::scope(Slot::SubmitBlit);
     let blitted_ok = (|| -> anyhow::Result<()> {
         let mut guard = VR_BLIT.lock();
         if guard.is_none() {
@@ -618,11 +620,15 @@ fn submit(frame: &mut FrameContext) -> anyhow::Result<()> {
     })();
     // SAFETY: entered above on this thread.
     unsafe { LeaveCriticalSection(context.m_Mutex) };
+    drop(blit_timing);
     blitted_ok?;
 
-    frame
-        .release()
-        .context("vr: releasing the swapchain image")?;
+    {
+        let _timing = frame_timing::scope(Slot::SubmitRelease);
+        frame
+            .release()
+            .context("vr: releasing the swapchain image")?;
+    }
     Ok(())
 }
 
