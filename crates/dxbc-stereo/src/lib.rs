@@ -37,7 +37,7 @@ pub use rewrite::{
     VELOCITY_REPROJECTION_ROWS_PER_EYE, bias_ssdecal_depth_uv, forward_eye_hull_shader,
     inject_eye_forward_vertex_shader, localize_ambient_occlusion,
     localize_ambient_occlusion_filter, localize_ambient_occlusion_volume, localize_composite_bloom,
-    localize_eye_camera, localize_planar_reflection, localize_post_filter,
+    localize_distortion, localize_eye_camera, localize_planar_reflection, localize_post_filter,
     localize_projected_screen_door, localize_reflection_blur, localize_screen_door,
     localize_screen_overlays, localize_screen_space_reflection, localize_ssdecal,
     localize_velocity, patch_vertex_shader, patch_vertex_shader_with, rebase_domain_shader,

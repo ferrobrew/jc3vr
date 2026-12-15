@@ -3,7 +3,8 @@
 //! A dev tool for producing rewritten shaders to inspect (disassemble, diff, feed a validator). The
 //! default is the vertex shader's `cb0` remap; `--reproject` takes the reprojection,
 //! `--reproject-instanced` the instanced reprojection, which halves the shader's own
-//! `SV_InstanceID`, and `--velocity` the velocity pixel shader's per-eye motion vector:
+//! `SV_InstanceID`, `--velocity` the velocity pixel shader's per-eye motion vector, and
+//! `--distortion` the distortion particles' pixel-position scene lookup:
 //!
 //! ```sh
 //! cargo run -p dxbc-stereo --example patch --target x86_64-unknown-linux-gnu -- in.dxbc > out.dxbc
@@ -28,11 +29,15 @@ fn main() {
             args.remove(0);
             dxbc_stereo::localize_velocity
         }
+        Some("--distortion") => {
+            args.remove(0);
+            dxbc_stereo::localize_distortion
+        }
         _ => dxbc_stereo::patch_vertex_shader,
     };
-    let path = args
-        .first()
-        .expect("usage: patch [--reproject | --reproject-instanced | --velocity] <in.dxbc>");
+    let path = args.first().expect(
+        "usage: patch [--reproject | --reproject-instanced | --velocity | --distortion] <in.dxbc>",
+    );
     let blob = std::fs::read(path).expect("read input");
     match rewrite(&blob) {
         Ok(patched) => std::io::stdout().write_all(&patched).expect("write stdout"),

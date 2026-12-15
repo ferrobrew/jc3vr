@@ -26,7 +26,8 @@
 //! boundary. `velocity` measures the motion vectors the velocity pass writes in the screen space of
 //! the eye whose half the pixel lies in, from the same buffer.
 //! `refraction` halves the lake permutation's refraction displacement for the water's per-eye
-//! re-issue.
+//! re-issue. `distortion` addresses the distortion particles' scene-colour lookup by the pixel
+//! position, kept to the eye's half.
 //!
 //! `lake` and `resolve` hold the rewrites only the capture harness's experiments request (the lake
 //! traces and planar lookups, and the resolve, reflection-ray, impostor, bark, fog, depth-of-field,
@@ -45,6 +46,8 @@ pub use camera::{
     VELOCITY_REPROJECTION_ROWS_PER_EYE, localize_eye_camera,
 };
 mod common;
+mod distortion;
+pub use distortion::localize_distortion;
 mod domain_rows;
 mod full_vp;
 pub use full_vp::remap_pinned_full_view_projection;

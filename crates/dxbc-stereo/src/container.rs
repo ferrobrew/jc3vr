@@ -199,6 +199,10 @@ pub enum DxbcError {
     /// The pixel shader declares the eye-camera constant-buffer slot smaller than the velocity
     /// rewrite reads it, so the slot is not the eye-camera buffer.
     VelocitySlotTaken,
+    /// The pixel shader is not a distortion particle (it binds no scene-colour copy and distortion
+    /// texture), or looks the scene copy up in a shape the distortion rewrite does not recognise;
+    /// the caller should leave it untouched.
+    NoDistortion,
 }
 
 /// Whether a [`DxbcError`] is a defect of the bytecode or a rewrite declining a sound shader.
@@ -257,7 +261,8 @@ impl DxbcError {
             | DxbcError::NoScreenDoor
             | DxbcError::ScreenDoorSlotTaken
             | DxbcError::NoVelocity
-            | DxbcError::VelocitySlotTaken => DxbcErrorKind::NotApplicable,
+            | DxbcError::VelocitySlotTaken
+            | DxbcError::NoDistortion => DxbcErrorKind::NotApplicable,
             #[cfg(feature = "capture-rewrites")]
             DxbcError::NoResolveInputs | DxbcError::NoLakeReflection => {
                 DxbcErrorKind::NotApplicable
@@ -363,6 +368,7 @@ impl fmt::Display for DxbcError {
                 "dxbc: missing unique lake refraction displacement scale"
             }
             DxbcError::NoDepthUvFetch => "dxbc: no projective screen-space depth fetch to bias",
+            DxbcError::NoDistortion => "dxbc: no recognised distortion particle scene lookup",
         };
         f.write_str(msg)
     }

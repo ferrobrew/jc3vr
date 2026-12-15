@@ -311,6 +311,8 @@ fn create_fragment_program(
     let localize_projected_screen_door = jc3vr_view::stereo::layout::collapse_active();
     // The velocity pass's motion vectors are written in each eye's screen space.
     let localize_velocity = jc3vr_view::stereo::layout::collapse_active();
+    // The distortion particles look the scene copy up by the pixel position, kept to the eye's half.
+    let localize_distortion = jc3vr_view::stereo::layout::collapse_active();
     let mut rewritten_screen_pass = None;
     if !jc3vr_core::is_shutting_down()
         && let Some(p) = unsafe { params.as_ref() }
@@ -433,6 +435,7 @@ fn create_fragment_program(
     // the shadow PCF patch zeroes.
     let substituted_before_camera = saved.is_some();
     let mut rewrote_velocity = false;
+    let mut rewrote_distortion = false;
     // Step 3 of the module docs: each rewrite reads the previous one's output, the camera rewrite
     // first because it declines a shader already declaring the eye-camera buffer's slot.
     if !jc3vr_core::is_shutting_down()
@@ -457,7 +460,13 @@ fn create_fragment_program(
         let velocity =
             eye_camera::rewrite_velocity(earlier.as_deref().unwrap_or(current), localize_velocity);
         rewrote_velocity = velocity.is_some();
-        if let Some(blob) = velocity.or(earlier) {
+        let earlier = velocity.or(earlier);
+        let distortion = eye_camera::rewrite_distortion(
+            earlier.as_deref().unwrap_or(current),
+            localize_distortion,
+        );
+        rewrote_distortion = distortion.is_some();
+        if let Some(blob) = distortion.or(earlier) {
             let len = blob.len() as u64;
             let (original_code, original_size) = saved
                 .take()
@@ -471,7 +480,23 @@ fn create_fragment_program(
     if saved.is_some() {
         FRAGMENT_PROGRAMS_REPLACED.fetch_add(1, Ordering::Relaxed);
     }
-    let result = CREATE_FRAGMENT_PROGRAM.get().unwrap().call(device, params);
+    let mut result = CREATE_FRAGMENT_PROGRAM.get().unwrap().call(device, params);
+    if rewrote_distortion
+        && unsafe { result.as_ref() }
+            .and_then(|program| program.m_Program.as_ref())
+            .is_none()
+        && let Some((original_code, original_size, _copy)) = saved.as_ref()
+        && let Some(p) = unsafe { params.as_mut() }
+    {
+        tracing::warn!(
+            target: "single_pass",
+            "distortion: the engine could not create a distortion pixel shader from its rewrite, so \
+             it is created as the engine compiled it",
+        );
+        p.m_Code = *original_code;
+        p.m_Size = *original_size;
+        result = CREATE_FRAGMENT_PROGRAM.get().unwrap().call(device, params);
+    }
     if rewrote_velocity
         && unsafe { result.as_ref() }
             .and_then(|program| program.m_Program.as_ref())

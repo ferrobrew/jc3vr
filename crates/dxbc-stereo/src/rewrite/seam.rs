@@ -136,7 +136,7 @@ fn chunk<'a>(dxbc: &Dxbc, blob: &'a [u8], tag: &[u8; 4]) -> Option<&'a [u8]> {
 }
 
 /// Every texture binding in the resource table, as its name and register.
-fn texture_bindings(rdef: &[u8]) -> Option<Vec<(&[u8], u32)>> {
+pub(super) fn texture_bindings(rdef: &[u8]) -> Option<Vec<(&[u8], u32)>> {
     let word = |offset: usize| {
         rdef.get(offset..offset + 4)
             .map(|bytes| u32::from_le_bytes(bytes.try_into().expect("four bytes")) as usize)
@@ -456,21 +456,21 @@ impl Rewriter<'_> {
 }
 
 /// A plain register source: a temporary or an input, one immediate index, a swizzle, no modifier.
-struct PlainSource {
-    operand_type: u32,
-    register: u32,
+pub(super) struct PlainSource {
+    pub(super) operand_type: u32,
+    pub(super) register: u32,
     /// The components the swizzle reads into `.x` and `.y`.
-    components: [u32; 2],
+    pub(super) components: [u32; 2],
 }
 
 impl PlainSource {
     /// The source's `component`, selected on its own.
-    fn operand(&self, component: u32) -> [u32; 2] {
+    pub(super) fn operand(&self, component: u32) -> [u32; 2] {
         [select(self.operand_type, component), self.register]
     }
 }
 
-fn plain_source(operand: &[u32]) -> Option<PlainSource> {
+pub(super) fn plain_source(operand: &[u32]) -> Option<PlainSource> {
     let [token, register] = operand else {
         return None;
     };
@@ -487,7 +487,7 @@ fn plain_source(operand: &[u32]) -> Option<PlainSource> {
 }
 
 /// The register of a resource operand.
-fn resource_register(operand: &[u32]) -> Option<u32> {
+pub(super) fn resource_register(operand: &[u32]) -> Option<u32> {
     let [token, index, ..] = operand else {
         return None;
     };

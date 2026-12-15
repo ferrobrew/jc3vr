@@ -50,8 +50,8 @@ use dxbc_stereo::{
     EYE_CAMERA_BOUNDARY_ROW, EYE_CAMERA_CB_REGISTER, EYE_CAMERA_CB_ROWS,
     EYE_CAMERA_LIGHT_OFFSET_ROW, EYE_CAMERA_ROWS_PER_EYE, EYE_CAMERA_SOURCE_ROWS, LocalLights,
     VELOCITY_ORIGIN_ROW, VELOCITY_PIXEL_ROW, VELOCITY_REPROJECTION_ROW,
-    VELOCITY_REPROJECTION_ROWS_PER_EYE, localize_eye_camera, localize_projected_screen_door,
-    localize_screen_door, localize_velocity,
+    VELOCITY_REPROJECTION_ROWS_PER_EYE, localize_distortion, localize_eye_camera,
+    localize_projected_screen_door, localize_screen_door, localize_velocity,
 };
 use jc3gi::{
     graphics_engine::{graphics_engine::GraphicsEngine, render_engine::RenderEngine},
@@ -175,6 +175,44 @@ pub(crate) fn rewrite_velocity(code: &[u8], enabled: bool) -> Option<Vec<u8>> {
     }
 }
 
+/// A pixel shader's bytecode rewritten to look the scene-colour copy up by its pixel position and
+/// keep the lookup to the eye's half, or `None` when `enabled` is off or the shader is not a
+/// distortion particle. Called for every fragment program the engine creates, after the velocity
+/// rewrite, whose output it takes when there is one.
+pub(crate) fn rewrite_distortion(code: &[u8], enabled: bool) -> Option<Vec<u8>> {
+    if !enabled {
+        return None;
+    }
+    match localize_distortion(code) {
+        Ok(rewritten) => {
+            let count = DISTORTIONS.fetch_add(1, Ordering::Relaxed) + 1;
+            tracing::info!(
+                target: "single_pass",
+                "distortion: pixel shader {count} looks the scene copy up by the pixel position",
+            );
+            Some(rewritten)
+        }
+        Err(dxbc_stereo::DxbcError::NoDistortion) => None,
+        Err(error) => {
+            DISTORTIONS_DECLINED.fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(
+                target: "single_pass",
+                "distortion: a pixel shader looking the scene copy up was left unrewritten: {error}",
+            );
+            None
+        }
+    }
+}
+
+/// How many distortion pixel shaders have been rewritten since injection, and how many were
+/// declined.
+pub fn distortion_counts() -> (usize, usize) {
+    (
+        DISTORTIONS.load(Ordering::Relaxed),
+        DISTORTIONS_DECLINED.load(Ordering::Relaxed),
+    )
+}
+
 /// How many velocity pixel shaders have been rewritten since injection, and how many were declined.
 pub fn velocity_counts() -> (usize, usize) {
     (
@@ -217,6 +255,7 @@ pub(crate) fn sync(engine: &RenderEngine) {
         && SCREEN_DOORS.load(Ordering::Relaxed) == 0
         && PROJECTED_SCREEN_DOORS.load(Ordering::Relaxed) == 0
         && VELOCITIES.load(Ordering::Relaxed) == 0
+        && DISTORTIONS.load(Ordering::Relaxed) == 0
     {
         return;
     }
@@ -419,6 +458,8 @@ static SCREEN_DOORS_DECLINED: AtomicUsize = AtomicUsize::new(0);
 static PROJECTED_SCREEN_DOORS: AtomicUsize = AtomicUsize::new(0);
 static VELOCITIES: AtomicUsize = AtomicUsize::new(0);
 static VELOCITIES_DECLINED: AtomicUsize = AtomicUsize::new(0);
+static DISTORTIONS: AtomicUsize = AtomicUsize::new(0);
+static DISTORTIONS_DECLINED: AtomicUsize = AtomicUsize::new(0);
 static VELOCITY_UNPUBLISHED: AtomicBool = AtomicBool::new(false);
 static LAST_VELOCITY_MAPS: Mutex<Option<[glam::Mat4; 2]>> = Mutex::new(None);
 static UPLOAD_WARNED: AtomicBool = AtomicBool::new(false);

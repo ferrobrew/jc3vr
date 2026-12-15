@@ -91,6 +91,7 @@ const SHIPPED: &[(&str, Rewrite)] = &[
         dxbc_stereo::localize_projected_screen_door,
     ),
     ("localize_velocity", dxbc_stereo::localize_velocity),
+    ("localize_distortion", dxbc_stereo::localize_distortion),
 ];
 
 /// The game's shaders are all well formed, so a rewrite that fails on one declines it: a malformed
