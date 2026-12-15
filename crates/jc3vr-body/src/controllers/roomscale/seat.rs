@@ -13,9 +13,9 @@
 //! player had standing is wrong once seated. A shuffle between seats inside the vehicle stays
 //! locked and does not re-base.
 
-use std::sync::LazyLock;
+use std::{collections::HashMap, sync::LazyLock};
 
-use jc3vr_core::hash::StateTable;
+use jc3vr_core::hash::{StateTable, hashlittle};
 use jc3vr_view::vr::RecenterKind;
 
 use crate::controllers::roomscale::config::SeatTransition;
@@ -37,6 +37,12 @@ pub enum SeatPhase {
 }
 
 impl SeatPhase {
+    /// Whether this is an entry or an exit: the phases the game's own vehicle predicates miss
+    /// states of.
+    pub const fn is_transition(self) -> bool {
+        matches!(self, SeatPhase::Entering | SeatPhase::Exiting)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             SeatPhase::Out => "out",
@@ -70,6 +76,18 @@ pub fn classify(state: Option<u32>) -> SeatPhase {
     state
         .and_then(|state| TABLE.get(state))
         .unwrap_or(SeatPhase::Out)
+}
+
+/// The name of the body rule state whose hash is `state`, when it is in one of the phase tables.
+pub fn state_name(state: u32) -> Option<&'static str> {
+    static NAMES: LazyLock<HashMap<u32, &'static str>> = LazyLock::new(|| {
+        PHASE_STATES
+            .iter()
+            .flat_map(|&(_, names)| names.iter().copied())
+            .map(|name| (hashlittle(name.as_bytes()), name))
+            .collect()
+    });
+    NAMES.get(&state).copied()
 }
 
 /// The phase across frames, reporting its edges.
@@ -365,8 +383,6 @@ const EXITING: &[&str] = &[
 mod tests {
     use std::collections::HashSet;
 
-    use jc3vr_core::hash::hashlittle;
-
     use super::*;
 
     fn state(name: &str) -> Option<u32> {
@@ -394,6 +410,15 @@ mod tests {
         );
         assert_eq!(classify(state("S_IDLE")), SeatPhase::Out);
         assert_eq!(classify(None), SeatPhase::Out);
+    }
+
+    #[test]
+    fn a_tabled_state_has_its_name_back() {
+        let state = hashlittle(b"S_ENTER_DRIVER_NO_DOOR_VEHICLE");
+        assert_eq!(state_name(state), Some("S_ENTER_DRIVER_NO_DOOR_VEHICLE"));
+        assert_eq!(state_name(hashlittle(b"S_IDLE")), None);
+        assert!(classify(Some(state)).is_transition());
+        assert!(!SeatPhase::Locked.is_transition());
     }
 
     #[test]

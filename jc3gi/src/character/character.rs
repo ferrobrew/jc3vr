@@ -737,8 +737,14 @@ impl Character {
         }
     }
     pub const IsInVehicleAttachState_ADDRESS: usize = 0x14077F080;
-    /// Whether the character is attached to a vehicle (riding, or in the mount/dismount
-    /// transitions), read from the animation rule system's current state. The state machine
+    /// Whether the animation rule system's current state is one of a short fixed list of vehicle
+    /// states, or [`SB_IS_RIDING_MOTORBIKE`](crate::state::StateBitFlag::SB_IS_RIDING_MOTORBIKE)
+    /// is set. The list is the riding states [`IsInRidingInVehicleState`](crate::character::character::Character::IsInRidingInVehicleState)
+    /// tests (a car's idle, driver, passenger, seat-switch, and reverse states), plus the ground
+    /// entry, the exiting state, the driving-direction switch, the mounted gun's idle, the
+    /// seat switch to the driver, the ejection death, and the motorbike's reverse. Most of the
+    /// entry and exit states of the shipped graph (the doors', the no-door, the stunt-area, and
+    /// the grapple reel's) are in neither, so it is false through them. The state machine
     /// pointers it walks are game-thread data, so the call is only safe on the game update thread.
     pub unsafe fn IsInVehicleAttachState(&self) -> bool {
         unsafe {

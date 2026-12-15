@@ -22,7 +22,11 @@
 //!    mode.
 //! 3. Seated in a vehicle, including the entry and exit animations: [`Mode::Vehicle`]. The attach
 //!    state is a state-machine predicate, so it outranks the raw state bits an ejection or an exit
-//!    passes through.
+//!    passes through. The predicate holds in a short list of the game's vehicle states and the
+//!    motorbike's riding bit, and most entry and exit states are in neither (the no-door entry, the
+//!    stunt-area entries and exits, the grapple reel into a seat), so the seat tables' entry and
+//!    exit states count too while the character has a vehicle
+//!    ([`in_vehicle_sequence`]).
 //! 4. Grapple traversal: the gameplay mode (on foot or airborne) holds, and the traversal is
 //!    flagged.
 //! 5. to 7. The wingsuit, the parachute, and falling: [`Mode::Airborne`].
@@ -49,6 +53,7 @@ use crate::{
     controllers::{
         intent::tuning::CONTROLS,
         physics::{grapple_hook, local_player::LocalPlayer},
+        roomscale::seat::{self, SeatPhase},
     },
     hooks::animation::active_state_type_id,
 };
@@ -231,8 +236,15 @@ impl UiSignals {
 pub struct CharacterSnapshot {
     /// The first three state-bitflag words, indexed by [`StateBitFlag`] value.
     pub state_bits: [u64; 3],
-    /// `Some` while the character is in a vehicle attach state (seated, or entering or leaving).
+    /// `Some` while the character is in a vehicle attach state (seated, or entering or leaving), or
+    /// in an entry or exit state of the seat tables with a vehicle ([`in_vehicle_sequence`]).
     pub vehicle: Option<VehicleSeat>,
+    /// The seat tables' phase of the body rule system's current state.
+    pub seat: SeatPhase,
+    /// The body rule system's current state, by its name hash.
+    pub rule_state: Option<u32>,
+    /// Whether the character has a vehicle.
+    pub has_vehicle: bool,
     /// Whether the grappling hook has a live wire.
     pub grapple_wire: bool,
     /// Whether the character is reeled in or hangs from the grapple.
@@ -398,6 +410,9 @@ pub fn tick(game: &GameTick<'_>) -> Detection {
     if before != detection.mode {
         tracing::debug!(target: "controllers", ?before, after = ?detection.mode, "mode change");
     }
+    if let Some(character) = &snapshot.character {
+        warn_on_disagreement(character, &detection);
+    }
     *LAST_SNAPSHOT.lock() = Some(snapshot);
     jc3vr_view::vr::input::set_active_action_set(detection.mode.action_set());
     detection
@@ -435,6 +450,46 @@ pub(crate) fn read_snapshot(game: &GameTick<'_>) -> ModeSnapshot {
     }
 }
 
+/// Warn, once for each state, when the seat tables put the character in an entry or an exit, and
+/// the settled mode is not a vehicle: the mode detection missed a state the seat tracker knows,
+/// which is how the F1 car's no-door entry went unseen for a second.
+fn warn_on_disagreement(character: &CharacterSnapshot, detection: &Detection) {
+    let Some(state) = character.rule_state else {
+        return;
+    };
+    if !disagrees(character, detection) {
+        return;
+    }
+    let mut warned = WARNED.lock();
+    if warned.len() >= WARN_LIMIT || warned.contains(&state) {
+        return;
+    }
+    warned.push(state);
+    tracing::warn!(
+        target: "controllers",
+        state = format_args!("{state:#010x}"),
+        name = seat::state_name(state),
+        seat = character.seat.label(),
+        mode = ?detection.mode,
+        has_vehicle = character.has_vehicle,
+        "mode: the seat tables put the character in a vehicle entry or exit, but the mode is not a vehicle"
+    );
+}
+
+/// Whether the seat tables say the character enters or exits a vehicle while the mode, settled and
+/// not a menu, is not one.
+fn disagrees(character: &CharacterSnapshot, detection: &Detection) -> bool {
+    character.seat.is_transition()
+        && detection.held.is_none()
+        && !matches!(detection.mode, Mode::Vehicle(_) | Mode::Ui)
+}
+
+/// The states [`warn_on_disagreement`] has warned of.
+static WARNED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// The most distinct states [`warn_on_disagreement`] warns of.
+const WARN_LIMIT: usize = 32;
+
 /// The detector state, advanced by [`tick`].
 static DETECTOR: Mutex<ModeDetector> = Mutex::new(ModeDetector::new());
 
@@ -444,8 +499,8 @@ static LAST_SNAPSHOT: Mutex<Option<ModeSnapshot>> = Mutex::new(None);
 unsafe fn read_character(character: &Character) -> Option<CharacterSnapshot> {
     let control = unsafe { character.m_ControlParameters.as_ref() }?;
     // The state-machine predicates chase the body rule system's current state with no null checks.
-    let rule_system_ready = unsafe { active_state_type_id(character) }.is_some();
-    if character.m_AnimatedModel.m_InstanceData.is_null() || !rule_system_ready {
+    let rule_state = unsafe { active_state_type_id(character) };
+    if character.m_AnimatedModel.m_InstanceData.is_null() || rule_state.is_none() {
         return None;
     }
     let vm = &control.m_UserVM;
@@ -454,8 +509,14 @@ unsafe fn read_character(character: &Character) -> Option<CharacterSnapshot> {
         vm.m_CurrentStateBitFlags1,
         vm.m_CurrentStateBitFlags2,
     ];
-    let vehicle =
-        unsafe { character.IsInVehicleAttachState() }.then(|| unsafe { read_vehicle(character) });
+    let seat = seat::classify(rule_state);
+    let has_vehicle = !unsafe { character.GetVehiclePtr() }.is_null();
+    let vehicle = in_vehicle_sequence(
+        unsafe { character.IsInVehicleAttachState() },
+        seat,
+        has_vehicle,
+    )
+    .then(|| unsafe { read_vehicle(character) });
     let hook = unsafe { grapple_hook::of(character) };
     let grapple_wire = hook.is_some_and(|h| h.m_ActiveWire.exists());
     let reeled_in = hook.is_some()
@@ -463,9 +524,23 @@ unsafe fn read_character(character: &Character) -> Option<CharacterSnapshot> {
     Some(CharacterSnapshot {
         state_bits,
         vehicle,
+        seat,
+        rule_state,
+        has_vehicle,
         grapple_wire,
         reeled_in,
     })
+}
+
+/// Whether the character is in a vehicle sequence for rule 3: the game's attach predicate holds, or
+/// the body rule system is in an entry or exit state of the seat tables while the character has a
+/// vehicle. The predicate covers a short list of the game's states (the car's idle, passenger,
+/// seat-switch, and reverse states, the ground entry, the exiting state, the mounted gun's idle,
+/// and the ejection death) and the motorbike's riding bit, so the no-door entry, the stunt-area
+/// entries and exits, and the grapple's reel into a seat are in neither. Without a vehicle an
+/// entry state is a mounted gun's or a tripod's, which the vehicle modes do not serve.
+pub fn in_vehicle_sequence(attach: bool, seat: SeatPhase, has_vehicle: bool) -> bool {
+    attach || (seat.is_transition() && has_vehicle)
 }
 
 /// Resolve the vehicle class and seat. The class predicates each walk the interaction graph, so
@@ -752,5 +827,49 @@ mod tests {
         for (mode, set) in cases {
             assert_eq!(mode.action_set(), set, "{mode:?}");
         }
+    }
+
+    #[test]
+    fn an_entry_the_attach_predicate_misses_is_a_vehicle_sequence_with_a_vehicle() {
+        // The no-door entry is in the seat tables but not in the game's attach list.
+        assert!(in_vehicle_sequence(false, SeatPhase::Entering, true));
+        assert!(in_vehicle_sequence(false, SeatPhase::Exiting, true));
+        // A mounted gun's or a tripod's entry has no vehicle, so the vehicle modes do not serve it.
+        assert!(!in_vehicle_sequence(false, SeatPhase::Entering, false));
+        // A seated state outside the attach list (a mounted gun's) is left to its own handling.
+        assert!(!in_vehicle_sequence(false, SeatPhase::Locked, true));
+        assert!(!in_vehicle_sequence(false, SeatPhase::Out, true));
+        // The attach predicate alone is enough, as it always was.
+        assert!(in_vehicle_sequence(true, SeatPhase::Out, false));
+    }
+
+    #[test]
+    fn a_settled_mode_that_misses_an_entry_is_a_disagreement() {
+        let entering = CharacterSnapshot {
+            seat: SeatPhase::Entering,
+            ..Default::default()
+        };
+        let on_foot = Detection::default();
+        assert!(disagrees(&entering, &on_foot));
+        let vehicle = Detection {
+            mode: Mode::Vehicle(VehicleSeat {
+                class: VehicleClass::Car,
+                driver: true,
+            }),
+            ..Detection::default()
+        };
+        assert!(!disagrees(&entering, &vehicle));
+        // A held or debouncing detection has not settled, and a menu owns the mode.
+        let debouncing = Detection {
+            held: Some(HoldReason::Debouncing),
+            ..on_foot
+        };
+        assert!(!disagrees(&entering, &debouncing));
+        let ui = Detection {
+            mode: Mode::Ui,
+            ..on_foot
+        };
+        assert!(!disagrees(&entering, &ui));
+        assert!(!disagrees(&CharacterSnapshot::default(), &on_foot));
     }
 }
