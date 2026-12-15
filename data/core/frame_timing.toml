@@ -1,0 +1,34 @@
+# What the frame timing reports on its own: a frame much longer than the frames around it, and which
+# of the frame's stretches were long. Times are milliseconds unless the key says otherwise.
+
+# Which frames are reported as hitches, and how.
+[hitch]
+# The shortest frame that can be a hitch.
+min_frame_ms = 30.0
+
+# A frame at least this long is always a hitch, whatever the frames around it were.
+always_frame_ms = 150.0
+
+# How many times the typical recent frame a frame must last to be a hitch.
+typical_ratio = 2.0
+
+# How many frames to wait after a hitch before reporting it, so the graphics card's timing for the
+# frame has come back.
+report_delay_frames = 3
+
+# How many hitches can be reported in a row before the reports slow down.
+burst = 6
+
+# Seconds to wait before another hitch is reported, once the burst is used up. The hitches skipped
+# meanwhile are counted in the next report.
+refill_s = 2.0
+
+# The shortest stretch of the frame that is kept for a hitch report.
+min_scope_ms = 2.0
+
+# The least time a part of the frame must have taken in a hitch's frame to be listed with the
+# frame's breakdown.
+min_slot_ms = 1.0
+
+# How many of the longest stretches, and how many parts of the frame, a hitch report lists.
+listed = 8

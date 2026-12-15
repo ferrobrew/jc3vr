@@ -141,18 +141,32 @@ pub enum Slot {
     EngineUpdateRender,
     /// The engine's game-thread draw for each dispatch (`Game::Draw`).
     Dispatch,
-    /// The blit and composition work of the frame submit, excluding the swapchain wait and
-    /// `xrEndFrame`.
+    /// The blit and composition work of the frame submit, excluding the swapchain wait,
+    /// `xrEndFrame`, and the parts of the submit that have a slot of their own.
     Submit,
+    /// The frame submit's wait to enter the engine's context lock before its blit.
+    SubmitContextLock,
+    /// The frame submit's blit commands, recorded on the engine's context under its lock.
+    SubmitBlit,
+    /// The frame submit's release of the swapchain image: the wait to enter the engine's context
+    /// lock and the runtime's release call under it.
+    SubmitRelease,
     /// The desktop mirror.
     Mirror,
     /// The deferred frame tail's own glue, excluding its drain, mirror, and submit.
     Tail,
+    /// The frame tail's wait to enter the engine's context lock, to issue the graphics card's frame
+    /// marker.
+    TailMark,
     /// The engine's draw task for one dispatch (`GraphicsEngine::HandleDrawThreadTask`), excluding
     /// the scopes nested in it: the walk of the render passes that records the dispatch's draws on
     /// the immediate context, with the mod's draw-path detours inside it. Runs on whichever thread
     /// executes the task, a CPU fragment worker normally.
     DrawTask,
+    /// A shader the engine creates on the Direct3D device (`CreateVertexShader` and
+    /// `CreatePixelShader`), through the mod's detours: the rewrite of its bytecode and the
+    /// translation the Direct3D layer makes of it, which happen on the thread that created it.
+    ShaderCreate,
     /// The mod's work in `RenderEngine::PostDraw` on the draw task: the world-space overlays, the
     /// HUD quad, the egui panel, and the eye captures, excluding the world markers' placement.
     PostDraw,
@@ -249,9 +263,14 @@ impl Slot {
         Slot::EngineUpdateRender,
         Slot::Dispatch,
         Slot::Submit,
+        Slot::SubmitContextLock,
+        Slot::SubmitBlit,
+        Slot::SubmitRelease,
         Slot::Mirror,
         Slot::Tail,
+        Slot::TailMark,
         Slot::DrawTask,
+        Slot::ShaderCreate,
         Slot::PostDraw,
         Slot::BodyEstimator,
         Slot::VrEndFrame,
@@ -263,7 +282,7 @@ impl Slot {
     ];
 
     /// The number of slots.
-    pub const COUNT: usize = 58;
+    pub const COUNT: usize = 63;
 
     /// The slot's position in [`Self::ALL`] and in the counter arrays.
     pub const fn index(self) -> usize {
@@ -320,9 +339,14 @@ impl Slot {
             Slot::EngineUpdateRender => "engine_update_render",
             Slot::Dispatch => "dispatch",
             Slot::Submit => "submit",
+            Slot::SubmitContextLock => "submit_context_lock",
+            Slot::SubmitBlit => "submit_blit",
+            Slot::SubmitRelease => "submit_release",
             Slot::Mirror => "mirror",
             Slot::Tail => "tail",
+            Slot::TailMark => "tail_mark",
             Slot::DrawTask => "draw_task",
+            Slot::ShaderCreate => "shader_create",
             Slot::PostDraw => "post_draw",
             Slot::BodyEstimator => "body_estimator",
             Slot::VrEndFrame => "vr_end_frame",
@@ -354,11 +378,14 @@ impl Slot {
             | Slot::UpdateRenderHook
             | Slot::VrUpdate
             | Slot::Submit
+            | Slot::SubmitBlit
             | Slot::Mirror
             | Slot::Tail
             | Slot::PostDraw
             | Slot::BodyEstimator => Kind::Mod,
-            Slot::VrBeginFrame | Slot::VrInput | Slot::VrEndFrame => Kind::Runtime,
+            Slot::VrBeginFrame | Slot::VrInput | Slot::VrEndFrame | Slot::SubmitRelease => {
+                Kind::Runtime
+            }
             Slot::EngineUpdate
             | Slot::SimTick
             | Slot::SimWorldPreSim
@@ -387,8 +414,11 @@ impl Slot {
             | Slot::InputJob
             | Slot::EngineUpdateRender
             | Slot::Dispatch
-            | Slot::DrawTask => Kind::Engine,
+            | Slot::DrawTask
+            | Slot::ShaderCreate => Kind::Engine,
             Slot::VrLock
+            | Slot::SubmitContextLock
+            | Slot::TailMark
             | Slot::VrWaitFrame
             | Slot::VrSwapchainWait
             | Slot::Drain

@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use jc3vr_core::frame_timing::Slot;
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
@@ -35,6 +36,20 @@ fn sidecar_lines_carry_frames_and_markers_in_order() {
         .collect();
     assert_eq!(lines[0]["frame"], 7);
     assert_eq!(lines[0]["views"][0]["position"], json!([0.0, 1.5, 0.0]));
+    assert_eq!(
+        lines[0]["timing"],
+        json!({
+            "frame_ms": 40.0,
+            "ticks": 1,
+            "mod_ms": 1.66,
+            "xr_ms": 0.4,
+            "engine_ms": 28.0,
+            "wait_ms": 9.9,
+            "tail_ms": 0.12,
+            "top": "sim_head",
+            "top_ms": 14.94,
+        })
+    );
     assert_eq!(lines[1]["frame"], 8);
     assert_eq!(lines[1]["marker"]["index"], 1);
 }
@@ -104,6 +119,13 @@ fn frame(index: u32) -> FrameRecord {
         views: Some(CaptureViews {
             eyes: [eye; 2],
             predicted_display_time_ns: 10,
+        }),
+        timing: Some(FrameBreakdown {
+            interval_ns: 40_004_000,
+            ticks: 1,
+            game_ns: [1_660_000, 400_000, 28_000_000, 9_904_000],
+            tail_work_ns: 123_456,
+            top: Some((Slot::SimHead, 14_940_000)),
         }),
     }
 }

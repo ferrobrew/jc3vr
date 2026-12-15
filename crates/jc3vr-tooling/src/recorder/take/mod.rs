@@ -20,7 +20,10 @@ use std::{
 };
 
 use anyhow::Context as _;
-use jc3vr_core::session::RecordingFile;
+use jc3vr_core::{
+    frame_timing::{FrameBreakdown, Kind},
+    session::RecordingFile,
+};
 use jc3vr_view::vr::{CaptureEyeView, CaptureViews};
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -57,6 +60,9 @@ pub(crate) struct FrameRecord {
     pub(crate) unix_ms: i64,
     pub(crate) game_run_time_us: Option<u64>,
     pub(crate) views: Option<CaptureViews>,
+    /// How the game frame that ended as this one began spent its time, `None` before the second
+    /// frame.
+    pub(crate) timing: Option<FrameBreakdown>,
 }
 
 /// The take thread's handle, owned by the recorder state.
@@ -308,6 +314,7 @@ struct FrameLine<'a> {
     game_run_time_us: Option<u64>,
     predicted_display_time_ns: Option<i64>,
     views: Option<[ViewLine<'a>; 2]>,
+    timing: Option<TimingLine>,
 }
 
 impl<'a> FrameLine<'a> {
@@ -321,8 +328,50 @@ impl<'a> FrameLine<'a> {
                 .views
                 .as_ref()
                 .map(|v| [ViewLine::new(&v.eyes[0]), ViewLine::new(&v.eyes[1])]),
+            timing: frame.timing.as_ref().map(TimingLine::new),
         }
     }
+}
+
+/// The game frame that ended as a sidecar frame began, which covers the stretch before the
+/// tracking recording starts, when the loading screens run at a frame rate of their own. Times
+/// are milliseconds to the hundredth.
+#[derive(Serialize)]
+struct TimingLine {
+    /// The frame's interval, and the sim ticks it ran.
+    frame_ms: f32,
+    ticks: u32,
+    /// The game thread's time in the mod's work, the runtime's calls, the engine's work, and waits.
+    mod_ms: f32,
+    xr_ms: f32,
+    engine_ms: f32,
+    wait_ms: f32,
+    /// The frame tail's time outside its waits.
+    tail_ms: f32,
+    /// The slot with the most self time (not counting the pacing wait), and that time.
+    top: Option<&'static str>,
+    top_ms: Option<f32>,
+}
+
+impl TimingLine {
+    fn new(breakdown: &FrameBreakdown) -> Self {
+        Self {
+            frame_ms: hundredths_of_ms(breakdown.interval_ns),
+            ticks: breakdown.ticks,
+            mod_ms: hundredths_of_ms(breakdown.game_ns[Kind::Mod.index()]),
+            xr_ms: hundredths_of_ms(breakdown.game_ns[Kind::Runtime.index()]),
+            engine_ms: hundredths_of_ms(breakdown.game_ns[Kind::Engine.index()]),
+            wait_ms: hundredths_of_ms(breakdown.game_ns[Kind::Wait.index()]),
+            tail_ms: hundredths_of_ms(breakdown.tail_work_ns),
+            top: breakdown.top.map(|(slot, _)| slot.name()),
+            top_ms: breakdown.top.map(|(_, ns)| hundredths_of_ms(ns)),
+        }
+    }
+}
+
+/// `ns` in milliseconds, rounded to the hundredth.
+fn hundredths_of_ms(ns: u64) -> f32 {
+    ((ns as f64 / 10_000.0).round() / 100.0) as f32
 }
 
 #[derive(Serialize)]

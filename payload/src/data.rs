@@ -30,6 +30,7 @@ pub(crate) use jc3vr_core::data::{shutdown, tick};
 use jc3vr_core::{
     core_tuning::CORE,
     data::{AnyDataFile, DataError, StartupError},
+    frame_timing::tuning::FRAME_TIMING,
     paths,
 };
 use jc3vr_gameplay::controllers::tuning::{GAMEPLAY, POINTER, SUMMARY_ROWS};
@@ -90,6 +91,7 @@ static FILES: &[&dyn AnyDataFile] = &[
     &TOOLING,
     &FRESHNESS,
     &CORE,
+    &FRAME_TIMING,
     &RENDER,
     &GRAPPLE,
     &SNATCH,

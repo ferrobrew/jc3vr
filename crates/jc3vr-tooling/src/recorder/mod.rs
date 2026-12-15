@@ -306,6 +306,7 @@ pub fn frame_rendered() -> Option<u32> {
         unix_ms,
         game_run_time_us,
         views,
+        timing: jc3vr_core::frame_timing::last_breakdown(),
     })));
     if sent.is_ok() {
         state.frame_index = frame.saturating_add(1);

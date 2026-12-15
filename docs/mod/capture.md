@@ -38,8 +38,8 @@ The take thread (`recorder/take/`) writes the sidecar and owns the writer. The w
 
 A take writes into its `recordings/<stamp>/` folder:
 
-- `frames.jsonl`, the sidecar: a line per rendered frame with both eyes' located pose in LOCAL space, their fields of view, and the clocks, plus marker lines.
-- `frame_map.jsonl`: the sidecar frame each video frame shows.
+- `frames.jsonl`, the sidecar: a line per rendered frame with both eyes' located pose in LOCAL space, their fields of view, and the clocks, plus marker lines. Each frame line also carries `timing`, how the game frame that ended as this one began spent its time: its interval (`frame_ms`) and sim ticks, the game thread's time in the mod's work, the runtime's calls, the engine's work, and waits (`mod_ms`, `xr_ms`, `engine_ms`, `wait_ms`), the frame tail's work (`tail_ms`), and the slot with the most self time, the pacing wait aside (`top`, `top_ms`). The sidecar starts with the take, before the tracking recording does, so this is the per-frame timing of the stretch while the game loads, which the ten-second breakdown averages with the play after it ([performance.md](performance/performance.md#the-frame-breakdown)); `timing` is `null` on the first frame.
+- `frame_map.jsonl`: the sidecar frame each video frame shows. The writer flushes it every `recording.sidecar_flush_s`, so a crash leaves it about that much short of the video, not the several seconds the file's write buffer held.
 - `video.mkv` (Matroska, so a take cut short by a crash plays up to the cut) and `stream.json`, the encoder's metadata with the video's first-frame wall clock.
 
 Video frame `n` is `frame_map.jsonl`'s `stream_frame` `n`, at `n / frame_rate` seconds. The take markers give a second reference.

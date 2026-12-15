@@ -22,6 +22,8 @@
 //!   the eye textures the tail reads.
 //! - The worker drains the draw thread itself (CPU-side submission completeness) before recording
 //!   the blit, preserving same-context command order for the eyes.
+//! - Once drained, the worker issues the frame's marker on the graphics card
+//!   ([`crate::vr::blit_timer::FrameMarker`]), whose timing the frame timing's hitch reports carry.
 //!
 //! The worker must be stopped ([`shutdown`]) before the DLL unloads; a live thread in an unmapped
 //! image is a process crash.
@@ -35,11 +37,14 @@ use std::{
 use jc3gi::{cpu_fragment::CpuPrimaryCount, graphics_engine::graphics_engine::GraphicsEngine};
 use jc3vr_core::{frame_timing, frame_timing::Slot, thread_role, thread_role::ThreadRole};
 use parking_lot::Mutex;
-use windows::Win32::{Foundation::HANDLE, System::Threading::WaitForSingleObject};
+use windows::Win32::{
+    Foundation::HANDLE,
+    System::Threading::{LeaveCriticalSection, WaitForSingleObject},
+};
 
 use crate::{
     stereo::dispatch,
-    vr::{FrameContext, config::VrConfig, pacing, pacing::PacingWindow},
+    vr::{FrameContext, blit_timer::FrameMarker, config::VrConfig, pacing, pacing::PacingWindow},
 };
 
 /// One deferred frame tail.
@@ -255,6 +260,8 @@ fn run_tail(job: TailJob) {
     // eye-1 render (freezing the right eye -- see the deferred-reset note in `game_update_render`).
     dispatch::reset_dispatch_state();
 
+    mark_gpu_frame();
+
     // Mirror before the submit: both must be recorded before the submit side is released, and
     // the submit releasing it is what keeps the next frame off the capture textures. The
     // flat overlay was rendered into its texture on the last dispatch's post-draw, which the drain
@@ -275,6 +282,33 @@ fn run_tail(job: TailJob) {
     }
     log_vr_frame_health(should_render);
 }
+
+/// Issue the frame's marker on the graphics card, now that every command of the frame is
+/// submitted, so a hitch report can say how long the card took over it and how many frames it had
+/// queued ([`FrameMarker`]).
+fn mark_gpu_frame() {
+    // SAFETY: reads the live graphics-engine singleton's device and context pointers.
+    let Some((device, context)) = (unsafe {
+        GraphicsEngine::get().and_then(|ge| {
+            let device = ge.m_Device.as_ref()?;
+            Some((device, device.m_Context.as_ref()?))
+        })
+    }) else {
+        return;
+    };
+    // SAFETY: the engine's context and its mutex are live for the session; the section is entered
+    // here and left below, and the marker's queries belong to the device that owns the context.
+    unsafe {
+        frame_timing::enter_critical_section(context.m_Mutex, Slot::TailMark);
+        FRAME_MARKER
+            .lock()
+            .mark(&device.m_Device, &context.m_Context);
+        LeaveCriticalSection(context.m_Mutex);
+    }
+}
+
+/// The frame markers, used by the frame tail alone.
+static FRAME_MARKER: Mutex<FrameMarker> = Mutex::new(FrameMarker::new());
 
 /// Rolling counters for [`log_vr_frame_health`].
 struct VrFrameHealth {

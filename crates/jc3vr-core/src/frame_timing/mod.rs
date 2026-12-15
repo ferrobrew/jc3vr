@@ -20,15 +20,22 @@
 //! enclosing scope.
 //!
 //! The cost is two clock reads, a few thread-local accesses, and seven relaxed atomic adds per scope,
-//! with a few dozen scopes a frame; the clock is `QueryPerformanceCounter` through [`Instant`]. Only
-//! the game thread's once-a-frame [`frame_tick`] touches a lock, and only once a second.
+//! with a few dozen scopes a frame; the clock is `QueryPerformanceCounter` through [`Instant`]. A
+//! scope past the hitch history's minimum also takes a leaf lock ([`hitch`]), and the game
+//! thread's once-a-frame [`frame_tick`] takes two locks, and a third once a second.
+//!
+//! The frame tick also finds the hitches ([`Hitch`]): frames far longer than the frames around
+//! them, which it reports with the long scopes of every thread that closed in them, and it
+//! publishes each frame's own breakdown ([`last_breakdown`]).
 //!
 //! Threading: [`scope`] may be used on any thread. [`frame_tick`] must be called once per frame from
 //! the game thread, and [`latest`] is read from the game thread's debug UI.
 
+mod hitch;
 mod report;
 mod slot;
 pub mod trace;
+pub mod tuning;
 
 use std::{
     cell::{Cell, RefCell},
@@ -43,6 +50,10 @@ use std::{
 use parking_lot::Mutex;
 
 pub use crate::frame_timing::{
+    hitch::{
+        FrameBreakdown, GpuSummary, Hitch, HitchSlot, LockWait, LongScope, enter_critical_section,
+        last_breakdown, note_gpu_frame, set_gpu_pending, set_hitch_sink,
+    },
     report::{Report, TickLoad, Totals, ns_to_ms},
     slot::{Kind, Slot, ThreadClass},
 };
@@ -159,6 +170,7 @@ pub fn frame_tick() {
     let ticks = TICKS_THIS_FRAME.swap(0, Ordering::Relaxed);
     LAST_FRAME_NS.store(interval.unwrap_or(0), Ordering::Relaxed);
     LAST_FRAME_TICKS.store(ticks, Ordering::Relaxed);
+    hitch::on_frame(Stamp::from_nanos(now), interval, ticks, cumulative());
     let (ui, log) = WINDOWS.with_borrow_mut(|windows| windows.tick(now, ticks, drain));
     if let Some(ui) = ui {
         if let Some(sink) = REPORT_SINK.get() {
@@ -314,6 +326,7 @@ fn record(slot: Slot, self_ns: u64, elapsed: u64, start: Instant) {
     BUCKETS[class.index()][kind].fetch_add(self_ns, Ordering::Relaxed);
     TOTAL_BUCKETS[class.index()][kind].fetch_add(self_ns, Ordering::Relaxed);
     trace::note(slot, start, elapsed, class);
+    hitch::note_scope(slot, start, elapsed, class);
 }
 
 fn duration_ns(d: Duration) -> u64 {
