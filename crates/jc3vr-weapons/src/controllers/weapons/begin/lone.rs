@@ -76,7 +76,7 @@ pub(super) fn lone_gun(_game: &GameTick<'_>, b: &mut Begin) {
                                 volume: GrabVolume::Foregrip,
                                 centre,
                                 radius: gun_volume_radius(touch.hit.distance)
-                                    .min(HOLD.get().hold.handover_max_m),
+                                    .min(HANDLING.get().foregrip.reach_m),
                                 hand: Some(touch.hand),
                             },
                             holder,

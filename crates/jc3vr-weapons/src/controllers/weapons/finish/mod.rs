@@ -235,7 +235,12 @@ fn foregrip_stage(_game: &GameTick<'_>, f: &mut Finish<'_>) {
     };
     let transition = foregrip::tick(&inputs, dt, &HANDLING.get().foregrip);
     if let (Some(Transition::Grabbed), Some(w)) = (transition, two_handed) {
-        regions::braced(w.holder.other(), w.region);
+        regions::braced(
+            w.holder.other(),
+            w.region,
+            touch.map(|t| t.hit),
+            HANDLING.get().foregrip.gun_share,
+        );
     }
     if slide.is_some() {
         regions::slid();

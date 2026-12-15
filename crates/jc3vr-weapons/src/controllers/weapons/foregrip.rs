@@ -10,8 +10,10 @@
 //!
 //! - the holding hand's poses turn about its grip so that the foregrip lies on the line from the
 //!   holding hand to the off-hand, up to a limit, and less as the hands close in;
-//! - the off-hand's poses move so that its grip lands on the foregrip, keeping the controller's
-//!   rotation;
+//! - the off-hand's poses move so that its grip lands on the foregrip, its fist turned onto the
+//!   bore where it holds the handguard or the barrel, and the gun comes part of the way to meet
+//!   it, so the drawn hands each stray from their controllers by part of the distance
+//!   ([`seat`]);
 //! - [`two_hand_grip`] reports the engaged grip, for the recoil spring to stiffen under and the
 //!   one-handed weight to give way to.
 //!
@@ -41,6 +43,8 @@
 //! release distance from the foregrip; when the physical brace breaks; or when the weapon leaves
 //! the hands. Engaging and releasing blend over the tuned time ([`ForegripTuning::blend_s`]).
 
+mod seat;
+
 use body_rig::math::smooth::smoothstep_between;
 use glam::{Quat, Vec3};
 use jc3vr_body::controllers::hands::CockpitHand;
@@ -48,7 +52,7 @@ use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 use serde::Deserialize;
 
-use crate::controllers::weapons::regions::GunRegion;
+use crate::controllers::weapons::{foregrip::seat::seat, regions::GunRegion};
 
 /// How the other hand takes and holds a gun's foregrip.
 ///
@@ -59,6 +63,14 @@ use crate::controllers::weapons::regions::GunRegion;
 pub struct ForegripTuning {
     /// How near the foregrip the other hand must close to take it.
     pub radius_m: f32,
+    /// The farthest the other hand's palm may be from where it takes hold of the gun and still take
+    /// it, no farther than the release distance, so a hand cannot take the gun and let go of it
+    /// again at once.
+    ///
+    /// The gun comes part of the way to the palm and the palm the rest
+    /// ([`gun_share`](Self::gun_share)), so this bounds how far the drawn hands stray from the
+    /// controllers.
+    pub(crate) reach_m: f32,
     /// How far the other hand may move from the foregrip before it lets go.
     pub(crate) release_distance_m: f32,
     /// How long the gun takes to swing onto the line between the hands when the foregrip is taken,
@@ -79,6 +91,30 @@ pub struct ForegripTuning {
     /// the foregrip, and the hold lets go once that passes the release distance, so an off-hand
     /// that crosses behind the holding hand cannot spin the weapon round.
     pub(crate) max_turn_deg: f32,
+    /// How much of the way from the other hand to its place on the gun the gun comes, from zero
+    /// (only the hand moves) to one (only the gun moves).
+    ///
+    /// The rest is the other hand's, so the drawn hands each stray from the controllers by part of
+    /// the distance rather than one hand by all of it. The gun's share moves the holding hand with
+    /// it, since the gun rides that hand.
+    pub(crate) gun_share: f32,
+    /// How far off the bore the other hand's fist may point and still be laid along it, degrees.
+    /// Zero leaves the hand turned as the controller is.
+    ///
+    /// A hand closed on the handguard or the barrel is turned about its grip by the shortest
+    /// swing that lays its fist along the bore, forward or back, whichever is nearer the
+    /// controller, keeping the controller's roll about it. Past this angle the fist keeps the
+    /// controller's turn, so a deliberate odd hold stays odd.
+    pub(crate) align_deg: f32,
+    /// How many degrees short of that limit the fist starts to let go of the bore, so a hand turning
+    /// through the limit does not jump.
+    ///
+    /// The limit is [`align_deg`](Self::align_deg).
+    pub(crate) align_fade_deg: f32,
+    /// How far out of the palm the bore of a handguard or barrel sits, metres at the player's
+    /// scale: about half the handguard's depth, so the palm rests on it rather than the bore
+    /// passing through the hand.
+    pub(crate) palm_gap_m: f32,
 }
 
 /// The weapon's geometry in the holding hand's wrist frame.
@@ -249,7 +285,7 @@ pub(crate) fn slid_foregrip(geometry: &GripGeometry, back_m: f32) -> Vec3 {
 }
 
 /// The hands in the pose of `hold`: the two-handed pose for an off-hand that steers the gun, and
-/// for one that does not (on the stock), the off-hand moved onto its point on the gun with the
+/// for one that does not (on the stock), the off-hand seated on its point on the gun with the
 /// holding hand as it is.
 pub(crate) fn hold_pose(
     hold: &Hold,
@@ -258,14 +294,34 @@ pub(crate) fn hold_pose(
     config: &ForegripTuning,
 ) -> Option<TwoHandPose> {
     if hold.region.steers()
-        && let Some(pose) = two_hand(holder, off, &hold.geometry, hold.weight, config)
+        && let Some(pose) = two_hand(holder, off, hold, config)
     {
         return Some(pose);
     }
+    let seated = seat(holder, off, hold, config);
     Some(TwoHandPose {
-        holder,
-        off: onto_foregrip(&holder, off, &hold.geometry, hold.weight),
+        holder: seated.holder,
+        off: seated.off,
         turn: Turn::default(),
+    })
+}
+
+/// How far the off-hand's grip sits from the gun's held point once seated at the hold's full
+/// weight, in the gun's own axes and the cockpit's metres: the palm's gap out of the palm where
+/// the hand wraps the bore, with the hands as the pose seats them. Zero without a pose.
+pub(crate) fn grip_shift_in_gun(
+    hold: &Hold,
+    holder: CockpitHand,
+    off: CockpitHand,
+    config: &ForegripTuning,
+) -> Vec3 {
+    let full = Hold {
+        weight: 1.0,
+        ..*hold
+    };
+    hold_pose(&full, holder, off, config).map_or(Vec3::ZERO, |pose| {
+        let gun = pose.holder.wrist.orientation * hold.geometry.gun.orientation;
+        gun.inverse() * (pose.off.grip.position - foregrip_point(&pose.holder, &full.geometry))
     })
 }
 
@@ -288,8 +344,9 @@ pub(crate) struct TwoHandPose {
     pub turn: Turn,
 }
 
-/// The two-handed pose at `weight`: the holding hand turned about its grip so that the foregrip
-/// lies on the line from its grip to the off-hand's, and the off-hand moved onto the foregrip.
+/// The two-handed pose of `hold`: the holding hand turned about its grip so that the foregrip
+/// lies on the line from its grip to the off-hand's, and the off-hand seated on the foregrip with
+/// the gun come part of the way to it ([`seat`]).
 ///
 /// The weapon turns by the rotation that carries the direction from the holding grip to the
 /// foregrip onto that line, the shorter way round, so the weapon sits between the hands as the
@@ -301,18 +358,34 @@ pub(crate) struct TwoHandPose {
 pub(crate) fn two_hand(
     holder: CockpitHand,
     off: CockpitHand,
-    geometry: &GripGeometry,
-    weight: f32,
+    hold: &Hold,
     config: &ForegripTuning,
 ) -> Option<TwoHandPose> {
+    let (turned, turn) = turn_holder(holder, off, hold, config)?;
+    let seated = seat(turned, off, hold, config);
+    Some(TwoHandPose {
+        holder: seated.holder,
+        off: seated.off,
+        turn,
+    })
+}
+
+/// The holding hand turned about its grip toward the line to the off-hand, with the turn it was
+/// asked and how far it went.
+fn turn_holder(
+    holder: CockpitHand,
+    off: CockpitHand,
+    hold: &Hold,
+    config: &ForegripTuning,
+) -> Option<(CockpitHand, Turn)> {
     let pivot = holder.grip.position;
     let to_off = off.grip.position - pivot;
     let line = to_off.try_normalize()?;
     let pivot_in_wrist = holder.wrist.inverse().compose(holder.grip).position;
     let toward_foregrip =
-        (holder.wrist.orientation * (geometry.foregrip - pivot_in_wrist)).try_normalize()?;
+        (holder.wrist.orientation * (hold.geometry.foregrip - pivot_in_wrist)).try_normalize()?;
     let span_fade = span_fade(to_off.length(), config.min_span_m);
-    let contact_weight = weight.clamp(0.0, 1.0);
+    let contact_weight = hold.weight.clamp(0.0, 1.0);
     let steering_weight = contact_weight * span_fade;
     let full = Quat::from_rotation_arc(toward_foregrip, line);
     let (axis, wanted) = full.to_axis_angle();
@@ -330,37 +403,12 @@ pub(crate) fn two_hand(
         position: pivot + turn * (p.position - pivot),
         orientation: (turn * p.orientation).normalize(),
     };
-    let holder = CockpitHand {
+    let turned = CockpitHand {
         wrist: rotate(holder.wrist),
         grip: rotate(holder.grip),
         aim: rotate(holder.aim),
     };
-    let off = onto_foregrip(&holder, off, geometry, contact_weight);
-    Some(TwoHandPose {
-        holder,
-        off,
-        turn: turn_info,
-    })
-}
-
-/// The off-hand moved `weight` of the way onto the foregrip of the gun on `holder`, keeping its
-/// rotation.
-pub(crate) fn onto_foregrip(
-    holder: &CockpitHand,
-    off: CockpitHand,
-    geometry: &GripGeometry,
-    weight: f32,
-) -> CockpitHand {
-    let shift = (foregrip_point(holder, geometry) - off.grip.position) * weight.clamp(0.0, 1.0);
-    let moved = |p: Pose| Pose {
-        position: p.position + shift,
-        orientation: p.orientation,
-    };
-    CockpitHand {
-        wrist: moved(off.wrist),
-        grip: moved(off.grip),
-        aim: moved(off.aim),
-    }
+    Some((turned, turn_info))
 }
 
 /// The share of the two-handed pose a span of `span` metres between the grips lets through: none
@@ -473,21 +521,36 @@ pub fn step(
     (fade(hold, rate), None)
 }
 
-/// Whether the off-hand has moved further than the release distance from the foregrip, measured
-/// with the holding hand in its full two-handed pose.
+/// Whether the off-hand has moved further than the release distance from the foregrip.
 fn moved_away(
     hold: Hold,
     holder: CockpitHand,
     off: CockpitHand,
     config: &ForegripTuning,
 ) -> Option<Release> {
+    (palm_from_place(hold, holder, off, config) > config.release_distance_m)
+        .then_some(Release::MovedAway)
+}
+
+/// How far the off-hand's grip is from the foregrip's point on the gun, cockpit metres, measured
+/// with the holding hand in its full turn and the gun not yet come to the hand: the distance the
+/// hand and the gun split between them.
+fn palm_from_place(
+    hold: Hold,
+    holder: CockpitHand,
+    off: CockpitHand,
+    config: &ForegripTuning,
+) -> f32 {
     let holder = if hold.region.steers() {
-        two_hand(holder, off, &hold.geometry, 1.0, config).map_or(holder, |p| p.holder)
+        let full = Hold {
+            weight: 1.0,
+            ..hold
+        };
+        turn_holder(holder, off, &full, config).map_or(holder, |(turned, _)| turned)
     } else {
         holder
     };
-    let distance = foregrip_point(&holder, &hold.geometry).distance(off.grip.position);
-    (distance > config.release_distance_m).then_some(Release::MovedAway)
+    foregrip_point(&holder, &hold.geometry).distance(off.grip.position)
 }
 
 /// An engaged hold on a region the hand slides along, moved to where the hand has slid to while it
@@ -522,6 +585,7 @@ fn fade(hold: Option<Hold>, rate: f32) -> Option<Hold> {
 /// Advance the shared hold by one input tick, and record what happened.
 pub(super) fn tick(inputs: &Inputs, dt: f32, config: &ForegripTuning) -> Option<Transition> {
     let mut state = STATE.lock();
+    let before = state.hold;
     let (hold, transition) = step(state.hold, inputs, dt, config);
     state.hold = hold;
     match transition {
@@ -541,10 +605,33 @@ pub(super) fn tick(inputs: &Inputs, dt: f32, config: &ForegripTuning) -> Option<
         Some(Transition::Released(release)) => {
             state.releases += 1;
             state.last_release = Some(release);
+            if let Some(held) = before {
+                note_release(&held, release, inputs, config);
+            }
         }
         None => {}
     }
     transition
+}
+
+/// Log a release with how far the off-hand's palm was from its place on the gun, so a hold that
+/// ends with `left the gun` or `moved away` shows what the hand and the gun had between them.
+fn note_release(held: &Hold, release: Release, inputs: &Inputs, config: &ForegripTuning) {
+    let off = held.holder.other();
+    let from_place_m = inputs.hands[held.holder.index()]
+        .zip(inputs.hands[off.index()])
+        .map(|(holder, hand)| palm_from_place(*held, holder, hand, config));
+    tracing::info!(
+        target: "controllers",
+        hand = off.label(),
+        region = held.region.label(),
+        reason = release.label(),
+        from_place_m,
+        release_distance_m = config.release_distance_m,
+        weight = held.weight,
+        "foregrip: the {} hand's hold on the gun ended",
+        off.label()
+    );
 }
 
 /// Drop any hold at once, for when the controllers stop acting.
@@ -568,403 +655,4 @@ static STATE: Mutex<ForegripStatus> = Mutex::new(ForegripStatus {
 });
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::controllers::weapons::handling_tuning::HANDLING;
-
-    const DT: f32 = 1.0 / 30.0;
-
-    fn pose(position: Vec3) -> Pose {
-        Pose {
-            position,
-            orientation: Quat::IDENTITY,
-        }
-    }
-
-    fn hand(position: Vec3) -> CockpitHand {
-        CockpitHand {
-            wrist: pose(position),
-            grip: pose(position),
-            aim: pose(position),
-        }
-    }
-
-    /// A rifle whose barrel runs along the wrist's -Z with the foregrip 0.4 m out along it.
-    const RIFLE: GripGeometry = GripGeometry {
-        foregrip: Vec3::new(0.0, 0.0, -0.4),
-        barrel: Vec3::NEG_Z,
-        sight: Vec3::new(0.0, 0.08, 0.0),
-        muzzle: Vec3::new(0.0, 0.05, -0.7),
-        native: true,
-        gun: Pose::IDENTITY,
-    };
-
-    #[test]
-    fn a_pump_slides_the_foregrip_back_along_the_barrel() {
-        let slid = slid_foregrip(&RIFLE, 0.08);
-        assert!((slid - Vec3::new(0.0, 0.0, -0.32)).length() < 1e-6);
-        assert_eq!(slid_foregrip(&RIFLE, 0.0), RIFLE.foregrip);
-    }
-
-    fn config() -> ForegripTuning {
-        ForegripTuning {
-            blend_s: 0.0,
-            ..HANDLING.get().foregrip
-        }
-    }
-
-    fn inputs(off: Vec3, grab: bool) -> Inputs {
-        let mut hands = [None; 2];
-        hands[Hand::Right.index()] = Some(hand(Vec3::ZERO));
-        hands[Hand::Left.index()] = Some(hand(off));
-        Inputs {
-            active: true,
-            hands,
-            weapon: Some(TwoHandedWeapon {
-                holder: Hand::Right,
-                address: 0x1000,
-                geometry: Some(RIFLE),
-                region: GunRegion::Handguard,
-            }),
-            grab_pressed: grab,
-            grip_held: true,
-            slide: None,
-            support_broke: false,
-        }
-    }
-
-    fn close(a: Vec3, b: Vec3) -> bool {
-        a.distance(b) < 1e-4
-    }
-
-    #[test]
-    fn the_barrel_turns_onto_the_line_between_the_hands() {
-        let off = Vec3::new(0.3, 0.0, -0.3);
-        let pose = two_hand(hand(Vec3::ZERO), hand(off), &RIFLE, 1.0, &config()).unwrap();
-        let barrel = pose.holder.wrist.orientation * RIFLE.barrel;
-        assert!(close(barrel, off.normalize()));
-        // The holding hand turns about its grip, which stays put.
-        assert!(close(pose.holder.grip.position, Vec3::ZERO));
-        // The off-hand lands on the foregrip, along the line, keeping its rotation.
-        assert!(close(pose.off.grip.position, off.normalize() * 0.4));
-        assert_eq!(pose.off.grip.orientation, Quat::IDENTITY);
-    }
-
-    #[test]
-    fn half_weight_turns_half_way() {
-        let angle = 60f32.to_radians();
-        let off = Vec3::new(angle.sin(), 0.0, -angle.cos()) * 0.4;
-        let pose = two_hand(hand(Vec3::ZERO), hand(off), &RIFLE, 0.5, &config()).unwrap();
-        let barrel = pose.holder.wrist.orientation * RIFLE.barrel;
-        let turned = barrel.angle_between(Vec3::NEG_Z).to_degrees();
-        assert!((turned - 30.0).abs() < 0.1, "{turned}");
-    }
-
-    #[test]
-    fn hands_too_close_stop_steering_but_still_reach_the_selected_contact() {
-        let off = Vec3::new(0.01, 0.0, -0.01);
-        let pose = two_hand(hand(Vec3::ZERO), hand(off), &RIFLE, 1.0, &config()).unwrap();
-        assert_eq!(pose.holder, hand(Vec3::ZERO));
-        assert!(close(pose.off.grip.position, RIFLE.foregrip));
-        assert_eq!(pose.turn.span_fade, 0.0);
-    }
-
-    #[test]
-    fn the_pose_fades_out_as_the_hands_close_in() {
-        let c = config();
-        let span = c.min_span_m * 1.5;
-        let off = Vec3::new(span, 0.0, 0.0);
-        let pose = two_hand(hand(Vec3::ZERO), hand(off), &RIFLE, 1.0, &c).unwrap();
-        assert!((pose.turn.span_fade - 0.5).abs() < 1e-5);
-        let barrel = pose.holder.wrist.orientation * RIFLE.barrel;
-        let turned = barrel.angle_between(Vec3::NEG_Z).to_degrees();
-        assert!((turned - c.max_turn_deg * 0.5).abs() < 0.1, "{turned}");
-        assert_eq!(span_fade(c.min_span_m * 0.9, c.min_span_m), 0.0);
-        assert_eq!(span_fade(c.min_span_m * 2.0, c.min_span_m), 1.0);
-    }
-
-    #[test]
-    fn an_off_hand_behind_the_holding_hand_cannot_spin_the_weapon_round() {
-        let c = config();
-        let off = Vec3::new(0.02, 0.0, 0.25);
-        let pose = two_hand(hand(Vec3::ZERO), hand(off), &RIFLE, 1.0, &c).unwrap();
-        assert!(pose.turn.limited);
-        let barrel = pose.holder.wrist.orientation * RIFLE.barrel;
-        let turned = barrel.angle_between(Vec3::NEG_Z).to_degrees();
-        assert!(turned <= c.max_turn_deg + 0.01, "{turned}");
-        // The weapon still points away from the player, and the hold lets go.
-        assert!(barrel.z < 0.0);
-        let (hold, _) = step(None, &inputs(Vec3::new(0.0, 0.0, -0.4), true), DT, &c);
-        let (_, t) = step(hold, &inputs(off, false), DT, &c);
-        assert_eq!(t, Some(Transition::Released(Release::MovedAway)));
-    }
-
-    #[test]
-    fn an_off_axis_foregrip_keeps_the_barrel_where_the_hands_hold_it() {
-        // A foregrip below the barrel: an off-hand on it turns nothing, though the line between
-        // the hands runs below the barrel.
-        let geometry = GripGeometry {
-            foregrip: Vec3::new(0.0, -0.06, -0.35),
-            barrel: Vec3::NEG_Z,
-            sight: Vec3::new(0.0, 0.08, 0.0),
-            muzzle: Vec3::new(0.0, 0.05, -0.7),
-            native: true,
-            gun: Pose::IDENTITY,
-        };
-        let pose = two_hand(
-            hand(Vec3::ZERO),
-            hand(geometry.foregrip),
-            &geometry,
-            1.0,
-            &config(),
-        )
-        .unwrap();
-        let barrel = pose.holder.wrist.orientation * geometry.barrel;
-        assert!(close(barrel, Vec3::NEG_Z));
-        assert!(close(pose.off.grip.position, geometry.foregrip));
-    }
-
-    #[test]
-    fn the_turn_keeps_the_holding_hand_roll() {
-        // A hand rolled onto its side keeps the roll: the turn has no component about the line.
-        let rolled = CockpitHand {
-            wrist: Pose {
-                position: Vec3::ZERO,
-                orientation: Quat::from_rotation_z(0.7),
-            },
-            ..hand(Vec3::ZERO)
-        };
-        let off = Vec3::new(0.0, 0.2, -0.35);
-        let pose = two_hand(rolled, hand(off), &RIFLE, 1.0, &config()).unwrap();
-        let line = off.normalize();
-        let turn = pose.holder.wrist.orientation * rolled.wrist.orientation.inverse();
-        let (axis, angle) = turn.to_axis_angle();
-        assert!(angle > 0.1);
-        assert!(axis.dot(line).abs() < 1e-4);
-    }
-
-    #[test]
-    fn a_held_grip_holds_and_letting_go_releases() {
-        let config = config();
-        let near = Vec3::new(0.0, 0.0, -0.4);
-        let held = |grab, grip_held| Inputs {
-            grip_held,
-            ..inputs(near, grab)
-        };
-        let (hold, t) = step(None, &held(true, true), DT, &config);
-        assert_eq!(t, Some(Transition::Grabbed));
-        // Held, the hold stays, and a press while held (a re-squeeze) does not let go.
-        let (hold, t) = step(hold, &held(false, true), DT, &config);
-        assert_eq!(t, None);
-        let (hold, t) = step(hold, &held(true, true), DT, &config);
-        assert_eq!(t, None);
-        assert!(hold.unwrap().engaged);
-        // Opening the hand lets go.
-        let (gone, t) = step(hold, &held(false, false), DT, &config);
-        assert_eq!(t, Some(Transition::Released(Release::GripLetGo)));
-        assert_eq!(gone, None);
-        // A grip that is not held never keeps a hold, and a grab needs a press.
-        let (none, t) = step(None, &held(false, true), DT, &config);
-        assert_eq!((none, t), (None, None));
-    }
-
-    #[test]
-    fn sliding_along_the_barrel_holds_until_the_release_distance() {
-        let config = config();
-        let near = Vec3::new(0.0, 0.0, -0.4);
-        let (hold, _) = step(None, &inputs(near, true), DT, &config);
-        // The off-hand slides back along the line: the direction still follows it.
-        let slid = Vec3::new(0.0, 0.0, -0.4 + config.release_distance_m * 0.8);
-        let (hold, t) = step(hold, &inputs(slid, false), DT, &config);
-        assert_eq!(t, None);
-        let far = Vec3::new(0.0, 0.0, -0.4 - config.release_distance_m * 1.2);
-        let (_, t) = step(hold, &inputs(far, false), DT, &config);
-        assert_eq!(t, Some(Transition::Released(Release::MovedAway)));
-    }
-
-    #[test]
-    fn a_broken_physical_brace_releases_however_close_the_pose_reaches() {
-        let config = config();
-        let near = Vec3::new(0.0, 0.0, -0.4);
-        let (hold, _) = step(None, &inputs(near, true), DT, &config);
-        let broke = Inputs {
-            support_broke: true,
-            ..inputs(near, false)
-        };
-        let (hold, t) = step(hold, &broke, DT, &config);
-        assert_eq!(t, Some(Transition::Released(Release::LeftTheGun)));
-        assert!(!hold.is_some_and(|h| h.engaged));
-        // A break reported with no hold engaged does nothing, and does not block a new grab.
-        let (hold, t) = step(None, &broke, DT, &config);
-        assert_eq!((hold, t), (None, None));
-    }
-
-    #[test]
-    fn an_off_hand_beside_the_gun_past_the_turn_limit_releases() {
-        let config = config();
-        let near = Vec3::new(0.0, 0.0, -0.4);
-        let (hold, _) = step(None, &inputs(near, true), DT, &config);
-        // Beside and behind the holding hand, the line between the hands asks a turn past the
-        // limit, and what the limit leaves is further than the release distance.
-        let beside = Vec3::new(-0.3, 0.0, 0.2);
-        let (_, t) = step(hold, &inputs(beside, false), DT, &config);
-        assert_eq!(t, Some(Transition::Released(Release::MovedAway)));
-    }
-
-    #[test]
-    fn a_new_weapon_or_a_lost_hand_releases() {
-        let config = config();
-        let near = Vec3::new(0.0, 0.0, -0.4);
-        let (hold, _) = step(None, &inputs(near, true), DT, &config);
-
-        let mut other = inputs(near, false);
-        other.weapon.as_mut().unwrap().address = 0x2000;
-        assert_eq!(
-            step(hold, &other, DT, &config).1,
-            Some(Transition::Released(Release::WeaponGone))
-        );
-
-        let mut lost = inputs(near, false);
-        lost.hands[Hand::Left.index()] = None;
-        assert_eq!(
-            step(hold, &lost, DT, &config).1,
-            Some(Transition::Released(Release::HandsGone))
-        );
-    }
-
-    #[test]
-    fn a_grab_needs_measured_geometry() {
-        let mut unmeasured = inputs(Vec3::new(0.0, 0.0, -0.4), true);
-        unmeasured.weapon.as_mut().unwrap().geometry = None;
-        assert_eq!(step(None, &unmeasured, DT, &config()), (None, None));
-    }
-
-    #[test]
-    fn the_grip_blends_in_and_out() {
-        let config = ForegripTuning {
-            blend_s: 0.1,
-            ..config()
-        };
-        let near = Vec3::new(0.0, 0.0, -0.4);
-        let (hold, _) = step(None, &inputs(near, true), 0.05, &config);
-        assert!((hold.unwrap().weight - 0.5).abs() < 1e-5);
-        let (hold, _) = step(hold, &inputs(near, false), 0.05, &config);
-        assert_eq!(hold.unwrap().weight, 1.0);
-        let opened = Inputs {
-            grip_held: false,
-            ..inputs(near, false)
-        };
-        let (hold, _) = step(hold, &opened, 0.05, &config);
-        let hold = hold.unwrap();
-        assert!(!hold.engaged);
-        assert!((hold.weight - 0.5).abs() < 1e-5);
-        let (hold, _) = step(Some(hold), &inputs(near, false), 0.05, &config);
-        assert_eq!(hold, None);
-    }
-
-    #[test]
-    fn a_hold_slides_along_the_handguard_and_barrel_but_not_off_them() {
-        let config = config();
-        let near = Vec3::new(0.0, 0.0, -0.4);
-        let (hold, _) = step(None, &inputs(near, true), DT, &config);
-        assert_eq!(hold.unwrap().region, GunRegion::Handguard);
-        let further = Vec3::new(0.0, 0.0, -0.55);
-        let slide = |point, region| Inputs {
-            slide: Some((point, region)),
-            ..inputs(further, false)
-        };
-        let (hold, t) = step(hold, &slide(further, GunRegion::Barrel), DT, &config);
-        assert_eq!(t, None);
-        let hold = hold.unwrap();
-        assert_eq!(hold.region, GunRegion::Barrel);
-        assert!(close(hold.geometry.foregrip, further));
-        // A hand that slides onto the magazine keeps its hold where it was.
-        let (kept, _) = step(
-            Some(hold),
-            &slide(Vec3::new(0.0, -0.1, -0.2), GunRegion::Magazine),
-            DT,
-            &config,
-        );
-        assert!(close(kept.unwrap().geometry.foregrip, further));
-    }
-
-    #[test]
-    fn engaged_contact_tracks_the_selected_region_for_either_holder() {
-        for holder in Hand::BOTH {
-            for region in [
-                GunRegion::Handguard,
-                GunRegion::Barrel,
-                GunRegion::Magazine,
-                GunRegion::Stock,
-            ] {
-                let geometry = GripGeometry {
-                    foregrip: Vec3::new(
-                        -0.03,
-                        -0.08,
-                        if region == GunRegion::Stock {
-                            0.18
-                        } else {
-                            -0.25
-                        },
-                    ),
-                    ..RIFLE
-                };
-                let hold = Hold {
-                    holder,
-                    weapon: 1,
-                    geometry,
-                    region,
-                    engaged: true,
-                    weight: 1.0,
-                };
-                for frame in 0..12 {
-                    let t = frame as f32 * 0.1;
-                    let rotation = Quat::from_rotation_y(t) * Quat::from_rotation_z(t * 0.3);
-                    let origin = Vec3::new(t, 1.3, -t * 0.4);
-                    let tracked = CockpitHand {
-                        wrist: Pose {
-                            position: origin,
-                            orientation: rotation,
-                        },
-                        grip: Pose {
-                            position: origin + rotation * Vec3::new(0.01, -0.02, -0.04),
-                            orientation: rotation,
-                        },
-                        aim: Pose {
-                            position: origin,
-                            orientation: rotation,
-                        },
-                    };
-                    let off = hand(origin + rotation * Vec3::new(-0.04, -0.05, -0.19));
-                    let posed = hold_pose(&hold, tracked, off, &config()).unwrap();
-                    assert!(close(
-                        posed.off.grip.position,
-                        foregrip_point(&posed.holder, &geometry)
-                    ));
-                    assert_eq!(posed.off.wrist.orientation, off.wrist.orientation);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_hand_on_the_stock_holds_the_gun_without_steering_it() {
-        let c = config();
-        let stock = Vec3::new(0.0, 0.0, 0.25);
-        let geometry = GripGeometry {
-            foregrip: stock,
-            ..RIFLE
-        };
-        let hold = Hold {
-            holder: Hand::Right,
-            weapon: 0x1000,
-            geometry,
-            region: GunRegion::Stock,
-            engaged: true,
-            weight: 1.0,
-        };
-        let pose = hold_pose(&hold, hand(Vec3::ZERO), hand(Vec3::new(0.05, 0.0, 0.3)), &c).unwrap();
-        assert_eq!(pose.holder.wrist.orientation, Quat::IDENTITY);
-        assert!(close(pose.off.grip.position, stock));
-    }
-}
+mod tests;

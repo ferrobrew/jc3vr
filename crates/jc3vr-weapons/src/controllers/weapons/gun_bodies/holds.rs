@@ -17,6 +17,7 @@ use jc3vr_input::frame::Hand;
 use crate::controllers::weapons::{
     foregrip,
     foregrip::GripGeometry,
+    handling_tuning::HANDLING,
     hold::{act, tuning::HOLD},
     regions,
 };
@@ -64,9 +65,17 @@ pub(crate) unsafe fn read_holds(weapons: [Option<(usize, HeftClass)>; 2]) -> Gun
             && holds.guns[off.index()].is_none()
             && let Some(active) = hands::active_hands_raw()
             && let Some(hand) = active.hands[off.index()]
+            && let Some(holder_hand) = active.hands[hold.holder.index()]
         {
-            holds.contacts[off.index()] =
-                brace_contact(&hold.geometry, &hand, palm_centre_m(), active.world_scale);
+            let seat =
+                foregrip::grip_shift_in_gun(&hold, holder_hand, hand, &HANDLING.get().foregrip);
+            holds.contacts[off.index()] = brace_contact(
+                &hold.geometry,
+                &hand,
+                palm_centre_m(),
+                active.world_scale,
+                seat,
+            );
             holds.braces[off.index()] = holds.contacts[off.index()].is_some();
         }
     }
@@ -76,17 +85,22 @@ pub(crate) unsafe fn read_holds(weapons: [Option<(usize, HeftClass)>; 2]) -> Gun
 /// Convert a measured support region and the tracked hand's grip-to-palm displacement into the
 /// gun's local contact. The measured gun translation is in cockpit metres; native gun-local
 /// coordinates and the physical palm offset are in game units after this conversion.
+///
+/// `grip_shift` is where the seated grip sits from the held point (`foregrip::grip_shift_in_gun`):
+/// the contact is where the grip lands, so the palm the brace holds is the one the hand is drawn
+/// with.
 pub(crate) fn brace_contact(
     geometry: &GripGeometry,
     off: &CockpitHand,
     palm_offset_m: Vec3,
     world_scale: f32,
+    grip_shift: Vec3,
 ) -> Option<BraceContact> {
     if !(world_scale.is_finite() && world_scale > 0.0) {
         return None;
     }
-    let point = geometry.gun.orientation.inverse()
-        * (geometry.foregrip - geometry.gun.position)
+    let point = (geometry.gun.orientation.inverse() * (geometry.foregrip - geometry.gun.position)
+        + grip_shift)
         * world_scale;
     let palm = off.wrist.position + off.wrist.orientation * palm_offset_m;
     let palm_from_grip = off.wrist.orientation.inverse() * (palm - off.grip.position) * world_scale;
@@ -147,7 +161,7 @@ mod tests {
             aim: Pose::IDENTITY,
         };
         let offset = Vec3::new(0.0, -0.01, -0.07);
-        let contact = brace_contact(&geometry, &off, offset, 1.7).unwrap();
+        let contact = brace_contact(&geometry, &off, offset, 1.7, Vec3::ZERO).unwrap();
         let point = geometry.gun.position + geometry.gun.orientation * contact.point / 1.7;
         assert!(point.abs_diff_eq(geometry.foregrip, 1e-5));
         let palm = off.wrist.position + off.wrist.orientation * offset;
@@ -155,6 +169,27 @@ mod tests {
             (off.grip.position + off.wrist.orientation * contact.palm_from_grip / 1.7)
                 .abs_diff_eq(palm, 1e-5)
         );
-        assert!(brace_contact(&geometry, &off, offset, f32::NAN).is_none());
+        assert!(brace_contact(&geometry, &off, offset, f32::NAN, Vec3::ZERO).is_none());
+    }
+
+    #[test]
+    fn the_contact_is_where_the_seated_grip_lands_not_the_held_point() {
+        let geometry = GripGeometry {
+            foregrip: Vec3::new(0.0, -0.06, -0.35),
+            gun: pose(Vec3::new(0.02, -0.03, -0.01), Quat::from_rotation_y(0.4)),
+            barrel: Vec3::NEG_Z,
+            sight: Vec3::Y * 0.08,
+            muzzle: Vec3::NEG_Z * 0.7,
+            native: false,
+        };
+        let off = CockpitHand {
+            wrist: Pose::IDENTITY,
+            grip: Pose::IDENTITY,
+            aim: Pose::IDENTITY,
+        };
+        let shift = Vec3::new(0.025, 0.0, 0.0);
+        let held = brace_contact(&geometry, &off, Vec3::ZERO, 2.0, Vec3::ZERO).unwrap();
+        let seated = brace_contact(&geometry, &off, Vec3::ZERO, 2.0, shift).unwrap();
+        assert!((seated.point - held.point - shift * 2.0).length() < 1e-5);
     }
 }

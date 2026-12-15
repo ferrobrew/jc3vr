@@ -190,13 +190,20 @@ pub(crate) fn grip_slide() -> Duration {
     HOLD.get().regions.grip_slide_ms.duration()
 }
 
-/// Note a brace at a point the hand chose.
-pub(crate) fn braced(hand: Hand, region: GunRegion) {
+/// Note a brace at a point the hand chose, with where the palm closed on the gun: how far it was
+/// from its place (the anchor) and what the gun and the hand each cover of that, since the gun
+/// comes `gun_share` of the way to the hand.
+pub(crate) fn braced(hand: Hand, region: GunRegion, hit: Option<RegionHit>, gun_share: f32) {
     STATE.lock().status.braces += 1;
+    let from_place_m = hit.map(|h| h.distance);
     tracing::info!(
         target: "controllers",
         hand = hand.label(),
         region = region.label(),
+        anchor_in_gun = ?hit.map(|h| h.anchor),
+        from_place_m,
+        gun_moves_m = from_place_m.map(|d| d * gun_share),
+        hand_moves_m = from_place_m.map(|d| d * (1.0 - gun_share)),
         "regions: the {} hand braced the gun at its {}",
         hand.label(),
         region.label()

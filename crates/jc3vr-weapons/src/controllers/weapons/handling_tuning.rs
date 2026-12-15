@@ -178,7 +178,22 @@ fn validate_foregrip(foregrip: &ForegripTuning) -> Result<(), Invalid> {
         2.0,
     )?;
     positive("foregrip.min_span_m", foregrip.min_span_m, 1.0)?;
-    range("foregrip.max_turn_deg", foregrip.max_turn_deg, 0.0, 180.0)
+    range("foregrip.max_turn_deg", foregrip.max_turn_deg, 0.0, 180.0)?;
+    range(
+        "foregrip.reach_m",
+        foregrip.reach_m,
+        f32::EPSILON,
+        foregrip.release_distance_m,
+    )?;
+    range("foregrip.gun_share", foregrip.gun_share, 0.0, 1.0)?;
+    range("foregrip.align_deg", foregrip.align_deg, 0.0, 90.0)?;
+    range(
+        "foregrip.align_fade_deg",
+        foregrip.align_fade_deg,
+        0.0,
+        90.0,
+    )?;
+    nonnegative("foregrip.palm_gap_m", foregrip.palm_gap_m, 0.1)
 }
 
 fn validate_ads(ads: &AdsTuning) -> Result<(), Invalid> {

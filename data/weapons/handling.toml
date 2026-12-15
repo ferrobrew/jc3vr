@@ -172,6 +172,11 @@ max_gap_ms = 250
 # How near the foregrip the other hand must close to take it.
 radius_m = 0.10
 
+# The farthest the other hand's palm may be from where it takes hold of the gun and still take it,
+# no farther than the release distance, so a hand cannot take the gun and let go of it again at
+# once.
+reach_m = 0.15
+
 # How far the other hand may move from the foregrip before it lets go.
 release_distance_m = 0.15
 
@@ -189,6 +194,23 @@ min_span_m = 0.08
 
 # The furthest the other hand may turn the gun away from where the holding hand points it.
 max_turn_deg = 70.0
+
+# How much of the way from the other hand to its place on the gun the gun comes, from zero (only the
+# hand moves) to one (only the gun moves).
+gun_share = 0.5
+
+# How far off the bore the other hand's fist may point and still be laid along it, degrees. Zero
+# leaves the hand turned as the controller is.
+align_deg = 60.0
+
+# How many degrees short of that limit the fist starts to let go of the bore, so a hand turning
+# through the limit does not jump.
+align_fade_deg = 15.0
+
+# How far out of the palm the bore of a handguard or barrel sits, metres at the player's scale:
+# about half the handguard's depth, so the palm rests on it rather than the bore passing through the
+# hand.
+palm_gap_m = 0.025
 
 # How a gun brought up to the eye lines its sights up and seats in the shoulder.
 [ads]
