@@ -13,11 +13,16 @@
 //!
 //! While the lock holds, the reel's motion ([`NStateTask_ReelIn::UpdateMotion`]) turns the
 //! character toward the line's level part rather than up the line, so a hook overhead hangs Rico
-//! upright instead of pitching him to face it. The arrival skips that motion: inside about a metre
-//! of the hook the reel's arrival test passes on every tick, and without the motion the lock's
-//! velocity would never reach the proxy, freezing Rico under ceilings. The arrival detour therefore
-//! runs the motion itself with the lock's velocity, using the reel task's own instance from its
-//! last motion.
+//! upright instead of pitching him to face it. Before the lock, a reel steeper than the tuning's
+//! `lock.reel_pitch_max_deg` turns him toward the line pitched by that much at most, so a reel up
+//! to a ceiling does not lay him on his back before the hang takes it.
+//!
+//! The arrival skips that motion: inside about a metre of the hook the reel's arrival test passes
+//! on every tick, and without the motion the lock's velocity would never reach the proxy, freezing
+//! Rico under ceilings. The arrival detour therefore runs the motion itself with the lock's
+//! velocity, using the reel task's own instance from its last motion. That record is kept across
+//! the arrival that hands the reel to the hang, which runs before the lock holds, since the reel
+//! task runs on into the hang; it is forgotten after any arrival that ends the reel.
 //!
 //! After a release, the local player's pre-physics pass
 //! ([`Character::UpdatePassPrePhysics_Serial`]) is followed by the release's handback, which gives
@@ -30,7 +35,10 @@
 //! [`NStateTask_ReelIn::FinishReel`]: jc3gi::equipment::grappling_hook::NStateTask_ReelIn::FinishReel
 //! [`GrapplingHook::CheckReelCollisions`]: jc3gi::equipment::grappling_hook::GrapplingHook::CheckReelCollisions
 
-use std::ffi::c_void;
+use std::{
+    ffi::c_void,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use detours_macro::detour;
 use glam::{Mat4, Vec3};
@@ -103,15 +111,18 @@ fn update_motion(
         layer,
         dt,
     });
-    let level = facts::lock::holds()
-        .then(|| {
-            // SAFETY: as above.
-            let target = unsafe { target_dir.as_ref() }.map(|d| Vec3::from_array(d.data));
-            unsafe { character.as_ref() }.and_then(|c| level_direction(c, target))
+    // SAFETY: as above.
+    let target = unsafe { target_dir.as_ref() }.map(|d| Vec3::from_array(d.data));
+    let turned = unsafe { character.as_ref() }
+        .and_then(|c| {
+            if facts::lock::holds() {
+                level_direction(c, target)
+            } else {
+                target.and_then(|t| steep_reel_direction(c, t, instance as usize))
+            }
         })
-        .flatten()
         .map(|d| Vector3 { data: d.to_array() });
-    let target_dir = level.as_ref().map_or(target_dir, std::ptr::from_ref);
+    let target_dir = turned.as_ref().map_or(target_dir, std::ptr::from_ref);
     UPDATE_MOTION.get().unwrap().call(
         character,
         target_dir,
@@ -139,10 +150,56 @@ static LAST_MOTION: Mutex<Option<Motion>> = Mutex::new(None);
 /// Forget the reel task's last motion: its instance and properties belong to the reel that
 /// recorded them, and a later reel's arrival must never run the motion with them. Called whenever
 /// the reel or the lock may have ended: the lock's end, the bindings' stand-down, an input tick
-/// that finds no reel carrying the character, and the game's own arrival.
+/// that finds no reel carrying the character, and a game's own arrival that does not hand the reel
+/// to the hang.
 pub(super) fn forget_motion() {
     *LAST_MOTION.lock() = None;
+    *ARRIVAL_LOGGED.lock() = None;
+    *PITCH_LIMITED_REEL.lock() = None;
 }
+
+/// The direction a reel steeper than the tuning's pitch limit turns the character toward: the
+/// line's level direction ([`level_direction`]) pitched up or down by the limit, or `None` for a
+/// reel within it, which the game's own turn keeps. Logs the first steep tick of the reel task's
+/// instance `instance`.
+fn steep_reel_direction(character: &Character, target: Vec3, instance: usize) -> Option<Vec3> {
+    let max_deg = GRAPPLE.get().lock.reel_pitch_max_deg;
+    let level = level_direction(character, Some(target))?;
+    let direction = pitch_limited(level, target, max_deg.to_radians())?;
+    let mut logged = PITCH_LIMITED_REEL.lock();
+    if *logged != Some(instance) {
+        *logged = Some(instance);
+        tracing::info!(
+            target: "grapple",
+            elevation_deg = elevation(target).to_degrees(),
+            max_deg,
+            "grapple: a steep reel keeps Rico near upright"
+        );
+    }
+    Some(direction)
+}
+
+/// The level direction `level` pitched toward `target`'s elevation by at most `max_rad`, or `None`
+/// when `target` is within `max_rad` of level or has no direction.
+fn pitch_limited(level: Vec3, target: Vec3, max_rad: f32) -> Option<Vec3> {
+    let elevation = elevation(target);
+    if !elevation.is_finite() || elevation.abs() <= max_rad {
+        return None;
+    }
+    let pitch = elevation.clamp(-max_rad, max_rad);
+    Some(level * pitch.cos() + Vec3::Y * pitch.sin())
+}
+
+/// How far `direction` rises above level, radians: negative for one that falls, and not a number
+/// for one with no length.
+fn elevation(direction: Vec3) -> f32 {
+    direction
+        .try_normalize()
+        .map_or(f32::NAN, |d| d.y.clamp(-1.0, 1.0).asin())
+}
+
+/// The reel task's instance whose steep reel was last logged.
+static PITCH_LIMITED_REEL: Mutex<Option<usize>> = Mutex::new(None);
 
 /// The direction a held line turns the character toward: the level part of `target` (the reel's
 /// own direction along the line), or, for a line too near vertical to have one, the character's
@@ -168,6 +225,7 @@ fn start_reel_upside_down(hook: *mut GrapplingHook, holder: *const SharedPtr<Cha
         .and_then(|h| unsafe { h.px.as_ref() })
         .is_some_and(|c| c.m_IsLocalCharacter);
     if local && hang_takes_over() {
+        HANDED_TO_HANG.store(true, Ordering::Relaxed);
         want_hang();
         return;
     }
@@ -183,39 +241,48 @@ fn finish_reel(
 ) {
     // SAFETY: the reel task's own arguments, on the character update that owns them.
     let local = unsafe { character.as_mut() }.filter(|c| c.m_IsLocalCharacter);
+    let local_arrival = local.is_some();
     if let Some(character) = local {
         if facts::lock::holds() {
             // The arrival skipped the reel's motion this tick; run it with the lock's velocity,
             // so the proxy still moves, or failing the reel task's instance, hand the velocity on.
-            if let Some(velocity) = last_velocity() {
-                let motion = LAST_MOTION
-                    .lock()
-                    .filter(|m| m.character == std::ptr::from_mut(character) as usize);
-                let direction = level_direction(character, None);
-                match (motion, direction) {
-                    (Some(motion), Some(direction)) => {
-                        let wanted = Vector3 {
-                            data: velocity.to_array(),
-                        };
-                        let direction = Vector3 {
-                            data: direction.to_array(),
-                        };
-                        UPDATE_MOTION.get().unwrap().call(
-                            character,
-                            &raw const direction,
-                            &raw const wanted,
-                            motion.instance as *mut c_void,
-                            motion.properties as *mut c_void,
-                            motion.layer,
-                            motion.dt,
-                        );
-                    }
-                    _ => unsafe { engine::set_wanted_velocity(character, velocity) },
+            let Some(velocity) = last_velocity() else {
+                tracing::debug!(target: "grapple", "grapple lock: the reel's arrival has no lock velocity yet");
+                return;
+            };
+            let motion = LAST_MOTION
+                .lock()
+                .filter(|m| m.character == std::ptr::from_mut(character) as usize);
+            let direction = level_direction(character, None);
+            let path = match (motion, direction) {
+                (Some(motion), Some(direction)) => {
+                    let wanted = Vector3 {
+                        data: velocity.to_array(),
+                    };
+                    let direction = Vector3 {
+                        data: direction.to_array(),
+                    };
+                    UPDATE_MOTION.get().unwrap().call(
+                        character,
+                        &raw const direction,
+                        &raw const wanted,
+                        motion.instance as *mut c_void,
+                        motion.properties as *mut c_void,
+                        motion.layer,
+                        motion.dt,
+                    );
+                    ArrivalPath::Motion
                 }
-            }
+                (motion, _) => {
+                    unsafe { engine::set_wanted_velocity(character, velocity) };
+                    ArrivalPath::HandedOn {
+                        recorded: motion.is_some(),
+                    }
+                }
+            };
+            log_arrival(path);
             return;
         }
-        forget_motion();
         // A reel onto a helicopter's hang entry arrives into the game's stunt hang under the
         // airframe, which holds the body inverted: hang on the line instead, as below a ceiling.
         // A reel onto its door side is the game's hijack, and arrives as the game's.
@@ -231,6 +298,7 @@ fn finish_reel(
                     "grapple lock: Y below a helicopter arrived at the hang; back on the line"
                 );
             }
+            // The reel runs on into the hang, which keeps the reel task's motion record.
             want_hang();
             return;
         }
@@ -247,11 +315,57 @@ fn finish_reel(
             );
         }
     }
+    HANDED_TO_HANG.store(false, Ordering::Relaxed);
     FINISH_REEL
         .get()
         .unwrap()
         .call(character, hook, tuning, target_position);
+    // The game's own arrival ends the reel, unless it handed the reel to the hang
+    // ([`start_reel_upside_down`]): then the reel task runs on under the lock, and the hang's
+    // arrivals run its motion from the record.
+    if local_arrival && !HANDED_TO_HANG.load(Ordering::Relaxed) {
+        forget_motion();
+    }
 }
+
+/// Whether the upside-down attach of the arrival under way was held off for the hang.
+static HANDED_TO_HANG: AtomicBool = AtomicBool::new(false);
+
+/// How an arrival under the lock moved the character.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum ArrivalPath {
+    /// It ran the reel's motion with the lock's velocity.
+    Motion,
+    /// It handed the lock's velocity on as the wanted velocity, with the reel task's motion
+    /// `recorded` or not: the reel's own motion did not flag the proxy's velocity this tick, so
+    /// the hand-on may not move the proxy.
+    HandedOn { recorded: bool },
+}
+
+/// Log how the arrivals under the lock move the character, once per lock and again whenever that
+/// changes.
+fn log_arrival(path: ArrivalPath) {
+    let mut logged = ARRIVAL_LOGGED.lock();
+    if *logged == Some(path) {
+        return;
+    }
+    *logged = Some(path);
+    match path {
+        ArrivalPath::Motion => tracing::info!(
+            target: "grapple",
+            "grapple lock: the reel's arrivals run the reel's motion with the lock's velocity"
+        ),
+        ArrivalPath::HandedOn { recorded } => tracing::warn!(
+            target: "grapple",
+            recorded,
+            "grapple lock: the reel's arrivals hand the lock's velocity on without the reel's \
+             motion; the proxy may not move"
+        ),
+    }
+}
+
+/// The arrival path last logged under the lock.
+static ARRIVAL_LOGGED: Mutex<Option<ArrivalPath>> = Mutex::new(None);
 
 #[detour(address = jc3gi::equipment::grappling_hook::GrapplingHook::CheckReelCollisions_ADDRESS)]
 fn check_reel_collisions(hook: *mut GrapplingHook, holder: *const SharedPtr<Character>, dt: f32) {
@@ -263,4 +377,31 @@ fn check_reel_collisions(hook: *mut GrapplingHook, holder: *const SharedPtr<Char
         return;
     }
     CHECK_REEL_COLLISIONS.get().unwrap().call(hook, holder, dt);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_steep_reel_pitches_no_further_than_the_limit() {
+        let max = 30f32.to_radians();
+        let level = Vec3::NEG_Z;
+        // A reel nearly straight up leans the facing up by the limit, toward the line's level part.
+        let up = Vec3::new(0.0, 10.0, -1.0);
+        let turned = pitch_limited(level, up, max).unwrap();
+        assert!((elevation(turned) - max).abs() < 1e-5, "{turned}");
+        assert!(turned.z < 0.0 && turned.x.abs() < 1e-6);
+        assert!((turned.length() - 1.0).abs() < 1e-5);
+        // A steep fall leans it down by the limit.
+        let down = Vec3::new(0.0, -10.0, -1.0);
+        let turned = pitch_limited(level, down, max).unwrap();
+        assert!((elevation(turned) + max).abs() < 1e-5, "{turned}");
+        // A reel within the limit keeps the game's turn, and one with no direction is left alone.
+        assert_eq!(pitch_limited(level, Vec3::new(0.0, 0.3, -1.0), max), None);
+        assert_eq!(pitch_limited(level, Vec3::ZERO, max), None);
+        // With no limit the facing stays level.
+        let turned = pitch_limited(level, up, 0.0).unwrap();
+        assert!(turned.abs_diff_eq(level, 1e-6));
+    }
 }

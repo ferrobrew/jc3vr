@@ -142,6 +142,11 @@ hang_refused_ms = 2000
 # the player's facing.
 level_min = 0.25
 
+# How far a steep reel pitches Rico to face up or down its line before the line is held, at most,
+# degrees: a reel up to a ceiling leans him back by this much rather than laying him on his back,
+# and none keeps him upright.
+reel_pitch_max_deg = 30.0
+
 # How moving the grapple hand pumps the swing on a held line.
 [lock.pump]
 # The pump's acceleration at full strength on a taut line, in multiples of gravity.

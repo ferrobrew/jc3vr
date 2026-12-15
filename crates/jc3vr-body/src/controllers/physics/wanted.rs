@@ -11,9 +11,11 @@
 //! The order, which is [`Contributor`]'s, within one frame:
 //!
 //! 1. Before the world update, on the game thread: the vehicle rail's entry or step-off
-//!    ([`Contributor::Rail`]) and the grapple lock's release and its handback
-//!    ([`Contributor::GrappleLock`]). The character's movement task runs after them and writes the
-//!    velocity afresh, so these are the inputs the task carries into its tick.
+//!    ([`Contributor::Rail`]) and the grapple lock's release ([`Contributor::GrappleLock`]). The
+//!    character's movement task runs after them and writes the velocity afresh, so these are the
+//!    inputs the task carries into its tick. The release's handback after the reel's cancel is not
+//!    a contribution: the cancel's motion state rewrites the proxy's input in the character's
+//!    pre-physics pass, so the handback gives the proxy body its velocity after that pass instead.
 //! 2. In the character's update, exactly one movement task runs:
 //!    - on foot, the locomotion task's post-call composes, in order, the stick's velocity in place
 //!      of the clip's horizontal one ([`Contributor::Locomotion`]), the palms' push added to it
@@ -39,8 +41,8 @@ pub enum Contributor {
     /// at the rail's entry, or at his own velocity when the jump steps him off during the door-side
     /// arrival (the vehicle handling).
     Rail,
-    /// The grapple lock's release, its handback after the reel's cancel, and the velocity it hands
-    /// on at the reel's arrival (the grapple).
+    /// The grapple lock's release and the velocity it hands on at the reel's arrival (the
+    /// grapple).
     GrappleLock,
     /// The stick's velocity in place of the on-foot clip's horizontal velocity (the body's
     /// locomotion).

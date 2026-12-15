@@ -100,6 +100,16 @@ pub struct LockTuning {
     /// The least level share of the reel's direction that faces the character along it rather
     /// than keeping its own facing.
     pub(crate) level_min: f32,
+    /// How far a steep reel pitches Rico to face up or down its line before the line is held, at
+    /// most, degrees: a reel up to a ceiling leans him back by this much rather than laying him
+    /// on his back, and none keeps him upright.
+    ///
+    /// The most the reel's turn toward the line ([`NStateTask_ReelIn::UpdateMotion`]) may pitch
+    /// the character from its level direction while the lock does not hold; a reel within it
+    /// keeps the game's turn.
+    ///
+    /// [`NStateTask_ReelIn::UpdateMotion`]: jc3gi::equipment::grappling_hook::NStateTask_ReelIn::UpdateMotion
+    pub(crate) reel_pitch_max_deg: f32,
     /// How moving the grapple hand pumps the swing on a held line.
     pub pump: LockPumpTuning,
 }

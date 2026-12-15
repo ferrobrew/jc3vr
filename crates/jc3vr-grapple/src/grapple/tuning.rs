@@ -285,6 +285,12 @@ impl LockTuning {
         milliseconds("lock.hang_wanted_ms", self.hang_wanted_ms)?;
         milliseconds("lock.hang_refused_ms", self.hang_refused_ms)?;
         range("lock.level_min", self.level_min, 0.0, 1.0)?;
+        range(
+            "lock.reel_pitch_max_deg",
+            self.reel_pitch_max_deg,
+            0.0,
+            90.0,
+        )?;
 
         let pump = &self.pump;
         nonnegative("lock.pump.accel_g", pump.accel_g, 10.0)?;
