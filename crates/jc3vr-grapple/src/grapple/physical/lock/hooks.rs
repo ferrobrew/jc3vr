@@ -53,7 +53,8 @@ use re_utilities::hook_library::HookLibrary;
 
 use crate::grapple::{
     physical::lock::{
-        engine, entering_helicopter, handback, hang_takes_over, last_velocity, want_hang,
+        engine, entering_helicopter, handback, hang_takes_over, held_direction, last_velocity,
+        want_hang,
     },
     tuning::GRAPPLE,
 };
@@ -116,7 +117,7 @@ fn update_motion(
     let turned = unsafe { character.as_ref() }
         .and_then(|c| {
             if facts::lock::holds() {
-                level_direction(c, target)
+                held_direction().or_else(|| level_direction(c, target))
             } else {
                 target.and_then(|t| steep_reel_direction(c, t, instance as usize))
             }
@@ -211,11 +212,11 @@ fn level_direction(character: &Character, target: Option<Vec3>) -> Option<Vec3> 
             t.is_finite() && Vec3::new(t.x, 0.0, t.z).length() > GRAPPLE.get().lock.level_min
         })
         .and_then(level)
-        .or_else(|| {
-            let (_, rotation, _) =
-                Mat4::from(character.m_WorldMatrixT1).to_scale_rotation_translation();
-            level(rotation * Vec3::NEG_Z)
-        })
+        .or_else(|| level(character_forward(character)))
+}
+
+pub(super) fn character_forward(character: &Character) -> Vec3 {
+    -Mat4::from(character.m_WorldMatrixT1).z_axis.truncate()
 }
 
 #[detour(address = jc3gi::equipment::grappling_hook::GrapplingHook::StartReelUpsideDown_ADDRESS)]
@@ -253,7 +254,7 @@ fn finish_reel(
             let motion = LAST_MOTION
                 .lock()
                 .filter(|m| m.character == std::ptr::from_mut(character) as usize);
-            let direction = level_direction(character, None);
+            let direction = held_direction().or_else(|| level_direction(character, None));
             let path = match (motion, direction) {
                 (Some(motion), Some(direction)) => {
                     let wanted = Vector3 {

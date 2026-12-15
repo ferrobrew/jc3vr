@@ -6,8 +6,10 @@ use crate::{
     controllers::{grapple_button::LockButton, yank::HandLine},
     grapple::{
         physical::{
-            config::LockTuning,
-            lock::model::{FreeHand, Held, Pump, PumpSample, SwingInput, TakeIn, armed, swing},
+            config::{LockSwingTuning, LockTuning},
+            lock::model::{
+                FreeHand, Held, Pump, PumpSample, RedirectEvent, SwingInput, TakeIn, armed, swing,
+            },
         },
         rope::RopeFault,
         tuning::GRAPPLE,
@@ -118,6 +120,7 @@ fn input(rider: Vec3, rider_velocity: Vec3, hook: Vec3, hook_velocity: Vec3) -> 
         hook,
         hook_velocity,
         target_inverse_mass: 0.0,
+        facing: Vec3::X,
         dt: DT,
     }
 }
@@ -165,9 +168,9 @@ fn a_static_hook_swings_a_bounded_pendulum_that_keeps_its_energy_roughly() {
 }
 
 #[test]
-fn the_take_leaves_the_velocity_alone_and_follows_the_rider_in() {
+fn a_slow_approach_coasts_and_the_line_follows_the_rider_in() {
     let start = Vec3::new(20.0, 0.0, 0.0);
-    let rush = Vec3::new(-12.0, 0.0, 6.0);
+    let rush = Vec3::new(-2.0, 0.0, 1.0);
     let mut held = Held::new(Vec3::ZERO, start, lock()).unwrap();
     assert!(held.coasting());
     let out = swing(
@@ -208,12 +211,12 @@ fn the_take_leaves_the_velocity_alone_and_follows_the_rider_in() {
 }
 
 /// Run the take from a static hook at the origin to its end, returning the rider and velocity.
-fn take(held: &mut Held, mut rider: Vec3, mut velocity: Vec3) -> (Vec3, Vec3) {
+fn take(held: &mut Held, mut rider: Vec3, mut velocity: Vec3, config: &LockTuning) -> (Vec3, Vec3) {
     for _ in 0..2000 {
         if !held.coasting() {
             break;
         }
-        velocity = swing(held, input(rider, velocity, Vec3::ZERO, Vec3::ZERO), lock())
+        velocity = swing(held, input(rider, velocity, Vec3::ZERO, Vec3::ZERO), config)
             .unwrap()
             .velocity;
         rider += velocity * DT;
@@ -225,7 +228,7 @@ fn take(held: &mut Held, mut rider: Vec3, mut velocity: Vec3) -> (Vec3, Vec3) {
 fn the_line_goes_taut_where_the_approach_ends_with_no_jump() {
     // A rush in toward the hook with some speed across the line.
     let start = Vec3::new(20.0, 0.0, 0.0);
-    let rush = Vec3::new(-6.0, 0.0, 12.0);
+    let rush = Vec3::new(-2.0, 0.0, 12.0);
     let mut held = Held::new(Vec3::ZERO, start, lock()).unwrap();
     let mut rider = start;
     let mut velocity = rush;
@@ -257,12 +260,11 @@ fn the_line_goes_taut_where_the_approach_ends_with_no_jump() {
 
 #[test]
 fn a_rush_at_a_level_hook_falls_under_it_on_a_line_that_bears_the_swing() {
-    // Gravity carries the coast under the hook, where the approach ends with the speed across the
-    // line. The coast stops no shorter than the line can swing that speed on.
+    // The redirect bends the approach below the hook before gravity takes over.
     let start = Vec3::new(20.0, 0.0, 0.0);
     let rush = Vec3::new(-25.0, 0.0, 0.0);
     let mut held = Held::new(Vec3::ZERO, start, lock()).unwrap();
-    let (rider, velocity) = take(&mut held, start, rush);
+    let (rider, velocity) = take(&mut held, start, rush, lock());
     assert!(rider.y < 0.0, "under the hook: {rider}");
     assert!(
         held.rope.length_m < start.length() && held.rope.length_m >= lock().min_length_m,
@@ -283,6 +285,13 @@ fn a_rush_at_a_level_hook_falls_under_it_on_a_line_that_bears_the_swing() {
 
 #[test]
 fn a_coast_that_would_reach_the_hook_stops_at_the_least_length() {
+    let config = LockTuning {
+        swing: LockSwingTuning {
+            redirect_s: 0.0,
+            ..lock().swing
+        },
+        ..*lock()
+    };
     let start = Vec3::NEG_Y * 10.0;
     let mut held = Held::new(Vec3::ZERO, start, lock()).unwrap();
     let mut rider = start;
@@ -292,7 +301,7 @@ fn a_coast_that_would_reach_the_hook_stops_at_the_least_length() {
         velocity = swing(
             &mut held,
             input(rider, velocity, Vec3::ZERO, Vec3::ZERO),
-            lock(),
+            &config,
         )
         .unwrap()
         .velocity;
@@ -306,33 +315,67 @@ fn a_coast_that_would_reach_the_hook_stops_at_the_least_length() {
 }
 
 #[test]
-fn a_rush_up_to_a_high_hook_keeps_its_way_across_the_line() {
-    let elevation = 63.0_f32.to_radians();
-    let start = Vec3::new(-elevation.cos(), -elevation.sin(), 0.0) * 50.0;
-    let direction = start.normalize();
-    let across = Vec3::Z * 5.0;
-    let rush = -direction * 30.0 + across;
+fn the_redirect_sets_the_line_length_and_carries_speed_into_the_swing() {
+    let start = Vec3::new(-48.0, -36.0, 0.0);
+    let rush = -start.normalize() * 31.0;
     let mut held = Held::new(Vec3::ZERO, start, lock()).unwrap();
-    let out = swing(
-        &mut held,
-        input(start, rush, Vec3::ZERO, Vec3::ZERO),
-        lock(),
-    )
-    .unwrap();
-    assert!(
-        (out.velocity.z - across.z).abs() < 1e-3
-            && (out.velocity.y - (rush.y - GRAVITY_MPS2 * DT)).abs() < 1e-3,
-        "the rush carries on up, its crossing untouched: {}",
-        out.velocity
-    );
+    let mut rider = start;
+    let mut velocity = rush;
+    let mut finished = false;
+    for tick in 0..40 {
+        let out = swing(
+            &mut held,
+            input(rider, velocity, Vec3::ZERO, Vec3::ZERO),
+            lock(),
+        )
+        .unwrap();
+        assert!((out.velocity.length() - rush.length()).abs() < 1e-3);
+        assert!(
+            (out.velocity - velocity).length() < 4.0,
+            "tick {tick}: {out:?}"
+        );
+        if tick == 0 {
+            assert!(matches!(out.redirect, Some(RedirectEvent::Planned(_))));
+        }
+        if !held.coasting() {
+            assert!(matches!(
+                out.redirect,
+                Some(RedirectEvent::Done {
+                    reached_tangent: true,
+                    ..
+                })
+            ));
+            assert!(out.velocity.x > 0.0 && out.velocity.y < 0.0);
+            assert!(out.velocity.dot(rider.normalize()).abs() < 1e-3);
+            assert!((held.rope.length_m - rider.length()).abs() < 1e-3);
+            finished = true;
+            break;
+        }
+        velocity = out.velocity;
+        rider += velocity * DT;
+    }
+    assert!(finished);
 }
 
 #[test]
-fn a_rush_straight_up_under_its_hook_stops_and_hangs() {
-    let start = Vec3::NEG_Y * 30.0;
-    let mut held = Held::new(Vec3::ZERO, start, lock()).unwrap();
-    let (_, velocity) = take(&mut held, start, Vec3::Y * 25.0);
-    assert!(velocity.length() < 1.0, "no way across: {velocity}");
+fn damping_reduces_the_later_arc_of_a_held_swing() {
+    let start = Vec3::X * 5.0;
+    let undamped = LockTuning {
+        swing: LockSwingTuning {
+            damping_per_s: 0.0,
+            ..lock().swing
+        },
+        ..*lock()
+    };
+    let late_arc = |config| {
+        let mut held = Held::new(Vec3::ZERO, start, config).unwrap();
+        fly_with(&mut held, start, Vec3::ZERO, 600, config)
+            .into_iter()
+            .skip(360)
+            .map(|(rider, _)| rider.x.abs())
+            .fold(0.0, f32::max)
+    };
+    assert!(late_arc(lock()) < late_arc(&undamped) * 0.8);
 }
 
 #[test]
@@ -665,8 +708,7 @@ fn a_held_button_never_rearms_after_the_lock_took_hold_or_refused() {
 
 #[test]
 fn no_rush_onto_the_lock_breaks_the_line_in_the_swing_after_it() {
-    // Level rushes, a rush up a diagonal line, and one straight up a steep one: each takes the
-    // coast in and swings on for ten seconds on a line that holds.
+    // Approaches from above and below the hook redirect and then swing on a line that holds.
     for (start, rush) in [
         (Vec3::new(20.0, 0.0, 0.0), Vec3::new(-25.0, 0.0, 0.0)),
         (Vec3::new(20.0, 0.0, 0.0), Vec3::new(-15.0, 0.0, 0.0)),

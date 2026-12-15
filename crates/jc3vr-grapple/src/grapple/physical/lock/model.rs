@@ -8,7 +8,10 @@ use crate::{
         yank::{ArmedLine, HandLine},
     },
     grapple::{
-        physical::config::{LockTuning, SwingTuning},
+        physical::{
+            config::{LockTuning, SwingTuning},
+            lock::redirect::{Redirect, RedirectInput, bearable_mps2},
+        },
         rope::{Rope, RopeEnd, RopeFault, RopeStep, RopeTuning, held_floor},
         tuning::GRAPPLE,
     },
@@ -31,11 +34,9 @@ pub(crate) fn armed(armed: bool, button: Option<LockButton>) -> bool {
 pub(crate) struct Held {
     pub(crate) rope: Rope,
     take_in_mps: f32,
-    /// Whether the take still runs: the character coasts in toward the hook on its own momentum
-    /// and the held length follows it, until it stops closing on the hook.
+    /// Whether the line's length follows the rider in during a redirect or a coast.
     coasting: bool,
-    /// Whether the take keeps the character's motion, letting the line go taut where its approach
-    /// ends, or stops the character against the hook's point at once (a hang).
+    /// Whether the take preserves the character's motion rather than stopping at the hook (a hang).
     keeps_speed: bool,
     /// The length the line pays out to, at [`LockTuning::pay_out_mps`], until the hand takes line
     /// in: a hang lowers the character from the hook to its length.
@@ -43,6 +44,19 @@ pub(crate) struct Held {
     /// The line the hand has taken in since the pay-out last ran, metres: a pull past
     /// [`LockTuning::pay_out_take_in_m`] ends the pay-out, and a hand's drift does not.
     taken_since_pay_out_m: f32,
+    /// Where the take's turn of the rush onto the swing's arc stands.
+    turn: Turn,
+}
+
+/// Where the take's redirect stands.
+#[derive(Debug, Copy, Clone, PartialEq)]
+enum Turn {
+    /// The take has not yet run.
+    Pending,
+    /// The rush turns onto the arc.
+    Turning(Redirect),
+    /// The redirect is complete, or there was no redirect and the swing has no fixed heading.
+    Swinging(Option<Vec3>),
 }
 
 impl Held {
@@ -58,6 +72,7 @@ impl Held {
             keeps_speed: true,
             pay_out_to_m: None,
             taken_since_pay_out_m: 0.0,
+            turn: Turn::Pending,
         })
     }
 
@@ -77,10 +92,18 @@ impl Held {
         })
     }
 
-    /// Whether the take still runs: the character still closes on the hook with the line
-    /// following it in.
+    /// Whether the line's length is still following the rider in.
     pub(crate) fn coasting(&self) -> bool {
         self.coasting
+    }
+
+    /// The swing's level heading, once the take has chosen one: with gravity, the swing's plane.
+    pub(crate) fn heading(&self) -> Option<Vec3> {
+        match self.turn {
+            Turn::Pending => None,
+            Turn::Turning(redirect) => Some(redirect.heading),
+            Turn::Swinging(heading) => heading,
+        }
     }
 
     /// Take `taken_m` of line in, down to `config`'s least length.
@@ -127,6 +150,30 @@ impl Held {
         }
     }
 
+    /// Damp a held swing's speed across the line, against the hook's own motion, by the tuning's
+    /// `lock.swing.damping_per_s` over a tick of `dt` seconds, once the take has ended: the swing
+    /// dies down toward a smaller arc. A hang is left to [`Self::damp_hang`].
+    fn damp_swing(
+        &self,
+        velocity: &mut Vec3,
+        rider: Vec3,
+        hook: Vec3,
+        hook_velocity: Vec3,
+        dt: f32,
+        config: &LockTuning,
+    ) {
+        let rate = config.swing.damping_per_s;
+        if !self.keeps_speed || rate <= 0.0 {
+            return;
+        }
+        let Some(direction) = (rider - hook).try_normalize() else {
+            return;
+        };
+        let relative = *velocity - hook_velocity;
+        let across = relative - direction * relative.dot(direction);
+        *velocity -= across * (1.0 - (-rate * dt).exp());
+    }
+
     /// Damp a hang's swing across the line toward the hook's own motion over a tick of `dt`
     /// seconds, while the hook moves (an airframe): the rope damps only along itself, and the
     /// airframe's turns keep pumping a pendulum across it. A hang from a still hook swings freely,
@@ -156,43 +203,117 @@ impl Held {
         *velocity -= across * follow_factor(dt, config.hang_swing_damping_s);
     }
 
-    /// The take: while the character still closes on the hook's point (measured against the hook's
-    /// own motion), it coasts on its own momentum and the held length follows it in, so the line
-    /// goes taut exactly when its approach ends, with no speed along the line left to stop and
-    /// nothing across the line turned. From there the rope swings it. Only a coast that would
-    /// carry the character in past the shortest length the line can swing it on (or past its
-    /// least length) is braked, along the line alone, to stop there. A hang instead starts at
-    /// rest against the hook.
+    /// The take. A swing taken on a rush that closes on the hook's point (measured against the
+    /// hook's own motion) at least the tuning's `lock.swing.redirect_min_mps` turns the rush onto
+    /// an arc under the hook in the direction of travel ([`Redirect`]), with the held length
+    /// following the rider in through the turn and the swing. A slower one coasts on its own momentum with
+    /// the held length following it in, so the line goes taut exactly when its approach ends, with
+    /// no speed along the line left to stop and nothing across the line turned; only a coast that
+    /// would carry the character in past the shortest length the line can swing it on (or past its
+    /// least length) is braked, along the line alone, to stop there. A hang instead starts at rest
+    /// against the hook.
     fn take(
         &mut self,
         velocity: &mut Vec3,
-        rider: Vec3,
-        hook: Vec3,
-        hook_velocity: Vec3,
-        dt: f32,
+        input: &SwingInput,
         config: &LockTuning,
-    ) {
-        if !self.coasting || !dt.is_finite() || dt <= 0.0 {
-            return;
+    ) -> Option<RedirectEvent> {
+        let SwingInput {
+            rider,
+            hook,
+            hook_velocity,
+            facing,
+            dt,
+            ..
+        } = *input;
+        if !self.coasting {
+            // A swing carries the rider above the hook's height: gravity draws the arc inside the
+            // held length, where the line would go slack and then catch the rider falling out of
+            // the arc at full speed. The held length follows the rider in instead, as it does on
+            // the approach, so the line stays taut round the hook and never takes a slack fall.
+            if self.keeps_speed && self.pay_out_to_m.is_none() {
+                let distance = (rider - hook).length();
+                if distance < self.rope.length_m {
+                    self.rope
+                        .shorten(self.rope.length_m - distance, config.min_length_m);
+                }
+            }
+            return None;
         }
         if !self.keeps_speed {
             // A hang starts at rest against the hook, as the game's own ceiling attach clears the
             // character's velocities.
             *velocity = hook_velocity;
             self.coasting = false;
-            return;
+            self.turn = Turn::Swinging(None);
+            return None;
         }
         let offset = rider - hook;
         let distance = offset.length();
+        let mut event = None;
+        if self.turn == Turn::Pending {
+            let relative = *velocity - hook_velocity;
+            let closing = offset.try_normalize().map_or(0.0, |d| -relative.dot(d));
+            let swing = &config.swing;
+            let redirect = (closing >= swing.redirect_min_mps && closing > 0.0)
+                .then(|| {
+                    Redirect::plan(&RedirectInput {
+                        offset,
+                        velocity: relative,
+                        facing,
+                        duration_s: swing.redirect_s,
+                        level_min: config.level_min,
+                        min_radius_m: swing
+                            .redirect_min_radius_m
+                            .max(held_floor(config.min_length_m)),
+                        dt,
+                        bearable_mps2: bearable_mps2(
+                            config.max_accel_g,
+                            config.coast_strength_share,
+                        ),
+                    })
+                })
+                .flatten();
+            self.turn = match redirect {
+                Some(redirect) => {
+                    event = Some(RedirectEvent::Planned(redirect));
+                    Turn::Turning(redirect)
+                }
+                None => Turn::Swinging(None),
+            };
+        }
+        if let Turn::Turning(mut redirect) = self.turn {
+            let relative = *velocity - hook_velocity;
+            let step = redirect.step(offset, relative, dt);
+            if let Some(step) = step {
+                *velocity = hook_velocity + step.velocity;
+            }
+            if step.is_none_or(|step| step.done) {
+                self.turn = Turn::Swinging(Some(redirect.heading));
+                self.coasting = false;
+                event = event.or(Some(RedirectEvent::Done {
+                    speed_mps: (*velocity - hook_velocity).length(),
+                    reached_tangent: step.is_some(),
+                }));
+            } else {
+                self.turn = Turn::Turning(redirect);
+            }
+            if distance < self.rope.length_m {
+                self.rope
+                    .shorten(self.rope.length_m - distance, config.min_length_m);
+            }
+            return event;
+        }
+        *velocity -= Vec3::Y * GRAVITY_MPS2 * dt;
         let Some(direction) = offset.try_normalize() else {
             self.coasting = false;
-            return;
+            return event;
         };
         let relative = *velocity - hook_velocity;
         let along = relative.dot(direction);
         if along >= 0.0 {
             self.coasting = false;
-            return;
+            return event;
         }
         // The line held at a length must turn the speed across it, with gravity along it at the
         // swing's bottom. The speed across grows as the character closes in, keeping its momentum
@@ -200,7 +321,7 @@ impl Held {
         // growth meets the line's strength. The coast stops short of it, as of the least length:
         // a shorter line would only break.
         let across = (relative - direction * along).length();
-        let bearable = (config.max_accel_g * config.coast_strength_share - 1.0) * GRAVITY_MPS2;
+        let bearable = bearable_mps2(config.max_accel_g, config.coast_strength_share);
         let shortest = if bearable > 0.0 {
             ((across * distance).powi(2) / bearable).cbrt()
         } else {
@@ -208,7 +329,7 @@ impl Held {
         };
         if shortest >= distance {
             self.coasting = false;
-            return;
+            return event;
         }
         let room = distance - shortest.max(held_floor(config.min_length_m));
         let stopping = if room > 0.0 {
@@ -224,7 +345,20 @@ impl Held {
             self.rope
                 .shorten(self.rope.length_m - distance, config.min_length_m);
         }
+        event
     }
+}
+
+/// What the take's redirect did this tick, for the log.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) enum RedirectEvent {
+    /// The rush is turned onto the swing's arc, as planned.
+    Planned(Redirect),
+    /// The swing takes over after the redirect finishes or loses its tangent.
+    Done {
+        speed_mps: f32,
+        reached_tangent: bool,
+    },
 }
 
 /// One reel tick of the swing, world space.
@@ -240,6 +374,8 @@ pub(crate) struct SwingInput {
     /// The inverse mass the line pulls the hook's point back with: the target body's, scaled by
     /// the reaction's share; zero for a target the line does not move.
     pub(crate) target_inverse_mass: f32,
+    /// The character's level facing: the swing's heading for a rush with no level direction.
+    pub(crate) facing: Vec3,
     pub dt: f32,
 }
 
@@ -254,6 +390,7 @@ pub(crate) struct SwingOutput {
     pub stretch_m: f32,
     /// The line's impulse on the hook's point this tick, newton seconds.
     pub(crate) target_impulse: Vec3,
+    pub(crate) redirect: Option<RedirectEvent>,
 }
 
 pub(crate) fn swing(
@@ -269,12 +406,17 @@ pub(crate) fn swing(
         hook_velocity,
         target_inverse_mass,
         dt,
+        ..
     } = input;
     if !(rider_mass_kg.is_finite() && rider_mass_kg > 0.0 && dt.is_finite() && dt > 0.0) {
         return Err(RopeFault::Invalid);
     }
-    let mut velocity = rider_velocity - Vec3::Y * GRAVITY_MPS2 * dt;
-    held.take(&mut velocity, rider, hook, hook_velocity, dt, config);
+    let mut velocity = rider_velocity;
+    if !held.coasting {
+        velocity -= Vec3::Y * GRAVITY_MPS2 * dt;
+        held.damp_swing(&mut velocity, rider, hook, hook_velocity, dt, config);
+    }
+    let redirect = held.take(&mut velocity, &input, config);
     held.damp_hang(&mut velocity, rider, hook, hook_velocity, dt, config);
     held.pay_out(dt, config);
     let take_in_velocity = (rider - hook).normalize_or_zero() * held.take_in_mps;
@@ -304,6 +446,7 @@ pub(crate) fn swing(
         max_tension_n,
         stretch_m: out.stretch_m,
         target_impulse: out.impulse_on_a(dt),
+        redirect,
     })
 }
 

@@ -112,6 +112,43 @@ pub struct LockTuning {
     pub(crate) reel_pitch_max_deg: f32,
     /// How moving the grapple hand pumps the swing on a held line.
     pub pump: LockPumpTuning,
+    /// How holding the line turns the rush toward the hook into a swing, and how the swing feels.
+    pub swing: LockSwingTuning,
+}
+
+/// How holding the line turns the rush toward the hook into a swing under it, how the swing dies
+/// down, and how Rico leans on it.
+///
+/// The lock's redirect and the held swing (`lock::redirect`): the turn of the rush onto the arc in
+/// the plane of the heading and gravity, the damping of the speed across the line, and the
+/// swing's facing.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockSwingTuning {
+    /// How long the lock takes to turn the approach into a swing, in seconds. Zero leaves the
+    /// approach unchanged.
+    ///
+    /// The duration of the turn from the incoming velocity to the arc's tangent. The redirect
+    /// can finish earlier on a short line.
+    pub(crate) redirect_s: f32,
+    /// How fast the player must be closing on the hook for the lock to redirect the approach,
+    /// in metres per second. A slower approach coasts in.
+    pub(crate) redirect_min_mps: f32,
+    /// The minimum planned swing radius after the redirect, in metres. Below this distance,
+    /// the lock coasts in instead.
+    pub(crate) redirect_min_radius_m: f32,
+    /// How quickly the swing loses speed across the line, per second. Zero lets it swing freely.
+    ///
+    /// The rate of the exponential damping of the speed across the line, against the hook's own
+    /// motion, once the take has ended. A hang is left to its own damping.
+    pub(crate) damping_per_s: f32,
+    /// The share of the line's lean the body takes during the swing, `0..=1`. Zero keeps the body
+    /// upright.
+    ///
+    /// The share of the line's lean in the swing's plane the character's facing pitches by.
+    pub(crate) pitch_share: f32,
+    /// The maximum body pitch during the swing, in degrees.
+    pub(crate) pitch_max_deg: f32,
 }
 
 /// How moving the grapple hand pumps the swing on a held line.

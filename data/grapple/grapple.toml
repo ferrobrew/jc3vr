@@ -82,7 +82,7 @@ stiffness_per_s2 = 65.0
 damping_per_s = 11.0
 
 # How strong the line is: the most it accelerates the player, in multiples of gravity.
-max_accel_g = 4.0
+max_accel_g = 6.0
 
 # How far past its held length the line stretches before it breaks, metres.
 break_stretch_m = 3.0
@@ -169,6 +169,29 @@ stale_ms = 100
 
 # How old the latest controller reading may be for the hand to pump, milliseconds.
 frame_stale_ms = 100
+
+# How holding the line turns the rush toward the hook into a swing, and how the swing feels.
+[lock.swing]
+# How long the lock takes to turn the approach into a swing, in seconds. Zero leaves the approach
+# unchanged.
+redirect_s = 0.5
+
+# How fast the player must be closing on the hook for the lock to redirect the approach, in metres
+# per second. A slower approach coasts in.
+redirect_min_mps = 4.0
+
+# The minimum planned swing radius after the redirect, in metres. Below this distance, the lock
+# coasts in instead.
+redirect_min_radius_m = 3.0
+
+# How quickly the swing loses speed across the line, per second. Zero lets it swing freely.
+damping_per_s = 0.1
+
+# The share of the line's lean the body takes during the swing, `0..=1`. Zero keeps the body upright.
+pitch_share = 0.5
+
+# The maximum body pitch during the swing, in degrees.
+pitch_max_deg = 30.0
 
 # How pulling with the grapple hand reels, retracts tethers, and pumps a hang.
 [physical]

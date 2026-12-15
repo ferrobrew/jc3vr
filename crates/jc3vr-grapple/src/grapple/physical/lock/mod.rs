@@ -17,11 +17,9 @@
 //! to it on the next input tick ([`lock_tick`]). A static target takes nothing, and a character is
 //! never locked onto.
 //!
-//! On take, the lock changes nothing about the character's motion: while the character still
-//! closes on the hook's point, measured against the hook's own motion, it coasts on its momentum
-//! and the held length follows it in, so the line goes taut as the approach ends and nothing across
-//! the line is turned. Only a coast that would carry it in past the shortest length the line can
-//! swing it on is braked, along the line alone (`model::Held::take`).
+//! On take, the lock redirects a fast approach into the tangent of an arc under the hook
+//! ([`redirect`]). The held length follows the rider in until the redirect or coast ends. During
+//! the swing, damping across the line reduces the arc relative to the hook.
 //!
 //! The grapple button's gestures ([`crate::controllers::grapple_button`]) say what the
 //! player asks ([`LockButton`]), and [`lock_tick`] acts on them after the bindings' tables step:
@@ -48,6 +46,7 @@ mod engine;
 mod handback;
 mod hooks;
 mod model;
+mod redirect;
 #[cfg(test)]
 mod tests;
 
@@ -85,7 +84,10 @@ use crate::{
     grapple::{
         physical::{
             config::SwingTuning,
-            lock::model::{FreeHand, Held, Pump, PumpSample, SwingInput, TakeIn},
+            lock::{
+                model::{FreeHand, Held, Pump, PumpSample, RedirectEvent, SwingInput, TakeIn},
+                redirect::swing_facing,
+            },
         },
         rope,
         rope::RopeFault,
@@ -173,8 +175,7 @@ pub struct LockTarget {
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
 pub struct LockStatus {
     pub locked: bool,
-    /// Whether the take still runs: the character coasts in toward the hook with the line
-    /// following it.
+    /// Whether the held length is still following the rider in, during a redirect or a coast.
     pub braking: bool,
     /// Whether the lock is a hang below a ceiling attach rather than a swing the button took.
     pub hanging: bool,
@@ -430,10 +431,9 @@ pub(crate) unsafe fn drive(
     if !facts::lock::holds() {
         return false;
     }
-    let local = unsafe { character.as_ref() }.is_some_and(|c| c.m_IsLocalCharacter);
-    if !local {
+    let Some(character) = (unsafe { character.as_ref() }).filter(|c| c.m_IsLocalCharacter) else {
         return false;
-    }
+    };
     if is_simulating {
         return true;
     }
@@ -479,6 +479,7 @@ pub(crate) unsafe fn drive(
             hook: hook_point,
             hook_velocity,
             target_inverse_mass,
+            facing: hooks::character_forward(character),
             dt,
         },
         lock,
@@ -519,7 +520,50 @@ pub(crate) unsafe fn drive(
     status.hook = hook_point;
     status.hook_speed_mps = hook_velocity.length();
     status.rider = rider;
+    drop(shared);
+    if let Some(event) = out.redirect {
+        log_redirect(event, rider, hook_point);
+    }
     true
+}
+
+fn log_redirect(event: RedirectEvent, rider: Vec3, hook: Vec3) {
+    match event {
+        RedirectEvent::Planned(plan) => tracing::info!(
+            target: "grapple",
+            heading = ?plan.heading,
+            from_mps = plan.from_mps,
+            to_mps = plan.to_mps,
+            duration_s = plan.duration_s,
+            turn_deg = plan.turn_rad.to_degrees(),
+            radius_m = plan.radius_m,
+            "grapple lock: the entry redirects into a swing"
+        ),
+        RedirectEvent::Done {
+            speed_mps,
+            reached_tangent,
+        } => tracing::info!(
+            target: "grapple",
+            speed_mps,
+            reached_tangent,
+            distance_m = rider.distance(hook),
+            "grapple lock: the redirect ends"
+        ),
+    }
+}
+
+fn held_direction() -> Option<Vec3> {
+    let shared = SHARED.lock();
+    let heading = shared.active.as_ref()?.held.heading()?;
+    let status = &shared.status;
+    let tuning = &GRAPPLE.get().lock.swing;
+    Some(swing_facing(
+        heading,
+        status.rider,
+        status.hook,
+        tuning.pitch_share,
+        tuning.pitch_max_deg.to_radians(),
+    ))
 }
 
 fn pump_sample(input: &LockTickInput) -> (Option<PumpSample>, SwingTuning) {

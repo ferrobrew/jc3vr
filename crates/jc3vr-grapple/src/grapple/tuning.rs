@@ -298,7 +298,19 @@ impl LockTuning {
         positive("lock.pump.max_step_m", pump.max_step_m, 10.0)?;
         positive("lock.pump.max_speed_mps", pump.max_speed_mps, 100.0)?;
         milliseconds("lock.pump.stale_ms", pump.stale_ms)?;
-        milliseconds("lock.pump.frame_stale_ms", pump.frame_stale_ms)
+        milliseconds("lock.pump.frame_stale_ms", pump.frame_stale_ms)?;
+
+        let swing = &self.swing;
+        nonnegative("lock.swing.redirect_s", swing.redirect_s, 5.0)?;
+        nonnegative("lock.swing.redirect_min_mps", swing.redirect_min_mps, 100.0)?;
+        positive(
+            "lock.swing.redirect_min_radius_m",
+            swing.redirect_min_radius_m,
+            100.0,
+        )?;
+        nonnegative("lock.swing.damping_per_s", swing.damping_per_s, 10.0)?;
+        range("lock.swing.pitch_share", swing.pitch_share, 0.0, 1.0)?;
+        range("lock.swing.pitch_max_deg", swing.pitch_max_deg, 0.0, 90.0)
     }
 }
 
