@@ -21,8 +21,8 @@ use tracking_format::{
     model::{Button, Hand, HandFrame, RecenterCause},
 };
 
-use crate::dump::text::vec3;
 pub(crate) use crate::dump::text::write_event_body;
+use crate::{dump::text::vec3, state_names};
 
 /// How [`dump`] prints.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -183,7 +183,13 @@ fn json_event(event: &Event) -> serde_json::Result<Value> {
         EventKind::GripAcquisition(grip) => serde_json::to_value(grip)?,
         EventKind::GunRelease(release) => serde_json::to_value(release)?,
         EventKind::TakeMarker(marker) => serde_json::to_value(marker)?,
-        EventKind::BodyState(state) => serde_json::to_value(state)?,
+        EventKind::BodyState(state) => {
+            let mut value = serde_json::to_value(state)?;
+            if let Some(name) = state_names::known_name(state) {
+                value["rule_state_name"] = Value::String(name.to_owned());
+            }
+            value
+        }
         EventKind::Throw(throw) => serde_json::to_value(throw)?,
         EventKind::GripRelease(release) => serde_json::to_value(release)?,
         EventKind::WingsuitGesture(gesture) => serde_json::to_value(gesture)?,

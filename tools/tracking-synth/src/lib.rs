@@ -11,6 +11,8 @@
 //! - [`schema`] reads the payload's semantic action schema, which the semantic states index.
 //! - [`synth`] samples a script into a recording, frame by frame.
 //! - [`dump`] prints a recording's frames and events.
+//! - [`state_names`] decodes a body rule state's hash through the repository's name table when an
+//!   old recording has no name recorded.
 //! - [`estimate`] runs a learned body estimator (EgoPoser) over a recording.
 //! - [`rig_eval`] runs the grounded body rig over a recording.
 //! - [`rerun_export`] writes a recording as a Rerun recording, with the `rerun` feature.
@@ -26,6 +28,7 @@ pub mod rig_eval;
 pub mod schema;
 pub mod script;
 pub mod scripts;
+pub(crate) mod state_names;
 pub mod synth;
 pub mod track;
 pub mod view_scan;

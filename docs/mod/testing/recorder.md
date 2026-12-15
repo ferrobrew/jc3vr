@@ -42,7 +42,7 @@ The format is a versioned wire format (`tracking_format::VERSION`): the magic `J
 
 `tools/tracking-synth` reads any recording. On Linux it needs `--target x86_64-unknown-linux-gnu`, because the workspace builds for Windows by default; `--help` lists the commands.
 
-- `dump` prints a recording, one line per frame and event or JSON with `--json`, over an inclusive `--from`/`--to` stretch given in recording seconds or as an OpenXR display time (`xr:<ns>`), the clock a video sidecar stamps its frames with.
+- `dump` prints a recording, one line per frame and event or JSON with `--json`, over an inclusive `--from`/`--to` stretch given in recording seconds or as an OpenXR display time (`xr:<ns>`), the clock a video sidecar stamps its frames with. A `body_state` event prints its rule state by the name the mod recorded, or, when an older recording has only the hash, by the name the repository's `data/tooling/rule_state_names.toml` gives that hash (`state_names`); a hash outside the table prints as hex, and `export-rerun` labels the states the same way.
 - `rig-eval` runs the grounded rig's solver (`body-rig`) over a recording and writes a CSV row per grounded frame, optionally fed the recorded rig inputs to diff against the rig the game ran ([rig.md](../body/rig.md#offline-evaluation), [ik-body.md](../body/ik-body.md#the-offline-replay)); `tools/analysis/plot_rig_eval.py` plots it.
 - `export-rerun` and `scan-view` write a Rerun recording and scan the video for flashes ([rerun.md](rerun.md)).
 - `estimate-body` runs the learned body estimator over a stretch ([body-estimator.md](../body/body-estimator.md)).

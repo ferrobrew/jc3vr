@@ -7,6 +7,8 @@ use tracking_format::event::{
     BodiesSample, EventKind, ForceKind, IkBodySample, ModBodiesSample, PoseSample,
 };
 
+use crate::state_names;
+
 /// An event's fields as its text line prints them, after the time and the kind, ending in a newline.
 pub(crate) fn write_event_body(kind: &EventKind, out: &mut impl Write) -> io::Result<()> {
     match kind {
@@ -28,7 +30,7 @@ pub(crate) fn write_event_body(kind: &EventKind, out: &mut impl Write) -> io::Re
         EventKind::BodyState(state) => writeln!(
             out,
             "{} ({}){}",
-            state.rule_label(),
+            state_names::rule_label(state),
             state.case,
             if state.repeat { ", repeated" } else { "" },
         ),

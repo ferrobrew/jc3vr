@@ -21,6 +21,7 @@ use tracking_format::{
 use crate::{
     dump,
     rerun_export::{Context, character::lane, path_part, scene::ARROW_S},
+    state_names,
 };
 
 /// Log the events within `(from, to)` and the frames' moments; returns how many entries were
@@ -55,7 +56,7 @@ pub(crate) fn log(context: &Context<'_>, (from, to): (u64, u64)) -> RecordingStr
                 log.text("events/marker", TextLogLevel::INFO, body(&event.kind))?
             }
             EventKind::BodyState(state) => {
-                let rule = state.rule_label();
+                let rule = state_names::rule_label(state);
                 context
                     .rec
                     .log("states/body_rule", &StateChange::single(rule.as_str()))?;

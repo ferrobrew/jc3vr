@@ -159,6 +159,8 @@ The recording's before-and-after poses settled the leg item; the rest needed off
 6. There is no near-field signal: every camera-in-body episode here was computed offline from the poses. Close it with a diagnostic event when the eye comes within about 10 cm of a torso joint, carrying the case and the rule state.
 7. The estimate is not recorded. The replay reproduced it here, but the in-game estimate's age and stalls cannot be checked. Close it with the published headings and age at each estimate.
 
+Status. Closed for this take: every `body_state` event now prints a state name. The names file holds the shipped graphs' full list, so the five states the first look could not name are `S_RUN_START_0`, `S_FLICK_0`, `S_LAND_IDLE_90L`, `S_LAND_IDLE_90R`, and `S_LAND_IDLE_180R`, and the three still unknown then (`0x016c75a1`, `0xcf314942`, `0x792fad8b`) are `S_GRAPPLE_REEL_TO_LAND_SLIDE_0`, `S_WALK_START_0_NON_COMBAT`, and `S_GRAPPLE_REEL_TO_LAND_RUN_0`. The two remaining unnamed events, at 3.2 and 5.24 s, were the frontend contextual-action layer before gameplay settled (`S_LOOP_CONTEXT_ACTION_WITH_OFFSET` and `S_EXIT_CONTEXT_ACTION`, named from the interaction graph's animation layer in `patch_win64/game1`), and their names are in the table too. `tracking-synth`'s dump and Rerun export now decode a `body_state` hash that the recording has no name for through the repository's table (`tools/tracking-synth/src/state_names.rs`).
+
 ## Outside this area
 
 - 187.74, 344, 351.8, 516–547, and 838 s (the body swinging up on the line and stretching toward the grapple point) belong to the grapple area; the falls out of reels that follow them hand the torso to the clip, as above.
