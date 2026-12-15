@@ -10,6 +10,11 @@
 //! earlier is mapped with `D3D11_MAP_FLAG_DO_NOT_WAIT`: by then its copy has long completed, so the
 //! map returns at once with no GPU stall, and on the rare frame it has not, the map refuses and the
 //! recorder repeats the previous image rather than waiting.
+//!
+//! The layout is fixed for the take, but the eyes' captures are rebuilt when the engine resizes.
+//! The converter follows each rebuilt capture, and when an eye's size no longer matches the layout
+//! it updates the pass's rectangles so the eye is fitted into its own with black bars
+//! ([`StreamLayout::fit_eyes`]) rather than stretched over it, logging once per change.
 
 mod ring;
 
@@ -22,10 +27,9 @@ use windows::Win32::Graphics::{
         D3D11_FILL_SOLID, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_MAP_FLAG_DO_NOT_WAIT,
         D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_RASTERIZER_DESC, D3D11_SAMPLER_DESC,
         D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC,
-        D3D11_USAGE_DEFAULT, D3D11_USAGE_IMMUTABLE, D3D11_USAGE_STAGING, D3D11_VIEWPORT,
-        ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader, ID3D11RasterizerState,
-        ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D,
-        ID3D11VertexShader,
+        D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING, D3D11_VIEWPORT, ID3D11Buffer, ID3D11Device,
+        ID3D11DeviceContext, ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView,
+        ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
     },
     Dxgi::{
         Common::{DXGI_FORMAT_R8_UNORM, DXGI_SAMPLE_DESC},
@@ -33,7 +37,11 @@ use windows::Win32::Graphics::{
     },
 };
 
-use crate::recorder::{convert::ring::SourceRing, layout::StreamLayout};
+use crate::recorder::{
+    convert::ring::SourceRing,
+    layout::{EyeRect, EyeSizes, StreamLayout, size_label},
+    stream::FrameStamp,
+};
 
 /// How many staging textures the readback cycles through. The map targets the oldest, so a frame
 /// is read back `RING_DEPTH - 1` captures after it was converted.
@@ -45,8 +53,8 @@ pub enum Readback {
     Priming,
     /// The oldest copy has not completed, so the map refused.
     Pending,
-    /// The buffer holds the frame converted from the source with this take frame ordinal.
-    Fresh(u32),
+    /// The buffer holds the frame converted from the source with this stamp.
+    Fresh(FrameStamp),
 }
 
 /// The pack pipeline and readback ring, built for one layout.
@@ -60,18 +68,29 @@ pub(crate) struct Converter {
     target: ID3D11Texture2D,
     sources: [Source; 2],
     ring: [ID3D11Texture2D; RING_DEPTH],
-    frames: SourceRing<u32>,
+    frames: SourceRing<FrameStamp>,
     layout: StreamLayout,
+    /// The eye sizes the layout was built for.
+    fixed: EyeSizes,
+    /// Where the pass draws each eye, as the parameter buffer holds it.
+    drawn: [EyeRect; 2],
 }
 
 impl Converter {
     /// Build the pipeline against the engine device for `eyes` (the left eye's capture, then the
-    /// right's) drawn into `layout`.
+    /// right's) drawn into `layout`, which was built for the eyes at `fixed`.
     pub fn new(
         device: &ID3D11Device,
         eyes: [&ID3D11Texture2D; 2],
         layout: StreamLayout,
+        fixed: EyeSizes,
     ) -> anyhow::Result<Self> {
+        let sources = [Source::new(device, eyes[0])?, Source::new(device, eyes[1])?];
+        let sizes = sources.each_ref().map(|source| source.size);
+        let drawn = layout.fit_eyes(sizes);
+        if drawn != layout.eyes {
+            log_fit(&layout, fixed, sizes, drawn);
+        }
         // SAFETY: the engine device and live capture textures on it; the descriptors below are
         // valid for these calls.
         unsafe {
@@ -120,15 +139,14 @@ impl Converter {
                 .context("creating the pack rasterizer state")?;
             let rasterizer = rasterizer.context("the pack rasterizer state was not created")?;
 
-            // The layout never changes for the converter's lifetime, so an immutable constant
-            // buffer with it baked in.
-            let params_data = PackParams::new(&layout);
+            // Updated only when an eye's size changes, which is rare.
+            let params_data = PackParams::new(&layout, drawn);
             let mut params: Option<ID3D11Buffer> = None;
             device
                 .CreateBuffer(
                     &D3D11_BUFFER_DESC {
                         ByteWidth: std::mem::size_of::<PackParams>() as u32,
-                        Usage: D3D11_USAGE_IMMUTABLE,
+                        Usage: D3D11_USAGE_DEFAULT,
                         BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
                         ..Default::default()
                     },
@@ -194,10 +212,12 @@ impl Converter {
                 params,
                 target_rtv,
                 target,
-                sources: [Source::new(device, eyes[0])?, Source::new(device, eyes[1])?],
+                sources,
                 ring,
                 frames: SourceRing::new(),
                 layout,
+                fixed,
+                drawn,
             })
         }
     }
@@ -206,9 +226,9 @@ impl Converter {
         &self.layout
     }
 
-    /// Draw `eyes` into the ring, tagged with the take frame ordinal `frame`, and read the oldest
-    /// slot into `buffer`. Returns that slot's frame ordinal on a fresh readback; priming and
-    /// pending readbacks leave `buffer` untouched.
+    /// Draw `eyes` into the ring, tagged with `stamp`, and read the oldest slot into `buffer`.
+    /// Returns that slot's stamp on a fresh readback; priming and pending readbacks leave `buffer`
+    /// untouched.
     ///
     /// # Safety
     /// `context` must be the live engine immediate context, held under the engine's context
@@ -220,7 +240,7 @@ impl Converter {
         context: &ID3D11DeviceContext,
         eyes: [&ID3D11Texture2D; 2],
         buffer: &mut [u8],
-        frame: u32,
+        stamp: FrameStamp,
     ) -> anyhow::Result<Readback> {
         let frame_len = self.layout.frame_len();
         if buffer.len() < frame_len {
@@ -232,8 +252,26 @@ impl Converter {
         // SAFETY: forwarded from the caller's contract; every resource bound below belongs to the
         // engine device.
         unsafe {
+            let mut rebuilt = false;
             for (source, eye) in self.sources.iter_mut().zip(eyes) {
-                source.refresh(device, eye)?;
+                rebuilt |= source.refresh(device, eye)?;
+            }
+            if rebuilt {
+                let sizes = self.sources.each_ref().map(|source| source.size);
+                let rects = self.layout.fit_eyes(sizes);
+                if rects != self.drawn {
+                    log_fit(&self.layout, self.fixed, sizes, rects);
+                    let params = PackParams::new(&self.layout, rects);
+                    context.UpdateSubresource(
+                        &self.params,
+                        0,
+                        None,
+                        std::ptr::from_ref(&params).cast(),
+                        0,
+                        0,
+                    );
+                    self.drawn = rects;
+                }
             }
 
             let packed_height = self.layout.height * 3 / 2;
@@ -273,7 +311,7 @@ impl Converter {
             context.OMSetRenderTargets(Some(&[None]), None);
 
             context.CopyResource(&self.ring[self.frames.copy_slot()], &self.target);
-            let Some((slot, frame)) = self.frames.copied(frame) else {
+            let Some((slot, stamp)) = self.frames.copied(stamp) else {
                 return Ok(Readback::Priming);
             };
 
@@ -299,8 +337,43 @@ impl Converter {
                 buffer[row * row_len..(row + 1) * row_len].copy_from_slice(src);
             }
             context.Unmap(staging, 0);
-            Ok(Readback::Fresh(frame))
+            Ok(Readback::Fresh(stamp))
         }
+    }
+}
+
+/// The width and height of `texture`.
+pub(crate) fn texture_size(texture: &ID3D11Texture2D) -> (u32, u32) {
+    let mut desc = D3D11_TEXTURE2D_DESC::default();
+    // SAFETY: a live texture, and a descriptor for it to fill.
+    unsafe { texture.GetDesc(&mut desc) };
+    (desc.Width, desc.Height)
+}
+
+/// Log a change in where the eyes are drawn: when an eye stops matching the layout and is fitted
+/// into its rectangle, and when both match it again.
+fn log_fit(layout: &StreamLayout, fixed: EyeSizes, sizes: EyeSizes, rects: [EyeRect; 2]) {
+    if rects == layout.eyes {
+        tracing::info!(
+            "recorder: the eye views are {} again and fill their rectangles in the {}x{} frame",
+            size_label(sizes),
+            layout.width,
+            layout.height
+        );
+    } else {
+        tracing::warn!(
+            "recorder: the eye views are now {}, not the {} the {}x{} frame was fixed for; each \
+             eye is fitted into its rectangle with black bars rather than stretched (drawn at \
+             {}x{} and {}x{})",
+            size_label(sizes),
+            size_label(fixed),
+            layout.width,
+            layout.height,
+            rects[0].width,
+            rects[0].height,
+            rects[1].width,
+            rects[1].height
+        );
     }
 }
 
@@ -321,11 +394,13 @@ struct PackParams {
 }
 
 impl PackParams {
-    fn new(layout: &StreamLayout) -> Self {
+    /// The parameters for drawing the eyes at `rects` (each inside its rectangle of `layout`) into
+    /// `layout`'s frame.
+    fn new(layout: &StreamLayout, rects: [EyeRect; 2]) -> Self {
         Self {
             size: [layout.width, layout.height],
             padding: [0; 2],
-            eye_rects: layout.eyes.map(|rect| {
+            eye_rects: rects.map(|rect| {
                 [
                     rect.x as f32,
                     rect.y as f32,
@@ -342,6 +417,8 @@ struct Source {
     /// The capture texture the view was made for, to detect a rebuilt capture.
     texture: ID3D11Texture2D,
     view: ID3D11ShaderResourceView,
+    /// The capture's width and height.
+    size: (u32, u32),
 }
 
 impl Source {
@@ -349,15 +426,22 @@ impl Source {
         Ok(Self {
             texture: texture.clone(),
             view: source_view(device, texture)?,
+            size: texture_size(texture),
         })
     }
 
     /// Follow a capture texture rebuilt across a resize; a stale view would sample the old one.
-    fn refresh(&mut self, device: &ID3D11Device, texture: &ID3D11Texture2D) -> anyhow::Result<()> {
-        if self.texture != *texture {
-            *self = Self::new(device, texture)?;
+    /// Returns whether the capture was rebuilt.
+    fn refresh(
+        &mut self,
+        device: &ID3D11Device,
+        texture: &ID3D11Texture2D,
+    ) -> anyhow::Result<bool> {
+        if self.texture == *texture {
+            return Ok(false);
         }
-        Ok(())
+        *self = Self::new(device, texture)?;
+        Ok(true)
     }
 }
 
@@ -389,11 +473,23 @@ mod tests {
         assert_eq!(std::mem::size_of::<PackParams>(), 48);
         let layout =
             StreamLayout::new(2016, 2240, 1920, Arrangement::SideBySide).expect("a layout");
-        let params = PackParams::new(&layout);
+        let params = PackParams::new(&layout, layout.fit_eyes([(2016, 2240); 2]));
         assert_eq!(params.size, [3840, 2134]);
         assert_eq!(
             params.eye_rects,
             [[0.0, 0.0, 1920.0, 2134.0], [1920.0, 0.0, 1920.0, 2134.0]]
+        );
+    }
+
+    #[test]
+    fn the_pack_parameters_carry_a_fitted_eye() {
+        let layout =
+            StreamLayout::new(1920, 1080, 1920, Arrangement::SideBySide).expect("a layout");
+        let params = PackParams::new(&layout, layout.fit_eyes([(3584, 3561); 2]));
+        assert_eq!(params.size, [3840, 1080]);
+        assert_eq!(
+            params.eye_rects,
+            [[416.0, 0.0, 1086.0, 1080.0], [2336.0, 0.0, 1086.0, 1080.0]]
         );
     }
 }

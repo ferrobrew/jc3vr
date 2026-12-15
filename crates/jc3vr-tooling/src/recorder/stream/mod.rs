@@ -10,6 +10,13 @@
 //! the frame's number in the video, `frame`, the take frame ordinal of the image it shows (the
 //! sidecar's `frame`), and `repeat`, whether it repeats the previous stream frame's image.
 //!
+//! `stream.json`'s `video_start_unix_ms` is the wall-clock time the first stream frame's image was
+//! drawn, which it carries with it ([`FrameStamp`]), not the time the writer got to it: the readback
+//! ring and the encoder hold an image for a few frames, and the stream's pacing starts from the
+//! draw. The video can start well after the take does (the format waits for the eye views to
+//! settle, `crate::recorder::settle`), and this time and the frame map place it against the
+//! sidecar either way.
+//!
 //! Frames that arrive before the encoder is ready, or after it failed, are dropped and counted.
 //! When the take ends the render thread's sender is closed; the writer writes what is queued,
 //! flushes the encoder, and exits. The take's thread joins it.
@@ -50,11 +57,20 @@ use crate::{
 };
 
 /// One message to the writer: `repeats` stream frames of the previous image, then `image`, the
-/// planar bytes of a fresh frame with the take frame ordinal it was converted from.
+/// planar bytes of a fresh frame with the stamp of the frame it was converted from.
 #[derive(Debug)]
 pub(crate) struct VideoFrame {
     pub(crate) repeats: u32,
-    pub(crate) image: Option<(Vec<u8>, u32)>,
+    pub(crate) image: Option<(Vec<u8>, FrameStamp)>,
+}
+
+/// Which rendered frame an image was converted from, and when.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FrameStamp {
+    /// The take frame ordinal (the sidecar's `frame`).
+    pub(crate) frame: u32,
+    /// The wall-clock time the image was drawn, milliseconds since the Unix epoch.
+    pub(crate) unix_ms: i64,
 }
 
 #[derive(Debug)]
@@ -274,8 +290,8 @@ struct WriterThread<W> {
     sidecar: W,
     sidecar_failed: bool,
     local: LocalOutput,
-    /// The last fresh image and its take frame ordinal, re-sent for repeats.
-    last: Option<(Vec<u8>, u32)>,
+    /// The last fresh image and its stamp, re-sent for repeats.
+    last: Option<(Vec<u8>, FrameStamp)>,
     stream_frame: u32,
 }
 
@@ -365,16 +381,16 @@ impl<W: Write> WriterThread<W> {
         Ok(())
     }
 
-    fn send(&mut self, bytes: &[u8], source: u32, repeat: bool) -> anyhow::Result<()> {
+    fn send(&mut self, bytes: &[u8], source: FrameStamp, repeat: bool) -> anyhow::Result<()> {
         let stream_frame = self.stream_frame;
         self.local
-            .write_video(bytes)
+            .write_video(bytes, source)
             .with_context(|| format!("could not encode stream frame {stream_frame}"))?;
         self.stream_frame += 1;
         self.channel.stats.written.fetch_add(1, Ordering::Relaxed);
         self.append(&FrameLine {
             stream_frame,
-            frame: source,
+            frame: source.frame,
             repeat,
         })?;
         Ok(())
@@ -526,7 +542,9 @@ impl LocalOutput {
         })
     }
 
-    fn write_video(&mut self, bytes: &[u8]) -> anyhow::Result<()> {
+    /// Encode one stream frame showing the image stamped `source`. The first one places the video:
+    /// its image's draw time is the video's start.
+    fn write_video(&mut self, bytes: &[u8], source: FrameStamp) -> anyhow::Result<()> {
         self.write_audio()?;
         self.encoder
             .as_mut()
@@ -535,7 +553,7 @@ impl LocalOutput {
         if let Some(metadata) = &mut self.metadata
             && metadata["video_start_unix_ms"].is_null()
         {
-            metadata["video_start_unix_ms"] = serde_json::json!(unix_ms());
+            metadata["video_start_unix_ms"] = serde_json::json!(source.unix_ms);
             self.write_metadata()?;
         }
         Ok(())

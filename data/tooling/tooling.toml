@@ -52,6 +52,14 @@ audio_bit_rate = 192000
 # OpenH264 uses no more than four.
 encoder_threads = 4
 
+# How long the eye views must keep one size, with the native-resolution driver settled, before a
+# take fixes its video's frame size, seconds. The video starts then.
+format_settle_s = 1.0
+
+# The longest a take waits for the eye views' size to settle before it fixes the frame size anyway,
+# seconds. A later change of size is fitted into the frame with black bars.
+format_settle_timeout_s = 10.0
+
 # The visual stage's wait after the player arrives.
 [stage]
 # How many frames the player must stand in the game after a teleport before the stage spawns its

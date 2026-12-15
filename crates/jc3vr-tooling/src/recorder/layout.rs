@@ -9,6 +9,11 @@
 //!
 //! Every rectangle has an even origin and an even size, since 4:2:0 chroma covers 2x2 luma blocks
 //! and a block must not straddle an eye's edge.
+//!
+//! The layout is fixed for a take, from the eye render size at the time the format settles
+//! (`crate::recorder::settle`). An eye whose render size later changes to a different aspect is
+//! fitted into its rectangle rather than stretched ([`StreamLayout::fit_eyes`], [`aspect_fit`]):
+//! scaled to fill one axis and centred on the other, with black bars around it.
 
 use std::fmt;
 
@@ -53,6 +58,9 @@ pub(crate) struct StreamLayout {
     /// The left eye's rectangle, then the right eye's.
     pub eyes: [EyeRect; 2],
 }
+
+/// The left eye's render width and height, then the right's.
+pub(crate) type EyeSizes = [(u32, u32); 2];
 
 /// The frame a take encodes: its layout and fixed rate.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -154,6 +162,60 @@ impl StreamLayout {
     pub fn frame_len(&self) -> usize {
         self.width as usize * self.height as usize * 3 / 2
     }
+
+    /// Where each eye's image goes in the frame when the eyes render at `sizes` (the left eye's
+    /// width and height, then the right's). An eye at a size this layout was built for fills its
+    /// rectangle exactly, as does any size that gives the same layout; any other size is fitted
+    /// into its rectangle with its aspect kept ([`aspect_fit`]).
+    pub fn fit_eyes(&self, sizes: EyeSizes) -> [EyeRect; 2] {
+        let mut rects = self.eyes;
+        for (rect, (width, height)) in rects.iter_mut().zip(sizes) {
+            let same = Self::new(width, height, self.eyes[0].width, self.arrangement)
+                .is_ok_and(|layout| layout == *self);
+            if !same {
+                *rect = aspect_fit(*rect, width, height);
+            }
+        }
+        rects
+    }
+}
+
+/// The largest rectangle inside `slot` with the aspect of an eye rendered at `width` x `height`,
+/// centred, with an even origin and an even size. It fills the slot's width and is letterboxed when
+/// the eye is wider than the slot, and fills its height and is pillarboxed when the eye is taller.
+/// An empty eye gets an empty rectangle, which the pack pass leaves black.
+pub(crate) fn aspect_fit(slot: EyeRect, width: u32, height: u32) -> EyeRect {
+    if width == 0 || height == 0 {
+        return EyeRect {
+            width: 0,
+            height: 0,
+            ..slot
+        };
+    }
+    // The width-filling height uses the layout's own rule, so an eye at the slot's aspect fills it.
+    let fitted_height = round_even(f64::from(height) * f64::from(slot.width) / f64::from(width));
+    let (fit_width, fit_height) = if fitted_height <= slot.height {
+        (slot.width, fitted_height)
+    } else {
+        let fitted_width =
+            round_even(f64::from(width) * f64::from(slot.height) / f64::from(height));
+        (fitted_width.min(slot.width), slot.height)
+    };
+    EyeRect {
+        eye: slot.eye,
+        x: slot.x + (((slot.width - fit_width) / 2) & !1),
+        y: slot.y + (((slot.height - fit_height) / 2) & !1),
+        width: fit_width,
+        height: fit_height,
+    }
+}
+
+/// Eye sizes for a log line: one size when both eyes share it, or each eye's.
+pub(crate) fn size_label(sizes: EyeSizes) -> String {
+    match sizes {
+        [(width, height), right] if right == (width, height) => format!("{width}x{height}"),
+        [(lw, lh), (rw, rh)] => format!("{lw}x{lh} (left) and {rw}x{rh} (right)"),
+    }
 }
 
 /// Clamp a requested eye width to the accepted range, rounded to even.
@@ -161,9 +223,9 @@ pub(crate) fn clamp_eye_width(width: u32) -> u32 {
     width.clamp(MIN_EYE_WIDTH, MAX_EYE_WIDTH) & !1
 }
 
-/// The nearest even integer to `value`, at least two.
+/// The nearest even integer to `value`, at least two and saturating below `u32::MAX`.
 fn round_even(value: f64) -> u32 {
-    ((value / 2.0).round() as u32).max(1) * 2
+    ((value / 2.0).round() as u32).clamp(1, u32::MAX / 2) * 2
 }
 
 #[cfg(test)]
@@ -263,6 +325,163 @@ mod tests {
         assert_eq!(clamp_eye_width(0), MIN_EYE_WIDTH);
         assert_eq!(clamp_eye_width(1281), 1280);
         assert_eq!(clamp_eye_width(100_000), MAX_EYE_WIDTH);
+    }
+
+    #[test]
+    fn eyes_at_the_layouts_size_fill_their_rectangles() {
+        for target in [MIN_EYE_WIDTH, 777, 1920, MAX_EYE_WIDTH] {
+            for (w, h) in [
+                (2016, 2240),
+                (3584, 3561),
+                (1920, 1080),
+                (1001, 999),
+                (64, 4000),
+            ] {
+                for arrangement in [Arrangement::SideBySide, Arrangement::LeftWithHalfRight] {
+                    let layout = StreamLayout::new(w, h, target, arrangement).expect("a layout");
+                    assert_eq!(layout.fit_eyes([(w, h); 2]), layout.eyes, "{layout:?}");
+                }
+            }
+        }
+    }
+
+    /// The take that fixed its format at the flatscreen size a moment before the headset's eyes
+    /// arrived: the square eyes are pillarboxed, not squashed.
+    #[test]
+    fn headset_eyes_in_a_flatscreen_stream_are_pillarboxed() {
+        let layout =
+            StreamLayout::new(1920, 1080, 1920, Arrangement::SideBySide).expect("a layout");
+        assert_eq!(
+            layout.fit_eyes([(3584, 3561); 2]),
+            [
+                EyeRect {
+                    eye: 0,
+                    x: 416,
+                    y: 0,
+                    width: 1086,
+                    height: 1080,
+                },
+                EyeRect {
+                    eye: 1,
+                    x: 1920 + 416,
+                    y: 0,
+                    width: 1086,
+                    height: 1080,
+                },
+            ]
+        );
+    }
+
+    /// A headset take whose session is lost renders flatscreen eyes into the headset's frame.
+    #[test]
+    fn flatscreen_eyes_in_a_headset_stream_are_letterboxed() {
+        let layout =
+            StreamLayout::new(3584, 3561, 1920, Arrangement::SideBySide).expect("a layout");
+        assert_eq!(
+            layout.fit_eyes([(1920, 1080), (3584, 3561)]),
+            [
+                EyeRect {
+                    eye: 0,
+                    x: 0,
+                    y: 414,
+                    width: 1920,
+                    height: 1080,
+                },
+                layout.eyes[1],
+            ]
+        );
+    }
+
+    #[test_case(1920, 1080, 1920, 1080 ; "the slot's own aspect fills it")]
+    #[test_case(3840, 1080, 1920, 540 ; "a wider eye fills the width")]
+    #[test_case(1080, 1080, 1080, 1080 ; "a square eye fills the height")]
+    #[test_case(100, 4000, 28, 1080 ; "a sliver keeps an even width")]
+    fn an_eye_is_fitted_with_its_aspect(width: u32, height: u32, fit_width: u32, fit_height: u32) {
+        let slot = EyeRect {
+            eye: 1,
+            x: 1920,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+        let fitted = aspect_fit(slot, width, height);
+        assert_eq!((fitted.width, fitted.height), (fit_width, fit_height));
+        assert_eq!(fitted.eye, 1);
+    }
+
+    #[test]
+    fn a_fitted_eye_is_even_centred_and_inside_its_slot() {
+        let slots = [(1920, 1908), (1920, 1080), (960, 1068), (320, 2), (2, 320)];
+        let sizes = [
+            (3584, 3561),
+            (1920, 1080),
+            (2016, 2240),
+            (1001, 999),
+            (64, 4000),
+            (4000, 64),
+            (1, 1),
+            (u32::MAX, 1),
+            (1, u32::MAX),
+        ];
+        for (slot_width, slot_height) in slots {
+            let slot = EyeRect {
+                eye: 0,
+                x: 1920,
+                y: 2,
+                width: slot_width,
+                height: slot_height,
+            };
+            for (width, height) in sizes {
+                let fitted = aspect_fit(slot, width, height);
+                let context = format!("{width}x{height} in {slot:?}: {fitted:?}");
+                for v in [fitted.x, fitted.y, fitted.width, fitted.height] {
+                    assert_eq!(v % 2, 0, "{context}");
+                }
+                assert!(fitted.width > 0 && fitted.height > 0, "{context}");
+                assert!(fitted.x >= slot.x && fitted.y >= slot.y, "{context}");
+                assert!(fitted.x + fitted.width <= slot.x + slot.width, "{context}");
+                assert!(
+                    fitted.y + fitted.height <= slot.y + slot.height,
+                    "{context}"
+                );
+                assert!(
+                    fitted.width == slot.width || fitted.height == slot.height,
+                    "{context}"
+                );
+                let (left, right) = (
+                    fitted.x - slot.x,
+                    slot.x + slot.width - fitted.x - fitted.width,
+                );
+                let (top, bottom) = (
+                    fitted.y - slot.y,
+                    slot.y + slot.height - fitted.y - fitted.height,
+                );
+                assert!(right - left <= 2 && bottom - top <= 2, "{context}");
+                // Within the rounding of each side to even, the eye keeps its aspect.
+                let aspect = f64::from(width) / f64::from(height);
+                let fitted_aspect = f64::from(fitted.width) / f64::from(fitted.height);
+                let tolerance = f64::from(fitted.width + 2) / f64::from(fitted.height.max(3) - 2)
+                    - f64::from(fitted.width.max(3) - 2) / f64::from(fitted.height + 2);
+                let clipped = fitted.width == 2 || fitted.height == 2;
+                assert!(
+                    clipped || (aspect - fitted_aspect).abs() <= tolerance,
+                    "{context}: aspect {aspect} against {fitted_aspect}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_empty_eye_fits_as_an_empty_rectangle() {
+        let slot = EyeRect {
+            eye: 0,
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+        let fitted = aspect_fit(slot, 0, 1080);
+        assert_eq!((fitted.width, fitted.height), (0, 0));
     }
 
     #[test]

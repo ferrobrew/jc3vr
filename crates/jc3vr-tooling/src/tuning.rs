@@ -5,7 +5,7 @@
 use std::fmt::Display;
 
 use jc3vr_core::{
-    config::{Invalid, positive, range},
+    config::{Invalid, nonnegative, positive, range},
     data::Data,
 };
 use serde::Deserialize;
@@ -59,6 +59,17 @@ impl Data for ToolingTuning {
             self.recording.encoder_threads,
             1,
             64,
+        )?;
+        nonnegative(
+            "recording.format_settle_s",
+            self.recording.format_settle_s,
+            10.0,
+        )?;
+        range(
+            "recording.format_settle_timeout_s",
+            self.recording.format_settle_timeout_s,
+            self.recording.format_settle_s.max(f32::EPSILON),
+            120.0,
         )?;
         count("stage.arrived_frames", self.stage.arrived_frames, 1, 600)
     }
@@ -170,6 +181,19 @@ pub struct RecordingTuning {
     /// The encoder cuts each frame into one slice per thread, so the threads share a frame. A
     /// hardware encoder schedules its own work and ignores it.
     pub(crate) encoder_threads: usize,
+    /// How long the eye views must keep one size, with the native-resolution driver settled, before
+    /// a take fixes its video's frame size, seconds. The video starts then.
+    ///
+    /// The eye views of a take started with the game change size as the VR session starts, and the
+    /// driver reports itself settled at the flatscreen size until the session gives it a target, so
+    /// the size must also hold (`crate::recorder::settle`).
+    pub(crate) format_settle_s: f32,
+    /// The longest a take waits for the eye views' size to settle before it fixes the frame size
+    /// anyway, seconds. A later change of size is fitted into the frame with black bars.
+    ///
+    /// Counted from the take's first captured frame, and at least
+    /// [`format_settle_s`](Self::format_settle_s).
+    pub(crate) format_settle_timeout_s: f32,
 }
 
 /// The visual stage's wait after the player arrives.

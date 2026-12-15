@@ -53,6 +53,14 @@ fn image(format: &VideoFormat, fill: u8) -> Vec<u8> {
     vec![fill; format.layout.frame_len()]
 }
 
+/// The stamp of take frame `frame`, drawn 40 ms after the previous one.
+fn stamp(frame: u32) -> FrameStamp {
+    FrameStamp {
+        frame,
+        unix_ms: 1_700_000_000_000 + i64::from(frame) * 40,
+    }
+}
+
 fn wait_until(mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !done() {
@@ -76,7 +84,7 @@ fn repeats_resend_the_previous_image_and_the_sidecar_names_each_frames_source() 
         },
         VideoFrame {
             repeats: 0,
-            image: Some((image(&small_format(), 10), 3)),
+            image: Some((image(&small_format(), 10), stamp(3))),
         },
         VideoFrame {
             repeats: 2,
@@ -84,7 +92,7 @@ fn repeats_resend_the_previous_image_and_the_sidecar_names_each_frames_source() 
         },
         VideoFrame {
             repeats: 1,
-            image: Some((image(&small_format(), 20), 8)),
+            image: Some((image(&small_format(), 20), stamp(8))),
         },
     ] {
         assert!(channel.send(frame).is_ok());
@@ -110,6 +118,44 @@ fn repeats_resend_the_previous_image_and_the_sidecar_names_each_frames_source() 
     assert!(fs::metadata(folder.0.join("video.mkv")).unwrap().len() > 0);
 }
 
+/// The video's start is when its first image was drawn, however late the writer got to it, so a
+/// stream that starts frames into the take still lines up with the sidecar.
+#[test]
+fn the_video_starts_when_its_first_image_was_drawn() {
+    let folder = TempFolder::new();
+    let mut writer = folder.writer();
+    let channel = Arc::clone(writer.channel());
+    channel.publish(small_format());
+    wait_until(|| channel.streaming());
+
+    for frame in [
+        VideoFrame {
+            repeats: 1,
+            image: None,
+        },
+        VideoFrame {
+            repeats: 0,
+            image: Some((image(&small_format(), 10), stamp(120))),
+        },
+        VideoFrame {
+            repeats: 0,
+            image: Some((image(&small_format(), 20), stamp(122))),
+        },
+    ] {
+        assert!(channel.send(frame).is_ok());
+    }
+    assert!(writer.finish(Duration::from_secs(5)));
+    assert_eq!(writer.error(), None);
+
+    let metadata: Value =
+        serde_json::from_slice(&fs::read(folder.0.join("stream.json")).unwrap()).unwrap();
+    assert_eq!(metadata["video_start_unix_ms"], json!(stamp(120).unix_ms));
+    assert_eq!(
+        folder.lines()[0],
+        json!({"stream_frame": 0, "frame": 120, "repeat": false})
+    );
+}
+
 #[test]
 fn frames_before_the_encoder_opens_are_dropped_and_counted() {
     let folder = TempFolder::new();
@@ -120,7 +166,7 @@ fn frames_before_the_encoder_opens_are_dropped_and_counted() {
         channel
             .send(VideoFrame {
                 repeats: 0,
-                image: Some((image(&small_format(), 1), 0)),
+                image: Some((image(&small_format(), 1), stamp(0))),
             })
             .is_ok()
     );
@@ -145,7 +191,7 @@ fn a_full_queue_hands_the_frame_back() {
     for i in 0..10_000u32 {
         match channel.send(VideoFrame {
             repeats: 0,
-            image: Some((image(&small_format(), 0), i)),
+            image: Some((image(&small_format(), 0), stamp(i))),
         }) {
             Ok(()) => {}
             Err(QueueError::Full(frame)) => {

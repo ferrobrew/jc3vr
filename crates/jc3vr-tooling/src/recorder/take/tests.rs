@@ -13,7 +13,7 @@ use super::*;
 #[cfg(feature = "static-ffmpeg")]
 use crate::recorder::{
     layout::{Arrangement, MIN_EYE_WIDTH, StreamLayout, VideoFormat},
-    stream::VideoFrame,
+    stream::{FrameStamp, VideoFrame},
 };
 
 #[test]
@@ -65,7 +65,13 @@ fn a_local_take_encodes_eye_frames_into_the_take_folder() {
             video
                 .send(VideoFrame {
                     repeats: 0,
-                    image: Some((vec![frame as u8 * 40; format.layout.frame_len()], frame)),
+                    image: Some((
+                        vec![frame as u8 * 40; format.layout.frame_len()],
+                        FrameStamp {
+                            frame,
+                            unix_ms: 1_700_000_000_123 + i64::from(frame) * 40,
+                        },
+                    )),
                 })
                 .is_ok()
         );
@@ -79,7 +85,10 @@ fn a_local_take_encodes_eye_frames_into_the_take_folder() {
         serde_json::from_slice(&fs::read(folder.0.join("stream.json")).unwrap()).unwrap();
     assert_eq!(metadata["format"], "jc3vr-capture");
     assert_eq!(metadata["video"], "video.mkv");
-    assert!(metadata["video_start_unix_ms"].is_number());
+    assert_eq!(
+        metadata["video_start_unix_ms"],
+        json!(1_700_000_000_123_i64)
+    );
 }
 
 fn frame(index: u32) -> FrameRecord {

@@ -8,8 +8,11 @@
 //! the render thread, once both eyes of a frame are final, [`capture_frame`] draws them side by side
 //! into one planar-YUV frame on the GPU, each eye scaled to the configured width with its aspect
 //! kept (`layout`, `convert`), and reads the frame back through a staging ring without stalling.
-//! The take's video writer (`stream`) encodes the frames as they arrive, paced to a constant rate
-//! by the wall clock (`pacing`), with audio from WASAPI loopback (`audio`).
+//! The frame size is fixed once the eye views' size has settled (`settle`), so a take that starts
+//! as the VR session does is not fixed at the flatscreen size; a later size change is fitted into
+//! the fixed frame with black bars. The take's video writer (`stream`) encodes the frames as they
+//! arrive, paced to a constant rate by the wall clock (`pacing`), with audio from WASAPI loopback
+//! (`audio`).
 //!
 //! The payload writes the take's sidecar, `frames.jsonl`: one line per rendered frame with the wall
 //! clock, the engine's game time, and the located HMD views, plus lines for take markers ([`mark`]).
@@ -28,26 +31,26 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use jc3vr_core::{config::ConfigSlot, session::CaptureFolder};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use windows::Win32::Graphics::Direct3D11::{
-    D3D11_TEXTURE2D_DESC, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
-};
+use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D};
 
 use crate::{
     director::markers::Marker,
     recorder::{
-        convert::{Converter, Readback},
-        layout::{DEFAULT_EYE_WIDTH, StreamLayout},
+        convert::{Converter, Readback, texture_size},
+        layout::{DEFAULT_EYE_WIDTH, EyeSizes, StreamLayout, size_label},
         owners::{Completion, Takes},
         pacing::{Backlog, Pacer},
-        stream::{QueueError, VideoChannel, VideoFrame},
+        settle::{FormatGate, Settle},
+        stream::{FrameStamp, QueueError, VideoChannel, VideoFrame},
         take::{FrameRecord, Record, Take, TakeRequest},
     },
+    tuning::TOOLING,
 };
 
 #[cfg(feature = "static-ffmpeg")]
@@ -59,6 +62,7 @@ pub(crate) mod layout;
 mod owners;
 mod pacing;
 pub mod session_recording;
+mod settle;
 mod stream;
 mod take;
 
@@ -114,7 +118,7 @@ pub struct Status {
 /// A take's state for the debug UI.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VideoStatus {
-    /// The frame size, once the first frame has fixed it.
+    /// The frame size, once the eye views' size has settled and fixed it.
     pub size: Option<(u32, u32)>,
     pub frame_rate: u32,
     pub arrangement: Arrangement,
@@ -302,8 +306,9 @@ pub fn frame_rendered() -> Option<u32> {
 /// The render thread's half of a take, called from `render_engine_post_draw` right after
 /// [`frame_rendered`] on the frame's last near dispatch, when both eyes' captures hold the frame,
 /// under the engine's context critical section. `frame` is the ordinal [`frame_rendered`] returned,
-/// or `None` outside a take. Draws both eyes into the encoded frame when the pacing says one is
-/// due, and queues the frame read back from an earlier capture. A no-op unless a take runs;
+/// or `None` outside a take. Until the eye views' size settles, only watches it; then fixes the
+/// take's format, and from there draws both eyes into the encoded frame when the pacing says one
+/// is due, and queues the frame read back from an earlier capture. A no-op unless a take runs;
 /// releases the GPU resources once none does.
 ///
 /// # Safety
@@ -332,19 +337,53 @@ pub unsafe fn capture_frame(
         guard.take();
         return;
     };
-    let capture = match guard.take() {
-        Some(capture) if Arc::ptr_eq(&capture.channel, &channel) => capture,
-        _ => match StreamCapture::new(device, eyes, channel, settings) {
-            Ok(built) => built,
-            Err(error) => {
-                fail(format!("could not set up the eye-view capture: {error:#}"));
-                return;
-            }
+    let state = match guard.take() {
+        Some(state) if Arc::ptr_eq(state.channel(), &channel) => state,
+        _ => TakeCapture::Settling {
+            channel,
+            gate: format_gate(),
         },
     };
-    let capture = guard.insert(capture);
+    let mut capture = match state {
+        TakeCapture::Streaming(capture) => capture,
+        TakeCapture::Settling { channel, mut gate } => {
+            let sizes = eyes.map(texture_size);
+            let resolution = jc3vr_view::vr::resolution_progress();
+            match gate.observe(Instant::now(), sizes, resolution.settled()) {
+                Settle::Waiting => {
+                    *guard = Some(TakeCapture::Settling { channel, gate });
+                    return;
+                }
+                Settle::Settled { waited } => tracing::info!(
+                    "recorder: the eye views settled at {} after {:.2} s",
+                    size_label(sizes),
+                    waited.as_secs_f32()
+                ),
+                Settle::TimedOut { waited } => tracing::warn!(
+                    "recorder: the eye views had not settled after {:.2} s (the native-resolution \
+                     driver {}); fixing the frame for their {} and fitting any later size into it",
+                    waited.as_secs_f32(),
+                    if resolution.settled() {
+                        "settled, but the size kept changing"
+                    } else {
+                        "still resizing"
+                    },
+                    size_label(sizes)
+                ),
+            }
+            match StreamCapture::new(device, eyes, sizes, channel, settings) {
+                Ok(built) => Box::new(built),
+                Err(error) => {
+                    fail(format!("could not set up the eye-view capture: {error:#}"));
+                    return;
+                }
+            }
+        }
+    };
     // SAFETY: forwarded from the caller's contract.
-    if let Err(error) = unsafe { capture.capture(device, context, eyes, frame) } {
+    let result = unsafe { capture.capture(device, context, eyes, frame) };
+    *guard = Some(TakeCapture::Streaming(capture));
+    if let Err(error) = result {
         fail(format!("the eye-view capture failed: {error:#}"));
     }
 }
@@ -384,7 +423,7 @@ pub const MIN_FRAME_RATE: u32 = 10;
 pub const MAX_FRAME_RATE: u32 = 90;
 
 /// How long eject waits for the take's thread to finish encoding and exit.
-const SHUTDOWN_BUDGET: std::time::Duration = std::time::Duration::from_secs(10);
+const SHUTDOWN_BUDGET: Duration = Duration::from_secs(10);
 
 static RECORDING: AtomicBool = AtomicBool::new(false);
 
@@ -412,7 +451,37 @@ fn video_status(channel: &VideoChannel, settings: StreamSettings) -> VideoStatus
     }
 }
 
-/// A take's render-thread state: the converter built for its layout, and its pacing.
+/// A take's render-thread state: waiting for its format, then streaming.
+enum TakeCapture {
+    /// The format is not fixed yet; the gate watches the eye views' size.
+    Settling {
+        channel: Arc<VideoChannel>,
+        gate: FormatGate,
+    },
+    /// The format is fixed and published.
+    Streaming(Box<StreamCapture>),
+}
+
+impl TakeCapture {
+    /// The take's video channel, which identifies the take.
+    fn channel(&self) -> &Arc<VideoChannel> {
+        match self {
+            Self::Settling { channel, .. } => channel,
+            Self::Streaming(capture) => &capture.channel,
+        }
+    }
+}
+
+/// A new take's format gate, from the recording tuning.
+fn format_gate() -> FormatGate {
+    let tuning = TOOLING.get().recording;
+    FormatGate::new(
+        Duration::from_secs_f32(tuning.format_settle_s),
+        Duration::from_secs_f32(tuning.format_settle_timeout_s),
+    )
+}
+
+/// A take's streaming state: the converter built for its layout, and its pacing.
 struct StreamCapture {
     channel: Arc<VideoChannel>,
     converter: Converter,
@@ -424,32 +493,26 @@ struct StreamCapture {
 }
 
 impl StreamCapture {
-    /// Build the converter for the eyes' current size and publish the frame format, which the
-    /// writer waits for before it opens the encoder.
+    /// Build the converter for the eyes' settled `sizes` and publish the frame format, which the
+    /// writer waits for before it opens the encoder. The layout follows the left eye; a right eye
+    /// of another size is fitted into its rectangle.
     fn new(
         device: &ID3D11Device,
         eyes: [&ID3D11Texture2D; 2],
+        sizes: EyeSizes,
         channel: Arc<VideoChannel>,
         settings: StreamSettings,
     ) -> anyhow::Result<Self> {
-        let mut desc = D3D11_TEXTURE2D_DESC::default();
-        // SAFETY: a live capture texture.
-        unsafe { eyes[0].GetDesc(&mut desc) };
-        let layout = StreamLayout::new(
-            desc.Width,
-            desc.Height,
-            settings.eye_width,
-            settings.arrangement,
-        )?;
-        let converter = Converter::new(device, eyes, layout)?;
+        let (width, height) = sizes[0];
+        let layout = StreamLayout::new(width, height, settings.eye_width, settings.arrangement)?;
+        let converter = Converter::new(device, eyes, layout, sizes)?;
         tracing::info!(
-            "recorder: streaming {}x{} at {} fps ({:?}) from {}x{} eyes",
+            "recorder: streaming {}x{} at {} fps ({:?}) from {} eyes",
             layout.width,
             layout.height,
             settings.frame_rate,
             layout.arrangement,
-            desc.Width,
-            desc.Height
+            size_label(sizes)
         );
         channel.publish(VideoFormat {
             layout,
@@ -488,10 +551,14 @@ impl StreamCapture {
         let mut buffer = self
             .channel
             .take_buffer(self.converter.layout().frame_len());
+        let stamp = FrameStamp {
+            frame,
+            unix_ms: jiff::Timestamp::now().as_millisecond(),
+        };
         // SAFETY: forwarded from the caller's contract.
         let readback = unsafe {
             self.converter
-                .convert(device, context, eyes, &mut buffer, frame)?
+                .convert(device, context, eyes, &mut buffer, stamp)?
         };
         let image = match readback {
             Readback::Fresh(source) => Some((buffer, source)),
@@ -536,7 +603,7 @@ impl StreamCapture {
 
 /// The take's render-thread state, created on the first captured frame and released on the render
 /// thread once no take runs.
-static CAPTURE: Mutex<Option<StreamCapture>> = Mutex::new(None);
+static CAPTURE: Mutex<Option<TakeCapture>> = Mutex::new(None);
 
 struct State {
     recording: bool,
@@ -578,3 +645,4 @@ fn fail(message: String) {
     STATE.lock().error = Some(format!("recorder: {message}"));
     stop();
 }
+
