@@ -38,13 +38,17 @@
 //! - the gun's separate model parts (a magazine, a slide, a spinning barrel) are re-pushed by
 //!   [`crate::controllers::hands::parts`] with the correction of the hand they ride.
 //!
-//! The muzzle flash, attached effects, and shot origin stay on the sim-rate transform.
+//! The held gun's attached 3D particle effects are corrected with it at render time: the effect
+//! system's render job interpolates each effect's cached placements and submits them, so the
+//! effect render-job detour in [`weapon`] pre-multiplies those placements by the rigid map from the
+//! gun's engine-interpolated pose to its drawn pose for the job. The shot origin, the effect's
+//! transform velocity, and the wire's near end stay on the sim-rate transform.
 //!
 //! The module is split by concern: [`bones`] resolves and publishes the skeleton bones and the
 //! post-solve arm joints the edit and the status read; [`math`] holds the pure pose and transform
 //! helpers, independent of any frame state; [`frame`] holds the frame snapshot, the correction, and
-//! the palette edit it drives; [`weapon`] re-pushes the held gun's model matrix with the same
-//! correction.
+//! the palette edit it drives; [`weapon`] re-pushes the held gun's model matrix and moves its
+//! attached effects with the same correction.
 
 mod bones;
 mod frame;

@@ -21,6 +21,7 @@
 //! ([`crate::contributions::WeaponsContributions::mounted_shot`]), which kicks the handles.
 
 use detours_macro::detour;
+use glam::Mat4;
 use jc3gi::equipment::weapon::{WeaponBase, WeaponData, WeaponState};
 use jc3vr_body::controllers::{
     aim::gun,
@@ -30,7 +31,9 @@ use jc3vr_body::controllers::{
     scheme,
 };
 use jc3vr_input::frame::Hand;
+use jc3vr_view::recorder::{events, events::EventKind, format::hand_to_file};
 use re_utilities::hook_library::HookLibrary;
+use tracking_format::event::{Diagnostic, Label};
 
 use crate::{
     contributions,
@@ -62,9 +65,15 @@ fn fire_projectile_base(weapon: *mut WeaponBase, gun_data: *mut WeaponData) {
         }
         return;
     };
+    let hand = unsafe { gun_hand(w, gun_data) };
+    let muzzle = if events::collecting() {
+        hand.and_then(|hand| unsafe { gun_data.as_ref() }.map(|gun| MuzzleNote::read(hand, gun)))
+    } else {
+        None
+    };
     let shot = Shot {
         weapon: weapon as usize,
-        hand: unsafe { gun_hand(w, gun_data) },
+        hand,
         pitch: w.m_RecoilPitch,
         yaw: w.m_RecoilYaw,
         rumbled: false,
@@ -80,6 +89,9 @@ fn fire_projectile_base(weapon: *mut WeaponBase, gun_data: *mut WeaponData) {
         return;
     };
     let (pitch, yaw) = shot.kick(w);
+    if let Some(muzzle) = muzzle {
+        muzzle.emit(weapon as *const WeaponBase as usize);
+    }
     // A gun whose body the hands hold takes the shot's kick as an impulse on that body; the step
     // drops the shot for a gun without one, whose hands the recoil offset below moves instead.
     jc3vr_body::controllers::held::guns::queue_shot(hand, weapon as usize);
@@ -118,4 +130,59 @@ pub(super) unsafe fn gun_hand(weapon: &WeaponBase, gun_data: *const WeaponData) 
         .m_lBoneAttachementPerWeaponState
         .get(weapon.m_State as usize)?;
     late::attach_hand(bone)
+}
+
+/// Note where the shot's muzzle effect spawned in the simulation beside where the drawn gun's
+/// muzzle was last placed, for a recorded take. Read before the shot, because the shot advances the
+/// gun's fire-point cursor.
+#[derive(Debug, Copy, Clone)]
+struct MuzzleNote {
+    hand: Hand,
+    simulated: Mat4,
+    drawn: Option<Mat4>,
+}
+
+impl MuzzleNote {
+    fn read(hand: Hand, gun: &WeaponData) -> Self {
+        let fire_point = unsafe { gun::fire_point(gun) };
+        let simulated = Mat4::from(gun.m_WorldMatrixT1) * fire_point;
+        let drawn =
+            late::rendered_guns()[hand.index()].map(|rendered| rendered.matrix * fire_point);
+        Self {
+            hand,
+            simulated,
+            drawn,
+        }
+    }
+
+    fn emit(self, weapon: usize) {
+        events::note_with(|| {
+            let detail = match self.drawn {
+                Some(drawn) => format!(
+                    "weapon={weapon:#x} sim_fire={} drawn_fire={}",
+                    describe_transform(self.simulated),
+                    describe_transform(drawn),
+                ),
+                None => format!(
+                    "weapon={weapon:#x} sim_fire={} drawn_fire=none",
+                    describe_transform(self.simulated),
+                ),
+            };
+            EventKind::Diagnostic(Box::new(Diagnostic {
+                source: Label::Borrowed("weapons"),
+                hand: Some(hand_to_file(self.hand)),
+                what: Label::Borrowed("muzzle effect spawned"),
+                detail: Some(Label::Owned(detail)),
+            }))
+        });
+    }
+}
+
+/// A placement as its translation and rotation quaternion, for a diagnostic note.
+fn describe_transform(matrix: Mat4) -> String {
+    let (_, rotation, translation) = matrix.to_scale_rotation_translation();
+    format!(
+        "pos={:.4},{:.4},{:.4} rot={:.4},{:.4},{:.4},{:.4}",
+        translation.x, translation.y, translation.z, rotation.x, rotation.y, rotation.z, rotation.w,
+    )
 }

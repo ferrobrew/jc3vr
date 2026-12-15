@@ -237,7 +237,11 @@ pub struct AttachedInstance {
     pub m_RotationMode: crate::equipment::attached_effects::RotationMode,
     /// How the instance's translation follows the attachment.
     pub m_TranslationMode: crate::equipment::attached_effects::TranslationMode,
-    _field_54: [u8; 68],
+    _field_54: [u8; 20],
+    /// The playing particle effect's instance data, or null when the instance has no particle
+    /// effect.
+    pub m_EffectInstance: *mut crate::equipment::attached_effects::EffectInstanceData,
+    _field_70: [u8; 40],
     /// The next playing instance in the owning container's list, or null.
     pub m_NextPlaying: *mut crate::equipment::attached_effects::AttachedInstance,
     _field_a0: [u8; 80],
@@ -379,6 +383,65 @@ impl std::convert::AsMut<EffectCull> for EffectCull {
         self
     }
 }
+#[repr(C, align(16))]
+/// One playing particle effect's render-side state (`SEffectInstanceData`): the effect's two cached
+/// world placements, its handle in the effect system, its parameters, and its instantiators. The
+/// effect system's pool owns it, and an [`AttachedInstance`](crate::equipment::attached_effects::AttachedInstance)'s effect holds its address while the
+/// effect plays.
+pub struct EffectInstanceData {
+    _field_0: [u8; 412],
+    /// The effect's earlier cached world placement: the placement the effect system copies from
+    /// [`m_TransformT1`](crate::equipment::attached_effects::EffectInstanceData::m_TransformT1) between updates, so the render job can interpolate
+    /// between them.
+    pub m_TransformT0: crate::types::math::Matrix4,
+    /// The effect's latest cached world placement, resolved each update by the attached instance's
+    /// transform function.
+    pub m_TransformT1: crate::types::math::Matrix4,
+    /// The effect's instance handle in the effect system.
+    pub m_Handle: u16,
+    _field_21e: [u8; 2],
+}
+fn _EffectInstanceData_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x220], EffectInstanceData>([0u8; 0x220]);
+    }
+    unreachable!()
+}
+impl EffectInstanceData {
+    pub const BeginUpdateRenderJob_ADDRESS: usize = 0x1404C5090;
+    /// Advances the effect instance for one rendered frame: interpolates
+    /// [`m_TransformT0`](crate::equipment::attached_effects::EffectInstanceData::m_TransformT0) to [`m_TransformT1`](crate::equipment::attached_effects::EffectInstanceData::m_TransformT1) by `dtf`
+    /// and submits the result to the effect system, starts, stops, or restarts the effect from its
+    /// state, refreshes its parameters, and updates its instantiators. `dt` is the frame's
+    /// simulation step. It runs for every live effect instance on the fragment worker that updates
+    /// the effect system for the frame.
+    pub unsafe fn BeginUpdateRenderJob(
+        &mut self,
+        system: *mut crate::equipment::attached_effects::EffectSystem,
+        dt: f32,
+        dtf: f32,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                system: *mut crate::equipment::attached_effects::EffectSystem,
+                dt: f32,
+                dtf: f32,
+            ) = ::std::mem::transmute(Self::BeginUpdateRenderJob_ADDRESS);
+            f(self as *mut Self as _, system, dt, dtf)
+        }
+    }
+}
+impl std::convert::AsRef<EffectInstanceData> for EffectInstanceData {
+    fn as_ref(&self) -> &EffectInstanceData {
+        self
+    }
+}
+impl std::convert::AsMut<EffectInstanceData> for EffectInstanceData {
+    fn as_mut(&mut self) -> &mut EffectInstanceData {
+        self
+    }
+}
 #[repr(i32)]
 #[derive(PartialEq, Eq, PartialOrd, Ord, Debug, Copy, Clone)]
 /// How a particle effect instance stops (`CEffectInstance::EStopMode`).
@@ -391,6 +454,23 @@ fn _EffectStopMode_size_check() {
         ::std::mem::transmute::<[u8; 0x4], EffectStopMode>([0u8; 0x4]);
     }
     unreachable!()
+}
+#[repr(C, align(8))]
+/// The effect system's runtime state (`SEffectSystem`), which owns the live particle effect
+/// instances and steps their simulation and render data. Only the type is needed here: the effect
+/// render job receives the system pointer from the frame's effect update and passes it back to
+/// [`EffectInstanceData::BeginUpdateRenderJob`](crate::equipment::attached_effects::EffectInstanceData::BeginUpdateRenderJob).
+pub struct EffectSystem {}
+impl EffectSystem {}
+impl std::convert::AsRef<EffectSystem> for EffectSystem {
+    fn as_ref(&self) -> &EffectSystem {
+        self
+    }
+}
+impl std::convert::AsMut<EffectSystem> for EffectSystem {
+    fn as_mut(&mut self) -> &mut EffectSystem {
+        self
+    }
 }
 #[repr(C, align(16))]
 /// The world placement handed to a playing attached effect (`SEffectTransformInfo`): a transform,
