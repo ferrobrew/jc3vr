@@ -43,6 +43,9 @@ if [ ! -f "$DIR/target/ffmpeg-static/jc3vr-build-id" ]; then
   nix-shell "$DIR/shell.nix" --run \
     "cd '$DIR' && cargo xwin build --xwin-cache-dir .xwin --target x86_64-pc-windows-msvc -p jc3vr_injector && ./scripts/ensure_ffmpeg_static.sh"
 fi
+# Stage the pinned OpenXR loader beside the payload, which loads it from the install root.
+"$DIR/scripts/fetch_openxr_loader.sh"
+
 nix-shell "$DIR/shell.nix" --run \
   "cd '$DIR' && cargo xwin build --xwin-cache-dir .xwin --target x86_64-pc-windows-msvc -p jc3vr_payload -p jc3vr_injector $CARGO_PROFILE_FLAG $CARGO_FEATURE_FLAGS"
 BOOT_ARGS=()
