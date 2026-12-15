@@ -1,13 +1,15 @@
 #!/bin/sh
-# Build the pinned static FFmpeg and OpenH264 libraries if they are not present.
+# Build the pinned static FFmpeg and OpenH264 libraries unless the current build is present.
 #
-# Linux hosts build through the nix dev shell, which provides the toolchain and the AMF headers.
-# Windows hosts build natively (the CI job does), and provision themselves first: MSYS2's build
-# tools, and the pinned AMD AMF headers, which no package carries.
+# The check is one file read, so callers run this before every build that links the libraries; an
+# older build, or none, is rebuilt. Linux hosts build through the nix dev shell, which provides the
+# toolchain, nasm, and the AMF headers. Windows hosts build natively (the CI job does), and
+# provision themselves first: MSYS2's build tools and nasm, and the pinned AMD AMF headers, which no
+# package carries.
 set -e
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo=$(CDPATH= cd -- "$here/.." && pwd)
-expected=ffmpeg-7.1.3-openh264-2.6.0-jc3vr-static-v4
+expected=ffmpeg-7.1.3-openh264-2.6.0-jc3vr-static-v5
 marker="$repo/target/ffmpeg-static/jc3vr-build-id"
 if [ -f "$marker" ] && [ "$(cat "$marker")" = "$expected" ]; then
     exit 0
@@ -19,10 +21,10 @@ case "$(uname -s)" in
             echo "ffmpeg static: pacman is not on PATH; the Windows build needs MSYS2 (the GitHub runner image ships it at C:\\msys64)" >&2
             exit 1
         }
-        # make and pkgconf drive the build, git fetches the AMF headers below, and tar, xz, and
-        # gzip unpack the pinned sources; the rest are the POSIX tools FFmpeg's configure and the
-        # openh264 makefile lean on.
-        pacman -Sy --noconfirm --needed make pkgconf git tar xz gzip gawk sed grep diffutils findutils which
+        # make and pkgconf drive the build, nasm assembles the SIMD kernels, git fetches the AMF
+        # headers below, and tar, xz, and gzip unpack the pinned sources; the rest are the POSIX
+        # tools FFmpeg's configure and the openh264 makefile lean on.
+        pacman -Sy --noconfirm --needed make pkgconf nasm git tar xz gzip gawk sed grep diffutils findutils which
 
         # The AMF headers the encoder's AMF path compiles against. The repository tarball is
         # several hundred megabytes, so fetch the include tree at the pinned v1.5.3 commit with a

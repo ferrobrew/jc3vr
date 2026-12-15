@@ -28,14 +28,15 @@ fn main() {
     println!("cargo:rerun-if-changed={}", marker.display());
     let id = std::fs::read_to_string(&marker).unwrap_or_else(|error| {
         panic!(
-            "static-ffmpeg: {}: {error}; run scripts/build_ffmpeg_static.sh",
+            "static-ffmpeg: {}: {error}; run scripts/ensure_ffmpeg_static.sh",
             marker.display()
         )
     });
     assert_eq!(
         id.trim(),
-        "ffmpeg-7.1.3-openh264-2.6.0-jc3vr-static-v4",
-        "static-ffmpeg: unexpected build configuration"
+        "ffmpeg-7.1.3-openh264-2.6.0-jc3vr-static-v5",
+        "static-ffmpeg: {} names another build configuration; run scripts/ensure_ffmpeg_static.sh",
+        marker.display()
     );
     let lib = root.join("lib");
     println!("cargo:rustc-link-search=native={}", lib.display());

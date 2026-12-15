@@ -34,6 +34,9 @@ pkgs.mkShell {
 
     pkgconf
 
+    # Assembles OpenH264's and FFmpeg's x86-64 SIMD kernels for the static FFmpeg build.
+    nasm
+
     # AMD's encoder headers. NVENC's are fetched and pinned by the FFmpeg build script.
     amf-headers
   ];

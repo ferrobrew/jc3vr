@@ -48,6 +48,10 @@ video_bits_per_pixel = 0.12
 # The local encoder's stereo AAC bitrate, bits per second.
 audio_bit_rate = 192000
 
+# The most threads the software H.264 encoder uses. Fewer on a machine with fewer processors, and
+# OpenH264 uses no more than four.
+encoder_threads = 4
+
 # The visual stage's wait after the player arrives.
 [stage]
 # How many frames the player must stand in the game after a teleport before the stage spawns its

@@ -54,6 +54,12 @@ impl Data for ToolingTuning {
             16_000,
             1_536_000,
         )?;
+        count(
+            "recording.encoder_threads",
+            self.recording.encoder_threads,
+            1,
+            64,
+        )?;
         count("stage.arrived_frames", self.stage.arrived_frames, 1, 600)
     }
 }
@@ -158,6 +164,12 @@ pub struct RecordingTuning {
     pub(crate) video_bits_per_pixel: f32,
     /// The local encoder's stereo AAC bitrate, bits per second.
     pub(crate) audio_bit_rate: u64,
+    /// The most threads the software H.264 encoder uses. Fewer on a machine with fewer processors,
+    /// and OpenH264 uses no more than four.
+    ///
+    /// The encoder cuts each frame into one slice per thread, so the threads share a frame. A
+    /// hardware encoder schedules its own work and ignores it.
+    pub(crate) encoder_threads: usize,
 }
 
 /// The visual stage's wait after the player arrives.

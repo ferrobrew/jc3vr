@@ -1,11 +1,12 @@
 //! The in-process encoder: packed I420 eye frames and loopback audio into one Matroska take.
 //!
-//! The encoder prefers OpenH264, then Media Foundation's H.264 transform, and writes stereo AAC from
-//! the capture format. Video timestamps advance one per submitted frame; audio timestamps are the
-//! capture timeline's sample offsets. [`Encoder::finish`] flushes both encoders and writes the
-//! trailer.
+//! The encoder prefers a hardware H.264 encoder and falls back to OpenH264's software one, which
+//! runs on as many threads as the tuning, the machine, and OpenH264 allow, one slice per thread. It
+//! writes stereo AAC from the capture format. Video timestamps advance one per submitted frame;
+//! audio timestamps are the capture timeline's sample offsets. [`Encoder::finish`] flushes both
+//! encoders and writes the trailer.
 
-use std::path::Path;
+use std::{num::NonZeroUsize, path::Path, thread};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use ffmpeg::{
@@ -14,9 +15,12 @@ use ffmpeg::{
 };
 use ffmpeg_next as ffmpeg;
 
-use crate::recorder::{
-    audio::{AudioChunk, Format, SampleFormat, Samples},
-    layout::VideoFormat,
+use crate::{
+    recorder::{
+        audio::{AudioChunk, Format, SampleFormat, Samples},
+        layout::VideoFormat,
+    },
+    tuning::TOOLING,
 };
 
 pub(crate) struct EncoderConfig {
@@ -56,6 +60,12 @@ struct AudioEncoder {
 
 impl Encoder {
     pub(crate) fn open(path: &Path, config: EncoderConfig) -> Result<Self> {
+        let threads = software_threads(TOOLING.get().recording.encoder_threads);
+        Self::open_threaded(path, config, threads)
+    }
+
+    /// [`Encoder::open`] with the software encoder on `software_threads` threads.
+    fn open_threaded(path: &Path, config: EncoderConfig, software_threads: usize) -> Result<Self> {
         let width = config.video.layout.width;
         let height = config.video.layout.height;
         let rate = config.video.frame_rate;
@@ -96,8 +106,14 @@ impl Encoder {
             .flags()
             .contains(format::Flags::GLOBAL_HEADER);
         let video_time_base = Rational(1, rate as i32);
-        let (video_codec, video) =
-            Self::open_video(width, height, rate, config.video_bit_rate, global_header)?;
+        let (video_codec, video) = Self::open_video(VideoRequest {
+            width,
+            height,
+            rate,
+            bit_rate: config.video_bit_rate,
+            global_header,
+            software_threads,
+        })?;
         let mut stream = output
             .add_stream(video_codec)
             .context("recorder encoder: add video stream")?;
@@ -124,22 +140,28 @@ impl Encoder {
         })
     }
 
-    /// The first H.264 encoder that opens at this size and rate: Media Foundation's hardware
-    /// transform when the system provides one, then OpenH264's software encoder.
-    fn open_video(
-        width: u32,
-        height: u32,
-        rate: u32,
-        bit_rate: usize,
-        global_header: bool,
-    ) -> Result<(codec::codec::Codec, encoder::video::Encoder)> {
+    /// The first H.264 encoder that opens at this size and rate: NVENC, AMF, Quick Sync, or Media
+    /// Foundation's transform when the system provides one, then OpenH264's software encoder.
+    fn open_video(request: VideoRequest) -> Result<(codec::codec::Codec, encoder::video::Encoder)> {
+        let VideoRequest {
+            width,
+            height,
+            rate,
+            bit_rate,
+            global_header,
+            software_threads,
+        } = request;
+        let threads = i32::try_from(software_threads)
+            .ok()
+            .filter(|&threads| threads > 0)
+            .context("recorder encoder: invalid software encoder thread count")?;
         let mut failures = Vec::new();
         for name in [
             "h264_nvenc",
             "h264_amf",
             "h264_qsv",
             "h264_mf",
-            "libopenh264",
+            SOFTWARE_ENCODER,
             "libx264",
         ] {
             let Some(video_codec) = encoder::find_by_name(name) else {
@@ -159,12 +181,36 @@ impl Encoder {
                 if global_header {
                     video.set_flags(codec::Flags::GLOBAL_HEADER);
                 }
+                if name == SOFTWARE_ENCODER {
+                    // FFmpeg passes its thread count, one unless set, to OpenH264, which threads by
+                    // slice and runs no more threads than a frame has slices. The slice count
+                    // therefore matches the thread count; at one, FFmpeg keeps a single slice.
+                    // SAFETY: the context is allocated and not yet open, and FFmpeg reads both
+                    // fields when it opens the encoder.
+                    unsafe {
+                        let context = video.as_mut_ptr();
+                        (*context).thread_count = threads;
+                        (*context).slices = threads;
+                    }
+                }
                 video
                     .open_as(video_codec)
                     .with_context(|| format!("open {name}"))
             })();
             match opened {
-                Ok(video) => return Ok((video_codec, video)),
+                Ok(video) => {
+                    if name == SOFTWARE_ENCODER {
+                        tracing::info!(
+                            "recorder encoder: opened {name} at {width}x{height}, {rate} fps, on \
+                             {threads} threads with {threads} slices"
+                        );
+                    } else {
+                        tracing::info!(
+                            "recorder encoder: opened {name} at {width}x{height}, {rate} fps"
+                        );
+                    }
+                    return Ok((video_codec, video));
+                }
                 Err(error) => {
                     tracing::debug!("recorder encoder: {name} is unavailable: {error:#}");
                     failures.push(format!("{name}: {error:#}"));
@@ -428,6 +474,30 @@ impl AudioEncoder {
     }
 }
 
+/// What [`Encoder::open_video`] opens: the frame size and rate, the bitrate, whether the container
+/// wants a global header, and the software encoder's thread count.
+struct VideoRequest {
+    width: u32,
+    height: u32,
+    rate: u32,
+    bit_rate: usize,
+    global_header: bool,
+    software_threads: usize,
+}
+
+/// The software H.264 encoder, the one [`Encoder::open_video`] threads itself.
+const SOFTWARE_ENCODER: &str = "libopenh264";
+
+/// The most threads OpenH264's encoder runs (its `MAX_THREADS_NUM`); it clamps a larger count.
+const OPENH264_MAX_THREADS: usize = 4;
+
+/// The software encoder's thread count: the tuning's `cap`, no more than the machine's processors,
+/// and no more than OpenH264 runs.
+fn software_threads(cap: usize) -> usize {
+    let processors = thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    cap.min(processors).min(OPENH264_MAX_THREADS)
+}
+
 fn downmix(input: Format, bytes: &[u8]) -> Result<Vec<f32>> {
     let width = match input.sample {
         SampleFormat::S16 => 2,
@@ -558,6 +628,7 @@ mod tests {
     use std::{
         fs,
         sync::atomic::{AtomicU64, Ordering},
+        time::{Duration, Instant},
     };
 
     use super::*;
@@ -660,5 +731,127 @@ mod tests {
         assert_eq!(input.streams().len(), 1);
         drop(input);
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn software_threads_stay_within_the_cap_and_openh264() {
+        assert_eq!(software_threads(1), 1);
+        assert!(software_threads(64) <= OPENH264_MAX_THREADS);
+        assert!(software_threads(2) <= 2);
+    }
+
+    /// Time the encoder on a full-size stereo stream: two eyes of a square-ish headset at the
+    /// default eye width, panning across a textured scene, at the bitrate a take uses. It prints
+    /// the frames per second with the software encoder on one thread and on the tuning's count.
+    /// Run it with `./scripts/xwin_test.sh -p jc3vr-tooling --features static-ffmpeg --lib
+    /// encoder_throughput -- --ignored --nocapture`; FFmpeg and OpenH264 are prebuilt optimized, so
+    /// a debug build measures them.
+    #[test]
+    #[ignore = "a benchmark: encodes several hundred full-size frames"]
+    fn encoder_throughput() {
+        const FRAMES: usize = 300;
+        let format = VideoFormat {
+            layout: StreamLayout::new(3584, 3561, 1920, Arrangement::SideBySide).unwrap(),
+            frame_rate: 30,
+        };
+        let (width, height) = (format.layout.width as usize, format.layout.height as usize);
+        let bits_per_second = (width * height) as f64
+            * f64::from(format.frame_rate)
+            * f64::from(TOOLING.get().recording.video_bits_per_pixel);
+        let scene = Scene::new(width, height);
+        let mut frame = vec![0; width * height * 3 / 2];
+        let tuned = software_threads(TOOLING.get().recording.encoder_threads);
+        for threads in [1, tuned] {
+            let path = test_path();
+            let config = EncoderConfig {
+                video: format,
+                video_bit_rate: bits_per_second as usize,
+                audio: None,
+            };
+            let mut encoder = Encoder::open_threaded(&path, config, threads).unwrap();
+            let name = encoder.video_encoder_name();
+            let mut encoding = Duration::ZERO;
+            for index in 0..FRAMES {
+                scene.frame(index, &mut frame);
+                let started = Instant::now();
+                encoder.write_video(&frame).unwrap();
+                encoding += started.elapsed();
+            }
+            let started = Instant::now();
+            encoder.finish().unwrap();
+            encoding += started.elapsed();
+            let seconds = encoding.as_secs_f64();
+            let stream_seconds = FRAMES as f64 / f64::from(format.frame_rate);
+            let bytes = fs::metadata(&path).unwrap().len();
+            println!(
+                "encoder throughput: {name} at {width}x{height} on {threads} threads: {:.1} fps \
+                 ({FRAMES} frames in {seconds:.2} s), {:.1} Mbit/s for a {:.1} Mbit/s target",
+                FRAMES as f64 / seconds,
+                bytes as f64 * 8.0 / stream_seconds / 1e6,
+                bits_per_second / 1e6,
+            );
+            fs::remove_file(path).unwrap();
+        }
+    }
+
+    /// A textured I420 scene larger than the benchmark's frame, which its frames pan across.
+    struct Scene {
+        width: usize,
+        height: usize,
+        planes: [Vec<u8>; 3],
+    }
+
+    impl Scene {
+        /// How far past the frame the scene reaches on each axis, pixels.
+        const MARGIN: usize = 512;
+
+        fn new(width: usize, height: usize) -> Self {
+            let (scene_width, scene_height) = (width + Self::MARGIN, height + Self::MARGIN);
+            let luma = (0..scene_height)
+                .flat_map(|y| (0..scene_width).map(move |x| (x as f32, y as f32, x, y)))
+                .map(|(fx, fy, x, y)| {
+                    let broad = 50.0 * (fx * 0.013 + fy * 0.007).sin();
+                    let detail = 30.0 * (fx * 0.11).sin() * (fy * 0.09).cos();
+                    let grain = f32::from((hash(x / 2, y / 2) & 31) as u8) - 16.0;
+                    (128.0 + broad + detail + grain).clamp(0.0, 255.0) as u8
+                })
+                .collect();
+            let chroma = |phase: f32| {
+                (0..scene_height / 2)
+                    .flat_map(|y| (0..scene_width / 2).map(move |x| (x as f32, y as f32)))
+                    .map(|(x, y)| (128.0 + 40.0 * (x * 0.021 + y * 0.017 + phase).sin()) as u8)
+                    .collect()
+            };
+            Self {
+                width,
+                height,
+                planes: [luma, chroma(0.0), chroma(2.0)],
+            }
+        }
+
+        /// Frame `index` into `frame`: the scene from an origin that pans right and down.
+        fn frame(&self, index: usize, frame: &mut [u8]) {
+            let x = (index * 8) % Self::MARGIN;
+            let y = (index * 2) % Self::MARGIN;
+            let mut offset = 0;
+            for (plane, source) in self.planes.iter().enumerate() {
+                let shift = usize::from(plane > 0);
+                let (width, height) = (self.width >> shift, self.height >> shift);
+                let stride = (self.width + Self::MARGIN) >> shift;
+                let (x, y) = (x >> shift, y >> shift);
+                for row in 0..height {
+                    let start = (y + row) * stride + x;
+                    frame[offset..offset + width].copy_from_slice(&source[start..start + width]);
+                    offset += width;
+                }
+            }
+        }
+    }
+
+    fn hash(x: usize, y: usize) -> u32 {
+        let mut value = (x as u32).wrapping_mul(0x9e37_79b1) ^ (y as u32).wrapping_mul(0x85eb_ca77);
+        value ^= value >> 15;
+        value = value.wrapping_mul(0x2c1b_3c6d);
+        value ^ (value >> 12)
     }
 }

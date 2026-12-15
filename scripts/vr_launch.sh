@@ -39,15 +39,16 @@ for arg in "$@"; do
   esac
 done
 
-if [ ! -f "$DIR/target/ffmpeg-static/jc3vr-build-id" ]; then
-  nix-shell "$DIR/shell.nix" --run \
-    "cd '$DIR' && cargo xwin build --xwin-cache-dir .xwin --target x86_64-pc-windows-msvc -p jc3vr_injector && ./scripts/ensure_ffmpeg_static.sh"
-fi
 # Stage the pinned OpenXR loader beside the payload, which loads it from the install root.
 "$DIR/scripts/fetch_openxr_loader.sh"
 
+# The payload links the static FFmpeg tree, so ensure_ffmpeg_static.sh runs before every payload
+# build: it returns at once when the tree is the current build and rebuilds an older one. A rebuild
+# compiles against the Windows SDK that cargo-xwin downloads, so the injector builds first, which
+# fetches the SDK on a fresh checkout and is otherwise already up to date.
+XWIN_BUILD="cargo xwin build --xwin-cache-dir .xwin --target x86_64-pc-windows-msvc"
 nix-shell "$DIR/shell.nix" --run \
-  "cd '$DIR' && cargo xwin build --xwin-cache-dir .xwin --target x86_64-pc-windows-msvc -p jc3vr_payload -p jc3vr_injector $CARGO_PROFILE_FLAG $CARGO_FEATURE_FLAGS"
+  "cd '$DIR' && $XWIN_BUILD -p jc3vr_injector $CARGO_PROFILE_FLAG && ./scripts/ensure_ffmpeg_static.sh && $XWIN_BUILD -p jc3vr_payload -p jc3vr_injector $CARGO_PROFILE_FLAG $CARGO_FEATURE_FLAGS"
 BOOT_ARGS=()
 if [ "$USE_JC3BOOT" -eq 1 ]; then
   [ -f "$JC3BOOT/shell.nix" ] || { echo "vr_launch.sh: jc3boot checkout not found at $JC3BOOT (set JC3BOOT_DIR or pass --no-jc3boot)" >&2; exit 1; }

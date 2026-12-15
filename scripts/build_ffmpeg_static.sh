@@ -5,7 +5,8 @@
 # development shell after cargo-xwin has populated .xwin/xwin. Windows hosts build natively with
 # the same clang-cl against the installed Windows SDK, which the compiler finds through the
 # Visual Studio environment (INCLUDE and LIB); see scripts/ensure_ffmpeg_static.sh, which the CI
-# job runs to provision a Windows host first.
+# job runs to provision a Windows host first. Both hosts assemble OpenH264's and FFmpeg's x86-64
+# SIMD kernels with nasm, which the software encoder needs to keep up with a take.
 # The output is a prototype, not an LGPL-compliant distribution package.
 set -eu
 
@@ -34,7 +35,7 @@ case "$host" in
     cross) tools_hint="enter nix-shell" ;;
     native) tools_hint="run scripts/ensure_ffmpeg_static.sh, which installs the MSYS2 packages the build needs" ;;
 esac
-for tool in clang-cl lld-link llvm-ar llvm-lib llvm-nm pkg-config curl sha256sum tar make; do
+for tool in clang-cl lld-link llvm-ar llvm-lib llvm-nm nasm pkg-config curl sha256sum tar make; do
     command -v "$tool" >/dev/null || { echo "ffmpeg static: missing $tool ($tools_hint)" >&2; exit 1; }
 done
 [ -n "${AMF_HEADERS:-}" ] && [ -d "$AMF_HEADERS/AMF" ] || {
@@ -104,10 +105,14 @@ tar -xf "$nvcodec_archive" -C "$work"
 enc="-I$work/nv-codec-headers-$nvcodec_version/include -I$AMF_HEADERS"
 openh264="$work/openh264"
 mkdir -p "$openh264/include/wels" "$openh264/lib/pkgconfig" "$work/build"
+# CFLAGS on the command line replaces every flag the makefile would add to it, so it restates the
+# defines a release build with assembly gets: X86_ASM and HAVE_AVX2 select the nasm kernels (which
+# USE_ASM assembles, as win64 objects for OS=msvc), and NDEBUG drops the asserts.
 make -C "$work/openh264-$openh264_version" -j"${JC3VR_FFMPEG_JOBS:-4}" \
-    OS=msvc ARCH=x86_64 CC=clang-cl CXX=clang-cl AR=llvm-lib USE_ASM=No \
+    OS=msvc ARCH=x86_64 CC=clang-cl CXX=clang-cl AR=llvm-lib USE_ASM=Yes \
     CFLAGS_OPT='-O2 -MD' \
-    CFLAGS="-nologo -EHsc -D_VARIADIC_MAX=10 -DGENERATED_VERSION_HEADER -O2 -MD $inc" openh264.lib
+    CFLAGS="-nologo -EHsc -D_VARIADIC_MAX=10 -DGENERATED_VERSION_HEADER -DX86_ASM -DHAVE_AVX2 -DNDEBUG -O2 -MD $inc" \
+    openh264.lib
 cp "$work/openh264-$openh264_version/openh264.lib" "$openh264/lib/"
 cp "$work/openh264-$openh264_version/codec/api/wels/"*.h "$openh264/include/wels/"
 cat > "$openh264/lib/pkgconfig/openh264.pc" <<EOF
@@ -136,7 +141,7 @@ cd "$work/build"
 "$work/ffmpeg-$version/configure" \
     --prefix="$output" --toolchain=msvc --cc=clang-cl --ld=lld-link \
     --ar=llvm-ar --nm=llvm-nm --arch=x86_64 --target-os=win64 $cross \
-    --disable-x86asm --disable-autodetect --disable-everything --disable-programs \
+    --disable-autodetect --disable-everything --disable-programs \
     --disable-doc --disable-debug --disable-shared --enable-static --disable-network \
     --disable-avdevice --disable-avfilter --disable-swresample \
     --enable-avcodec --enable-avformat --enable-avutil --enable-swscale \
@@ -154,7 +159,7 @@ cp ffbuild/config.mak "$install/config.mak"
 cp "$work/ffmpeg-$version/COPYING.LGPLv2.1" "$install/"
 cp "$work/openh264-$openh264_version/LICENSE" "$install/COPYING.OpenH264"
 cp "$openh264/lib/openh264.lib" "$install/lib/"
-printf '%s\n' "ffmpeg-$version-openh264-$openh264_version-jc3vr-static-v4" > "$install/jc3vr-build-id"
+printf '%s\n' "ffmpeg-$version-openh264-$openh264_version-jc3vr-static-v5" > "$install/jc3vr-build-id"
 rm -rf "$output"
 mv "$install" "$output"
 echo "ffmpeg static: installed to $output" >&2
