@@ -129,3 +129,37 @@ fn the_held_charge_lies_flat_on_the_palm_with_its_sticking_face_out() {
     let sticking_x = 1.0 + C4.get().hold.offset_m.x;
     assert!((centre.x - (sticking_x + CHARGE_TOP_M / 2.0)).abs() < 1e-5);
 }
+
+#[test]
+fn one_detonator_is_drawn_in_the_hand_that_holds_it_else_in_the_hand_the_act_plays_for() {
+    let now = Instant::now();
+    let mut state = fresh();
+    assert_eq!(state.detonator_drawn_in(), None);
+    // Asked for but not playing, the act shows nothing.
+    state.act = Some(Act::asked_by(Hand::Left));
+    assert_eq!(state.detonator_drawn_in(), None);
+    state.act = act::step(state.act, true, true, now).0;
+    assert_eq!(state.detonator_drawn_in(), Some(Hand::Left));
+    // A detonator already in a hand is the one drawn, in that hand, whichever hand pressed.
+    state.detonator.take(Hand::Right, ButtonControl::default());
+    assert_eq!(state.detonator_drawn_in(), Some(Hand::Right));
+    state.act = None;
+    assert_eq!(state.detonator_drawn_in(), Some(Hand::Right));
+    state.detonator.put_back();
+    assert_eq!(state.detonator_drawn_in(), None);
+}
+
+#[test]
+fn a_detonator_press_asks_for_an_act_in_the_pressing_hand() {
+    let mut state = fresh();
+    state.status.charges = Some((3, 5));
+    state.status.may_detonate = true;
+    let (hand, event) = state.press_detonator(Hand::Right);
+    assert_eq!((hand, event), (Hand::Right, Event::DetonatorPress));
+    assert_eq!(state.act, Some(Act::asked_by(Hand::Right)));
+    // Refused presses ask for nothing.
+    let mut none = fresh();
+    none.status.charges = Some((0, 5));
+    none.press_detonator(Hand::Left);
+    assert_eq!(none.act, None);
+}

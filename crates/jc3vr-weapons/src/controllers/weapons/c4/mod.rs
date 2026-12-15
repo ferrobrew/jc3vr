@@ -69,6 +69,7 @@
 //! [`Character::HolsterWeapon`]: jc3gi::character::character::Character::HolsterWeapon
 //! [`placed`]: mod@placed
 
+mod act;
 pub mod detonator;
 pub mod placed;
 pub mod stage;
@@ -93,11 +94,11 @@ use jc3vr_input::{
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
-pub(crate) use crate::controllers::weapons::c4::weapon::act_detonator_hand;
 use crate::controllers::{
     loadout::{ObjectAddress, contents::HeldCharge, live},
     weapons::{
         c4::{
+            act::Act,
             detonator::{Detonator, DetonatorStep},
             placed::PlacedState,
             stage::{InputEvent, Outcome, Stage},
@@ -520,8 +521,7 @@ pub(super) fn input_tick(game: &GameTick<'_>, inputs: &TickInputs, tuning: &C4Tu
     state.status.stage = state.stage;
     state.status.detonator = state.detonator.hand();
     let held = state
-        .detonator
-        .hand()
+        .detonator_drawn_in()
         .and_then(|hand| state.grips[hand.index()].map(|grip| (hand, grip)));
     drop(state);
     detonator::place_model(game, held);
@@ -625,9 +625,9 @@ struct State {
     /// The placed charges, and a take of one into a hand.
     placed: PlacedState,
     detonator: Detonator,
-    /// The hand whose press asked for the detonation the game's act may be playing, and whether the
-    /// act's detonator has been placed in it since the act began.
-    act: Option<(Hand, bool)>,
+    /// The detonate act the last detonator press asked for, from the press until the act has played
+    /// and the request is settled.
+    act: Option<Act>,
 }
 
 #[derive(Clone, Copy)]
@@ -639,6 +639,14 @@ enum WheelRequest {
 impl State {
     fn in_stock(&self) -> bool {
         self.status.charges.is_none_or(|(live, max)| live < max)
+    }
+
+    /// The hand the one detonator is drawn in: the hand holding it, or while the game plays the
+    /// detonate act for a press, the hand that pressed.
+    fn detonator_drawn_in(&self) -> Option<Hand> {
+        self.detonator
+            .hand()
+            .or_else(|| self.act.filter(|act| act.playing()).map(|act| act.hand))
     }
 
     /// A press of the detonator's trigger in `hand`: with charges placed and none already going
@@ -657,7 +665,7 @@ impl State {
         }
         if charges > 0 && !in_flight {
             tracing::info!(target: "controllers", charges, hand = hand.label(), "c4: the detonator detonates");
-            self.act = Some((hand, false));
+            self.act = Some(Act::asked_by(hand));
             self.detonation = Some(PendingDetonation {
                 source: DetonationSource::Detonator,
                 remaining_s: C4.get().detonation.timeout_s,

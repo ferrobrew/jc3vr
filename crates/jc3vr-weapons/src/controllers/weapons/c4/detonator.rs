@@ -18,7 +18,10 @@
 //! model the game shows in Rico's hand while the detonate act plays. The input tick shows it at the
 //! hand and releases it when the hand lets go ([`place_model`]); the render frame moves it onto the
 //! hand as it is drawn ([`render_frame`]), as the explosives in the hands are. The C4 pouch draws
-//! the same model once no charge is left to give ([`trigger_model`]).
+//! the same model once no charge is left to give ([`trigger_model`]). While the act plays, the
+//! act's own model is hidden and this one is drawn: in the hand that holds the detonator, or for a
+//! charge in the hand that pressed, so there is one detonator at a time, always at the hand as
+//! drawn.
 //!
 //! [`WeaponData::m_BaseModelInstance`]: jc3gi::equipment::weapon::WeaponData::m_BaseModelInstance
 //! [`detonator_hold`]: crate::controllers::weapons::c4::tuning::C4Tuning::detonator_hold

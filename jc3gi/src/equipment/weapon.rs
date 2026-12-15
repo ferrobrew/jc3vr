@@ -1189,6 +1189,12 @@ impl PlantedExplosiveWeapon {
     /// explosive slot's weapon every frame, wielded or not
     /// ([`Inventory::UpdateWeapons_Serial`](crate::character::inventory::Inventory::UpdateWeapons_Serial)).
     ///
+    /// It first shows or hides the weapon's guns' models every frame
+    /// ([`SetVisible`](crate::equipment::weapon::WeaponBase::SetVisible), without fade or force): shown while the character is
+    /// playing the detonate act ([`Character::IsDetonatingExplosives`](crate::character::character::Character::IsDetonatingExplosives))
+    /// and visible, hidden otherwise. So the trigger model the act shows is shown again on every
+    /// update for as long as the act plays.
+    ///
     /// Among the rest, it reads the holder's detonate input
     /// ([`Character::m_WeaponInputs`](crate::character::character::Character::m_WeaponInputs) at
     /// [`E_INPUT_DETONATE_EXPLOSIVES`](crate::character::character::WeaponInput::E_INPUT_DETONATE_EXPLOSIVES))

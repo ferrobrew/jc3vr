@@ -1,6 +1,7 @@
 //! The engine side of C4 by hand, on [`PlantedExplosiveWeapon`] and [`PlantedExplosive`]: the
-//! weapon's serial update, which carries out the throw's action and the detonation request, and its
-//! attachment update, which places the held charge and the act's detonator in the hand.
+//! weapon's serial update, which carries out the throw's action and the detonation request and hides
+//! the detonate act's own model of the detonator, and its attachment update, which places the held
+//! charge in the hand.
 
 use std::{ptr::NonNull, time::Instant};
 
@@ -21,24 +22,26 @@ use jc3vr_body::controllers::{
     aim::targets::weak_target,
     haptics,
     held::{native, native::object_of},
-    physics, scheme,
+    physics, scheme, telemetry,
 };
 use jc3vr_input::{
     frame::{Hand, Pose},
     haptics::cues::Event,
     motion,
 };
-use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::controllers::weapons::{
     c4::{
-        C4Event, Detonation, DetonationSource, InFlight, STATE, State, hold_local, placed,
+        C4Event, Detonation, DetonationSource, InFlight, STATE, State,
+        act::{Change, step as follow_act},
+        hold_local, placed,
         placed::TakeStep,
         stage,
         stage::{Outcome, Refusal, Stage, WeaponAction, WeaponView},
         tuning::C4,
     },
+    engine,
     grenade::{Release, catch::body_of},
     in_hand,
     in_hand::{Held, Slot},
@@ -205,7 +208,14 @@ fn update_from_user_serial(
         .or(state.in_flight);
     state.in_flight = in_flight.and_then(|f| f.step(reading.live, dt));
     state.status.detonation_in_flight = state.in_flight.is_some();
+    // SAFETY: as above, after the original update.
+    let hide = unsafe { step_act(&mut state, &*weapon, &*user, acting) };
     drop(state);
+    if hide {
+        // SAFETY: as above; the weapon's update has just shown the act's model, and nothing shows
+        // it again before the frame is drawn.
+        unsafe { engine::hide_gun(&mut *weapon.cast::<WeaponBase>(), 0) };
+    }
     for (hand, event) in pulses {
         haptics::play(hand, event);
     }
@@ -282,11 +292,9 @@ fn update_attachment_transforms(
         .unwrap()
         .call(weapon, p2, p3, transform_type);
     // SAFETY: the weapon is live for its own update.
-    let Some(user) = (unsafe { local_user(weapon) }) else {
+    if unsafe { local_user(weapon) }.is_none() {
         return;
-    };
-    // SAFETY: as above; the user is the live local player.
-    unsafe { place_act_detonator(&mut *weapon, &*user) };
+    }
     let (stage, grips) = {
         let state = STATE.lock();
         (state.stage, state.grips)
@@ -318,66 +326,69 @@ fn update_attachment_transforms(
     }
 }
 
-/// The hand the game's detonate act draws the C4 weapon's detonator in, while the act plays: the
-/// late weapon render corrects the model with that hand's render-time pose, as for a gun in it.
-pub(crate) fn act_detonator_hand(weapon: usize) -> Option<Hand> {
-    ACT_DETONATOR
-        .lock()
-        .filter(|(shown, _)| *shown == weapon)
-        .map(|(_, hand)| hand)
-}
-
-/// The weapon whose detonator the act shows, and the hand it is placed in.
-static ACT_DETONATOR: Mutex<Option<(usize, Hand)>> = Mutex::new(None);
-
-/// Place the detonator the game shows during its detonate act in the hand whose press asked for
-/// the detonation. The game shows the weapon's own model for as long as the act plays and puts it
-/// at the act's attach bone, taken raw, which on the hand the mod poses draws upside down and
-/// out of the fist. The model is held at the hand's grip as the owned
-/// detonator is ([`C4Tuning::detonator_hold`]), its previous transform set too on the act's first
-/// update so it does not sweep in from the bone.
+/// Follow the detonate act after the weapon's update, and say whether the act's own model of the
+/// detonator is to be hidden. The game shows that model, at the act's attach bone, on every update
+/// while the act plays ([`WeaponBase::SetVisible`] with the act's state), so it is hidden after each
+/// update; the owned detonator is drawn at the pressing hand in its place
+/// ([`State::detonator_drawn_in`]).
+///
+/// Logs the act's first update with where the game put its model against the controller's grip, and
+/// its end.
 ///
 /// # Safety
 ///
-/// `weapon` is the local player's live C4 weapon and `user` its user, inside the weapon's
+/// The weapon and its user must be live, after the weapon's update on the thread that runs it.
+unsafe fn step_act(
+    state: &mut State,
+    weapon: &PlantedExplosiveWeapon,
+    user: &Character,
+    acting: bool,
+) -> bool {
+    let playing = unsafe { user.IsDetonatingExplosives() };
+    let (current, change) = follow_act(
+        state.act,
+        playing,
+        state.detonation.is_some(),
+        Instant::now(),
+    );
+    state.act = current;
+    match (change, current) {
+        (Some(Change::Began), Some(act)) => {
+            let owned = state.detonator.hand();
+            let model = unsafe { act_model_position(weapon) };
+            let grip = state.grips[act.hand.index()].map(|g| g.position);
+            telemetry::report("c4", Some(act.hand), "the detonate act began", || {
+                Some(format!(
+                    "detonator_in_hand={:?} model_from_grip_m={:?} model={model:?} grip={grip:?}",
+                    owned.map(Hand::label),
+                    model.zip(grip).map(|(model, grip)| model.distance(grip)),
+                ))
+            });
+        }
+        (Some(Change::Ended { played_s }), _) => {
+            tracing::info!(target: "controllers", played_s, "c4: the detonate act ended");
+        }
+        _ => {}
+    }
+    acting
+        && current.is_some_and(|act| act.playing() && state.grips[act.hand.index()].is_some())
+        && state.detonator_drawn_in().is_some()
+}
+
+/// Where the game put the weapon's own model of the detonator, in the world, on its last
 /// attachment update.
-unsafe fn place_act_detonator(weapon: &mut PlantedExplosiveWeapon, user: &Character) {
-    let detonating = unsafe { user.IsDetonatingExplosives() };
-    let address = std::ptr::from_mut(weapon) as usize;
-    let mut state = STATE.lock();
-    let Some((hand, placed)) = state.act.filter(|_| detonating) else {
-        if !detonating && state.detonation.is_none() {
-            state.act = None;
-        }
-        *ACT_DETONATOR.lock() = None;
-        return;
-    };
-    let Some(grip) = state.grips[hand.index()] else {
-        *ACT_DETONATOR.lock() = None;
-        return;
-    };
-    let base = std::ptr::from_mut(weapon).cast::<WeaponBase>();
-    // SAFETY: the C4 weapon's first gun is its trigger model, live with the weapon.
-    let Some(gun) = (unsafe { native::gun_ptr(&*base, 0) }) else {
-        return;
-    };
-    let matrix = Matrix4::from(in_hand::held_matrix(
-        grip,
-        C4.get().detonator_hold.in_hand(hand),
-    ));
-    // SAFETY: as above, on the weapon's own update.
-    unsafe {
-        let gun = &mut *gun.as_ptr();
-        gun.m_WorldMatrixT1 = matrix;
-        if !placed {
-            gun.m_WorldMatrixT0 = matrix;
-        }
-    }
-    if !placed {
-        state.act = Some((hand, true));
-        tracing::info!(target: "controllers", hand = hand.label(), "c4: the detonate act's detonator is placed in the hand");
-    }
-    *ACT_DETONATOR.lock() = Some((address, hand));
+///
+/// # Safety
+///
+/// `weapon` must be live.
+unsafe fn act_model_position(weapon: &PlantedExplosiveWeapon) -> Option<Vec3> {
+    let base = unsafe { &*std::ptr::from_ref(weapon).cast::<WeaponBase>() };
+    let gun = unsafe { native::gun_ptr(base, 0) }?;
+    Some(
+        Mat4::from(unsafe { gun.as_ref() }.m_WorldMatrixT1)
+            .w_axis
+            .truncate(),
+    )
 }
 
 /// The weapon's user, when the weapon is the local player's.
