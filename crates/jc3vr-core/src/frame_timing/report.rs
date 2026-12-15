@@ -4,7 +4,10 @@
 
 use std::fmt;
 
-use crate::frame_timing::slot::{Kind, Slot, ThreadClass};
+use crate::frame_timing::{
+    phase::Phase,
+    slot::{Kind, Slot, ThreadClass},
+};
 
 /// One slot's accumulated time over a window.
 #[derive(Debug, Copy, Clone, Default, PartialEq, Eq)]
@@ -221,25 +224,30 @@ impl Totals {
     }
 }
 
-/// A finished window, ready to show: its totals and how long it ran.
+/// A finished window, ready to show: its totals, how long it ran, and the phase of the game it
+/// covered.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
     /// The wall-clock length of the window, in seconds.
     pub window_s: f64,
+    /// The phase the window covers. The log's windows are split where it changes.
+    pub phase: Phase,
     pub totals: Totals,
 }
 
 impl fmt::Display for Report {
-    /// The one-line breakdown: the frame interval, the sim ticks and the frame intervals split by
-    /// how many ticks each frame ran (`<ticks>=<frames>/<mean ms>/<max ms>`, for the loads that
-    /// occurred), then per thread the time per frame by kind, then every slot that ran as
-    /// `name=<self ms per frame>/<max ms per call>`. All times are milliseconds.
+    /// The one-line breakdown: the window's length and phase, the frame interval, the sim ticks and
+    /// the frame intervals split by how many ticks each frame ran
+    /// (`<ticks>=<frames>/<mean ms>/<max ms>`, for the loads that occurred), then per thread the
+    /// time per frame by kind, then every slot that ran as `name=<self ms per frame>/<max ms per
+    /// call>`. All times are milliseconds.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let t = &self.totals;
         write!(
             f,
-            "frame breakdown window_s={:.1} frames={} frame_ms={:.2} frame_max_ms={:.2}",
+            "frame breakdown window_s={:.1} phase={} frames={} frame_ms={:.2} frame_max_ms={:.2}",
             self.window_s,
+            self.phase.name(),
             t.frames,
             t.mean_frame_ms(),
             ns_to_ms(t.frame_max_ns),
@@ -398,11 +406,12 @@ mod tests {
         t.buckets[ThreadClass::Game.index()][Kind::Wait.index()] = 20 * MS;
         let report = Report {
             window_s: 10.0,
+            phase: Phase::Play,
             totals: t,
         };
         assert_eq!(
             report.to_string(),
-            "frame breakdown window_s=10.0 frames=4 frame_ms=14.00 frame_max_ms=14.00 \
+            "frame breakdown window_s=10.0 phase=play frames=4 frame_ms=14.00 frame_max_ms=14.00 \
              | sim: ticks=0 | game: mod=1.00 openxr=0.00 engine=0.00 wait=5.00 untracked=8.00 \
              | slots: debug_ui=1.00/1.50 vr_wait_frame=5.00/6.00"
         );
@@ -439,6 +448,7 @@ mod tests {
         assert_eq!(a.tick_load(TickLoad::One).frame_max_ns, 20 * MS);
         let line = Report {
             window_s: 1.0,
+            phase: Phase::Play,
             totals: a,
         }
         .to_string();
@@ -471,6 +481,7 @@ mod tests {
         };
         let line = Report {
             window_s: 1.0,
+            phase: Phase::Play,
             totals: t,
         }
         .to_string();

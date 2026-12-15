@@ -24,6 +24,10 @@
 //! scope past the hitch history's minimum also takes a leaf lock ([`hitch`]), and the game
 //! thread's once-a-frame [`frame_tick`] takes two locks, and a third once a second.
 //!
+//! The log windows are split where the game's phase changes ([`Phase`]: loading, the main menu,
+//! play), so a load that runs at a frame rate of its own is not averaged with the play after it;
+//! each report says which phase it covers.
+//!
 //! The frame tick also finds the hitches ([`Hitch`]): frames far longer than the frames around
 //! them, which it reports with the long scopes of every thread that closed in them, and it
 //! publishes each frame's own breakdown ([`last_breakdown`]).
@@ -32,6 +36,7 @@
 //! the game thread, and [`latest`] is read from the game thread's debug UI.
 
 mod hitch;
+mod phase;
 mod report;
 mod slot;
 pub mod trace;
@@ -54,6 +59,7 @@ pub use crate::frame_timing::{
         FrameBreakdown, GpuSummary, Hitch, HitchSlot, LockWait, LongScope, enter_critical_section,
         last_breakdown, note_gpu_frame, set_gpu_pending, set_hitch_sink,
     },
+    phase::Phase,
     report::{Report, TickLoad, Totals, ns_to_ms},
     slot::{Kind, Slot, ThreadClass},
 };
@@ -171,7 +177,8 @@ pub fn frame_tick() {
     LAST_FRAME_NS.store(interval.unwrap_or(0), Ordering::Relaxed);
     LAST_FRAME_TICKS.store(ticks, Ordering::Relaxed);
     hitch::on_frame(Stamp::from_nanos(now), interval, ticks, cumulative());
-    let (ui, log) = WINDOWS.with_borrow_mut(|windows| windows.tick(now, ticks, drain));
+    let phase = Phase::current();
+    let (ui, log) = WINDOWS.with_borrow_mut(|windows| windows.tick(now, ticks, phase, drain));
     if let Some(ui) = ui {
         if let Some(sink) = REPORT_SINK.get() {
             sink(&ui);
@@ -373,6 +380,8 @@ struct Windows {
     ui_start_ns: Option<u64>,
     log: Totals,
     log_start_ns: Option<u64>,
+    /// The phase of the last frame, which the windows that close are tagged with.
+    phase: Option<Phase>,
 }
 
 impl Windows {
@@ -383,16 +392,23 @@ impl Windows {
             ui_start_ns: None,
             log: Totals::EMPTY,
             log_start_ns: None,
+            phase: None,
         }
     }
 
-    /// Record a frame starting at `now`, the frame before it having run `ticks` sim ticks, and
-    /// return the UI window's report and the log window's report for any window that closed.
-    /// `drain` takes the scope totals since the last drain.
+    /// Record a frame starting at `now` in `phase`, the frame before it having run `ticks` sim
+    /// ticks, and return the UI window's report and the log window's report for any window that
+    /// closed. `drain` takes the scope totals since the last drain.
+    ///
+    /// A change of phase closes both windows at once, each tagged with the phase it covered, so
+    /// that a load's frames and the play after it are not averaged together. A change before the
+    /// log window has run one UI window's length does not: the short stretch joins the window of
+    /// the new phase, so that a state that flaps does not log a line per flap.
     fn tick(
         &mut self,
         now: u64,
         ticks: u32,
+        phase: Phase,
         drain: impl FnOnce() -> Totals,
     ) -> (Option<Report>, Option<Report>) {
         if let Some(last) = self.last_frame_ns.replace(now) {
@@ -400,7 +416,10 @@ impl Windows {
         }
         let ui_start = *self.ui_start_ns.get_or_insert(now);
         let log_start = *self.log_start_ns.get_or_insert(now);
-        if now.saturating_sub(ui_start) < duration_ns(UI_WINDOW) {
+        let previous = self.phase.replace(phase).unwrap_or(phase);
+        let split = phase != previous && now.saturating_sub(log_start) >= duration_ns(UI_WINDOW);
+        let tag = if split { previous } else { phase };
+        if !split && now.saturating_sub(ui_start) < duration_ns(UI_WINDOW) {
             return (None, None);
         }
 
@@ -410,15 +429,17 @@ impl Windows {
         self.ui_start_ns = Some(now);
         let ui = Report {
             window_s: (now - ui_start) as f64 / 1e9,
+            phase: tag,
             totals: window,
         };
 
-        if now.saturating_sub(log_start) < duration_ns(LOG_WINDOW) {
+        if !split && now.saturating_sub(log_start) < duration_ns(LOG_WINDOW) {
             return (Some(ui), None);
         }
         self.log_start_ns = Some(now);
         let log = Report {
             window_s: (now - log_start) as f64 / 1e9,
+            phase: tag,
             totals: std::mem::take(&mut self.log),
         };
         (Some(ui), Some(log))
@@ -445,11 +466,11 @@ mod tests {
     fn the_first_frame_has_no_interval() {
         let mut w = Windows::new();
         assert_eq!(
-            w.tick(5 * MS, 0, || panic!("not drained yet")),
+            w.tick(5 * MS, 0, Phase::Play, || panic!("not drained yet")),
             (None, None)
         );
         assert_eq!(w.pending.frames, 0);
-        w.tick(19 * MS, 1, || panic!("not drained yet"));
+        w.tick(19 * MS, 1, Phase::Play, || panic!("not drained yet"));
         assert_eq!(w.pending.frames, 1);
         assert_eq!(w.pending.frame_ns, 14 * MS);
         // The ticks the first frame ran belong to the interval that ends with the second.
@@ -464,7 +485,7 @@ mod tests {
         let mut ui_reports = Vec::new();
         // 14 ms frames for a little over two seconds.
         while now <= 2_100 * MS {
-            let (ui, log) = w.tick(now, 0, || drained_with(Slot::DebugUi, MS));
+            let (ui, log) = w.tick(now, 0, Phase::Play, || drained_with(Slot::DebugUi, MS));
             assert!(log.is_none());
             ui_reports.extend(ui);
             now += 14 * MS;
@@ -484,7 +505,7 @@ mod tests {
         let mut ui_frames = 0;
         let mut drains = 0;
         let log = loop {
-            let (ui, log) = w.tick(now, 1, || {
+            let (ui, log) = w.tick(now, 1, Phase::Play, || {
                 drains += 1;
                 drained_with(Slot::VrWaitFrame, 2 * MS)
             });
@@ -503,6 +524,74 @@ mod tests {
         assert!((log.window_s - 10.0).abs() < 1e-9, "{}", log.window_s);
         // The next log window starts empty.
         assert_eq!(w.log, Totals::default());
+    }
+
+    /// Tick `windows` once a `period` from `start` until `end` (all milliseconds), in `phase`,
+    /// returning the log windows that closed.
+    fn tick_through(
+        windows: &mut Windows,
+        range: std::ops::Range<u64>,
+        period: u64,
+        phase: Phase,
+    ) -> Vec<Report> {
+        let mut logs = Vec::new();
+        let mut now = range.start;
+        while now < range.end {
+            let (_, log) = windows.tick(now * MS, 1, phase, || drained_with(Slot::DebugUi, MS));
+            logs.extend(log);
+            now += period;
+        }
+        logs
+    }
+
+    #[test]
+    fn a_change_of_phase_closes_the_log_window_tagged_with_the_phase_it_covered() {
+        let mut w = Windows::new();
+        // Four seconds of a load at 25 fps, then play at 75 fps for the ten seconds that close
+        // the play's own window.
+        let mut logs = tick_through(&mut w, 0..4_000, 40, Phase::Loading);
+        logs.extend(tick_through(&mut w, 4_000..15_000, 13, Phase::Play));
+
+        let phases: Vec<_> = logs.iter().map(|log| log.phase).collect();
+        assert_eq!(phases, [Phase::Loading, Phase::Play]);
+        // The load's window closed at the first play frame, with the load's frames alone in it.
+        let (load, play) = (&logs[0], &logs[1]);
+        assert!((load.window_s - 4.0).abs() < 0.05, "{}", load.window_s);
+        assert!((load.totals.mean_frame_ms() - 40.0).abs() < 1e-6);
+        assert!(load.to_string().contains(" phase=loading "));
+        // The play's window holds the play's frames alone.
+        assert!((play.totals.mean_frame_ms() - 13.0).abs() < 0.5);
+        assert!(play.to_string().contains(" phase=play "));
+    }
+
+    #[test]
+    fn a_change_of_phase_in_the_first_second_joins_the_new_phase() {
+        let mut w = Windows::new();
+        // Half a second of the load, then play: not worth a line of its own.
+        assert!(tick_through(&mut w, 0..500, 40, Phase::Loading).is_empty());
+        let logs = tick_through(&mut w, 500..11_000, 13, Phase::Play);
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0].phase, Phase::Play);
+        assert!(logs[0].window_s > 10.0, "{}", logs[0].window_s);
+    }
+
+    #[test]
+    fn the_ui_window_closes_with_the_phase_so_the_log_window_takes_all_of_it() {
+        let mut w = Windows::new();
+        // A load of 2.5 s, whose last half second is the open UI window when the phase changes.
+        tick_through(&mut w, 0..2_480, 40, Phase::Loading);
+        let (ui, log) = w.tick(2_500 * MS, 1, Phase::Play, || {
+            drained_with(Slot::DebugUi, MS)
+        });
+        let (ui, log) = (
+            ui.expect("the UI window closes"),
+            log.expect("so does the log's"),
+        );
+        assert_eq!((ui.phase, log.phase), (Phase::Loading, Phase::Loading));
+        // The log window holds every frame of the load: the 61 intervals between 62 ticks, and the
+        // interval of the frame the change ended.
+        assert_eq!(log.totals.frames, 62);
+        assert!(ui.window_s < 1.0, "{}", ui.window_s);
     }
 
     #[test]

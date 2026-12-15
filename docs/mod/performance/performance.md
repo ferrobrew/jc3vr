@@ -129,8 +129,10 @@ A tick is counted against the frame whose `Game::Update` ran it. If the frames t
 The log gets one line every ten seconds, target `perf`:
 
 ```
-perf: frame breakdown window_s=10.0 frames=720 frame_ms=13.89 frame_max_ms=31.20 | sim: ticks=300 0=420/12.10/20.30 1=300/16.40/31.20 | game: mod=1.10 openxr=0.45 engine=6.80 wait=5.30 untracked=0.24 | tail: ... | other: ... | slots: debug_ui=0.80/2.10 ...
+perf: frame breakdown window_s=10.0 phase=play frames=720 frame_ms=13.89 frame_max_ms=31.20 | sim: ticks=300 0=420/12.10/20.30 1=300/16.40/31.20 | game: mod=1.10 openxr=0.45 engine=6.80 wait=5.30 untracked=0.24 | tail: ... | other: ... | slots: debug_ui=0.80/2.10 ...
 ```
+
+A change of the game's phase closes the window early, so a line never averages a load with the play after it. The phase (`frame_timing::Phase`) is read from the game's state each frame: `loading` is the boot, the frontend's loads, and the load state (full-screen UI with no world behind it, at whatever rate the load runs); `menu` is the main menu over the loaded world; `play` is interactive gameplay, the pause menu included. A window that closes at a change is tagged with the phase it covered, and the one-second window the debug UI and the recording take closes with it, so its frames all land in the line. A change in the first second of a window does not close it: the short stretch joins the new phase's window, so a state that flaps does not log a line per flap. The frame hitch lines and the sidecar's per-frame timing ([capture.md](../capture.md#files-and-alignment)) carry the stalls and the frames the line averages.
 
 Times are milliseconds per frame. `sim:` splits the frames by how many ticks each ran, as `<ticks>=<frames>/<mean ms>/<max ms>`. Each slot reads `name=<self time per frame>/<longest single call>`. A game frame longer than a second is also logged on its own at warn level (`perf: a game frame stalled frame_s=…`), since averaged into its window it would hide as untracked time, and the window procedure logs activation changes on the `window` target, so a stall can be placed against losing the foreground. Rendering > Previews and performance shows the same numbers over the last second.
 
