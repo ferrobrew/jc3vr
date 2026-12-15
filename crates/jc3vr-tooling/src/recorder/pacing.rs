@@ -32,10 +32,17 @@ impl Pacer {
     }
 
     /// The stream frames due at `elapsed` since the stream's first frame. The first call is due one
-    /// frame; afterwards, a frame is due at every multiple of the frame interval passed since the
-    /// previous call.
+    /// frame; afterwards, a frame falls due half a frame interval before each multiple of the
+    /// interval passed since the previous call.
+    ///
+    /// The half interval puts the boundaries between the stream's frames midway between the
+    /// rendered frames of a game at the stream's own rate, the rate a take that follows the display
+    /// runs at. With the boundaries on the frames themselves, a frame a little early would owe none
+    /// and the next two, so the video would skip one image and repeat another.
     pub fn due(&mut self, elapsed: Duration) -> u32 {
-        let target = (elapsed.as_nanos() * u128::from(self.rate) / 1_000_000_000) as u64 + 1;
+        const SECOND_NS: u128 = 1_000_000_000;
+        let target =
+            ((elapsed.as_nanos() * u128::from(self.rate) + SECOND_NS / 2) / SECOND_NS) as u64 + 1;
         let due = target.saturating_sub(self.emitted);
         self.emitted = self.emitted.max(target);
         u32::try_from(due).unwrap_or(u32::MAX)
@@ -89,9 +96,9 @@ mod tests {
         let mut pacer = Pacer::new(30);
         // 60 fps against a 30 fps stream: every other frame is due.
         let fast: Vec<u32> = (0..6).map(|i| pacer.due(ms(i * 1000 / 60 + 1))).collect();
-        assert_eq!(fast, [1, 0, 1, 0, 1, 0]);
-        // A hitch from 84 ms to 301 ms owes the seven intervals it spans.
-        assert_eq!(pacer.due(ms(301)), 7);
+        assert_eq!(fast, [1, 1, 0, 1, 0, 1]);
+        // A hitch from 84 ms to 301 ms owes the six frames that fell due in it.
+        assert_eq!(pacer.due(ms(301)), 6);
     }
 
     #[test]
@@ -109,6 +116,21 @@ mod tests {
             (total as f64 - elapsed_s * 30.0).abs() <= 2.0,
             "{total} frames over {elapsed_s} s"
         );
+    }
+
+    #[test]
+    fn a_game_at_the_streams_rate_owes_one_frame_each_despite_jitter() {
+        let mut pacer = Pacer::new(75);
+        let period_ns = 1_000_000_000 / 75;
+        // Up to 2 ms early or late, against the first frame's own timing.
+        let jitter_ns = |k: i64| ((k * 7) % 9 - 4) * 500_000;
+        let dues: Vec<u32> = (0..750i64)
+            .map(|k| {
+                let elapsed_ns = k * period_ns + jitter_ns(k) - jitter_ns(0);
+                pacer.due(Duration::from_nanos(elapsed_ns as u64))
+            })
+            .collect();
+        assert!(dues.iter().all(|&due| due == 1), "{dues:?}");
     }
 
     #[test]

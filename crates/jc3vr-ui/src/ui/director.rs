@@ -477,10 +477,13 @@ fn stream_readout(ui: &mut egui::Ui, video: &VideoStatus) {
     ui.label(match video.size {
         Some((width, height)) => format!(
             "Stream: {width}x{height} at {} fps, {}",
-            video.frame_rate,
+            video.frame_rate.unwrap_or_default(),
             arrangement_label(video.arrangement)
         ),
-        None => format!("Stream: size not fixed yet, {} fps", video.frame_rate),
+        None => match video.frame_rate {
+            Some(rate) => format!("Stream: size not fixed yet, {rate} fps"),
+            None => "Stream: size and rate not fixed yet".to_owned(),
+        },
     });
     ui.label(format!(
         "Frames captured: {}; written: {} ({} repeated); dropped: {}; given up: {}; queued: {}",
@@ -525,8 +528,9 @@ fn recording_ui(ui: &mut egui::Ui) {
                 .text("Width of each eye"),
             )
             .on_hover_text(
-                "Each eye keeps its aspect at this width. 1920 holds a 1920x1080 crop of one eye; \
-                 smaller costs less encode time and disk.",
+                "The widest each eye is encoded at, keeping its aspect; following the display \
+                 narrows it to the encoder's budget at the display's rate. Smaller costs less \
+                 encode time and disk.",
             );
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut r.arrangement, Arrangement::SideBySide, "Both eyes")
@@ -541,6 +545,12 @@ fn recording_ui(ui: &mut egui::Ui) {
                      40 percent less to encode, for a machine that cannot keep up.",
                 );
             });
+            ui.checkbox(&mut r.follow_display, "Follow the display's rate")
+                .on_hover_text(
+                    "Encode at the headset display's refresh rate, the rate the game renders at in \
+                     VR. The eye width narrows as needed to keep the encoder within its budget. \
+                     Without a VR session, the rate below applies.",
+                );
             ui.add(
                 Slider::new(
                     &mut r.frame_rate,
@@ -549,8 +559,8 @@ fn recording_ui(ui: &mut egui::Ui) {
                 .text("Frame rate"),
             )
             .on_hover_text(
-                "The encoded rate, kept by the wall clock: a slower game repeats frames, a faster \
-                 one skips them.",
+                "The encoded rate when not following the display, kept by the wall clock: a slower \
+                 game repeats frames, a faster one skips them.",
             );
         });
     }

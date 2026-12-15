@@ -11,6 +11,8 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
+use crate::vr::is_running_published;
+
 /// The pacing of the frames waited for since the last [`take`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct PacingWindow {
@@ -38,6 +40,19 @@ pub(crate) fn note_wait(waited: Duration, predicted_display_time_ns: i64, period
     pacing.waits += 1;
     pacing.waited += waited;
     pacing.longest = pacing.longest.max(waited);
+}
+
+/// The display's refresh period as the runtime last reported it, while a session runs. `None`
+/// without a running session or before its first `xrWaitFrame`.
+pub fn display_period() -> Option<Duration> {
+    if !is_running_published() {
+        return None;
+    }
+    let period_ns = PACING.lock().period_ns;
+    u64::try_from(period_ns)
+        .ok()
+        .filter(|&period_ns| period_ns > 0)
+        .map(Duration::from_nanos)
 }
 
 /// The window since the last call, which this ends.

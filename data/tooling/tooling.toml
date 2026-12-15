@@ -52,6 +52,10 @@ audio_bit_rate = 192000
 # OpenH264 uses no more than four.
 encoder_threads = 4
 
+# The most pixels a second the encoder is given, millions. A take whose eye width and frame rate
+# would give it more narrows its eyes to fit.
+encoder_pixel_rate_mpx = 220.0
+
 # How long the eye views must keep one size, with the native-resolution driver settled, before a
 # take fixes its video's frame size, seconds. The video starts then.
 format_settle_s = 1.0

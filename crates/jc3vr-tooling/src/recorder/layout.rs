@@ -69,6 +69,13 @@ pub(crate) struct VideoFormat {
     pub(crate) frame_rate: u32,
 }
 
+/// What the encoder is given: at most `pixels_per_second` of frame, at `frame_rate`.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub(crate) struct PixelBudget {
+    pub(crate) frame_rate: u32,
+    pub(crate) pixels_per_second: f64,
+}
+
 /// The narrowest eye the recorder accepts.
 pub const MIN_EYE_WIDTH: u32 = 320;
 /// The widest eye the recorder accepts. Two eyes at this width make a 4096-wide frame, the widest
@@ -156,6 +163,41 @@ impl StreamLayout {
             }
         };
         Ok(layout)
+    }
+
+    /// The layout [`new`](Self::new) builds, narrowed when its frames at the budget's rate come to
+    /// more than the budget's pixels a second: to the widest even eye width that fits, and never
+    /// below [`MIN_EYE_WIDTH`].
+    pub fn within_budget(
+        eye_width: u32,
+        eye_height: u32,
+        target_width: u32,
+        arrangement: Arrangement,
+        budget: PixelBudget,
+    ) -> Result<Self, LayoutError> {
+        let layout = |width: u32| Self::new(eye_width, eye_height, width, arrangement);
+        let fits = |layout: &Self| layout.pixel_rate(budget.frame_rate) <= budget.pixels_per_second;
+        let full = layout(target_width)?;
+        if fits(&full) {
+            return Ok(full);
+        }
+        // Search the even widths, in steps of two: `narrow` fits or is the narrowest, `wide` does
+        // not fit. The frame grows with the eye width, so the fits form one run below the misses.
+        let (mut narrow, mut wide) = (MIN_EYE_WIDTH / 2, full.eyes[0].width / 2);
+        while wide - narrow > 1 {
+            let middle = (narrow + wide) / 2;
+            if fits(&layout(middle * 2)?) {
+                narrow = middle;
+            } else {
+                wide = middle;
+            }
+        }
+        layout(narrow * 2)
+    }
+
+    /// The pixels a second this layout's frames come to at `frame_rate`.
+    fn pixel_rate(&self, frame_rate: u32) -> f64 {
+        f64::from(self.width) * f64::from(self.height) * f64::from(frame_rate)
     }
 
     /// The byte length of one planar 4:2:0 frame.
@@ -318,6 +360,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The budget the recording tuning gives the encoder.
+    const BUDGET_PIXELS_PER_SECOND: f64 = 220e6;
+
+    fn budget(frame_rate: u32) -> PixelBudget {
+        PixelBudget {
+            frame_rate,
+            pixels_per_second: BUDGET_PIXELS_PER_SECOND,
+        }
+    }
+
+    #[test]
+    fn a_layout_inside_the_budget_keeps_its_width() {
+        let layout =
+            StreamLayout::within_budget(3584, 3561, 1920, Arrangement::SideBySide, budget(30))
+                .unwrap();
+        assert_eq!((layout.width, layout.height), (3840, 1908));
+    }
+
+    #[test_case(Arrangement::SideBySide, 1214 ; "side by side")]
+    #[test_case(Arrangement::LeftWithHalfRight, 1402 ; "left with half right")]
+    fn a_layout_over_the_budget_narrows_to_the_widest_width_that_fits(
+        arrangement: Arrangement,
+        expected_width: u32,
+    ) {
+        let layout =
+            StreamLayout::within_budget(3584, 3561, 1920, arrangement, budget(75)).unwrap();
+        assert_eq!(layout.eyes[0].width, expected_width);
+        assert!(layout.pixel_rate(75) <= BUDGET_PIXELS_PER_SECOND);
+        let wider = StreamLayout::new(3584, 3561, expected_width + 2, arrangement).unwrap();
+        assert!(wider.pixel_rate(75) > BUDGET_PIXELS_PER_SECOND);
+    }
+
+    #[test]
+    fn the_budget_never_narrows_an_eye_below_the_narrowest() {
+        let starved = PixelBudget {
+            frame_rate: 75,
+            pixels_per_second: 1.0,
+        };
+        let layout =
+            StreamLayout::within_budget(3584, 3561, 1920, Arrangement::SideBySide, starved)
+                .unwrap();
+        assert_eq!(layout.eyes[0].width, MIN_EYE_WIDTH);
     }
 
     #[test]

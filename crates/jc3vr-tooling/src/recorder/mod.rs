@@ -43,7 +43,9 @@ use crate::{
     director::markers::Marker,
     recorder::{
         convert::{Converter, Readback, texture_size},
-        layout::{DEFAULT_EYE_WIDTH, EyeSizes, StreamLayout, size_label},
+        layout::{
+            DEFAULT_EYE_WIDTH, EyeSizes, PixelBudget, StreamLayout, clamp_eye_width, size_label,
+        },
         owners::{Completion, Takes},
         pacing::{Backlog, Pacer},
         settle::{FormatGate, Settle},
@@ -80,7 +82,11 @@ pub struct RecorderConfig {
     pub eye_width: u32,
     /// How the two eyes share the encoded frame.
     pub arrangement: Arrangement,
-    /// The encoded frame rate, held by the wall clock whatever the game renders at.
+    /// Encode at the headset display's refresh rate, the rate the game renders at in VR. Without a
+    /// VR session when the take fixes its format, [`frame_rate`](Self::frame_rate) applies.
+    pub follow_display: bool,
+    /// The encoded frame rate when the take does not follow the display, held by the wall clock
+    /// whatever the game renders at.
     pub frame_rate: u32,
 }
 impl RecorderConfig {
@@ -88,6 +94,7 @@ impl RecorderConfig {
         Self {
             eye_width: DEFAULT_EYE_WIDTH,
             arrangement: Arrangement::SideBySide,
+            follow_display: true,
             frame_rate: DEFAULT_FRAME_RATE,
         }
     }
@@ -120,7 +127,9 @@ pub struct Status {
 pub struct VideoStatus {
     /// The frame size, once the eye views' size has settled and fixed it.
     pub size: Option<(u32, u32)>,
-    pub frame_rate: u32,
+    /// The encoded frame rate, once it is known: a take that follows the display learns it as the
+    /// format is fixed.
+    pub frame_rate: Option<u32>,
     pub arrangement: Arrangement,
     /// Fresh images queued to the writer.
     pub captured: u32,
@@ -182,14 +191,19 @@ pub(crate) fn start_stamped(stamp: &str) {
             state.stream = Some(StreamSettings {
                 eye_width: cfg.eye_width,
                 arrangement: cfg.arrangement,
+                follow_display: cfg.follow_display,
                 frame_rate: cfg.frame_rate.clamp(MIN_FRAME_RATE, MAX_FRAME_RATE),
             });
             RECORDING.store(true, Ordering::Release);
             tracing::info!(
-                "recorder: encoding the eye views to {folder}, {} wide each, {:?}, at {} fps",
+                "recorder: encoding the eye views to {folder}, up to {} wide each, {:?}, at {}",
                 cfg.eye_width,
                 cfg.arrangement,
-                cfg.frame_rate
+                if cfg.follow_display {
+                    format!("the display's rate ({} fps without one)", cfg.frame_rate)
+                } else {
+                    format!("{} fps", cfg.frame_rate)
+                }
             );
         }
         Err(e) => {
@@ -414,13 +428,12 @@ pub fn shutdown() -> bool {
     result.stopped
 }
 
-/// The default encoded frame rate. The game renders at about 40 fps in the headset, so a fixed 30
-/// keeps the stream at a rate the game can meet.
+/// The default encoded frame rate when a take does not follow the display.
 pub(crate) const DEFAULT_FRAME_RATE: u32 = 30;
 /// The slowest encoded frame rate the config accepts.
 pub const MIN_FRAME_RATE: u32 = 10;
-/// The fastest encoded frame rate the config accepts.
-pub const MAX_FRAME_RATE: u32 = 90;
+/// The fastest encoded frame rate, set or followed from the display.
+pub const MAX_FRAME_RATE: u32 = 144;
 
 /// How long eject waits for the take's thread to finish encoding and exit.
 const SHUTDOWN_BUDGET: Duration = Duration::from_secs(10);
@@ -432,7 +445,25 @@ static RECORDING: AtomicBool = AtomicBool::new(false);
 struct StreamSettings {
     eye_width: u32,
     arrangement: Arrangement,
+    follow_display: bool,
     frame_rate: u32,
+}
+
+impl StreamSettings {
+    /// The take's frame rate once its format is fixed: the display's, from its refresh `period`,
+    /// when the take follows the display and a session reports one, and the set rate otherwise.
+    fn resolve_rate(self, period: Option<Duration>) -> u32 {
+        period
+            .filter(|_| self.follow_display)
+            .map(|period| (1.0 / period.as_secs_f64()).round() as u32)
+            .unwrap_or(self.frame_rate)
+            .clamp(MIN_FRAME_RATE, MAX_FRAME_RATE)
+    }
+
+    /// The frame rate before the format is fixed, when it is already known.
+    fn known_rate(self) -> Option<u32> {
+        (!self.follow_display).then_some(self.frame_rate)
+    }
 }
 
 fn video_status(channel: &VideoChannel, settings: StreamSettings) -> VideoStatus {
@@ -440,7 +471,7 @@ fn video_status(channel: &VideoChannel, settings: StreamSettings) -> VideoStatus
     let format = channel.format();
     VideoStatus {
         size: format.map(|format| (format.layout.width, format.layout.height)),
-        frame_rate: format.map_or(settings.frame_rate, |format| format.frame_rate),
+        frame_rate: format.map_or(settings.known_rate(), |format| Some(format.frame_rate)),
         arrangement: settings.arrangement,
         captured: stats.captured.load(Ordering::Relaxed),
         written: stats.written.load(Ordering::Relaxed),
@@ -495,7 +526,9 @@ struct StreamCapture {
 impl StreamCapture {
     /// Build the converter for the eyes' settled `sizes` and publish the frame format, which the
     /// writer waits for before it opens the encoder. The layout follows the left eye; a right eye
-    /// of another size is fitted into its rectangle.
+    /// of another size is fitted into its rectangle. The rate follows the display when the take
+    /// does and a session runs, and the eye width is narrowed to keep the encoder within the
+    /// recording tuning's pixel budget at that rate.
     fn new(
         device: &ID3D11Device,
         eyes: [&ID3D11Texture2D; 2],
@@ -504,26 +537,43 @@ impl StreamCapture {
         settings: StreamSettings,
     ) -> anyhow::Result<Self> {
         let (width, height) = sizes[0];
-        let layout = StreamLayout::new(width, height, settings.eye_width, settings.arrangement)?;
+        let frame_rate = settings.resolve_rate(jc3vr_view::vr::display_period());
+        let budget = PixelBudget {
+            frame_rate,
+            pixels_per_second: f64::from(TOOLING.get().recording.encoder_pixel_rate_mpx) * 1e6,
+        };
+        let layout = StreamLayout::within_budget(
+            width,
+            height,
+            settings.eye_width,
+            settings.arrangement,
+            budget,
+        )?;
         let converter = Converter::new(device, eyes, layout, sizes)?;
         tracing::info!(
-            "recorder: streaming {}x{} at {} fps ({:?}) from {} eyes",
+            "recorder: streaming {}x{} at {} fps ({:?}) from {} eyes, {} wide each{}",
             layout.width,
             layout.height,
-            settings.frame_rate,
+            frame_rate,
             layout.arrangement,
-            size_label(sizes)
+            size_label(sizes),
+            layout.eyes[0].width,
+            if layout.eyes[0].width < clamp_eye_width(settings.eye_width) {
+                format!(
+                    " (narrowed from {} to keep the encoder within its budget)",
+                    settings.eye_width
+                )
+            } else {
+                String::new()
+            }
         );
-        channel.publish(VideoFormat {
-            layout,
-            frame_rate: settings.frame_rate,
-        });
+        channel.publish(VideoFormat { layout, frame_rate });
         Ok(Self {
             channel,
             converter,
-            frame_rate: settings.frame_rate,
-            pacer: Pacer::new(settings.frame_rate),
-            backlog: Backlog::new(settings.frame_rate),
+            frame_rate,
+            pacer: Pacer::new(frame_rate),
+            backlog: Backlog::new(frame_rate),
             origin: None,
         })
     }
@@ -646,3 +696,38 @@ fn fail(message: String) {
     stop();
 }
 
+#[cfg(test)]
+mod tests {
+    use pretty_assertions::assert_eq;
+    use test_case::test_case;
+
+    use super::*;
+
+    fn settings(follow_display: bool) -> StreamSettings {
+        StreamSettings {
+            eye_width: DEFAULT_EYE_WIDTH,
+            arrangement: Arrangement::SideBySide,
+            follow_display,
+            frame_rate: DEFAULT_FRAME_RATE,
+        }
+    }
+
+    #[test_case(true, Some(Duration::from_nanos(13_333_333)), 75 ; "a 75 Hz display")]
+    #[test_case(true, Some(Duration::from_nanos(11_111_111)), 90 ; "a 90 Hz display")]
+    #[test_case(true, Some(Duration::from_nanos(4_166_667)), MAX_FRAME_RATE ; "a 240 Hz display is capped")]
+    #[test_case(true, None, DEFAULT_FRAME_RATE ; "no session takes the set rate")]
+    #[test_case(false, Some(Duration::from_nanos(13_333_333)), DEFAULT_FRAME_RATE ; "not following takes the set rate")]
+    fn the_rate_follows_the_display_when_asked(
+        follow_display: bool,
+        period: Option<Duration>,
+        expected: u32,
+    ) {
+        assert_eq!(settings(follow_display).resolve_rate(period), expected);
+    }
+
+    #[test]
+    fn a_take_that_follows_the_display_knows_its_rate_only_once_fixed() {
+        assert_eq!(settings(true).known_rate(), None);
+        assert_eq!(settings(false).known_rate(), Some(DEFAULT_FRAME_RATE));
+    }
+}

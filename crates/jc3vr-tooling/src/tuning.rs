@@ -60,6 +60,11 @@ impl Data for ToolingTuning {
             1,
             64,
         )?;
+        positive(
+            "recording.encoder_pixel_rate_mpx",
+            self.recording.encoder_pixel_rate_mpx,
+            10_000.0,
+        )?;
         nonnegative(
             "recording.format_settle_s",
             self.recording.format_settle_s,
@@ -181,6 +186,13 @@ pub struct RecordingTuning {
     /// The encoder cuts each frame into one slice per thread, so the threads share a frame. A
     /// hardware encoder schedules its own work and ignores it.
     pub(crate) encoder_threads: usize,
+    /// The most pixels a second the encoder is given, millions. A take whose eye width and frame
+    /// rate would give it more narrows its eyes to fit.
+    ///
+    /// The frame rate follows the headset's display, so a faster display narrows the eyes rather
+    /// than leaving the software encoder behind, which would repeat frames. Measured: OpenH264 on
+    /// four threads keeps 220 million a second fresh during a take.
+    pub(crate) encoder_pixel_rate_mpx: f32,
     /// How long the eye views must keep one size, with the native-resolution driver settled, before
     /// a take fixes its video's frame size, seconds. The video starts then.
     ///

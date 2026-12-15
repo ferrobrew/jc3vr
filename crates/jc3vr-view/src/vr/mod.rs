@@ -96,6 +96,7 @@ pub use mirror::{
     EguiPanelConfig, MirrorLayers, PANEL_CONFIG, latest_present, mirror_layers_registered,
     present_mirror, register_mirror_layers, toggle_stereo_pair,
 };
+pub use pacing::display_period;
 pub use participants::{
     CockpitPositions, FrameInputs, FrameParticipants, ResizeObserver, TeardownParticipant,
     frame_participants_registered, register_frame_participants, register_resize_observer,
