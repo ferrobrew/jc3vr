@@ -1,7 +1,8 @@
 //! The render layer's tuning, read from the shipped `data/render/render.toml` ([`RENDER`]): the scope
 //! lens's source staleness, the temporal resolve's weights, clipping, and rejection, the camera-cut test FSR
 //! and the temporal resolve reset on, the cull camera's size-cull field of view, the spawn and
-//! terrain detail budgets' scales, and the ambient occlusion's working scale.
+//! terrain detail budgets' scales, the ambient occlusion's working scale, and the diagnostic log
+//! interval.
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
@@ -35,6 +36,8 @@ pub struct RenderTuning {
     pub(crate) ssao: SsaoTuning,
     /// The volumetric fog.
     pub(crate) fog_volume: FogVolumeTuning,
+    /// How often the single-pass diagnostic log lines are written.
+    pub(crate) diagnostics: DiagnosticsTuning,
 }
 
 impl RenderTuning {
@@ -94,6 +97,11 @@ impl Data for RenderTuning {
             self.fog_volume.resolution,
             0.25,
             1.0,
+        )?;
+        positive(
+            "diagnostics.cb13_interval_s",
+            self.diagnostics.cb13_interval_s,
+            3600.0,
         )
     }
 }
@@ -236,6 +244,18 @@ pub(crate) struct FogVolumeTuning {
     /// half of that size and upsampled to it against the depth, and the apply pass stretches the
     /// result over the scene.
     pub(crate) resolution: f32,
+}
+
+/// How often the single-pass diagnostic log lines are written.
+///
+/// The single-pass vertex-constant upload's eye-matrix diagnostic (see
+/// [`crate::stereo::single_pass::cb13`]), which otherwise logs on every call.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DiagnosticsTuning {
+    /// How often the single-pass eye-matrix diagnostic is logged, seconds. Raising it gives fewer
+    /// log lines; lowering it tracks the headset's cant and eye offsets more closely.
+    pub(crate) cb13_interval_s: f32,
 }
 
 #[cfg(test)]

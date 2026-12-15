@@ -6,12 +6,17 @@
 //! camera constants, how they are uploaded and bound, and how they are pinned to one eye for a
 //! re-issue that has to submit each eye separately.
 
+use std::time::{Duration, Instant};
+
 use jc3vr_view::stereo::{
     collapse_eyes,
     layout::{Capability, capability, collapse_active, double_wide_active},
 };
 
-use crate::stereo::single_pass::{per_eye_cb::PerEyeCb, *};
+use crate::{
+    stereo::single_pass::{per_eye_cb::PerEyeCb, *},
+    tuning::RENDER,
+};
 
 #[cfg(test)]
 mod tests;
@@ -153,6 +158,19 @@ fn write_meye(rows: &mut [Vector4; STEREO_CB_TOTAL_ROWS], eye: usize, m_eye: gla
             data: m_eye.row(r).to_array(),
         };
     }
+}
+
+/// The largest absolute deviation of `m_eye` from the identity over its entries. On a canted
+/// headset this is dominated by the half-IPD translation conjugated through the reverse-Z
+/// projection rather than by the cant, so a large value at the scene's near clip is expected and
+/// not a construction-bug check by itself.
+fn meye_deviation(m_eye: glam::Mat4) -> f32 {
+    m_eye
+        .to_cols_array()
+        .iter()
+        .enumerate()
+        .map(|(k, value)| (value - if k % 5 == 0 { 1.0 } else { 0.0 }).abs())
+        .fold(0.0f32, f32::max)
 }
 
 /// Compute distinct per-eye `cb13` rows from the pristine center render-camera transform and the
@@ -314,24 +332,22 @@ fn compute_dual_eye_rows(engine: &RenderEngine) -> Option<[Vector4; STEREO_CB_TO
         eyes: [eye_diag(&p0, 0), eye_diag(&p1, 1)],
     });
 
-    if CB13_DIVERGE_LOG
-        .fetch_add(1, Ordering::Relaxed)
-        .is_multiple_of(240)
-    {
-        // Max |M_eye - I|: the reprojection matrix is near-identity for a small IPD and cant, so a
-        // large deviation flags a construction bug (a wrong VP convention or a bad inverse).
-        let meye_dev = |base: usize| {
-            let m = vp16(base);
-            (0..16)
-                .map(|k| (m[k] - if k % 5 == 0 { 1.0 } else { 0.0 }).abs())
-                .fold(0.0f32, f32::max)
-        };
+    let interval = Duration::from_secs_f32(RENDER.get().diagnostics.cb13_interval_s);
+    let due = {
+        let mut last = CB13_DIAGNOSTIC_LAST.lock();
+        let due = last.is_none_or(|last| last.elapsed() >= interval);
+        if due {
+            *last = Some(Instant::now());
+        }
+        due
+    };
+    if due {
         tracing::info!(
             target: "single_pass",
             "cb13 eyes: fwd divergence={diverge:.2}deg | eye0 delta={:.2}deg off={:.4?} | eye1 delta={:.2}deg off={:.4?} | M_eye dev eye0={:.4} eye1={:.4}",
             p0.orientation_delta.to_axis_angle().1.to_degrees(), p0.world_offset(center_world),
             p1.orientation_delta.to_axis_angle().1.to_degrees(), p1.world_offset(center_world),
-            meye_dev(MEYE_ROW_BASE), meye_dev(MEYE_ROW_BASE + 4),
+            meye_deviation(m_eyes[0]), meye_deviation(m_eyes[1]),
         );
     }
 
@@ -350,7 +366,9 @@ fn relative_reprojection(
         .as_mat4()
 }
 
-static CB13_DIVERGE_LOG: AtomicUsize = AtomicUsize::new(0);
+/// When [`compute_dual_eye_rows`] last logged its diagnostic; the line is emitted at most once per
+/// [`RENDER`]'s `diagnostics.cb13_interval_s` rather than on every upload.
+static CB13_DIAGNOSTIC_LAST: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// The mod-owned `cb13` constant buffer, lazily created and updated per view.
 pub(super) struct Cb13Buffer {

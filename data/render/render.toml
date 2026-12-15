@@ -68,3 +68,9 @@ resolution = 0.5
 [fog_volume]
 # The fog's resolution as a fraction of the render size on each axis. Lower is faster and blurrier.
 resolution = 0.5
+
+# How often the single-pass diagnostic log lines are written.
+[diagnostics]
+# How often the single-pass eye-matrix diagnostic is logged, seconds. Raising it gives fewer log
+# lines; lowering it tracks the headset's cant and eye offsets more closely.
+cb13_interval_s = 10.0

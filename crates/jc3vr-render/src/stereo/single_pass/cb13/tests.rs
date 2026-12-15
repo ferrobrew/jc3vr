@@ -4,8 +4,8 @@ use jc3vr_view::vr::{EyeRenderParams, Fov, OffAxisProjection};
 use test_case::test_case;
 
 use crate::stereo::single_pass::cb13::{
-    MEYE_ROW_BASE, STEREO_CB_TOTAL_ROWS, clip_origin_row, pin_rows_to_eye, relative_reprojection,
-    write_meye,
+    MEYE_ROW_BASE, STEREO_CB_TOTAL_ROWS, clip_origin_row, meye_deviation, pin_rows_to_eye,
+    relative_reprojection, write_meye,
 };
 
 #[test_case(10_000.0, 0; "left at ten thousand")]
@@ -49,6 +49,64 @@ fn relative_reprojection_matches_direct_eye_relative_projection(origin: f32, eye
     );
     assert!(relative_error < 2.0e-6);
     assert!(relative_error * 100.0 < old_error);
+}
+
+#[test]
+fn the_meye_diagnostic_is_dominated_by_the_ipd_translation_not_the_cant() {
+    // The 15 December take's headset: 48.5-degree half-angles each way, a 68.3 mm IPD, and each eye
+    // canted 6.17 degrees outward.
+    let projection = OffAxisProjection::new(
+        Fov {
+            left: -48.5f32.to_radians(),
+            right: 48.5f32.to_radians(),
+            up: 48.5f32.to_radians(),
+            down: -48.5f32.to_radians(),
+        },
+        0.02,
+        38_400.0,
+    );
+    let cant = 6.17f32.to_radians();
+    let params = |eye: usize, offset: f32| EyeRenderParams {
+        projection_standard: projection.standard_depth,
+        projection_reverse_z: projection.reverse_z,
+        local_offset: Vec3::new(if eye == 0 { -offset } else { offset }, 0.0, 0.0),
+        orientation_delta: Quat::from_rotation_y(if eye == 0 { cant } else { -cant }),
+        jitter: None,
+    };
+    let center = Mat4::IDENTITY;
+    let mut center_view = center.inverse();
+    center_view.w_axis = Vec4::W;
+    let center_offset_vp = Mat4::from(projection.reverse_z) * center_view;
+    let deviations = |offset: f32| {
+        [0, 1].map(|eye| {
+            let eye_params = params(eye, offset);
+            let eye_world = eye_params.resolve(center);
+            let mut eye_view = eye_world.inverse();
+            eye_view.w_axis = Vec4::W;
+            let eye_offset_vp = Mat4::from(eye_params.projection_reverse_z) * eye_view;
+            let matrix = relative_reprojection(
+                center_offset_vp.as_dmat4().inverse(),
+                center.w_axis.truncate(),
+                eye_offset_vp,
+                eye_world.w_axis.truncate(),
+            );
+            meye_deviation(matrix)
+        })
+    };
+    let with_ipd = deviations(0.0683 * 0.5);
+    let cant_only = deviations(0.0);
+    for deviation in with_ipd {
+        assert!(
+            (1.4..=1.6).contains(&deviation),
+            "take deviation {deviation}"
+        );
+    }
+    for deviation in cant_only {
+        assert!(
+            (0.05..=0.2).contains(&deviation),
+            "cant-only deviation {deviation}"
+        );
+    }
 }
 
 #[test]
