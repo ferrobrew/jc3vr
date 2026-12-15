@@ -76,6 +76,12 @@ impl Data for ToolingTuning {
             self.recording.format_settle_s.max(f32::EPSILON),
             120.0,
         )?;
+        positive(
+            "recording.sidecar_flush_s",
+            self.recording.sidecar_flush_s,
+            60.0,
+        )?;
+        positive("recording.stats_log_s", self.recording.stats_log_s, 3600.0)?;
         count("stage.arrived_frames", self.stage.arrived_frames, 1, 600)
     }
 }
@@ -206,6 +212,17 @@ pub struct RecordingTuning {
     /// Counted from the take's first captured frame, and at least
     /// [`format_settle_s`](Self::format_settle_s).
     pub(crate) format_settle_timeout_s: f32,
+    /// How often a running take writes its frame map to disk, seconds. A crash loses about this
+    /// much of the map's end.
+    ///
+    /// The map is otherwise written in blocks as it fills and when the take stops, and a take that
+    /// ends in a crash never stops.
+    pub(crate) sidecar_flush_s: f32,
+    /// How often a running take logs how many frames the encoder has written, repeated, dropped,
+    /// and given up, and how long it took over them, seconds.
+    ///
+    /// The same counts are logged when the take stops, which a crash loses.
+    pub(crate) stats_log_s: f32,
 }
 
 /// The visual stage's wait after the player arrives.

@@ -64,6 +64,14 @@ format_settle_s = 1.0
 # seconds. A later change of size is fitted into the frame with black bars.
 format_settle_timeout_s = 10.0
 
+# How often a running take writes its frame map to disk, seconds. A crash loses about this much of
+# the map's end.
+sidecar_flush_s = 1.0
+
+# How often a running take logs how many frames the encoder has written, repeated, dropped, and
+# given up, and how long it took over them, seconds.
+stats_log_s = 30.0
+
 # The visual stage's wait after the player arrives.
 [stage]
 # How many frames the player must stand in the game after a teleport before the stage spawns its

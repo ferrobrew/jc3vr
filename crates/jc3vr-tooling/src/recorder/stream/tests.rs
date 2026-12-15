@@ -33,6 +33,13 @@ impl TempFolder {
             .map(|line| serde_json::from_str(line).unwrap())
             .collect()
     }
+
+    /// The complete lines on disk now, which a running writer may have partly written.
+    fn lines_so_far(&self) -> usize {
+        fs::read_to_string(self.0.join("frame_map.jsonl")).map_or(0, |text| {
+            text.lines().filter(|line| line.ends_with('}')).count()
+        })
+    }
 }
 
 impl Drop for TempFolder {
@@ -206,5 +213,30 @@ fn a_full_queue_hands_the_frame_back() {
         frame.image.map(|(buffer, _)| buffer.len()),
         Some(small_format().layout.frame_len())
     );
+    assert!(writer.finish(Duration::from_secs(5)));
+}
+
+/// A take that ends in a crash never finishes its writer, so the frame map has to reach the file
+/// while the take runs, not only when it stops.
+#[test]
+fn the_frame_map_reaches_the_file_while_the_take_runs() {
+    let folder = TempFolder::new();
+    let mut writer = folder.writer();
+    let channel = Arc::clone(writer.channel());
+    channel.publish(small_format());
+    wait_until(|| channel.streaming());
+
+    for frame in 0..3 {
+        assert!(
+            channel
+                .send(VideoFrame {
+                    repeats: 0,
+                    image: Some((image(&small_format(), 10), stamp(frame))),
+                })
+                .is_ok()
+        );
+    }
+    // The writer is still running: nothing has finished it.
+    wait_until(|| folder.lines_so_far() == 3);
     assert!(writer.finish(Duration::from_secs(5)));
 }

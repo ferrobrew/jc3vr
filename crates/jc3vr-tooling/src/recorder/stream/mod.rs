@@ -20,6 +20,15 @@
 //! Frames that arrive before the encoder is ready, or after it failed, are dropped and counted.
 //! When the take ends the render thread's sender is closed; the writer writes what is queued,
 //! flushes the encoder, and exits. The take's thread joins it.
+//!
+//! A take that ends in a crash never reaches that end, so the writer keeps up as it goes
+//! ([`progress`]): it flushes the frame map every
+//! [`sidecar_flush_s`](crate::tuning::RecordingTuning::sidecar_flush_s), so a crash loses about that
+//! much of it, and logs the counts and the encode times every
+//! [`stats_log_s`](crate::tuning::RecordingTuning::stats_log_s).
+
+#[cfg(feature = "static-ffmpeg")]
+mod progress;
 
 #[cfg(feature = "static-ffmpeg")]
 use std::{
@@ -52,6 +61,7 @@ use crate::{
     recorder::{
         audio::{AudioInput, Format as AudioFormat, clock_100ns},
         encoder::{AudioConfig, Encoder, EncoderConfig},
+        stream::progress::{Cadence, Counts, EncodeWindow, describe},
     },
     tuning::TOOLING,
 };
@@ -190,6 +200,8 @@ impl Writer {
                 stats: VideoStats::default(),
             });
             let shared = Arc::new(WriterShared::default());
+            let tuning = TOOLING.get().recording;
+            let started = Instant::now();
             let thread = WriterThread {
                 channel: Arc::clone(&channel),
                 shared: Arc::clone(&shared),
@@ -199,6 +211,10 @@ impl Writer {
                 local: LocalOutput::new(folder, stamp),
                 last: None,
                 stream_frame: 0,
+                started,
+                flush: Cadence::new(Duration::from_secs_f32(tuning.sidecar_flush_s), started),
+                stats: Cadence::new(Duration::from_secs_f32(tuning.stats_log_s), started),
+                encode: EncodeWindow::default(),
             };
             let handle = std::thread::Builder::new()
                 .name("jc3vr-recorder-video".to_owned())
@@ -293,6 +309,13 @@ struct WriterThread<W> {
     /// The last fresh image and its stamp, re-sent for repeats.
     last: Option<(Vec<u8>, FrameStamp)>,
     stream_frame: u32,
+    /// When the writer started, which the counts line measures from.
+    started: Instant,
+    /// When the frame map is next flushed, and when the counts are next logged.
+    flush: Cadence,
+    stats: Cadence,
+    /// The encode times since the last counts line.
+    encode: EncodeWindow,
 }
 
 #[cfg(feature = "static-ffmpeg")]
@@ -308,21 +331,55 @@ impl<W: Write> WriterThread<W> {
                 Err(RecvTimeoutError::Timeout) => self.accept(),
                 Err(RecvTimeoutError::Disconnected) => break,
             }
+            self.keep_up();
         }
         self.channel.streaming.store(false, Ordering::Release);
         let succeeded = self.shared.error.lock().is_none();
         if let Err(error) = self.local.finish(succeeded) {
             self.fail(format!("local encoder: {error:#}"));
         }
-        if !self.sidecar_failed
-            && let Err(error) = self.sidecar.flush()
-        {
-            self.fail(format!("could not write frame_map.jsonl: {error}"));
-        }
+        self.flush_sidecar();
         tracing::info!(
             "recorder: the video writer finished after {} stream frames",
             self.stream_frame
         );
+    }
+
+    /// Flush the frame map and log the counts when their time has come, so a crash keeps both.
+    fn keep_up(&mut self) {
+        let now = Instant::now();
+        if self.flush.due(now) {
+            self.flush_sidecar();
+        }
+        if self.stats.due(now) && self.local.encoder.is_some() {
+            let stats = &self.channel.stats;
+            let counts = Counts {
+                written: stats.written.load(Ordering::Relaxed),
+                repeated: stats.repeated.load(Ordering::Relaxed),
+                captured: stats.captured.load(Ordering::Relaxed),
+                dropped: stats.dropped.load(Ordering::Relaxed),
+                given_up: stats.given_up.load(Ordering::Relaxed),
+                queued: stats.queued.load(Ordering::Relaxed),
+            };
+            let window = self.encode.take();
+            tracing::info!(
+                "{}",
+                describe(
+                    &counts,
+                    &window,
+                    now.saturating_duration_since(self.started)
+                )
+            );
+        }
+    }
+
+    fn flush_sidecar(&mut self) {
+        if !self.sidecar_failed
+            && let Err(error) = self.sidecar.flush()
+        {
+            self.sidecar_failed = true;
+            self.fail(format!("could not write frame_map.jsonl: {error}"));
+        }
     }
 
     fn accept(&mut self) {
@@ -383,9 +440,11 @@ impl<W: Write> WriterThread<W> {
 
     fn send(&mut self, bytes: &[u8], source: FrameStamp, repeat: bool) -> anyhow::Result<()> {
         let stream_frame = self.stream_frame;
+        let started = Instant::now();
         self.local
             .write_video(bytes, source)
             .with_context(|| format!("could not encode stream frame {stream_frame}"))?;
+        self.encode.add(started.elapsed());
         self.stream_frame += 1;
         self.channel.stats.written.fetch_add(1, Ordering::Relaxed);
         self.append(&FrameLine {
