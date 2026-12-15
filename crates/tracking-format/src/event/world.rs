@@ -1,6 +1,7 @@
 //! The world's version 8 records: where the cockpit and the camera sit in the world, the grapple's
 //! line, the vehicle, the frame's timing, and the physics bodies around Rico with what he holds and
-//! the forces the mod applies to them.
+//! the forces the mod applies to them. Version 9 extends the view and vehicle records and adds the
+//! mod's keyframed bodies.
 
 use glam::{Quat, Vec3};
 
@@ -28,6 +29,28 @@ pub struct ViewState {
     pub world_scale: f32,
     /// The active camera, when it was readable.
     pub camera: Option<CameraState>,
+    /// The scene render camera's world transform as the frame drew it, after the loading view's
+    /// head tracking and before the per-eye offset; absent before version 9 or before a camera
+    /// drew.
+    pub rendered_camera: Option<Pose>,
+    /// Whether the loading view head-tracked the render camera this frame; absent before version
+    /// 9.
+    pub loading_view: bool,
+    /// How the view follows the body, when recorded; absent before version 9.
+    pub follow: Option<ViewFollowState>,
+}
+
+/// How the view relates to the body, from version 9.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct ViewFollowState {
+    /// `following`, `stepping`, `holding`, or `riding`.
+    pub mode: Label,
+    /// The body's heading relative to the view, radians.
+    pub offset_rad: f32,
+    /// Whether the view's heading was held through a thrown body, and through a tipped body.
+    pub thrown: bool,
+    pub tipped: bool,
 }
 
 /// The active camera's transforms for one rendered frame: the two tick poses the engine blends, the
@@ -132,6 +155,12 @@ pub struct VehicleState {
     pub mounted: bool,
     pub mounted_holds: [bool; 2],
     pub mounted_aim: Option<Vec3>,
+    /// Whether the vehicle is out of action: its explosion, destruction, annihilation, or an EMP's
+    /// hit; absent before version 9.
+    pub incapacitated: bool,
+    /// The vehicle body's linear velocity, world metres per second; absent before version 9 or
+    /// without a readable body.
+    pub linear_velocity_mps: Option<Vec3>,
 }
 
 /// The frame's place in the engine's frame sequence and how long the last game frame took.
@@ -276,4 +305,34 @@ pub enum ForceKind {
     Velocity { linear: Vec3, angular: Vec3 },
     /// An impulse at a world point, newton seconds.
     Impulse { impulse: Vec3, at: Vec3 },
+}
+
+/// The mod's own keyframed bodies near Rico after one physics step, from version 9: the torso
+/// capsules, with their filter words.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModBodiesSample {
+    /// The steps the recorder has counted since the payload loaded.
+    pub step: u64,
+    /// The world point the bodies' positions are relative to: Rico's root.
+    pub origin: Vec3,
+    /// Each mod keyframed body in the simulation.
+    pub bodies: Vec<ModBodySample>,
+}
+
+/// One of the mod's keyframed bodies after a step.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModBodySample {
+    pub id: u32,
+    /// Its motion kind, as the world holds it.
+    pub motion: Label,
+    /// The collision-filter word.
+    pub filter: u32,
+    /// The body's position relative to the sample's origin, and its orientation, world axes.
+    pub offset: Vec3,
+    pub orientation: Quat,
+    /// World metres and radians per second.
+    pub linear: Vec3,
+    pub angular: Vec3,
 }

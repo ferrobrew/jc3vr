@@ -1,16 +1,18 @@
 //! The encoding of the controller state, the per-frame sample of the body-bound controllers: the
 //! hands' IK, tiers, and late corrections, the aim, the roomscale, the root's tick, and the
-//! character's motion, followed by the [`world`] groups a version 8 container appends.
+//! character's motion, followed by the [`world`] groups a version 8 container appends and the firm
+//! ragdoll and proxy support a version 9 container appends.
 
 use crate::{
     event::{
-        AimState, CharacterMotion, ControllerState, GrappleAim, GroundHeight, HandAim, HandLate,
-        HandTier, IkState, LateState, RoomscaleState, RootTick, TierState, WeaponAim,
+        AimState, CharacterMotion, ControllerState, FirmRagdollState, GrappleAim, GroundHeight,
+        HandAim, HandLate, HandTier, IkState, LateState, RoomscaleState, RootTick, TierState,
+        WeaponAim,
     },
     event_codec::{
-        MOMENTS_VERSION, WORLD_VERSION, bools, label, opt, opt_f32, opt_hand, opt_label, opt_u32,
-        opt_u64, opt_vec3, read_bools, read_label, read_opt, read_opt_f32, read_opt_hand,
-        read_opt_label, read_opt_u32, read_opt_u64, read_opt_vec3, world,
+        MOMENTS_VERSION, TELEMETRY_VERSION, WORLD_VERSION, bools, label, opt, opt_f32, opt_hand,
+        opt_label, opt_u32, opt_u64, opt_vec3, read_bools, read_label, read_opt, read_opt_f32,
+        read_opt_hand, read_opt_label, read_opt_u32, read_opt_u64, read_opt_vec3, world,
     },
     wire::{DecodeError, Decoder, Encoder},
 };
@@ -43,6 +45,8 @@ pub(super) fn controller_state(out: &mut Encoder, state: &ControllerState) {
     opt(out, state.grapple.as_ref(), world::grapple_state);
     opt(out, state.vehicle.as_ref(), world::vehicle_state);
     opt(out, state.frame.as_ref(), world::frame_state);
+    opt(out, state.firm_ragdoll.as_ref(), firm_ragdoll);
+    opt_label(out, &state.proxy_support);
 }
 
 pub(super) fn read_controller_state(
@@ -79,13 +83,25 @@ pub(super) fn read_controller_state(
     };
     let (view, grapple, vehicle, frame) = if version >= WORLD_VERSION {
         (
-            read_opt(input, "the view flag", world::read_view_state)?,
+            read_opt(input, "the view flag", |input| {
+                world::read_view_state(input, version)
+            })?,
             read_opt(input, "the grapple flag", world::read_grapple_state)?,
-            read_opt(input, "the vehicle flag", world::read_vehicle_state)?,
+            read_opt(input, "the vehicle flag", |input| {
+                world::read_vehicle_state(input, version)
+            })?,
             read_opt(input, "the frame state flag", world::read_frame_state)?,
         )
     } else {
         (None, None, None, None)
+    };
+    let (firm_ragdoll, proxy_support) = if version >= TELEMETRY_VERSION {
+        (
+            read_opt(input, "the firm ragdoll flag", read_firm_ragdoll)?,
+            read_opt_label(input, "the proxy support")?,
+        )
+    } else {
+        (None, None)
     };
     Ok(ControllerState {
         frame_sequence,
@@ -109,6 +125,28 @@ pub(super) fn read_controller_state(
         grapple,
         vehicle,
         frame,
+        firm_ragdoll,
+        proxy_support,
+    })
+}
+
+fn firm_ragdoll(out: &mut Encoder, state: &FirmRagdollState) {
+    out.bool(state.active);
+    opt_label(out, &state.spell);
+    opt_u32(out, state.preset);
+    out.f32(state.weight);
+    out.f32(state.hips_offset_m);
+    out.bool(state.tripped);
+}
+
+fn read_firm_ragdoll(input: &mut Decoder) -> Result<FirmRagdollState, DecodeError> {
+    Ok(FirmRagdollState {
+        active: input.bool("the firm ragdoll active flag")?,
+        spell: read_opt_label(input, "the firm ragdoll spell")?,
+        preset: read_opt_u32(input, "the firm ragdoll preset flag")?,
+        weight: input.f32()?,
+        hips_offset_m: input.f32()?,
+        tripped: input.bool("the firm ragdoll tripped flag")?,
     })
 }
 

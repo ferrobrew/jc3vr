@@ -313,6 +313,9 @@ fn the_pre_ik_hips_land_where_the_view_puts_them() {
         view: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
         world_scale: 2.0,
         camera: None,
+        rendered_camera: None,
+        loading_view: false,
+        follow: None,
     };
     // A character facing back along +Z whose hips sit a metre to its right, at the world point
     // (8, 0, 20).

@@ -8,11 +8,12 @@ use tracking_format::{
     Recording,
     event::{
         AimState, BODY_BONES, BodiesSample, BodyIntro, BodySample, BoneSet, CameraState,
-        ControllerState, Diagnostic, Event, EventKind, Force, ForceKind, FrameState, FrameTiming,
-        GrappleState, HandLate, HandTier, Haptic, HeldMotion, HeldSample, HoldReport, IkGoal,
-        IkState, IkTarget, Injected, InjectedWrite, LateState, PoseSample, PoseStage, ReleasePose,
-        RigConfig, RigInput, RigResult, RigSample, RoomscaleState, Settings, SlingState,
-        SlotTiming, Throw, TierState, VehicleState, ViewState, WireEndSample, WorldMotion,
+        ControllerState, Diagnostic, Event, EventKind, FirmRagdollState, Force, ForceKind,
+        FrameState, FrameTiming, GrappleState, HandLate, HandTier, Haptic, HeldMotion, HeldSample,
+        HoldReport, IkGoal, IkState, IkTarget, Injected, InjectedWrite, LateState, PoseSample,
+        PoseStage, ReleasePose, RigConfig, RigInput, RigResult, RigSample, RoomscaleState,
+        Settings, SlingState, SlotTiming, Throw, TierState, VehicleState, ViewFollowState,
+        ViewState, WireEndSample, WorldMotion,
     },
     model::{Hand, Pose},
 };
@@ -151,6 +152,14 @@ fn add_version_8_events(recording: &mut Recording) {
                 current: at(world_head + Vec3::X * 0.02),
                 fraction: 0.5,
                 rendered: at(world_head + Vec3::X * 0.01),
+            }),
+            rendered_camera: Some(at(world_head + Vec3::X * 0.01)),
+            loading_view: false,
+            follow: Some(ViewFollowState {
+                mode: "following".into(),
+                offset_rad: 0.0,
+                thrown: false,
+                tipped: false,
             }),
         };
         let placement = view::placement(&view_state).expect("the view places the cockpit");
@@ -518,6 +527,8 @@ fn controller_state(
             mounted: false,
             mounted_holds: [false; 2],
             mounted_aim: None,
+            incapacitated: false,
+            linear_velocity_mps: Some(Vec3::new(0.0, 0.0, -0.1)),
         }),
         frame: Some(FrameState {
             render_frame: Some(index as u32),
@@ -526,5 +537,14 @@ fn controller_state(
             ticks: 1,
             haptics: [None, Some(0.2)],
         }),
+        firm_ragdoll: Some(FirmRagdollState {
+            active: false,
+            spell: None,
+            preset: None,
+            weight: 0.0,
+            hips_offset_m: 0.0,
+            tripped: false,
+        }),
+        proxy_support: Some("supported".into()),
     }
 }

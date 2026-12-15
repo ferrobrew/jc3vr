@@ -29,6 +29,13 @@ pub(super) fn hook_library() -> HookLibrary {
         .with_static_binder(&GAME_STATE_LOAD_UPDATE_BINDER)
 }
 
+/// Whether the loading view head-tracked the render camera this frame: the world does not tick,
+/// the VR source owns the headpose, and a gameplay frame captured the loading base to present
+/// against.
+pub fn loading_view_active() -> bool {
+    super::vr_loading_view_active()
+}
+
 /// Whether the world ticks behind the game's UI this frame: in play, or at the main menu with the
 /// world loaded behind it. False for the boot, the loads, and the frontend's loads, whose
 /// full-screen UI has nothing behind it.

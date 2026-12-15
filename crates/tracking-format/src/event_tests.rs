@@ -93,7 +93,7 @@ fn a_version_5_controller_state_reads_without_the_root_tick() {
     let mut record = encode_event(&event).unwrap();
     // Version 5 ends the controller state at the roomscale state: drop the root tick's, the
     // character motion's, and the version 8 groups' absent flags.
-    strip_absent_flags(&mut record, 2 + V8_STATE_GROUPS);
+    strip_absent_flags(&mut record, 2 + V8_STATE_GROUPS + V9_STATE_GROUPS);
     let mut bytes = encode_latest_preamble(&header());
     // The version follows the eight-byte magic.
     bytes[8..10].copy_from_slice(&5u16.to_le_bytes());
@@ -237,6 +237,9 @@ fn frame(time_ns: u64) -> Frame {
 
 /// The groups version 8 appends to the controller state, each behind a presence byte.
 pub(super) const V8_STATE_GROUPS: usize = 4;
+
+/// The fields version 9 appends to the controller state, each behind a presence byte.
+pub(super) const V9_STATE_GROUPS: usize = 2;
 
 /// Drop the last `count` bytes of an event record, each an absent field's flag, and shorten the
 /// record's length (which follows the one-byte tag) to match: the record as an earlier version,
@@ -390,6 +393,8 @@ fn controller_state(full: bool) -> ControllerState {
         grapple: None,
         vehicle: None,
         frame: None,
+        firm_ragdoll: None,
+        proxy_support: None,
     }
 }
 

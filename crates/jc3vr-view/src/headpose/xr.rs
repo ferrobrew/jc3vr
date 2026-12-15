@@ -502,6 +502,13 @@ pub fn follow_state() -> (FollowMode, f32) {
     (s.follow.mode(), s.follow.offset(body, true))
 }
 
+/// Whether the view's heading was held through a thrown body and through a tipped body on the last
+/// tick, for the readouts and the recording.
+pub fn follow_flags() -> (bool, bool) {
+    let s = BODY_YAW.lock();
+    (s.thrown, s.tipped)
+}
+
 /// The world heading the view faces now, radians, or `None` when the body's heading is not finite.
 pub fn view_heading() -> Option<f32> {
     let body = heading(body_rotation_raw());

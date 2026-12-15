@@ -3,7 +3,9 @@
 use std::io::{self, Write};
 
 use glam::{EulerRot, Vec3};
-use tracking_format::event::{BodiesSample, EventKind, ForceKind, IkBodySample, PoseSample};
+use tracking_format::event::{
+    BodiesSample, EventKind, ForceKind, IkBodySample, ModBodiesSample, PoseSample,
+};
 
 /// An event's fields as its text line prints them, after the time and the kind, ending in a newline.
 pub(crate) fn write_event_body(kind: &EventKind, out: &mut impl Write) -> io::Result<()> {
@@ -282,7 +284,32 @@ pub(crate) fn write_event_body(kind: &EventKind, out: &mut impl Write) -> io::Re
             )
         }
         EventKind::IkBody(sample) => ik_body_line(sample, out),
+        EventKind::ModBodies(sample) => mod_bodies_line(sample, out),
     }
+}
+
+fn mod_bodies_line(sample: &ModBodiesSample, out: &mut impl Write) -> io::Result<()> {
+    write!(
+        out,
+        "step {} around {}: {} mod keyframed bodies",
+        sample.step,
+        vec3(sample.origin),
+        sample.bodies.len(),
+    )?;
+    for body in sample.bodies.iter().take(LISTED_BODIES) {
+        write!(
+            out,
+            " | #{} {} {:.2} m/s filter {:#010x}",
+            body.id,
+            vec3(body.offset),
+            body.linear.length(),
+            body.filter,
+        )?;
+    }
+    if sample.bodies.len() > LISTED_BODIES {
+        write!(out, " | {} more", sample.bodies.len() - LISTED_BODIES)?;
+    }
+    writeln!(out)
 }
 
 pub(super) fn vec3(v: Vec3) -> String {
@@ -445,8 +472,8 @@ mod tests {
         event::{
             BODY_BONES, BodySample, BoneSet, Diagnostic, EstimateSample, Force, FrameTiming,
             Haptic, IkBodySample, IkFootSample, IkWeightsSample, Injected, InjectedWrite, Label,
-            PoseStage, RigConfig, RigInput, RigResult, RigSample, Settings, SlotTiming,
-            WorldMotion,
+            ModBodiesSample, ModBodySample, PoseStage, RigConfig, RigInput, RigResult, RigSample,
+            Settings, SlotTiming, WorldMotion,
         },
         model::{Hand, Pose},
     };
@@ -630,6 +657,22 @@ mod tests {
                     on_moving_support: false,
                 })),
                 "idle (on foot) weights p=1.00 o=1.00 s=1.00 f=1.00 air=0.00, FK pelvis (+0.100, +1.000, -0.200), seeded hips (+0.100, +1.020, -0.150)",
+            ),
+            (
+                EventKind::ModBodies(Box::new(ModBodiesSample {
+                    step: 7,
+                    origin: Vec3::new(10.0, 2.0, -4.0),
+                    bodies: vec![ModBodySample {
+                        id: 33,
+                        motion: "keyframed".into(),
+                        filter: 0x0007_0011,
+                        offset: Vec3::new(0.1, 1.1, -0.2),
+                        orientation: Quat::IDENTITY,
+                        linear: Vec3::new(0.0, 0.0, 0.0),
+                        angular: Vec3::ZERO,
+                    }],
+                })),
+                "step 7 around (+10.000, +2.000, -4.000): 1 mod keyframed bodies | #33 (+0.100, +1.100, -0.200) 0.00 m/s filter 0x00070011",
             ),
             (
                 EventKind::RigConfig(Box::new(RigConfig {

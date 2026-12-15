@@ -3,7 +3,7 @@
 //! by, so that a stutter or a clip shows in the scene and the plots.
 
 use rerun::{
-    Color, LineStrips3D, Points3D, RecordingStreamResult, Rgba32, Scalars, Transform3D,
+    Clear, Color, LineStrips3D, Points3D, RecordingStreamResult, Rgba32, Scalars, Transform3D,
     TransformAxes3D,
 };
 use tracking_format::{
@@ -38,6 +38,8 @@ pub(crate) fn placement(view: &ViewState) -> Option<Placement> {
 pub(crate) fn log(context: &Context<'_>) -> RecordingStreamResult<()> {
     let rec = context.rec;
     let mut shown = false;
+    let mut shown_rendered = false;
+    let mut had_rendered = false;
     for &(time_ns, state) in &context.states.all {
         let Some(view) = &state.view else { continue };
         context.set_time(time_ns);
@@ -52,6 +54,21 @@ pub(crate) fn log(context: &Context<'_>) -> RecordingStreamResult<()> {
             }
             log_camera(context, camera)?;
         }
+        if let Some(pose) = &view.rendered_camera {
+            if !shown_rendered {
+                rec.log_static("world/camera_rendered", &TransformAxes3D::new(0.3))?;
+                shown_rendered = true;
+            }
+            rec.log("world/camera_rendered", &transform(context, pose))?;
+            had_rendered = true;
+        } else if had_rendered {
+            rec.log("world/camera_rendered", &Clear::flat())?;
+            had_rendered = false;
+        }
+        rec.log(
+            "plots/camera/loading_view",
+            &Scalars::single(f64::from(u8::from(view.loading_view))),
+        )?;
         if let Some(distance) = distance {
             rec.log(
                 "plots/camera/head_distance_m",
@@ -141,6 +158,9 @@ mod tests {
             view: Quat::from_rotation_y(1.1),
             world_scale: 1.25,
             camera: None,
+            rendered_camera: None,
+            loading_view: false,
+            follow: None,
         };
         let placement = placement(&view).unwrap();
         assert_eq!(placement.anchor, Anchor::View);
@@ -164,6 +184,9 @@ mod tests {
             view: Quat::IDENTITY,
             world_scale: 0.0,
             camera: None,
+            rendered_camera: None,
+            loading_view: false,
+            follow: None,
         };
         assert_eq!(placement(&view), None);
     }

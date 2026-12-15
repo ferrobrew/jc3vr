@@ -1,5 +1,6 @@
 //! The encoding of the world's version 8 records: the controller state's view, grapple, vehicle,
-//! and frame groups, and the bodies, intro, held, and force kinds.
+//! and frame groups, the bodies, intro, held, and force kinds, and the version 9 extensions of the
+//! view and vehicle records and the mod's keyframed bodies.
 //!
 //! A body sample is its id, a flag byte (bit 0 at rest, bits 1 and 2 held by the left and right
 //! hand), its offset from the sample's origin as three `i16` millimetres, its rotation as its
@@ -10,13 +11,13 @@ use crate::{
     codec::{hand_code, read_hand},
     event::{
         BodiesSample, BodyIntro, BodySample, CameraState, Force, ForceKind, FrameState,
-        GrappleState, HeldMotion, HeldSample, HoldReport, LockState, SlingState, VehicleState,
-        ViewState, WireEndSample,
+        GrappleState, HeldMotion, HeldSample, HoldReport, LockState, ModBodiesSample,
+        ModBodySample, SlingState, VehicleState, ViewFollowState, ViewState, WireEndSample,
     },
     event_codec::{
-        bools, invalid, label, list, opt, opt_f32, opt_label, opt_u32, opt_u64, opt_vec3,
-        read_bools, read_label, read_list, read_opt, read_opt_f32, read_opt_label, read_opt_u32,
-        read_opt_u64, read_opt_vec3, read_world_motion, world_motion,
+        TELEMETRY_VERSION, bools, invalid, label, list, opt, opt_f32, opt_label, opt_u32, opt_u64,
+        opt_vec3, read_bools, read_label, read_list, read_opt, read_opt_f32, read_opt_label,
+        read_opt_u32, read_opt_u64, read_opt_vec3, read_world_motion, world_motion,
     },
     quant::{self, ANGULAR_VELOCITY_STEP, BODY_POSITION_STEP, LINEAR_VELOCITY_STEP},
     wire::{DecodeError, Decoder, Encoder},
@@ -33,22 +34,62 @@ pub(super) fn view_state(out: &mut Encoder, view: &ViewState) {
         out.f32(camera.fraction);
         out.pose(&camera.rendered);
     });
+    opt(out, view.rendered_camera.as_ref(), |out, pose| {
+        out.pose(pose)
+    });
+    out.bool(view.loading_view);
+    opt(out, view.follow.as_ref(), view_follow);
 }
 
-pub(super) fn read_view_state(input: &mut Decoder) -> Result<ViewState, DecodeError> {
+pub(super) fn read_view_state(input: &mut Decoder, version: u16) -> Result<ViewState, DecodeError> {
+    let head_world = input.pose()?;
+    let head_cockpit = input.vec3()?;
+    let view = input.quat()?;
+    let world_scale = input.f32()?;
+    let camera = read_opt(input, "the camera flag", |input| {
+        Ok(CameraState {
+            previous: input.pose()?,
+            current: input.pose()?,
+            fraction: input.f32()?,
+            rendered: input.pose()?,
+        })
+    })?;
+    let (rendered_camera, loading_view, follow) = if version >= TELEMETRY_VERSION {
+        (
+            read_opt(input, "the rendered camera flag", |input| input.pose())?,
+            input.bool("the loading view flag")?,
+            read_opt(input, "the view follow flag", read_view_follow)?,
+        )
+    } else {
+        (None, false, None)
+    };
     Ok(ViewState {
-        head_world: input.pose()?,
-        head_cockpit: input.vec3()?,
-        view: input.quat()?,
-        world_scale: input.f32()?,
-        camera: read_opt(input, "the camera flag", |input| {
-            Ok(CameraState {
-                previous: input.pose()?,
-                current: input.pose()?,
-                fraction: input.f32()?,
-                rendered: input.pose()?,
-            })
-        })?,
+        head_world,
+        head_cockpit,
+        view,
+        world_scale,
+        camera,
+        rendered_camera,
+        loading_view,
+        follow,
+    })
+}
+
+fn view_follow(out: &mut Encoder, follow: &ViewFollowState) {
+    label(out, &follow.mode);
+    out.f32(follow.offset_rad);
+    bools(out, [follow.thrown, follow.tipped]);
+}
+
+fn read_view_follow(input: &mut Decoder) -> Result<ViewFollowState, DecodeError> {
+    let mode = read_label(input, "the view follow mode")?;
+    let offset_rad = input.f32()?;
+    let [thrown, tipped] = read_bools(input, "the view follow flags")?;
+    Ok(ViewFollowState {
+        mode,
+        offset_rad,
+        thrown,
+        tipped,
     })
 }
 
@@ -155,9 +196,14 @@ pub(super) fn vehicle_state(out: &mut Encoder, vehicle: &VehicleState) {
         opt_label(out, hold);
     }
     opt_vec3(out, vehicle.mounted_aim);
+    out.bool(vehicle.incapacitated);
+    opt_vec3(out, vehicle.linear_velocity_mps);
 }
 
-pub(super) fn read_vehicle_state(input: &mut Decoder) -> Result<VehicleState, DecodeError> {
+pub(super) fn read_vehicle_state(
+    input: &mut Decoder,
+    version: u16,
+) -> Result<VehicleState, DecodeError> {
     let class = read_label(input, "the vehicle class")?;
     let object = read_opt_u64(input, "the vehicle object flag")?;
     let transform = read_opt(input, "the vehicle transform flag", |input| input.pose())?;
@@ -181,6 +227,16 @@ pub(super) fn read_vehicle_state(input: &mut Decoder) -> Result<VehicleState, De
         mounted,
         mounted_holds: [left, right],
         mounted_aim: read_opt_vec3(input, "the mounted aim flag")?,
+        incapacitated: if version >= TELEMETRY_VERSION {
+            input.bool("the vehicle incapacitated flag")?
+        } else {
+            false
+        },
+        linear_velocity_mps: if version >= TELEMETRY_VERSION {
+            read_opt_vec3(input, "the vehicle linear velocity flag")?
+        } else {
+            None
+        },
     })
 }
 
@@ -378,5 +434,41 @@ pub(super) fn read_force(input: &mut Decoder) -> Result<Force, DecodeError> {
         object: read_opt_u64(input, "the force owner flag")?,
         mass_kg: read_opt_f32(input, "the force mass flag")?,
         before: read_opt(input, "the force's prior motion flag", read_world_motion)?,
+    })
+}
+
+pub(super) fn mod_bodies(out: &mut Encoder, sample: &ModBodiesSample) {
+    out.u64(sample.step);
+    out.vec3(sample.origin);
+    list(out, &sample.bodies, mod_body_sample);
+}
+
+pub(super) fn read_mod_bodies(input: &mut Decoder) -> Result<ModBodiesSample, DecodeError> {
+    Ok(ModBodiesSample {
+        step: input.u64()?,
+        origin: input.vec3()?,
+        bodies: read_list(input, "the mod body count", read_mod_body_sample)?,
+    })
+}
+
+fn mod_body_sample(out: &mut Encoder, body: &ModBodySample) {
+    out.u32(body.id);
+    label(out, &body.motion);
+    out.u32(body.filter);
+    out.vec3(body.offset);
+    out.quat(body.orientation);
+    out.vec3(body.linear);
+    out.vec3(body.angular);
+}
+
+fn read_mod_body_sample(input: &mut Decoder) -> Result<ModBodySample, DecodeError> {
+    Ok(ModBodySample {
+        id: input.u32()?,
+        motion: read_label(input, "the mod body motion")?,
+        filter: input.u32()?,
+        offset: input.vec3()?,
+        orientation: input.quat()?,
+        linear: input.vec3()?,
+        angular: input.vec3()?,
     })
 }

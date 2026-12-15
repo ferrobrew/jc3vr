@@ -7,7 +7,7 @@
 use glam::{Quat, Vec2, Vec3};
 
 use super::{
-    V8_STATE_GROUPS, controller_state, grip, header,
+    V8_STATE_GROUPS, V9_STATE_GROUPS, controller_state, grip, header,
     moments::{assert_round_trip, container, moments},
     strip_absent_flags,
 };
@@ -18,8 +18,8 @@ use crate::{
         ControllerState, Diagnostic, Event, EventKind, Force, ForceKind, FrameState, FrameTiming,
         GrappleState, Haptic, HeldMotion, HeldSample, HoldReport, IkGoal, IkTarget, Injected,
         InjectedWrite, Label, LockState, PoseSample, PoseStage, ReleasePose, RigConfig, RigInput,
-        RigResult, RigSample, Settings, SlingState, SlotTiming, Throw, VehicleState, ViewState,
-        WireEndSample, WorldMotion,
+        RigResult, RigSample, Settings, SlingState, SlotTiming, Throw, VehicleState,
+        ViewFollowState, ViewState, WireEndSample, WorldMotion,
     },
     model::{Hand, Pose},
     quant::rotation_error_deg,
@@ -90,7 +90,7 @@ fn a_version_7_file_reads_its_kinds_without_the_appended_fields() {
     let cases: Vec<(EventKind, usize)> = vec![
         (
             EventKind::ControllerState(Box::new(controller_state(true))),
-            V8_STATE_GROUPS,
+            V8_STATE_GROUPS + V9_STATE_GROUPS,
         ),
         (EventKind::GripAcquisition(Box::new(grip(true))), 1),
         (EventKind::Throw(Box::new(throw(None))), 1),
@@ -257,7 +257,7 @@ fn pose(x: f32) -> Pose {
     }
 }
 
-fn view() -> ViewState {
+pub(super) fn view() -> ViewState {
     ViewState {
         head_world: pose(100.0),
         head_cockpit: Vec3::new(0.1, 1.7, 0.2),
@@ -268,6 +268,14 @@ fn view() -> ViewState {
             current: pose(100.5),
             fraction: 0.4,
             rendered: pose(99.6),
+        }),
+        rendered_camera: Some(pose(99.7)),
+        loading_view: true,
+        follow: Some(ViewFollowState {
+            mode: "holding".into(),
+            offset_rad: -0.4,
+            thrown: true,
+            tipped: false,
         }),
     }
 }
@@ -311,7 +319,7 @@ fn grapple(full: bool) -> GrappleState {
     }
 }
 
-fn vehicle(full: bool) -> VehicleState {
+pub(super) fn vehicle(full: bool) -> VehicleState {
     VehicleState {
         class: "Car".into(),
         driver: full,
@@ -325,6 +333,8 @@ fn vehicle(full: bool) -> VehicleState {
         mounted: !full,
         mounted_holds: [!full, false],
         mounted_aim: (!full).then_some(Vec3::new(5.0, 2.0, -40.0)),
+        incapacitated: full,
+        linear_velocity_mps: full.then_some(Vec3::new(12.0, -1.5, 3.0)),
     }
 }
 

@@ -12,7 +12,8 @@
 //!
 //! Version 8 adds the body's poses and rig ([`body`]), the world around Rico ([`world`]), and the
 //! diagnostic notes ([`notes`]). Version 9 adds the IK body's per-gate sample and the pre-IK pose's
-//! solve step ([`body`]).
+//! solve step ([`body`]), the mod's keyframed bodies ([`world`]), the firm ragdoll's state, the
+//! proxy's support, and the controller state's extended view and vehicle records.
 
 mod body;
 mod notes;
@@ -31,8 +32,8 @@ pub use crate::event::{
     notes::{Diagnostic, FrameTiming, Haptic, Injected, InjectedWrite, Settings, SlotTiming},
     world::{
         BodiesSample, BodyIntro, BodySample, CameraState, Force, ForceKind, FrameState,
-        GrappleState, HeldMotion, HeldSample, HoldReport, LockState, SlingState, VehicleState,
-        ViewState, WireEndSample,
+        GrappleState, HeldMotion, HeldSample, HoldReport, LockState, ModBodiesSample,
+        ModBodySample, SlingState, VehicleState, ViewFollowState, ViewState, WireEndSample,
     },
 };
 use crate::model::Hand;
@@ -99,6 +100,8 @@ pub enum EventKind {
     FrameTiming(Box<FrameTiming>),
     /// One gate of the IK body with the estimate it read, from version 9.
     IkBody(Box<IkBodySample>),
+    /// The mod's own keyframed bodies near Rico after a physics step, from version 9.
+    ModBodies(Box<ModBodiesSample>),
 }
 
 impl EventKind {
@@ -127,6 +130,7 @@ impl EventKind {
             EventKind::Settings(_) => "settings",
             EventKind::FrameTiming(_) => "frame_timing",
             EventKind::IkBody(_) => "ik_body",
+            EventKind::ModBodies(_) => "mod_bodies",
         }
     }
 }
@@ -168,6 +172,30 @@ pub struct ControllerState {
     pub vehicle: Option<VehicleState>,
     /// The frame's place in the engine's sequence and its timing; absent before version 8.
     pub frame: Option<FrameState>,
+    /// The firm ragdoll's mode, weight, and guard, from version 9.
+    pub firm_ragdoll: Option<FirmRagdollState>,
+    /// The local player's physics proxy support: `unsupported`, `sliding`, or `supported`; absent
+    /// before version 9 or without a proxy.
+    pub proxy_support: Option<Label>,
+}
+
+/// The firm ragdoll's state as it ran, from version 9.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct FirmRagdollState {
+    /// Whether the mode is in, ramping in or holding.
+    pub active: bool,
+    /// What the mode is in or going out for: `line` or `canopy`.
+    pub spell: Option<Label>,
+    /// The preset id the mode is on, when it is in.
+    pub preset: Option<u32>,
+    /// The blend weight written last.
+    pub weight: f32,
+    /// How far the last tick's final pose drew the hips from where this tick's clip puts them,
+    /// metres, in Rico's model space.
+    pub hips_offset_m: f32,
+    /// Whether the guard let go of the body in this spell.
+    pub tripped: bool,
 }
 
 /// The player character's motion as the game measures it, read once per game frame.

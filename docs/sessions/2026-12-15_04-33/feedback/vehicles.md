@@ -280,6 +280,8 @@ The logs and the recording were enough to settle every item here, but two root c
 - **Rule-state names.** The recording names states only from the seat tables and `data/tooling/rule_state_names.toml`. The states at 475.42, 477.0, 632.629, 821.013, 821.48, and 821.68 are unnamed. Add the shipped graphs' full state-name list to the names file.
 - **The stunt entry.** Log which entry ran (`Entry::label`), and the character's heading and position before and after.
 
+Status. The mod's keyframed torso capsules are now sampled per simulation step as the `mod_bodies` event, with their collision-filter words, poses, orientations, and velocities, and the controller state's `vehicle` block carries `incapacitated` and the vehicle body's linear velocity. Contacts between the mod's bodies and vehicle parts remain parked: the contact queue and its impulse events are private to `jc3vr-physical`'s `physics::contact`, so recording them needs an additive public readout there (the recent contacts with their bodies, impulses, and the other body's owner) before a `mod_contact` event can be written in the diagnostics sampler.
+
 ## Outside this area
 
 - Hands: at 632.634 the right hand latched the hood of the car that was hitting Rico, and drove the hood at 12.9 m/s (the `force` event at 632.659) until it was torn away 70 ms later.

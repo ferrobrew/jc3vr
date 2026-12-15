@@ -355,6 +355,28 @@ fn log_scalars(context: &Context<'_>, state: &ControllerState) -> RecordingStrea
             push("height/rico_over_nearest", height.nearest_m);
         }
     }
+    if let Some(view) = &state.view {
+        push("view/loading_view", f32::from(u8::from(view.loading_view)));
+        if let Some(follow) = &view.follow {
+            push("view/follow_offset_deg", follow.offset_rad.to_degrees());
+            push("view/follow_thrown", f32::from(u8::from(follow.thrown)));
+            push("view/follow_tipped", f32::from(u8::from(follow.tipped)));
+        }
+    }
+    if let Some(firm) = &state.firm_ragdoll {
+        push("firm_ragdoll/weight", firm.weight);
+        push("firm_ragdoll/hips_offset_m", firm.hips_offset_m);
+        push("firm_ragdoll/tripped", f32::from(u8::from(firm.tripped)));
+    }
+    if let Some(vehicle) = &state.vehicle {
+        push(
+            "vehicle/incapacitated",
+            f32::from(u8::from(vehicle.incapacitated)),
+        );
+        if let Some(velocity) = vehicle.linear_velocity_mps {
+            push("vehicle/speed_mps", velocity.length());
+        }
+    }
     if let Some(root) = &state.root {
         push("rico/wanted_mps", root.wanted_mps.length());
         push("rico/unexplained_m", root.unexplained_m);
@@ -431,6 +453,9 @@ struct Lanes {
     owner: Option<String>,
     grapple: Option<String>,
     vehicle: Option<String>,
+    proxy_support: Option<String>,
+    follow: Option<String>,
+    firm_ragdoll: Option<String>,
 }
 
 impl Lanes {
@@ -491,6 +516,56 @@ impl Lanes {
                 .as_ref()
                 .map_or("on foot".to_owned(), vehicle_lane);
             lane(context, "states/vehicle", &mut self.vehicle, value)?;
+        }
+        // The lanes for the version 9 fields start with the field, so a version 8 recording has
+        // none.
+        if state.proxy_support.is_some() || self.proxy_support.is_some() {
+            let value = state
+                .proxy_support
+                .as_deref()
+                .unwrap_or("no proxy")
+                .to_owned();
+            lane(
+                context,
+                "states/proxy_support",
+                &mut self.proxy_support,
+                value,
+            )?;
+        }
+        let follow = state.view.as_ref().and_then(|view| view.follow.as_ref());
+        if follow.is_some() || self.follow.is_some() {
+            let value = follow.map_or("none".to_owned(), |follow| {
+                format!(
+                    "{} offset {:+.1} deg{}{}",
+                    follow.mode,
+                    follow.offset_rad.to_degrees(),
+                    if follow.thrown { ", thrown" } else { "" },
+                    if follow.tipped { ", tipped" } else { "" },
+                )
+            });
+            lane(context, "states/view_follow", &mut self.follow, value)?;
+        }
+        if state.firm_ragdoll.is_some() || self.firm_ragdoll.is_some() {
+            let value = state
+                .firm_ragdoll
+                .as_ref()
+                .map_or("out".to_owned(), |firm| {
+                    format!(
+                        "{} weight {:.2}{}{}",
+                        if firm.active { "in" } else { "out" },
+                        firm.weight,
+                        firm.spell
+                            .as_ref()
+                            .map_or(String::new(), |spell| format!(" for the {spell}")),
+                        if firm.tripped { ", tripped" } else { "" },
+                    )
+                });
+            lane(
+                context,
+                "states/firm_ragdoll",
+                &mut self.firm_ragdoll,
+                value,
+            )?;
         }
         Ok(())
     }

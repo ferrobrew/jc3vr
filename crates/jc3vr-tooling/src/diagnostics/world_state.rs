@@ -2,13 +2,18 @@
 //! grapple's line, the vehicle, and the frame's place in the engine's sequence. Each is read on the
 //! game thread after the render update, beside the rest of the controller state.
 
+use std::num::NonZeroUsize;
+
 use glam::{Mat4, Quat, Vec3};
 use jc3gi::{
     camera::camera_manager::CameraManager, character::character::Character,
     equipment::wire_end::WireEnd, graphics_engine::graphics_engine::get_render_frame_counters,
     vehicle::vehicle::Vehicle,
 };
-use jc3vr_body::controllers::{haptics, physics::grapple_hook as hook};
+use jc3vr_body::controllers::{
+    haptics,
+    physics::{grapple_hook as hook, vehicles as body_vehicles, world::World},
+};
 use jc3vr_core::frame_timing;
 use jc3vr_grapple::{controllers::snatch, grapple::physical::lock};
 use jc3vr_input::frame::Hand;
@@ -22,7 +27,7 @@ use jc3vr_view::{
 use tracking_format::{
     event::{
         CameraState, FrameState, GrappleState, Label, LockState, SlingState, VehicleState,
-        ViewState, WireEndSample,
+        ViewFollowState, ViewState, WireEndSample,
     },
     model::Pose,
 };
@@ -44,6 +49,8 @@ pub(super) fn view_state() -> Option<ViewState> {
             fraction: last_dtf(),
             rendered: pose_of(Mat4::from(camera.m_TransformF)),
         });
+    let (mode, offset_rad) = headpose::xr::follow_state();
+    let (thrown, tipped) = headpose::xr::follow_flags();
     Some(ViewState {
         head_world: Pose {
             position: eye_point(),
@@ -53,6 +60,14 @@ pub(super) fn view_state() -> Option<ViewState> {
         view: headpose::xr::body_rotation(),
         world_scale,
         camera,
+        rendered_camera: jc3vr_view::hud::panel::rendered_camera().map(|camera| camera.head),
+        loading_view: jc3vr_view::hooks::camera::loading_view_active(),
+        follow: Some(ViewFollowState {
+            mode: Label::Borrowed(mode.label()),
+            offset_rad,
+            thrown,
+            tipped,
+        }),
     })
 }
 
@@ -137,7 +152,22 @@ pub(super) fn vehicle_state(character: &Character) -> Option<VehicleState> {
             .is_some()
             .then(vehicles::mounted_aim_point)
             .flatten(),
+        incapacitated: vehicle.is_some_and(|v| v.m_Incapacitated),
+        linear_velocity_mps: vehicle.and_then(vehicle_velocity),
     })
+}
+
+/// The vehicle body's linear velocity, world metres per second.
+fn vehicle_velocity(vehicle: &Vehicle) -> Option<Vec3> {
+    let handle = NonZeroUsize::new(std::ptr::from_ref(vehicle) as usize)?;
+    // SAFETY: the game thread after the render update; the vehicle is alive, and the body owner
+    // check proves its physics body is still the vehicle's.
+    let body = unsafe { body_vehicles::vehicle_body(handle) }?;
+    let world = unsafe { World::get() }?;
+    let slot = world.slot(body)?;
+    let motion = world.motion(slot)?;
+    let velocity = Vec3::from_array(motion.m_linearVelocity.data);
+    velocity.is_finite().then_some(velocity)
 }
 
 /// The engine's render frame index, the last game frame's interval and ticks, and the haptics the

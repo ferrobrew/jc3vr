@@ -4,16 +4,19 @@
 //! controllers' poses, validity and tracking flags, focus, and action set, and the STAGE
 //! information, so none of those are read here.
 
-use jc3gi::character::character::Character;
+use jc3gi::{character::character::Character, physics::hknpCharacterSurfaceInfo};
 use jc3vr_body::{
     controllers::{
         aim,
         aim::{AimIdle, HandSource, raycast::RaycastError, sights::SightSource},
-        body::rig::{
-            collision::probe::ProbeResult,
-            root::{
-                SimStatus,
-                trace::{RootTrace, stale_after as trace_stale_after},
+        body::{
+            firm_ragdoll,
+            rig::{
+                collision::probe::ProbeResult,
+                root::{
+                    SimStatus,
+                    trace::{RootTrace, stale_after as trace_stale_after},
+                },
             },
         },
         hands::{ik, late, tiers},
@@ -30,8 +33,9 @@ use jc3vr_input::{
 };
 use jc3vr_view::{recorder::format::hand_to_file, vr::input as vr_input};
 use tracking_format::event::{
-    AimState, CharacterMotion, ControllerState, GrappleAim, GroundHeight, HandAim, HandLate,
-    HandTier, IkState, Label, LateState, RoomscaleState, RootTick, TierState, WeaponAim,
+    AimState, CharacterMotion, ControllerState, FirmRagdollState, GrappleAim, GroundHeight,
+    HandAim, HandLate, HandTier, IkState, Label, LateState, RoomscaleState, RootTick, TierState,
+    WeaponAim,
 };
 
 use crate::diagnostics::world_state;
@@ -48,6 +52,7 @@ pub(super) fn snapshot(character: Option<&Character>) -> ControllerState {
     .unwrap_or((None, None));
     let ik_status = ik::status();
     let roomscale_status = roomscale::status();
+    let firm = firm_ragdoll::status();
     ControllerState {
         frame_sequence,
         publication_age_us,
@@ -70,7 +75,30 @@ pub(super) fn snapshot(character: Option<&Character>) -> ControllerState {
         grapple: character.and_then(world_state::grapple_state),
         vehicle: character.and_then(world_state::vehicle_state),
         frame: Some(world_state::frame_state()),
+        firm_ragdoll: Some(FirmRagdollState {
+            active: firm.active,
+            spell: firm.spell.map(|spell| Label::Borrowed(spell.name())),
+            preset: firm.preset,
+            weight: firm.weight,
+            hips_offset_m: firm.report.hips_offset_m,
+            tripped: firm.tripped,
+        }),
+        proxy_support: character.and_then(proxy_support),
     }
+}
+
+/// The local player's physics proxy's support state, while it has a proxy.
+fn proxy_support(character: &Character) -> Option<Label> {
+    // SAFETY: the caller's character is the live local player, read on the game thread.
+    let proxy = unsafe { character.m_PfxCharacter.px.as_ref() }?;
+    Some(Label::Borrowed(
+        match proxy.m_GroundInformation.m_supportedState {
+            hknpCharacterSurfaceInfo::UNSUPPORTED => "unsupported",
+            hknpCharacterSurfaceInfo::SLIDING => "sliding",
+            hknpCharacterSurfaceInfo::SUPPORTED => "supported",
+            _ => "unknown",
+        },
+    ))
 }
 
 /// The character's measured world velocity, and the height over the ground its ground information

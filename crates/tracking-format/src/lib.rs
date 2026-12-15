@@ -37,8 +37,14 @@
 //!    poses and rig, the bodies near him and the forces on them, and the diagnostic notes
 //!    ([`event`]). Dense samples are quantised (`quant`). An earlier container reads those kinds as
 //!    unknown.
+//!    Version 9 keeps the version 8 layouts, appends the solve step to the pre-IK pose sample, the
+//!    firm ragdoll and proxy support to the controller state, the rendered camera and follow state
+//!    to the view record, and the condition and velocity to the vehicle record, each behind a
+//!    presence byte or at the group's end, and adds the IK body's per-gate sample with the
+//!    estimator's output it read and the mod's keyframed bodies ([`event`]). An earlier container
+//!    reads the earlier fields without the appended ones and reads the new kinds as unknown.
 //!
-//! Versions 1 and 2 skip unknown tags. Versions 3 through 8 reject unknown required tags; only
+//! Versions 1 and 2 skip unknown tags. Versions 3 through 9 reject unknown required tags; only
 //! unknown tags with [`OPTIONAL_TAG_BIT`] set are skippable. Chunks cannot contain chunks or
 //! required unknown records. A cut final outer record leaves all earlier records readable and marks
 //! [`Recording::truncated`]. A complete malformed chunk, unread inner bytes, a bad checksum, or a

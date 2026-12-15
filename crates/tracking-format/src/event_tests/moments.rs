@@ -4,7 +4,9 @@
 
 use glam::{Quat, Vec3};
 
-use super::{V8_STATE_GROUPS, controller_state, frame, header, strip_absent_flags};
+use super::{
+    V8_STATE_GROUPS, V9_STATE_GROUPS, controller_state, frame, header, strip_absent_flags,
+};
 use crate::{
     DecodeErrorKind, RecenterEvent, TAG_EVENT, VERSION, decode, encode_chunk, encode_event,
     encode_latest_frame, encode_latest_preamble,
@@ -60,7 +62,7 @@ fn a_version_6_controller_state_reads_without_the_character_motion() {
     let mut record = encode_event(&event).unwrap();
     // Version 6 ends the controller state at the root tick: drop the character motion's and the
     // version 8 groups' absent flags.
-    strip_absent_flags(&mut record, 1 + V8_STATE_GROUPS);
+    strip_absent_flags(&mut record, 1 + V8_STATE_GROUPS + V9_STATE_GROUPS);
     let decoded = decode(&container(6, &record)).unwrap();
     assert_eq!(decoded.version, 6);
     assert_eq!(decoded.events, vec![event]);

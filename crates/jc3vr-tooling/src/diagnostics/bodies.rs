@@ -1,8 +1,9 @@
 //! The physics bodies around Rico as recording events, once per simulation step: the dynamic bodies
-//! near him and his hands ([`BodiesSample`]), each introduced with its identity and shape when it
-//! joins ([`BodyIntro`]), and what each hand holds ([`HeldSample`]). With the forces the mod
-//! applies ([`jc3vr_body::controllers::telemetry::note_force`]), a viewer can show what Rico
-//! touches and how it moves.
+//! near him and his hands ([`BodiesSample`]), the mod's own keyframed bodies ([`ModBodiesSample`]),
+//! each introduced with its identity and shape when it joins ([`BodyIntro`]), and what each hand
+//! holds ([`HeldSample`]). With the forces the mod applies
+//! ([`jc3vr_body::controllers::telemetry::note_force`]), a viewer can show what Rico touches and
+//! how it moves.
 //!
 //! A walk of every body slot streams the world's whole body array, so each step walks a share of the
 //! slots to discover bodies ([`walk_steps`](crate::tuning::BodiesTuning::walk_steps)) and reads
@@ -11,8 +12,16 @@
 
 use std::time::{Duration, Instant};
 
-use jc3gi::character::character::Character;
-use jc3vr_body::controllers::physics::scan::{self, Aabb};
+use glam::{Quat, Vec3};
+use jc3gi::{
+    character::character::Character,
+    physics::{CustomGroupCollisionFilter, PfxLayer},
+};
+use jc3vr_body::controllers::physics::{
+    havok::affine as havok_affine,
+    scan::{self, Aabb, MotionKind},
+    world::World,
+};
 use jc3vr_core::{
     frame_timing::{self, Slot},
     hooks,
@@ -26,7 +35,10 @@ use jc3vr_physical::controllers::physical_hands::{
 use jc3vr_view::recorder::{events, events::EventKind, format::hand_to_file};
 use parking_lot::Mutex;
 use tracking_format::{
-    event::{BodiesSample, BodyIntro, BodySample, HeldMotion, HeldSample, HoldReport, Label},
+    event::{
+        BodiesSample, BodyIntro, BodySample, HeldMotion, HeldSample, HoldReport, Label,
+        ModBodiesSample, ModBodySample,
+    },
     model::Pose,
 };
 
@@ -52,6 +64,7 @@ pub(crate) unsafe fn after_step() {
     let origin = glam::Mat4::from(character.m_WorldMatrixT1)
         .w_axis
         .truncate();
+    let group = physics::status().system_group;
     let hands = Hand::BOTH.map(|hand| physics::body_pose(hand).map(|(position, _)| position));
     let held = physical_hands::held_bodies();
     let near = |aabb: &Aabb| {
@@ -69,9 +82,10 @@ pub(crate) unsafe fn after_step() {
         .div_ceil(tuning.walk_steps)
         .max(tuning.min_slice);
     let mut candidates: Vec<u32> = state.kept.iter().map(|(id, _)| *id).collect();
+    let start = state.cursor;
     // SAFETY: forwarded from the caller.
     let slice = unsafe {
-        scan::walk_dynamic(state.cursor, slice_len, |id, aabb| {
+        scan::walk_dynamic(start, slice_len, |id, aabb| {
             if near(aabb) && !candidates.contains(&id) {
                 candidates.push(id);
             }
@@ -81,10 +95,19 @@ pub(crate) unsafe fn after_step() {
         Ok(slice) => {
             state.cursor = slice.next;
             state.peak = slice.peak;
+            if let Some(group) = group {
+                // SAFETY: forwarded from the caller.
+                unsafe {
+                    scan_mod_keyframed(start, slice.walked, slice.peak, group, &mut state.mod_ids)
+                };
+            } else {
+                state.mod_ids.clear();
+            }
             (slice.walked, slice.peak)
         }
         Err(_) => {
             state.kept.clear();
+            state.mod_ids.clear();
             return;
         }
     };
@@ -201,6 +224,26 @@ pub(crate) unsafe fn after_step() {
             note_held(hand, held, &read);
         }
     }
+    let mod_bodies = match group {
+        Some(group) => {
+            let mut bodies = Vec::new();
+            state.mod_ids.retain(|id| {
+                // SAFETY: forwarded from the caller.
+                match unsafe { mod_body_state(*id, origin, group) } {
+                    Some(body) => {
+                        bodies.push(body);
+                        true
+                    }
+                    None => false,
+                }
+            });
+            bodies
+        }
+        None => {
+            state.mod_ids.clear();
+            Vec::new()
+        }
+    };
     events::note(EventKind::Bodies(Box::new(BodiesSample {
         step,
         origin,
@@ -209,6 +252,90 @@ pub(crate) unsafe fn after_step() {
         cost_us: u32::try_from(started.elapsed().as_micros()).unwrap_or(u32::MAX),
         bodies: samples,
     })));
+    events::note(EventKind::ModBodies(Box::new(ModBodiesSample {
+        step,
+        origin,
+        bodies: mod_bodies,
+    })));
+}
+
+/// The keyframed bodies the mod owns in `group`, found in the slice of slots the dynamic walk
+/// went through: the torso capsules, on the weapons layer in the player's collision group.
+///
+/// # Safety
+///
+/// The game thread, outside the physics step.
+unsafe fn scan_mod_keyframed(start: u32, walked: u32, peak: u32, group: u32, found: &mut Vec<u32>) {
+    let Ok(world) = (unsafe { World::require() }) else {
+        return;
+    };
+    let slots = peak.saturating_add(1);
+    if slots == 0 {
+        return;
+    }
+    let mut id = if start < slots { start } else { 0 };
+    for _ in 0..walked {
+        if let Some(slot) = world.slot(id) {
+            let filter = slot.m_collisionFilterInfo;
+            if scan::motion_kind(slot) == Some(MotionKind::Keyframed)
+                && filter & CustomGroupCollisionFilter::LAYER_MASK == PfxLayer::WEAPONS as u32
+                && filter >> CustomGroupCollisionFilter::SYSTEM_GROUP_SHIFT == group
+                && !found.contains(&id)
+            {
+                found.push(id);
+            }
+        }
+        id += 1;
+        if id >= slots {
+            id = 0;
+        }
+    }
+}
+
+/// One of the mod's keyframed bodies in `group`, in world space relative to `origin`.
+///
+/// # Safety
+///
+/// The game thread, outside the physics step.
+unsafe fn mod_body_state(id: u32, origin: Vec3, group: u32) -> Option<ModBodySample> {
+    let world = unsafe { World::get() }?;
+    let slot = world.slot(id)?;
+    if scan::motion_kind(slot) != Some(MotionKind::Keyframed) {
+        return None;
+    }
+    let filter = slot.m_collisionFilterInfo;
+    if filter & CustomGroupCollisionFilter::LAYER_MASK != PfxLayer::WEAPONS as u32
+        || filter >> CustomGroupCollisionFilter::SYSTEM_GROUP_SHIFT != group
+    {
+        return None;
+    }
+    let mut transform = havok_affine(&slot.m_transform);
+    transform.translation += glam::Vec3A::from(world.shift);
+    let position: Vec3 = transform.translation.into();
+    let orientation = Quat::from_mat3a(&transform.matrix3).normalize();
+    let (linear, angular) = world
+        .motion(slot)
+        .map_or((Vec3::ZERO, Vec3::ZERO), |motion| {
+            let linear = Vec3::from_array(motion.m_linearVelocity.data);
+            let frame = Quat::from_array(motion.m_orientation.data);
+            let local = Vec3::from_array(motion.m_angularVelocity.data);
+            let angular = if frame.is_finite() {
+                frame.normalize() * local
+            } else {
+                local
+            };
+            (linear, angular)
+        });
+    (position.is_finite() && orientation.is_finite() && linear.is_finite() && angular.is_finite())
+        .then(|| ModBodySample {
+            id,
+            motion: Label::Borrowed(MotionKind::Keyframed.label()),
+            filter,
+            offset: position - origin,
+            orientation,
+            linear,
+            angular,
+        })
 }
 
 /// The near set between steps.
@@ -219,6 +346,8 @@ struct Near {
     /// The kept bodies by id, at most the tuning's
     /// [`max_bodies`](crate::tuning::BodiesTuning::max_bodies).
     kept: Vec<(u32, Kept)>,
+    /// The mod's keyframed bodies found so far, by id: the torso capsules.
+    mod_ids: Vec<u32>,
 }
 
 impl Near {
@@ -227,6 +356,7 @@ impl Near {
         cursor: 0,
         peak: 0,
         kept: Vec::new(),
+        mod_ids: Vec::new(),
     };
 }
 

@@ -13,7 +13,7 @@ use crate::{
         PoseSample, PoseStage, RigConfig, RigInput, RigResult, RigSample,
     },
     event_codec::{
-        IK_BODY_VERSION, invalid, label, list, opt, opt_f32, opt_label, opt_vec3, read_label,
+        TELEMETRY_VERSION, invalid, label, list, opt, opt_f32, opt_label, opt_vec3, read_label,
         read_list, read_opt, read_opt_f32, read_opt_label, read_opt_vec3,
     },
     model::Pose,
@@ -80,7 +80,7 @@ pub(super) fn read_pose(input: &mut Decoder, version: u16) -> Result<PoseSample,
         })
         .collect::<Result<_, DecodeError>>()?;
     let targets = read_list(input, "the IK target count", read_ik_target)?;
-    let solve_step = if version >= IK_BODY_VERSION {
+    let solve_step = if version >= TELEMETRY_VERSION {
         read_opt_label(input, "the pose solve step")?
     } else {
         None

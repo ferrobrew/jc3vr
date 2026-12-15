@@ -133,6 +133,9 @@ pub(crate) fn log(context: &Context<'_>, (from, to): (u64, u64)) -> RecordingStr
                 log.text("events/timing", TextLogLevel::DEBUG, body(&event.kind))?;
             }
             EventKind::IkBody(sample) => log.ik_body(sample)?,
+            EventKind::ModBodies(_) => {
+                log.text("events/mod_bodies", TextLogLevel::DEBUG, body(&event.kind))?
+            }
             EventKind::Pose(_)
             | EventKind::Rig(_)
             | EventKind::Bodies(_)

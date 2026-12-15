@@ -1,19 +1,22 @@
-//! The version 9 additions: the IK body's per-gate sample and the pre-IK pose's solve step. They
-//! round-trip with their optional fields present and absent, a version 8 container reads the pose
-//! without its step and refuses the new kind, and a step in a version 8 container is an error.
+//! The version 9 additions: the IK body's per-gate sample, the pre-IK pose's solve step, the mod's
+//! keyframed bodies, and the controller state's firm ragdoll, proxy support, and extended view and
+//! vehicle records. They round-trip with their optional fields present and absent, a version 8
+//! container reads the earlier fields without the appended ones and refuses the new kinds, and a
+//! version 9 field in a version 8 container is an error.
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 
 use super::{
+    controller_state,
     moments::{assert_round_trip, container},
     strip_absent_flags,
-    v8::pose_sample,
+    v8::{pose_sample, vehicle, view},
 };
 use crate::{
     DecodeErrorKind, decode, encode_event, encode_latest_preamble,
     event::{
-        EstimateSample, Event, EventKind, IkBodySample, IkFootSample, IkWeightsSample, Label,
-        PoseStage,
+        ControllerState, EstimateSample, Event, EventKind, FirmRagdollState, IkBodySample,
+        IkFootSample, IkWeightsSample, Label, ModBodiesSample, ModBodySample, PoseStage, ViewState,
     },
 };
 
@@ -72,6 +75,26 @@ fn ik_body(full: bool) -> IkBodySample {
     }
 }
 
+fn mod_bodies(full: bool) -> ModBodiesSample {
+    ModBodiesSample {
+        step: 42,
+        origin: Vec3::new(10.0, 2.0, -4.0),
+        bodies: if full {
+            vec![ModBodySample {
+                id: 77,
+                motion: Label::Borrowed("keyframed"),
+                filter: 0x0007_0011,
+                offset: Vec3::new(0.1, 1.1, -0.2),
+                orientation: Quat::from_rotation_y(0.4),
+                linear: Vec3::new(0.2, 0.0, -0.1),
+                angular: Vec3::new(0.0, 0.5, 0.0),
+            }]
+        } else {
+            Vec::new()
+        },
+    }
+}
+
 #[test]
 fn the_version_9_kinds_round_trip_direct_and_chunked() {
     let mut posed = pose_sample(true);
@@ -81,6 +104,8 @@ fn the_version_9_kinds_round_trip_direct_and_chunked() {
     let events: Vec<Event> = [
         EventKind::IkBody(Box::new(ik_body(true))),
         EventKind::IkBody(Box::new(ik_body(false))),
+        EventKind::ModBodies(Box::new(mod_bodies(true))),
+        EventKind::ModBodies(Box::new(mod_bodies(false))),
         EventKind::Pose(Box::new(posed)),
         EventKind::Pose(Box::new(final_pose)),
     ]
@@ -93,6 +118,98 @@ fn the_version_9_kinds_round_trip_direct_and_chunked() {
     })
     .collect();
     assert_round_trip(&events);
+}
+
+fn controller_state_v9(full: bool) -> ControllerState {
+    let view = if full {
+        view()
+    } else {
+        ViewState {
+            rendered_camera: None,
+            loading_view: false,
+            follow: None,
+            ..view()
+        }
+    };
+    let vehicle = if full {
+        vehicle(true)
+    } else {
+        crate::event::VehicleState {
+            incapacitated: false,
+            linear_velocity_mps: None,
+            ..vehicle(false)
+        }
+    };
+    ControllerState {
+        view: Some(view),
+        vehicle: Some(vehicle),
+        firm_ragdoll: full.then_some(FirmRagdollState {
+            active: true,
+            spell: Some(Label::Borrowed("line")),
+            preset: Some(3),
+            weight: 0.75,
+            hips_offset_m: 0.08,
+            tripped: false,
+        }),
+        proxy_support: full.then_some(Label::Borrowed("supported")),
+        ..controller_state(full)
+    }
+}
+
+#[test]
+fn the_version_9_controller_state_round_trips_present_and_absent() {
+    let events: Vec<Event> = [true, false]
+        .into_iter()
+        .map(|full| Event {
+            time_ns: 5,
+            kind: EventKind::ControllerState(Box::new(controller_state_v9(full))),
+        })
+        .collect();
+    assert_round_trip(&events);
+}
+
+#[test]
+fn a_view_and_vehicle_without_their_version_9_fields_read_in_version_8() {
+    // A controller state whose view has no version 9 fields after its camera: the three absent
+    // flags of the version 9 view fields are indistinguishable from the three group flags a
+    // version 8 reader expects there, so dropping the five trailing version 9 flags leaves a
+    // version 8 payload.
+    let view_event = Event {
+        time_ns: 9,
+        kind: EventKind::ControllerState(Box::new(ControllerState {
+            view: Some(ViewState {
+                rendered_camera: None,
+                loading_view: false,
+                follow: None,
+                ..view()
+            }),
+            ..controller_state(true)
+        })),
+    };
+    let mut record = encode_event(&view_event).unwrap();
+    strip_absent_flags(&mut record, 5);
+    let decoded = decode(&container(8, &record)).unwrap();
+    assert_eq!(decoded.version, 8);
+    assert_eq!(decoded.events, vec![view_event]);
+
+    // The same for a vehicle without its appended condition and velocity: the two absent flags are
+    // indistinguishable from the absent frame flag a version 8 reader expects after it.
+    let vehicle_event = Event {
+        time_ns: 9,
+        kind: EventKind::ControllerState(Box::new(ControllerState {
+            vehicle: Some(crate::event::VehicleState {
+                incapacitated: false,
+                linear_velocity_mps: None,
+                ..vehicle(false)
+            }),
+            ..controller_state(true)
+        })),
+    };
+    let mut record = encode_event(&vehicle_event).unwrap();
+    strip_absent_flags(&mut record, 4);
+    let decoded = decode(&container(8, &record)).unwrap();
+    assert_eq!(decoded.version, 8);
+    assert_eq!(decoded.events, vec![vehicle_event]);
 }
 
 /// Encode and decode one event, so a quantised sample sits on its grid.
@@ -141,19 +258,24 @@ fn a_version_8_file_carrying_a_solve_step_is_an_error() {
 }
 
 #[test]
-fn a_version_8_container_refuses_the_ik_body_kind() {
-    let kind = EventKind::IkBody(Box::new(ik_body(true)));
-    let record = encode_event(&Event { time_ns: 1, kind }).unwrap();
-    let code = record[1 + 4 + 8];
-    let error = decode(&container(8, &record)).unwrap_err();
-    assert!(
-        matches!(
-            error.kind,
-            DecodeErrorKind::InvalidValue {
-                field: "the event kind",
-                value,
-            } if value == u64::from(code)
-        ),
-        "{error}"
-    );
+fn a_version_8_container_refuses_the_version_9_kinds() {
+    for kind in [
+        EventKind::IkBody(Box::new(ik_body(true))),
+        EventKind::ModBodies(Box::new(mod_bodies(true))),
+    ] {
+        let name = kind.name();
+        let record = encode_event(&Event { time_ns: 1, kind }).unwrap();
+        let code = record[1 + 4 + 8];
+        let error = decode(&container(8, &record)).unwrap_err();
+        assert!(
+            matches!(
+                error.kind,
+                DecodeErrorKind::InvalidValue {
+                    field: "the event kind",
+                    value,
+                } if value == u64::from(code)
+            ),
+            "{name}: {error}"
+        );
+    }
 }

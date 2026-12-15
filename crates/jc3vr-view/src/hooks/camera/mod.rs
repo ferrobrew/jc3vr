@@ -45,7 +45,7 @@ pub use participants::{
     CameraDebugTaps, CameraParticipants, camera_debug_taps_registered,
     camera_participants_registered, register_camera_debug_taps, register_camera_participants,
 };
-pub use world_state::{note_game_state, world_ticks};
+pub use world_state::{loading_view_active, note_game_state, world_ticks};
 
 use crate::headpose::{
     HeadPose, Source, anchor, is_active, query, query_prev, source, xr::follow_turn,

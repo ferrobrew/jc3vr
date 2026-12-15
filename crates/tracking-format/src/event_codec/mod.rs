@@ -5,10 +5,12 @@
 //! a list is a `u16` count and its entries.
 //!
 //! The kinds a version 7 container adds are in [`moments`]; those a version 8 container adds are in
-//! [`body`], [`world`], and [`notes`], and version 9 adds the IK body's sample there. A field a
-//! later version appends to an earlier kind (the controller state's groups, a grip acquisition's
-//! target point, a throw's release pose, the pre-IK pose's solve step) follows the kind's earlier
-//! fields, behind its own presence byte.
+//! [`body`], [`world`], and [`notes`], and version 9 adds the IK body's sample and the mod's
+//! keyframed bodies there. A field a later version appends to an earlier kind (the controller
+//! state's groups, the firm ragdoll and proxy support, a grip acquisition's target point, a throw's
+//! release pose, the pre-IK pose's solve step, the view's rendered camera and follow state, and the
+//! vehicle's condition and velocity) follows the kind's earlier fields, behind its own presence
+//! byte.
 
 mod body;
 mod controller;
@@ -73,6 +75,10 @@ pub(crate) fn encode(out: &mut Encoder, event: &Event) {
         EventKind::IkBody(sample) => {
             out.u8(KIND_IK_BODY);
             body::ik_body(out, sample);
+        }
+        EventKind::ModBodies(sample) => {
+            out.u8(KIND_MOD_BODIES);
+            world::mod_bodies(out, sample);
         }
         EventKind::Rig(rig) => {
             out.u8(KIND_RIG);
@@ -152,8 +158,11 @@ pub(crate) fn decode(input: &mut Decoder, version: u16) -> Result<Event, DecodeE
         KIND_POSE if version >= WORLD_VERSION => {
             EventKind::Pose(Box::new(body::read_pose(input, version)?))
         }
-        KIND_IK_BODY if version >= IK_BODY_VERSION => {
+        KIND_IK_BODY if version >= TELEMETRY_VERSION => {
             EventKind::IkBody(Box::new(body::read_ik_body(input)?))
+        }
+        KIND_MOD_BODIES if version >= TELEMETRY_VERSION => {
+            EventKind::ModBodies(Box::new(world::read_mod_bodies(input)?))
         }
         KIND_RIG if version >= WORLD_VERSION => EventKind::Rig(Box::new(body::read_rig(input)?)),
         KIND_RIG_CONFIG if version >= WORLD_VERSION => {
@@ -205,6 +214,7 @@ pub(crate) fn is_bounded(event: &Event) -> bool {
             pose.bones.len() == pose.set.names().len() && pose.targets.len() <= MAX_LIST
         }
         EventKind::Bodies(bodies) => bodies.bodies.len() <= MAX_LIST,
+        EventKind::ModBodies(bodies) => bodies.bodies.len() <= MAX_LIST,
         EventKind::Injected(injected) => injected.writes.len() <= MAX_LIST,
         EventKind::FrameTiming(timing) => timing.slots.len() <= MAX_LIST,
         EventKind::ControllerState(_)
@@ -249,6 +259,7 @@ const KIND_HAPTIC: u8 = 19;
 const KIND_SETTINGS: u8 = 20;
 const KIND_FRAME_TIMING: u8 = 21;
 const KIND_IK_BODY: u8 = 22;
+const KIND_MOD_BODIES: u8 = 23;
 
 /// The first version whose controller state carries the character's motion, and whose events
 /// include the [`moments`] kinds. An earlier container reads those kinds as unknown.
@@ -259,9 +270,10 @@ const MOMENTS_VERSION: u16 = 7;
 /// include the [`body`], [`world`], and [`notes`] kinds.
 const WORLD_VERSION: u16 = 8;
 
-/// The first version whose events include the IK body's sample and whose pre-IK pose carries its
-/// solve step.
-pub(crate) const IK_BODY_VERSION: u16 = 9;
+/// The first version whose events include the IK body's sample and the mod's keyframed bodies,
+/// whose pre-IK pose carries its solve step, and whose controller state carries the firm ragdoll,
+/// proxy support, extended view, and extended vehicle records.
+pub(crate) const TELEMETRY_VERSION: u16 = 9;
 
 fn invalid(offset: usize, field: &'static str, value: u64) -> DecodeError {
     DecodeError {
