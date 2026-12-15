@@ -380,6 +380,7 @@ unsafe fn run_gate(character: &mut Character, dt: f32) -> bool {
         rig,
         case,
         idle_state: idle,
+        settle_state: active_state.is_some_and(ik_body::is_settle_state),
         locomotion,
         model_neck: head::read(&world, scale).head,
         world,

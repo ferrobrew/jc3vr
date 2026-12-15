@@ -23,7 +23,11 @@ pub enum IkState {
     /// The stick's walk, jog, or sprint, or a physical walk handed to the game's walk: the clip,
     /// with the pelvis's orientation and the spine drawn part of the way to the IK pose.
     Walk,
-    /// A jump's takeoff, a landing, a hard landing: the clip.
+    /// A stop or a landing's settle with the root still: the IK pelvis's place under the clip's
+    /// pelvis turn, over the clip's own feet held on the ground, so Rico stands as in the idle
+    /// while the clip's legs play out.
+    Settle,
+    /// A jump's takeoff, a hard landing, a turn, a weapon's act: the clip.
     Clip,
     /// In the air from a jump or a fall: the IK pelvis under the head, the legs relaxed toward a
     /// light air pose.
@@ -42,6 +46,7 @@ impl IkState {
         match self {
             IkState::Idle => "idle",
             IkState::Walk => "walk",
+            IkState::Settle => "settle",
             IkState::Clip => "clip",
             IkState::Airborne => "airborne",
             IkState::Climb => "climb",
@@ -68,6 +73,15 @@ impl IkState {
                 pelvis_orientation: walk,
                 spine: walk,
                 ..IkWeights::ZERO
+            },
+            // The clip's stops and settles turn the body on their own feet, so the pelvis turns
+            // only as far as on the walk.
+            IkState::Settle => IkWeights {
+                pelvis_position: 1.0,
+                pelvis_orientation: walk,
+                spine: 1.0,
+                feet: 1.0,
+                air_legs: 0.0,
             },
             IkState::Airborne => IkWeights {
                 pelvis_position: 1.0,
@@ -248,6 +262,11 @@ mod tests {
         assert_eq!(air.air_legs, 1.0);
         assert_eq!(air.feet, 0.0);
         assert_eq!(IkState::Walk.weights(f32::NAN).pelvis_orientation, 0.0);
+        // The settle takes the pelvis's place and the feet, and the pelvis's turn only as the walk.
+        let settle = IkState::Settle.weights(0.2);
+        assert_eq!((settle.pelvis_position, settle.feet), (1.0, 1.0));
+        assert_eq!(settle.pelvis_orientation, 0.2);
+        assert_eq!(settle.air_legs, 0.0);
     }
 
     #[test]

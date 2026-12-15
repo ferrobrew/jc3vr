@@ -17,6 +17,11 @@
 //!
 //! Every target is queued at [`SOLVE_STEP`], and what was queued is kept for the check after the
 //! solve ([`crate::controllers::body::ik_body::solved`]).
+//!
+//! A foot with no target of its own while Rico stands or settles (an idle's foot not yet planted,
+//! or a settle's, which stands on the clip's feet) is held where the clip has it: by the game's own
+//! target where the locomotion task queued one, solved now with the legs, or else by one at the
+//! clip's ankle and toe. Otherwise the clip's leg would hang from the moved pelvis, into the ground.
 
 use body_rig::math::angle::forward;
 use glam::Vec3;
@@ -121,6 +126,19 @@ pub(crate) unsafe fn queue(hik: &mut HumanIK, rig: &Rig, pose: &RigPose) -> usiz
             queued += usize::from(
                 unsafe { writer.place(knee, targets.knees[i], w.air_legs, hint) }.is_some(),
             );
+        } else if w.feet > 0.0
+            && let Some(clip) = targets.clip_feet
+        {
+            let held = unsafe { writer.hold_on_clip(ankle, clip[i].ankle, w.feet, foot) };
+            applied.ankles[i] = held.map(|held| held.target);
+            queued += usize::from(held.is_some_and(|held| held.queued));
+            queued += usize::from(
+                unsafe { writer.hold_on_clip(toe, clip[i].toe, w.feet, foot) }
+                    .is_some_and(|held| held.queued),
+            );
+            queued += usize::from(
+                unsafe { writer.place(knee, targets.knees[i], w.feet, hint) }.is_some(),
+            );
         }
     }
     let mut state = STATE.lock();
@@ -134,6 +152,14 @@ pub(crate) unsafe fn queue(hik: &mut HumanIK, rig: &Rig, pose: &RigPose) -> usiz
 /// mask leaves out the lower body: only the full body's mask holds both the legs and the hands'
 /// pull stages, so only it outranks the hands without dropping their pull.
 pub(crate) const SOLVE_STEP: SolveStep = SolveStep::FULL_BODY;
+
+/// The target a foot is held on the clip's place by, and whether it was queued here rather than
+/// left as the game queued it.
+#[derive(Debug, Copy, Clone, PartialEq)]
+struct Held {
+    target: AppliedTarget,
+    queued: bool,
+}
 
 /// The solver and the pose the targets are queued against.
 struct Writer<'a> {
@@ -198,6 +224,32 @@ impl Writer<'_> {
             bone: skeleton_bone,
             at,
         })
+    }
+
+    /// Hold `bone` where the clip has it: by the game's live target on its effector, left as the game
+    /// queued it, or else by one queued at `clip` (model space) mixed in by `weight` with `gains`.
+    unsafe fn hold_on_clip(
+        &mut self,
+        bone: RigBone,
+        clip: Vec3,
+        weight: f32,
+        gains: Gains,
+    ) -> Option<Held> {
+        let skeleton_bone = u32::try_from(self.rig.skeleton_index(bone)).ok()?;
+        let effector = unsafe { self.effector(bone) }?;
+        match unsafe { live_position(self.hik, effector) } {
+            Some(game) => Some(Held {
+                target: AppliedTarget {
+                    bone: skeleton_bone,
+                    at: game,
+                },
+                queued: false,
+            }),
+            None => unsafe { self.place(bone, clip, weight, gains) }.map(|target| Held {
+                target,
+                queued: true,
+            }),
+        }
     }
 
     /// Queue a zero rotation offset on `bone`'s effector, holding it as the seeded pose stands, in

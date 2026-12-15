@@ -7,7 +7,7 @@
 //! it, and then calls [`crate::controllers::body::ik_body::effectors::queue`] to hold the seeded
 //! pelvis and place the feet through HumanIK's effectors for the solve that follows.
 
-use std::time::Duration;
+use std::{sync::LazyLock, time::Duration};
 
 use body_rig::{
     contact::{
@@ -22,7 +22,7 @@ use body_rig::{
     },
 };
 use glam::{Mat4, Vec2, Vec3};
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{hash::StateSet, published::Stamp};
 use jc3vr_view::headpose::{body_rotation, teleport};
 
 use crate::controllers::{
@@ -317,6 +317,7 @@ impl GateState {
             IkState::Airborne => "takes the airborne body",
             IkState::Climb => "takes the climbing legs",
             IkState::Walk => "blends onto the walk",
+            IkState::Settle => "holds the pelvis over the clip's feet",
             IkState::Clip | IkState::Unchanged => "stands down",
         };
         report("ik body", None, what, || {
@@ -541,6 +542,8 @@ pub(crate) struct GateInput<'a> {
     pub case: Case,
     /// Whether the active state is one of the standing idles.
     pub(crate) idle_state: bool,
+    /// Whether the active state is a stop or a landing's settle ([`is_settle_state`]).
+    pub(crate) settle_state: bool,
     pub locomotion: LocomotionFrame,
     /// The player's neck pivot in Rico's model space: where the head bone goes.
     pub(crate) model_neck: Vec3,
@@ -583,6 +586,23 @@ pub(crate) struct Targets {
     pub(crate) toe_ahead_m: f32,
     /// The ankle's height over the ground, metres.
     pub ankle_height_m: f32,
+    /// The clip's own ankle and toe of each foot, held on the ground where a foot has no target of
+    /// its own while Rico stands or settles, and the game queued none.
+    pub(crate) clip_feet: Option<[ClipFoot; 2]>,
+}
+
+/// A foot of the clip's pose, model space.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct ClipFoot {
+    pub ankle: Vec3,
+    pub toe: Vec3,
+}
+
+/// Whether the body's rule state `state` (its name hash) is a stop or a landing's settle: the
+/// states between the walk or the air and the standing idle, which Rico stands through on the
+/// clip's feet.
+pub(crate) fn is_settle_state(state: u32) -> bool {
+    SETTLE_STATES.contains(state)
 }
 
 /// Classify the tick, step the contacts, and seed the IK pose into `input.animated`.
@@ -638,10 +658,21 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
             state.begin_episode(input.now);
         }
         feet = state.step_contacts(input, &geometry, &fk);
-    } else if climbing || weights.feet <= 0.0 {
+    } else if climbing || weights.feet <= 0.0 || target == IkState::Settle {
+        // A settle stands on the clip's own feet, and the idle after it plants afresh.
         state.drop_contacts();
         feet = [None; 2];
     }
+    let clip_feet = matches!(target, IkState::Idle | IkState::Settle).then(|| {
+        [
+            (RigBone::LeftFoot, RigBone::LeftToeBase),
+            (RigBone::RightFoot, RigBone::RightToeBase),
+        ]
+        .map(|(ankle, toe)| ClipFoot {
+            ankle: input.animated.position(ankle),
+            toe: input.animated.position(toe),
+        })
+    });
     let to_model = input.world.inverse();
     let model_feet = feet.map(|foot| {
         foot.map(|pose| FootPose {
@@ -655,12 +686,19 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
         .map_or(0.0, |(chest, frame)| chest.excess(frame).to_degrees())
         * weights.pelvis_orientation;
     let unseeded = seed::seed(input.animated, &geometry.body, &weights, chest, 0.0);
+    // The pelvis comes down for the feet the IK holds: the planted ones, or the clip's own where a
+    // foot has no target of its own.
+    let held_ankles = [0, 1].map(|i| {
+        model_feet[i]
+            .map(|pose| pose.ankle)
+            .or_else(|| clip_feet.map(|feet| feet[i].ankle))
+    });
     let drop = seed::pelvis_drop(
         [
             unseeded.position(RigBone::LeftUpLeg),
             unseeded.position(RigBone::RightUpLeg),
         ],
-        model_feet.map(|foot| foot.map(|pose| pose.ankle)),
+        held_ankles,
         geometry.rico.leg,
         tuning.max_pelvis_drop_m,
     );
@@ -729,6 +767,7 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
         toe_height_m: geometry.rico.toe_height,
         toe_ahead_m: geometry.rico.foot,
         ankle_height_m: geometry.rico.ankle_height,
+        clip_feet,
     });
     Prepared {
         pose: Some(pose),
@@ -806,6 +845,8 @@ fn classify(
                 (IkState::Clip, Some(StandDown::NoMovementTask))
             } else if !still {
                 (IkState::Walk, Some(StandDown::Walking))
+            } else if input.settle_state {
+                (IkState::Settle, None)
             } else if !input.idle_state {
                 (IkState::Clip, Some(StandDown::NotIdle))
             } else {
@@ -912,6 +953,23 @@ impl RicoMeasures {
     }
 }
 
+/// The stops and the landings' settles of Rico's base graph: the move states' stops and stop turns
+/// (`docs/engine/character/animation-graph.md`, "Reaching the idle"), and the landings' idles. The
+/// fast fall's kneel and the hard landing are not settles, since they do not stand.
+static SETTLE_STATES: LazyLock<StateSet> = LazyLock::new(|| {
+    StateSet::new([
+        "S_WALK_STOP",
+        "S_RUN_STOP",
+        "S_WALK_TO_STOP_TURN_0",
+        "S_RUN_TO_STOP_TURN_0",
+        "S_LAND_IDLE_0",
+        "S_LAND_IDLE_90L",
+        "S_LAND_IDLE_90R",
+        "S_LAND_IDLE_180L",
+        "S_LAND_IDLE_180R",
+    ])
+});
+
 /// How often the standing body's state is logged while it lasts.
 const STANDING_LOG: Duration = Duration::from_secs(10);
 
@@ -933,7 +991,30 @@ impl Surroundings for GameWorld {
 
 #[cfg(test)]
 mod tests {
+    use jc3vr_core::hash::hashlittle;
+
     use super::*;
+
+    #[test]
+    fn the_stops_and_the_soft_landings_settle_and_the_kneel_does_not() {
+        let settles = |name: &str| is_settle_state(hashlittle(name.as_bytes()));
+        for name in [
+            "S_RUN_STOP",
+            "S_RUN_TO_STOP_TURN_0",
+            "S_LAND_IDLE_0",
+            "S_LAND_IDLE_180R",
+        ] {
+            assert!(settles(name), "{name}");
+        }
+        for name in [
+            "S_IDLE",
+            "S_LAND_FAST_FALL",
+            "S_LAND_HARD",
+            "S_MOVE_NON_COMBAT",
+        ] {
+            assert!(!settles(name), "{name}");
+        }
+    }
 
     #[test]
     fn every_stand_down_has_a_label() {
