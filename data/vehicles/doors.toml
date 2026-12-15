@@ -19,6 +19,10 @@ panel_slack_m = 0.03
 # pressing a closed door from inside opens it after the same movement.
 unlatch_pull_m = 0.05
 
+# How far a hand gripping a latched door may stray from where it took hold before it slips off,
+# metres.
+slip_distance_m = 0.6
+
 # How long a hand holding an unlatched door waits for the game to free the door before it lets go,
 # seconds.
 body_wait_s = 0.3

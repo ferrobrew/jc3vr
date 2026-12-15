@@ -233,6 +233,7 @@ pub(super) unsafe fn run(owner: &Character, dt: f32) {
         dt,
         time_scale: time_scale.get(),
         unlatch_pull_m: DOORS.get().grip.unlatch_pull_m * active.world_scale,
+        latch_slip_m: DOORS.get().grip.slip_distance_m * active.world_scale,
         tearing: DOORS.get().tearing,
         world_scale: active.world_scale,
         carrier_velocity: Some(Vec3::from_array(owner.m_MeasuredWorldVelocity.data)),

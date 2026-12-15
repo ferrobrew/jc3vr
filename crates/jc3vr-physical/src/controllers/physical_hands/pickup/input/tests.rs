@@ -221,6 +221,7 @@ fn tick_inputs() -> TickInputs {
         dt: 0.01,
         time_scale: 1.0,
         unlatch_pull_m: 0.05,
+        latch_slip_m: 0.6,
         tearing: DOORS.get().tearing,
         world_scale: 1.0,
         carrier_velocity: None,

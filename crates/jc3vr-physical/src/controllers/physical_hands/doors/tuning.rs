@@ -71,6 +71,12 @@ pub struct GripTuning {
     /// How far a hand gripping a closed door must pull it outward before the latch gives, metres.
     /// A palm pressing a closed door from inside opens it after the same movement.
     pub unlatch_pull_m: f32,
+    /// How far a hand gripping a latched door may stray from where it took hold before it slips
+    /// off, metres.
+    ///
+    /// A hand that drifts this far while the latch still holds lets the door go still latched,
+    /// rather than opening it and handing it to a hold already out of reach.
+    pub(crate) slip_distance_m: f32,
     /// How long a hand holding an unlatched door waits for the game to free the door before it lets
     /// go, seconds.
     ///
@@ -304,6 +310,7 @@ impl GripTuning {
         range("grip.handle_share", self.handle_share, 0.0, 1.0)?;
         nonnegative("grip.panel_slack_m", self.panel_slack_m, MAX_REACH_M)?;
         positive("grip.unlatch_pull_m", self.unlatch_pull_m, MAX_REACH_M)?;
+        positive("grip.slip_distance_m", self.slip_distance_m, MAX_REACH_M)?;
         nonnegative("grip.body_wait_s", self.body_wait_s, MAX_TIME_S)
     }
 }

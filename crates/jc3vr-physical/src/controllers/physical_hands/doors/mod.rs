@@ -23,7 +23,9 @@
 //! The pickup tick ([`crate::controllers::physical_hands::pickup::tick`]) keeps a latched grip
 //! ([`Latch`]): the hand stays at the grab point on the vehicle ([`LatchStep::Pin`]) until it has
 //! pulled outward past the tuning's `grip.unlatch_pull_m`, when the latch gives
-//! ([`engine::unlatch`]) and the hold becomes an ordinary one of the door's own body.
+//! ([`engine::unlatch`]) and the hold becomes an ordinary one of the door's own body. A hand that
+//! strays past `grip.slip_distance_m` from where it took hold slips off the still-latched door
+//! instead.
 
 pub(crate) mod acquisition;
 pub mod engine;
@@ -314,12 +316,18 @@ impl Latch {
     }
 
     /// What the latch does this tick with the palm at `palm`, world space, the latch giving to a
-    /// pull of `unlatch_pull_m` outward.
+    /// pull of `unlatch_pull_m` outward, and the hand slipping off once it is `slip_distance_m`
+    /// from where it took hold.
     ///
     /// # Safety
     ///
     /// The game thread, outside the physics step.
-    pub unsafe fn step(&mut self, palm: Vec3, unlatch_pull_m: f32) -> LatchStep {
+    pub unsafe fn step(
+        &mut self,
+        palm: Vec3,
+        unlatch_pull_m: f32,
+        slip_distance_m: f32,
+    ) -> LatchStep {
         let vehicle = self.door.vehicle;
         if !unsafe { vehicles::owns_body(vehicle, self.vehicle_body) } {
             return LatchStep::Lost(DoorError::VehicleGone);
@@ -328,9 +336,17 @@ impl Latch {
             return LatchStep::Lost(DoorError::NoDoor);
         };
         let world = unsafe { vehicles::vehicle_frame(vehicle) };
-        let decision = latch_decision(world, self, palm, unlatch_pull_m, door.latched);
+        let decision = latch_decision(
+            world,
+            self,
+            palm,
+            unlatch_pull_m,
+            slip_distance_m,
+            door.latched,
+        );
         match decision {
             LatchDecision::Hold(pin) => LatchStep::Pin(pin),
+            LatchDecision::Slip(gap_m) => LatchStep::Slipped { gap_m },
             LatchDecision::Give(grab) => {
                 let now = Stamp::now();
                 let opening_at = *self.opening_at.get_or_insert(now);
@@ -362,6 +378,9 @@ pub enum LatchStep {
         body: u32,
         grab: Vec3,
     },
+    /// The hand strayed too far from where it took hold and let the still-latched door go, `gap_m`
+    /// from where it took hold.
+    Slipped { gap_m: f32 },
     /// The grip lost the door.
     Lost(DoorError),
 }
@@ -381,27 +400,35 @@ fn opened_step(
     }
 }
 
-/// Whether a latched grip holds or gives, pure.
+/// Whether a latched grip holds, gives, or slips off, pure.
 #[derive(Debug, Copy, Clone, PartialEq)]
 enum LatchDecision {
     /// The latch holds; the hand stays at this world point.
     Hold(Vec3),
     /// The latch gives; the grab point is here, world space.
     Give(Vec3),
+    /// The hand has left the door it took hold of, `m` from its acquisition palm.
+    Slip(f32),
 }
 
-/// Whether `latch` holds on a vehicle at `world` with the palm at `palm`: a door no longer latched
-/// gives at once, and a latched one once the palm has pulled `unlatch_pull_m` outward from its
-/// acquisition position.
+/// Whether `latch` holds on a vehicle at `world` with the palm at `palm`: a hand further than
+/// `slip_distance_m` from its acquisition palm has slipped off the door, and otherwise a door no
+/// longer latched gives at once, and a latched one once the palm has pulled `unlatch_pull_m`
+/// outward from its acquisition position.
 fn latch_decision(
     world: Mat4,
     latch: &Latch,
     palm: Vec3,
     unlatch_pull_m: f32,
+    slip_distance_m: f32,
     latched: bool,
 ) -> LatchDecision {
     let grab = world.transform_point3(latch.grab);
     let acquired_palm = latch.handoff_palm(world).position;
+    let gap = palm.distance(acquired_palm);
+    if !gap.is_finite() || gap > slip_distance_m.max(0.0) {
+        return LatchDecision::Slip(gap);
+    }
     let outward = world.transform_vector3(latch.outward).normalize_or_zero();
     if !latched || pull(acquired_palm, palm, outward) >= unlatch_pull_m.max(0.0) {
         LatchDecision::Give(grab)
@@ -516,6 +543,7 @@ mod tests {
                 &acquired,
                 acquired.palm.position,
                 0.05,
+                0.6,
                 true
             ),
             LatchDecision::Hold(acquired.grab)
@@ -540,6 +568,7 @@ mod tests {
                 &acquired,
                 acquired.palm.position + Vec3::NEG_X * 0.06,
                 0.05,
+                0.6,
                 true
             ),
             LatchDecision::Give(_)
@@ -590,7 +619,7 @@ mod tests {
         };
         assert!(grip.target(pulled).point.distance(grab) > 0.079);
         assert!(matches!(
-            latch_decision(world, &acquired, pulled.position, 0.05, true),
+            latch_decision(world, &acquired, pulled.position, 0.05, 0.6, true),
             LatchDecision::Give(_)
         ));
     }
@@ -600,17 +629,47 @@ mod tests {
         let world = Mat4::IDENTITY;
         let grab = Vec3::new(-0.95, 1.0, 0.0);
         assert_eq!(
-            latch_decision(world, &latch(), grab + Vec3::NEG_X * 0.02, 0.05, true),
+            latch_decision(world, &latch(), grab + Vec3::NEG_X * 0.02, 0.05, 0.6, true),
             LatchDecision::Hold(grab)
         );
         // Pushing in, or sliding along the door, never opens it.
         assert_eq!(
-            latch_decision(world, &latch(), grab + Vec3::new(0.1, 0.0, 0.3), 0.05, true),
+            latch_decision(
+                world,
+                &latch(),
+                grab + Vec3::new(0.1, 0.0, 0.3),
+                0.05,
+                0.6,
+                true
+            ),
             LatchDecision::Hold(grab)
         );
         assert_eq!(
-            latch_decision(world, &latch(), grab + Vec3::NEG_X * 0.06, 0.05, true),
+            latch_decision(world, &latch(), grab + Vec3::NEG_X * 0.06, 0.05, 0.6, true),
             LatchDecision::Give(grab)
+        );
+    }
+
+    #[test]
+    fn a_hand_that_strays_from_where_it_took_hold_slips_off_a_latched_door() {
+        let grab = Vec3::new(-0.95, 1.0, 0.0);
+        // Sliding far along the door is not an opening pull, but the hand has left the handle.
+        let far = grab + Vec3::Z * 0.8;
+        assert_eq!(
+            latch_decision(Mat4::IDENTITY, &latch(), far, 0.05, 0.6, true),
+            LatchDecision::Slip(0.8)
+        );
+        // Meeting the outward pull on the way out does not keep a hand that has already left it.
+        let pulled = far + Vec3::NEG_X * 0.06;
+        assert!(matches!(
+            latch_decision(Mat4::IDENTITY, &latch(), pulled, 0.05, 0.6, true),
+            LatchDecision::Slip(_)
+        ));
+        // A stray within the limit still holds.
+        let near = grab + Vec3::Z * 0.3;
+        assert_eq!(
+            latch_decision(Mat4::IDENTITY, &latch(), near, 0.05, 0.6, true),
+            LatchDecision::Hold(grab)
         );
     }
 
@@ -618,7 +677,7 @@ mod tests {
     fn a_door_opened_another_way_gives_at_once() {
         let grab = Vec3::new(-0.95, 1.0, 0.0);
         assert_eq!(
-            latch_decision(Mat4::IDENTITY, &latch(), grab, 0.05, false),
+            latch_decision(Mat4::IDENTITY, &latch(), grab, 0.05, 0.6, false),
             LatchDecision::Give(grab)
         );
     }
@@ -632,11 +691,11 @@ mod tests {
         // Turned half about +Y, the vehicle's left is world +X.
         let grab = world.transform_point3(Vec3::new(-0.95, 1.0, 0.0));
         assert_eq!(
-            latch_decision(world, &latch(), grab, 0.05, true),
+            latch_decision(world, &latch(), grab, 0.05, 0.6, true),
             LatchDecision::Hold(grab)
         );
         assert!(matches!(
-            latch_decision(world, &latch(), grab + Vec3::X * 0.06, 0.05, true),
+            latch_decision(world, &latch(), grab + Vec3::X * 0.06, 0.05, 0.6, true),
             LatchDecision::Give(_)
         ));
     }

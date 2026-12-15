@@ -82,6 +82,9 @@ pub(crate) struct TickInputs {
     pub time_scale: f32,
     /// How far a hand gripping a latched door pulls it before the latch gives, world metres.
     pub unlatch_pull_m: f32,
+    /// How far a hand gripping a latched door may stray from where it took hold before it slips
+    /// off, world metres.
+    pub latch_slip_m: f32,
     pub tearing: doors::tuning::TearTuning,
     /// The VR world scale.
     pub world_scale: f32,
@@ -161,6 +164,8 @@ pub(crate) enum HoldLoss {
     DoorIdentity,
     /// The player came down on the held body, which can no longer be held under their feet.
     UnderFoot,
+    /// A latched door's hand strayed too far from where it took hold and let it go.
+    Slipped,
 }
 
 impl HoldLoss {
@@ -174,6 +179,7 @@ impl HoldLoss {
             HoldLoss::DoorGone => "the door latched shut or broke off",
             HoldLoss::DoorIdentity => "the door or its vehicle is no longer the one gripped",
             HoldLoss::UnderFoot => "the player came down on it",
+            HoldLoss::Slipped => "the hand slipped off it",
         }
     }
 }
@@ -302,6 +308,7 @@ unsafe fn tick_with(
         dt,
         time_scale,
         unlatch_pull_m,
+        latch_slip_m,
         tearing,
         world_scale,
         carrier_velocity,
@@ -608,7 +615,18 @@ unsafe fn tick_with(
         // SAFETY: forwarded from the caller.
         unsafe { keep_seize(state, hand, palms[i], world_scale, &mut outcome) };
         // SAFETY: forwarded from the caller.
-        unsafe { keep_latch(state, hand, palms[i], unlatch_pull_m, config, &mut outcome) };
+        // SAFETY: forwarded from the caller.
+        unsafe {
+            keep_latch(
+                state,
+                hand,
+                palms[i],
+                unlatch_pull_m,
+                latch_slip_m,
+                config,
+                &mut outcome,
+            )
+        };
         if state.held[i].is_none()
             && state.latches[i].is_none()
             && state.seizes[i].is_none()

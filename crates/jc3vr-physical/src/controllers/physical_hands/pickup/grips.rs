@@ -19,7 +19,8 @@ use crate::controllers::physical_hands::{
     physics,
     physics::{Shove, ShoveForce},
     pickup::{
-        Held, HeldKind, JointInputs, PickupState, PickupTuning, TickOutcome, tick::held_mass,
+        Held, HeldKind, JointInputs, PickupState, PickupTuning, TickOutcome,
+        tick::{HoldLoss, held_mass},
     },
     world::World,
 };
@@ -35,6 +36,7 @@ pub(super) unsafe fn keep_latch(
     hand: Hand,
     palm: Option<PalmMotion>,
     unlatch_pull_m: f32,
+    slip_distance_m: f32,
     config: &PickupTuning,
     outcome: &mut TickOutcome,
 ) {
@@ -43,10 +45,26 @@ pub(super) unsafe fn keep_latch(
         return;
     };
     // SAFETY: forwarded from the caller.
-    match unsafe { latch.step(palm.pose.position, unlatch_pull_m) } {
+    match unsafe { latch.step(palm.pose.position, unlatch_pull_m, slip_distance_m) } {
         LatchStep::Pin(pin) => {
             state.latches[i] = Some(latch);
             outcome.pins[i] = Some(pin);
+        }
+        LatchStep::Slipped { gap_m } => {
+            tracing::info!(
+                hand = hand.label(),
+                slot = doors::slot_label(latch.door.slot),
+                part = latch.door.part_index,
+                gap_m,
+                limit_m = slip_distance_m,
+                "physical hands: doors: the hand slipped off a latched door"
+            );
+            state.latches[i] = None;
+            outcome.released[i] = true;
+            outcome.lost += 1;
+            outcome.losses[i] = Some(HoldLoss::Slipped);
+            outcome.error =
+                Some("physical hands: doors: the hand slipped off a latched door".to_owned());
         }
         LatchStep::Opened { object, body, grab } => {
             state.latches[i] = None;
