@@ -260,7 +260,7 @@ Given on 15 December, after the questions above.
 
 - 731 s: keep the seat's binding. The roof jump stays, since jumping off cars must still work, but without the backflip.
 - Entry alignment: step the view so the player faces the vehicle's forward from wherever they face.
-- After a hand climb onto a roof, whether a small inward snap is acceptable: not answered.
+- After a hand climb onto a roof, a small inward snap is fine if the view does not turn.
 
 ## Logging gaps
 

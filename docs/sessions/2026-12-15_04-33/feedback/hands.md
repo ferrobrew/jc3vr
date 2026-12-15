@@ -221,7 +221,8 @@ Given on 15 December, after the questions above.
 - 64.98 s: the magazine slides out along the well with the hand, with the cone and a cue when a pull is cancelled.
 - 79.14 s: the support hand snaps onto the gun's axis, and the gun also comes to meet the hand. The aim is to avoid desynchronising the real and virtual hands. The reach at which a second hand can take the gun should also shrink, so that the gun is never pulled more than about 20 cm (the reviewer's rough number): the gun comes to sit in the hand only from a realistic distance.
 - 362.8 s: the teeth work with the other hand free, when the hand also yanks away from the mouth.
-- 784–787 s, what the handoff meant, and 628.59 s, whether the detonate act shows anything with a detonator already in the hand: not answered.
+- 784–787 s: the reviewer was grabbing roughly at the top of the rifle with the right hand while still holding the handgrip with the left. What a good-feeling handoff is needs more testing in the headset before a fix is designed.
+- 628.59 s: with a detonator already in the hand, the detonate act shows nothing extra.
 
 ## Logging gaps
 

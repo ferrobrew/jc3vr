@@ -143,7 +143,7 @@ Given on 15 December, after the questions above.
 - 636.5 s: skip the get-up, as recommended: the body stands under the player facing the view once the ragdoll settles, with the near-field hide as the fallback.
 - 179.7 s: suppress the fast-fall kneel too.
 - 454.85, 458.6, and 608.08 s: try the combined fix. Keep the torso procedural in ground reels, start the view from the head at a handover with a large drop, and hide the near field. The view stays level, and the neck brings the head up under it, much as a person yanked along a line would crane their neck to keep looking ahead.
-- 124.5–128 s, whether the feet turned: not answered.
+- 124.5–128 s: the reviewer's feet turned with them.
 
 ## Logging gaps
 

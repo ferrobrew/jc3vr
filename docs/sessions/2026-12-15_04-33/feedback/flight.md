@@ -286,7 +286,7 @@ Given on 15 December, after the questions above.
 
 - The firm ragdoll: restore its switch, and also fix it in place. The reviewer wants it working, not dropped.
 - When the swing starts: at the lock. Fun over realism: the lock turns the incoming speed, which runs along the line toward the hook, into an arc under the hook in the direction of travel. The redirect is blended over about half a second with the speed kept, and the swing's plane comes from the heading and gravity rather than from the small speed across the line, so it does not lurch the way the November take did.
-- Damping the pendulum: not answered separately.
+- Damping: damp a held swing somewhat toward a smaller arc, with the damping tunable in `data/grapple`.
 - Opening the suit during a climb: the feedback already asks for it to open at once, with no transition.
 - The air brake: keep it as arms spread with the palms rolled into the wind.
 
