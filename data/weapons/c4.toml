@@ -55,6 +55,10 @@ offer_range_m = 3.0
 # to finish whatever he is doing that blocks it.
 timeout_s = 0.5
 
+# How long after the weapon accepts a detonation the game has to start playing the detonate act
+# before it is given up.
+act_start_s = 0.5
+
 # How long charges count as already going off after a detonation starts. A charge still there
 # afterwards can be set off again with another press.
 in_flight_s = 3.0

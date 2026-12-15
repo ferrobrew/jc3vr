@@ -226,16 +226,12 @@ impl TeethPull {
         match self.phase {
             Phase::Armed => {
                 self.away_s += dt;
-                let yanked = self.armed(speed, tuning);
-                if yanked != Teeth::Idle {
-                    return yanked;
-                }
                 if self.away_s >= tuning.yank_window_s {
                     let visit = self.visit();
                     *self = TeethPull::NEW;
                     return Teeth::Declined(visit);
                 }
-                Teeth::Idle
+                self.armed(speed, tuning)
             }
             Phase::Waiting if self.held_s > 0.0 => {
                 let visit = self.visit();
@@ -547,6 +543,21 @@ mod tests {
             pull_away(&mut teeth, out, config().yank_mps * 3.0, 5),
             Teeth::Idle
         );
+    }
+
+    #[test]
+    fn a_fast_sample_that_crosses_the_window_does_not_pull() {
+        let mut teeth = TeethPull::NEW;
+        dwell(&mut teeth, false, config().teeth_dwell_s * 1.2);
+        let out = drift_out(&mut teeth);
+        // One fast tick long enough to take the departure past the window on its own.
+        let dt = config().yank_window_s;
+        let fast = out + config().yank_mps * dt * 2.0;
+        let found = teeth.step(tick(false, false, dt, fast), config());
+        let Teeth::Declined(visit) = found else {
+            panic!("the fast tick past the window was not declined: {found:?}");
+        };
+        assert!(visit.peak_mps < config().yank_mps);
     }
 
     #[test]

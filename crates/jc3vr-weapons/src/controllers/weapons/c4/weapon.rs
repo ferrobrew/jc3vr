@@ -209,7 +209,7 @@ fn update_from_user_serial(
     state.in_flight = in_flight.and_then(|f| f.step(reading.live, dt));
     state.status.detonation_in_flight = state.in_flight.is_some();
     // SAFETY: as above, after the original update.
-    let hide = unsafe { step_act(&mut state, &*weapon, &*user, acting) };
+    let hide = unsafe { step_act(&mut state, &*weapon, &*user, acting, started) };
     drop(state);
     if hide {
         // SAFETY: as above; the weapon's update has just shown the act's model, and nothing shows
@@ -327,10 +327,10 @@ fn update_attachment_transforms(
 }
 
 /// Follow the detonate act after the weapon's update, and say whether the act's own model of the
-/// detonator is to be hidden. The game shows that model, at the act's attach bone, on every update
-/// while the act plays ([`WeaponBase::SetVisible`] with the act's state), so it is hidden after each
-/// update; the owned detonator is drawn at the pressing hand in its place
-/// ([`State::detonator_drawn_in`]).
+/// detonator is to be hidden. `accepted` is whether this update queued the act (the weapon set its
+/// detonation latch). The game shows that model, at the act's attach bone, on every update while the
+/// act plays ([`WeaponBase::SetVisible`] with the act's state), so it is hidden after each update;
+/// the owned detonator is drawn at the pressing hand in its place ([`State::detonator_drawn_in`]).
 ///
 /// Logs the act's first update with where the game put its model against the controller's grip, and
 /// its end.
@@ -343,13 +343,16 @@ unsafe fn step_act(
     weapon: &PlantedExplosiveWeapon,
     user: &Character,
     acting: bool,
+    accepted: bool,
 ) -> bool {
     let playing = unsafe { user.IsDetonatingExplosives() };
     let (current, change) = follow_act(
         state.act,
         playing,
         state.detonation.is_some(),
+        accepted,
         Instant::now(),
+        C4.get().detonation.act_start_s,
     );
     state.act = current;
     match (change, current) {

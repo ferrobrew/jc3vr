@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use glam::{Mat4, Quat};
 
 use super::*;
@@ -138,7 +140,15 @@ fn one_detonator_is_drawn_in_the_hand_that_holds_it_else_in_the_hand_the_act_pla
     // Asked for but not playing, the act shows nothing.
     state.act = Some(Act::asked_by(Hand::Left));
     assert_eq!(state.detonator_drawn_in(), None);
-    state.act = act::step(state.act, true, true, now).0;
+    state.act = act::step(
+        state.act,
+        true,
+        true,
+        false,
+        now,
+        C4.get().detonation.act_start_s,
+    )
+    .0;
     assert_eq!(state.detonator_drawn_in(), Some(Hand::Left));
     // A detonator already in a hand is the one drawn, in that hand, whichever hand pressed.
     state.detonator.take(Hand::Right, ButtonControl::default());
@@ -162,4 +172,33 @@ fn a_detonator_press_asks_for_an_act_in_the_pressing_hand() {
     none.status.charges = Some((0, 5));
     none.press_detonator(Hand::Left);
     assert_eq!(none.act, None);
+}
+
+#[test]
+fn an_accepted_detonation_keeps_the_pressing_hand_until_playback_begins() {
+    let now = Instant::now();
+    let timeout_s = C4.get().detonation.act_start_s;
+    let mut state = fresh();
+    state.status.charges = Some((2, 5));
+    state.status.may_detonate = true;
+    state.press_detonator(Hand::Left);
+    // The weapon accepts the request: the latch rises and the pending request is settled.
+    settle_detonation(&mut state, true, 2, 0.016);
+    assert!(state.detonation.is_none());
+    let (act, change) = act::step(state.act, false, false, true, now, timeout_s);
+    state.act = act;
+    assert_eq!(change, None);
+    assert_eq!(state.act.map(|act| act.hand), Some(Hand::Left));
+    // Playback begins later: the pressing hand is still known and the detonator is drawn there.
+    let (act, change) = act::step(
+        state.act,
+        true,
+        false,
+        false,
+        now + Duration::from_millis(100),
+        timeout_s,
+    );
+    state.act = act;
+    assert_eq!(change, Some(act::Change::Began));
+    assert_eq!(state.detonator_drawn_in(), Some(Hand::Left));
 }

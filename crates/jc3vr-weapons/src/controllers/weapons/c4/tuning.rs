@@ -131,6 +131,12 @@ pub(crate) struct DetonationTuning {
     /// How long a trigger press waits for the detonation to start before giving up. Long enough for
     /// Rico to finish whatever he is doing that blocks it.
     pub timeout_s: f32,
+    /// How long after the weapon accepts a detonation the game has to start playing the detonate
+    /// act before it is given up.
+    ///
+    /// An accepted act keeps its pressing hand and hides the game's own detonator model while it
+    /// waits; past this the act is dropped even though it never played.
+    pub(crate) act_start_s: f32,
     /// How long charges count as already going off after a detonation starts. A charge still there
     /// afterwards can be set off again with another press.
     ///
@@ -141,6 +147,7 @@ pub(crate) struct DetonationTuning {
 impl DetonationTuning {
     fn validate(&self) -> Result<(), Invalid> {
         positive("detonation.timeout_s", self.timeout_s, 10.0)?;
+        positive("detonation.act_start_s", self.act_start_s, 10.0)?;
         positive("detonation.in_flight_s", self.in_flight_s, 30.0)
     }
 }
