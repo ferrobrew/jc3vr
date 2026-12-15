@@ -22,7 +22,7 @@ While the other hand holds the foregrip or another support region ([below](#grab
 
 The holding hand, gun, and bracing hand move as one rigid body: each step gives the gun the holding hand's rigid velocity, then the bracing hand the gun's. Only the holding hand's drive steers, toward the two-handed pose; two drives each closing their whole error through one rigid gun would pull it between them on alternate steps. The drawn bracing hand takes the holding hand's render offset (`physics::render::apply_offsets`), so it stays on the gun.
 
-The brace breaks when the tracked palm, measured before the two-handed pose moves it onto the gun, is further than `brace.break_distance_m` from where the brace holds it for `brace.break_steps` steps; the foregrip then lets go with `left the gun` (`held::guns::take_support_break`).
+The brace breaks when the tracked palm, measured before the two-handed pose moves it onto the gun, is further than `brace.break_distance_m` from where the brace holds it for `brace.break_steps` steps; the foregrip then lets go with `left the gun` (`held::guns::take_support_break`). A brace that ends logs the holding hand, the gap between the tracked palm and its place on the gun, the brace's target, the tracked palm, and the contact point.
 
 ### Keeping the gun on its seat
 

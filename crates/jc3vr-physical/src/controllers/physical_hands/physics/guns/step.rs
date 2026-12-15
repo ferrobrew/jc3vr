@@ -61,6 +61,18 @@ struct Brace {
     made: Stamp,
 }
 
+/// Where a brace's tracked palm was against its place on the gun at the step the brace ended:
+/// the gap, both points and the brace's contact point on the gun, world space, with the hand that
+/// holds the gun.
+#[derive(Copy, Clone)]
+struct BraceGap {
+    holder: Hand,
+    gap_m: f32,
+    target: Vec3,
+    tracked: Vec3,
+    contact: Vec3,
+}
+
 /// What one step's gun phase works from.
 pub(crate) struct GunStep<'a> {
     /// The guns in the hands, as last published; empty when stale or switched off.
@@ -202,7 +214,7 @@ pub(crate) unsafe fn drop_hand(guns: &mut [Option<GunSlot>; 2], hand: Hand, reas
         && let Some(brace) = slot.brace.take()
     {
         // SAFETY: forwarded from the caller.
-        unsafe { end_joint(brace.joint, hand, "brace", reason) };
+        unsafe { end_joint(brace.joint, hand, "brace", reason, None) };
     }
 }
 
@@ -463,6 +475,17 @@ unsafe fn keep(
         .zip(input.palms[off.index()])
         .map(|(contact, palm)| brace_palm(gun_pose, palm, contact));
     let local = target.map(|palm| seat(gun_pose, palm));
+    let gap =
+        contact
+            .zip(target)
+            .zip(input.tracked[off.index()])
+            .map(|((contact, target), tracked)| BraceGap {
+                holder: hand,
+                gap_m: tracked.distance(target.position),
+                target: target.position,
+                tracked,
+                contact: gun_pose.position + gun_pose.orientation * contact.point,
+            });
     // The tracked palm, not the one the two-handed pose moved onto the gun, says whether the hand
     // is still on it.
     let off_the_gun = target
@@ -501,7 +524,7 @@ unsafe fn keep(
                 "the joint went away"
             };
             // SAFETY: forwarded from the caller.
-            unsafe { end_joint(brace.joint, off, "brace", reason) };
+            unsafe { end_joint(brace.joint, off, "brace", reason, gap) };
         } else if due {
             // SAFETY: forwarded from the caller.
             unsafe { end_quietly(brace.joint, off) };
@@ -609,11 +632,11 @@ unsafe fn destroy_slot(slot: GunSlot, hand: Hand, reason: &str) -> bool {
     } = slot;
     if let Some(brace) = brace {
         // SAFETY: forwarded from the caller.
-        unsafe { end_joint(brace.joint, hand.other(), "brace", reason) };
+        unsafe { end_joint(brace.joint, hand.other(), "brace", reason, None) };
     }
     if let Some((joint, _)) = holder {
         // SAFETY: forwarded from the caller.
-        unsafe { end_joint(joint, hand, "holder", reason) };
+        unsafe { end_joint(joint, hand, "holder", reason, None) };
     }
     let body_id = body.body_id();
     // SAFETY: forwarded from the caller; no joint names the body any more.
@@ -629,23 +652,40 @@ unsafe fn destroy_slot(slot: GunSlot, hand: Hand, reason: &str) -> bool {
     destroyed
 }
 
-/// End a gun's joint, `role` the holder's or the brace's.
+/// End a gun's joint, `role` the holder's or the brace's, with where the brace's tracked palm and
+/// its place on the gun were when a brace ends.
 ///
 /// # Safety
 ///
 /// As [`step`].
-unsafe fn end_joint(joint: Joint, hand: Hand, role: &str, reason: &str) {
+unsafe fn end_joint(joint: Joint, hand: Hand, role: &str, reason: &str, gap: Option<BraceGap>) {
     let constraint = joint.id();
     // SAFETY: forwarded from the caller.
     let destroyed = unsafe { joint.destroy() };
-    tracing::info!(
-        hand = hand.label(),
-        role,
-        constraint,
-        destroyed,
-        reason,
-        "held guns: ended a gun's joint"
-    );
+    if let Some(gap) = gap {
+        tracing::info!(
+            hand = hand.label(),
+            holder = gap.holder.label(),
+            role,
+            constraint,
+            destroyed,
+            reason,
+            gap_m = gap.gap_m,
+            target = ?gap.target,
+            tracked = ?gap.tracked,
+            contact = ?gap.contact,
+            "held guns: ended a gun's joint"
+        );
+    } else {
+        tracing::info!(
+            hand = hand.label(),
+            role,
+            constraint,
+            destroyed,
+            reason,
+            "held guns: ended a gun's joint"
+        );
+    }
 }
 
 /// End a brace's joint to remake it for a moved palm: a routine change, logged below info.
