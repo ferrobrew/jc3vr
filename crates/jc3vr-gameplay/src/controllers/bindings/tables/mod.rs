@@ -143,6 +143,12 @@ pub struct Bindings {
     timers: Vec<(ActionId, [PressTimer; 2])>,
     bail_hold: BailHold,
     exit: ExitLatch,
+    /// Whether the local player stands on a vehicle's roof this tick.
+    on_roof: bool,
+    /// Whether the roof jump latch was active on the last tick.
+    roof_latched: bool,
+    /// Each hand's jump input has read up on the roof, by [`Hand::index`].
+    roof_armed: [bool; 2],
 }
 
 impl Bindings {
@@ -166,6 +172,61 @@ impl Bindings {
             timers: Vec::new(),
             bail_hold: BailHold::new(),
             exit: ExitLatch::new(),
+            on_roof: false,
+            roof_latched: false,
+            roof_armed: [true; 2],
+        }
+    }
+
+    /// Set whether the local player stands on a vehicle's roof this tick. The bindings tick calls
+    /// it before [`Self::step`], so the jump latch sees the roof before it evaluates the tables.
+    pub(crate) fn set_on_roof(&mut self, on_roof: bool) {
+        self.on_roof = on_roof;
+    }
+
+    /// Update the roof jump latch for this tick's intents: the jump is disarmed on stepping onto a
+    /// roof, and each hand's input arms once it reads up there, so a press begun in the seat or
+    /// during the climb to the roof cannot jump on arrival.
+    fn step_roof(&mut self, intents: &Intents) {
+        if !self.on_roof {
+            if self.roof_latched {
+                self.roof_latched = false;
+                tracing::info!(
+                    target: "controllers",
+                    "bindings: off the vehicle's roof, the jump is armed"
+                );
+            }
+            self.roof_armed = [true; 2];
+            return;
+        }
+        if !self.roof_latched {
+            self.roof_latched = true;
+            self.roof_armed = [false; 2];
+            tracing::info!(
+                target: "controllers",
+                "bindings: standing on a vehicle's roof; the jump waits for its button to be released"
+            );
+        }
+        let jump = OnFootAction::Jump.id();
+        for hand in Hand::BOTH {
+            let i = hand.index();
+            let button = intents.hand(jump, hand).button;
+            if !button.held() {
+                if !self.roof_armed[i] {
+                    self.roof_armed[i] = true;
+                    tracing::info!(
+                        target: "controllers",
+                        hand = ?hand,
+                        "bindings: the roof jump is armed after its button was released"
+                    );
+                }
+            } else if button.pressed && !self.roof_armed[i] {
+                tracing::info!(
+                    target: "controllers",
+                    hand = ?hand,
+                    "bindings: refused the roof jump press that began before its button was released on the roof"
+                );
+            }
         }
     }
 
@@ -378,6 +439,7 @@ impl Bindings {
             },
             off_hand,
         );
+        self.step_roof(&intents);
         for hand in Hand::BOTH {
             let i = hand.index();
             menu::step(&mut self.menu[i], &intents, hand, menu_stick_push());
@@ -440,6 +502,7 @@ impl Bindings {
             timed,
             menu: self.menu,
             pads: self.pads,
+            roof_armed: self.roof_armed,
         };
         let map = match mode {
             Mode::Ui => MapKind::Ui,

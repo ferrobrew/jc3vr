@@ -132,7 +132,7 @@ fn on_foot<S: Sink>(s: &mut S, ctx: &TableCtx) {
     s.hold(&fire(ctx), &[FIRE_RIGHT, R2]);
     s.hold(&[retract(ctx)], &[RETRACT_GRAPPLE, L2]);
     s.hold(&grapple(), GRAPPLE);
-    s.hold(&[p(F::Jump).gated(Gate::UnlessChordArmed)], PAD_A);
+    s.hold(&[p(F::Jump).gated(Gate::JumpReady)], PAD_A);
     s.hold(&[p(F::Reload)], PAD_X_ON_FOOT);
     s.hold(&[p(F::Use)], PAD_Y_ON_FOOT);
     s.hold(&[p(F::Use)], BYPASS);

@@ -244,6 +244,7 @@ impl DescribeSink<'_> {
             _ if long => Gesture::Hold,
             Gate::Always
             | Gate::UnlessChordArmed
+            | Gate::JumpReady
             | Gate::UnlessChordGrip
             | Gate::Ungripped
             | Gate::Ragdolling

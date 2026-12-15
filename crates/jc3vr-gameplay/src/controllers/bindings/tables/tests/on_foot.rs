@@ -32,6 +32,41 @@ fn on_foot_face_buttons_follow_the_plan() {
 }
 
 #[test]
+fn a_jump_press_from_before_the_roof_waits_for_a_release_on_it() {
+    let held = ButtonControl {
+        down: true,
+        ..Default::default()
+    };
+    let mut b = Bindings::new();
+    b.set_on_roof(true);
+    // The button was already down when the roof state began (from the seat or the climb): the
+    // held press does not jump.
+    let c = controls(Hand::Right, |dom, _| dom.a = held);
+    let step = b.sim_step(ON_FOOT, &c, DT);
+    for action in [JUMP, STUNT_JUMP, OPEN_PARACHUTE] {
+        assert_eq!(player(&step, action), None, "{action:?}");
+    }
+    let step = b.sim_step(ON_FOOT, &c, DT);
+    assert_eq!(player(&step, JUMP), None);
+    // Released on the roof: still no jump, and the button is armed.
+    let c = controls(Hand::Right, |dom, _| dom.a = up());
+    let step = b.sim_step(ON_FOOT, &c, DT);
+    assert_eq!(player(&step, JUMP), None);
+    // A fresh press on the roof jumps.
+    let c = controls(Hand::Right, |dom, _| dom.a = down());
+    let step = b.sim_step(ON_FOOT, &c, DT);
+    assert_eq!(player(&step, JUMP), Some(Want::Hold(1.0)));
+    assert_eq!(player(&step, STUNT_JUMP), Some(Want::Hold(1.0)));
+    // Leaving the roof re-arms the jump, so a press there works without a release.
+    let mut b = Bindings::new();
+    b.set_on_roof(true);
+    let _ = b.sim_step(ON_FOOT, &controls(Hand::Right, |dom, _| dom.a = held), DT);
+    b.set_on_roof(false);
+    let step = b.sim_step(ON_FOOT, &controls(Hand::Right, |dom, _| dom.a = down()), DT);
+    assert_eq!(player(&step, JUMP), Some(Want::Hold(1.0)));
+}
+
+#[test]
 fn the_dominant_stick_click_only_detonates() {
     for dominant in Hand::BOTH {
         let c = controls(dominant, |dom, _| dom.stick_click = down());

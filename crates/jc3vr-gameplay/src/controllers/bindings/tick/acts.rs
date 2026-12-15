@@ -16,6 +16,7 @@ use jc3vr_body::controllers::{
     },
     locomotion,
     mode::{AirborneVariant, Detection, Mode, Traversal},
+    physics::local_player::LocalPlayer,
     roomscale,
 };
 use jc3vr_core::game_tick::GameTick;
@@ -73,6 +74,11 @@ pub(super) fn evaluate(live: &mut Live<'_, '_>, routed: &Routed, hands: &Hands) 
     let semantic_input = &hands.offers.semantic_input;
     let grapple_held = hands.offers.grapple_held;
     let snatch_button_owned = hands.grapple.snatch_button_owned;
+    // The roof jump latch: a press already down when the roof state starts, from the seat or the
+    // climb, must not jump until it is released there.
+    let on_roof =
+        LocalPlayer::get(game).is_some_and(|player| unsafe { player.character().IsInStuntArea() });
+    live.state.bindings.set_on_roof(on_roof);
     let mut step = live
         .state
         .bindings

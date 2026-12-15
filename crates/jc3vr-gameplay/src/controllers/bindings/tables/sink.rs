@@ -143,6 +143,9 @@ pub enum Gate {
     Always,
     /// Not while both grips arm the sight tuning chord.
     UnlessChordArmed,
+    /// The on-foot jump: not while both grips arm the sight tuning chord, and on a vehicle's roof
+    /// only once the jump input has read up there ([`Latches::roof_armed`]).
+    JumpReady,
     /// Not while the dominant grip is held with the sight tuning chord armed.
     UnlessChordGrip,
     /// Only when the press began with its own hand's menu modifier held ([`MenuLatch`]).
@@ -242,6 +245,9 @@ pub(crate) struct Latches {
     pub menu: [MenuLatch; 2],
     /// Each hand's pad press, by [`Hand::index`].
     pub(crate) pads: [PadLatch; 2],
+    /// Each hand's jump input has read up while the local player stood on a vehicle's roof, by
+    /// [`Hand::index`]: a press on a roof is refused until its button is released there.
+    pub(crate) roof_armed: [bool; 2],
 }
 
 /// The most semantic actions whose presses are told apart by length in one mode.
@@ -396,6 +402,7 @@ impl<'a> EvalSink<'a> {
         match press.gate {
             Gate::Always => true,
             Gate::UnlessChordArmed => !self.latches.chord_armed,
+            Gate::JumpReady => !self.latches.chord_armed && self.latches.roof_armed[hand.index()],
             Gate::UnlessChordGrip => !self.latches.chord_grip,
             Gate::Gripped => self.gripped(press.input, hand) == Some(true),
             Gate::Ungripped => self.gripped(press.input, hand) == Some(false),

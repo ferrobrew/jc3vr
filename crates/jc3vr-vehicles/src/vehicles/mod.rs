@@ -58,6 +58,7 @@ pub mod passenger;
 pub mod rail;
 mod speed;
 mod state;
+mod stunt;
 pub mod tuning;
 mod types;
 pub mod wingsuit;
@@ -86,6 +87,7 @@ pub fn hook_library() -> HookLibrary {
         .with_hook_library(parachute::rig::hook_library())
         .with_hook_library(mounted::turret::hook_library())
         .with_hook_library(rail::hook_library())
+        .with_hook_library(stunt::hook_library())
 }
 
 #[cfg(test)]
