@@ -24,7 +24,8 @@ use jc3gi::{
     graphics_engine::{
         graphics_engine::RenderContextFlags,
         post_effects::{
-            AAMode, AntiAliasingEffect, PostEffectContext, PostEffectsManager, SunHaloEffect,
+            AAMode, AntiAliasingEffect, PlayerDamageEffect, PostEffectContext, PostEffectsManager,
+            SunHaloEffect,
         },
         texture::Texture,
     },
@@ -41,6 +42,7 @@ use jc3vr_view::{
     stereo,
     stereo::{config::SinglePassSwitch, draw_index, later_scene},
 };
+use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 use windows::{
     Win32::Graphics::{
@@ -650,6 +652,39 @@ fn glare_apply(
 }
 
 // PlayerDamageEffect::Apply -- red damage vignette. Slot-passthrough; skip = return input slot.
+// A change-only log records the running effect and its parameters (strength, contrast switch, and
+// contrast scale) against the take timeline without writing a line per dispatch.
+
+/// The engine's unit-range clamp of [`PostEffectContext::m_DamageAmount`], computed here so the
+/// logged strength matches the constant `Apply` uploads.
+fn clamped_damage_strength(amount: f32) -> f32 {
+    if amount.is_nan() || amount < 0.0 {
+        0.0
+    } else if amount > 1.0 {
+        1.0
+    } else {
+        amount
+    }
+}
+
+type PlayerDamageLogKey = (i32, bool, i32, bool);
+
+/// Quantize the damage effect's parameters so a change-only log fires on a real change, not on
+/// sub-display noise in the strength or the contrast scale.
+fn player_damage_log_key(
+    strength: f32,
+    contrast: bool,
+    contrast_scale: f32,
+    skip: bool,
+) -> PlayerDamageLogKey {
+    (
+        (strength * 64.0).round() as i32,
+        contrast,
+        (contrast_scale * 1000.0).round() as i32,
+        skip,
+    )
+}
+
 #[detour(address = jc3gi::graphics_engine::post_effects::PlayerDamageEffect::Apply_ADDRESS)]
 fn player_damage_apply(
     this: *mut c_void,
@@ -659,7 +694,39 @@ fn player_damage_apply(
     input: u32,
 ) -> u32 {
     let skip = POST_FX_CONFIG.lock().skip_player_damage;
-    TraceState::record_eye(TraceEvent::PlayerDamageApply { input, skip });
+    let effect = this.cast::<PlayerDamageEffect>();
+    let context = a3.cast::<PostEffectContext>();
+    // SAFETY: `this` and `pecc` are the live effect and post-effect context the engine passed to
+    // `Apply`, on this thread.
+    let (strength, contrast, contrast_scale) = unsafe {
+        let amount = context.as_ref().map_or(0.0, |p| p.m_DamageAmount);
+        let strength = clamped_damage_strength(amount);
+        let contrast = context.as_ref().is_some_and(|p| p.m_DamageContrast);
+        let contrast_scale = effect.as_ref().map_or(0.0, |e| e.m_Contrast);
+        (strength, contrast, contrast_scale)
+    };
+    let key = player_damage_log_key(strength, contrast, contrast_scale, skip);
+    if LAST_PLAYER_DAMAGE
+        .lock()
+        .replace(key)
+        .is_none_or(|last| last != key)
+    {
+        tracing::info!(
+            strength,
+            contrast,
+            contrast_scale,
+            skip,
+            active = strength > 0.0 && !skip,
+            "post: player damage effect"
+        );
+    }
+    TraceState::record_eye(TraceEvent::PlayerDamageApply {
+        input,
+        skip,
+        strength,
+        contrast,
+        contrast_scale,
+    });
     if skip {
         return input;
     }
@@ -670,6 +737,10 @@ fn player_damage_apply(
         .unwrap()
         .call(this, a2, a3, a4, input)
 }
+
+/// The last logged `(quantized strength, contrast switch, quantized contrast scale, skip)` of the
+/// player damage effect, so the session log notes it only when it starts, stops, or changes.
+static LAST_PLAYER_DAMAGE: Mutex<Option<(i32, bool, i32, bool)>> = Mutex::new(None);
 
 // SunHaloEffect::PreApply -- prepares the halo. Skip = clear the ready flag so the paired Apply
 // early-outs, then no-op.
@@ -744,6 +815,27 @@ mod tests {
                 "engine={engine} vr={vr} menu={menu}"
             );
         }
+    }
+
+    #[test]
+    fn the_damage_strength_matches_the_engines_unit_range_clamp() {
+        assert_eq!(clamped_damage_strength(-0.5), 0.0);
+        assert_eq!(clamped_damage_strength(0.0), 0.0);
+        assert_eq!(clamped_damage_strength(0.375), 0.375);
+        assert_eq!(clamped_damage_strength(1.0), 1.0);
+        assert_eq!(clamped_damage_strength(2.0), 1.0);
+        assert_eq!(clamped_damage_strength(f32::INFINITY), 1.0);
+        assert_eq!(clamped_damage_strength(f32::NAN), 0.0);
+    }
+
+    #[test]
+    fn the_damage_log_key_changes_only_on_quantized_parameter_changes() {
+        let base = player_damage_log_key(0.5, false, 2.0, false);
+        assert_eq!(base, player_damage_log_key(0.5005, false, 2.0001, false));
+        assert_ne!(base, player_damage_log_key(0.6, false, 2.0, false));
+        assert_ne!(base, player_damage_log_key(0.5, true, 2.0, false));
+        assert_ne!(base, player_damage_log_key(0.5, false, 2.5, false));
+        assert_ne!(base, player_damage_log_key(0.5, false, 2.0, true));
     }
 
     #[test]

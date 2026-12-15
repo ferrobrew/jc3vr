@@ -36,6 +36,8 @@ In stereo the mod drives the game's `Draw` more than once per real frame, and th
 
 `stereo.shadow_update_every_frame` (off) zeroes [`ShadowManager::m_CascadeUpdateLevels`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::shadow_manager::ShadowManager##field-m_CascadeUpdateLevels) so every cascade re-renders every frame; it is a debug UI diagnostic for the cascade cadence's flicker (issue #31).
 
+`shadow_manager_update_render` logs a `shadows: cascade refits` line that records the cascade schedule and fit state. It logs immediately when the schedule changes (the active cascade count, the update levels, or the every-frame override) and otherwise at most once per `data/render/render.toml`'s `diagnostics.shadow_refit_interval_s` while the fit changes. The line carries the override flag, the active cascade count, the update levels, the rolling counter, each active cascade's refit count and last refit counter over the interval, the parity slot's transform translation, and its per-cascade scale/blend and offset/radius vectors. A cascade whose last refit counter and fit change together is an amortization update; a fit that holds steady while the shading changes points at coverage instead. The bridge shadow in the 15 December take (849.6 s) is still unattributed: the A/B the 14 November plan listed, the same view with `stereo.shadow_update_every_frame` on and then off and once in multipass, is what settles whether the every-frame override removes it.
+
 ## Per-frame state the dispatches leave free
 
 These alternate once per real frame by the engine's own cadence, or are not pinned, and without T2X to average two frames an alternation can show:

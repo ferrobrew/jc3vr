@@ -67,8 +67,8 @@ use crate::{
     stereo::{
         single_pass::{
             VsTransform, ambient_occlusion, ao_volumes, config_flags, eye_camera,
-            is_terrain_shadow_pass, post_filters, screen_space_reflection, set_patch_pending,
-            terrain_active, water_pixel_variants,
+            is_terrain_shadow_pass, post_filters, screen_space_reflection, set_creation_vs_name,
+            set_patch_pending, terrain_active, water_pixel_variants,
         },
         switches::ShaderBuild,
     },
@@ -230,15 +230,19 @@ fn create_vertex_program(
     // creates the D3D shader: otherwise a shader created before the detours' lazy first-frame install
     // (e.g. a character shader loaded at level start) is patched at the blob level but never recorded,
     // so `BOUND_VS_PATCHED` stays false and its draw is never doubled -- it renders in one eye.
-    if saved.is_some() {
+    if crate::stereo::single_pass::active() {
         crate::stereo::single_pass::ensure_viewport_detours();
+    }
+    if saved.is_some() {
         if pinned {
             crate::stereo::single_pass::set_pin_pending(true);
         } else {
             set_patch_pending(true, name.as_deref());
         }
     }
+    set_creation_vs_name(name.as_deref());
     let result = CREATE_VERTEX_PROGRAM.get().unwrap().call(device, params);
+    set_creation_vs_name(None);
     set_patch_pending(false, None);
     crate::stereo::single_pass::set_pin_pending(false);
 

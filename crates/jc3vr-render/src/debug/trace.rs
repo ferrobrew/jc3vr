@@ -235,7 +235,13 @@ pub enum TraceEvent {
     #[serde(rename = "Fade::Apply")]
     FadeApply { skip: bool },
     #[serde(rename = "PlayerDamage::Apply")]
-    PlayerDamageApply { input: u32, skip: bool },
+    PlayerDamageApply {
+        input: u32,
+        skip: bool,
+        strength: f32,
+        contrast: bool,
+        contrast_scale: f32,
+    },
     #[serde(rename = "SunHalo::PreApply")]
     SunHaloPreApply { skip: bool },
     #[serde(rename = "SunHalo::Apply")]

@@ -370,11 +370,26 @@ impl std::convert::AsMut<MotionBlurEffect> for MotionBlurEffect {
 }
 #[repr(C, align(8))]
 /// The red damage vignette.
-pub struct PlayerDamageEffect {}
+pub struct PlayerDamageEffect {
+    _field_0: [u8; 64],
+    /// The clamped damage strength uploaded as the fragment program's first constant; zero skips the
+    /// draw.
+    pub m_Strength: f32,
+    /// The contrast scale uploaded as the fragment program's third constant; the shader applies it
+    /// only when the contrast enable is set.
+    pub m_Contrast: f32,
+}
+fn _PlayerDamageEffect_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x48], PlayerDamageEffect>([0u8; 0x48]);
+    }
+    unreachable!()
+}
 impl PlayerDamageEffect {
     pub const Apply_ADDRESS: usize = 0x1400F76E0;
-    /// Clamps [`PostEffectContext::m_DamageAmount`](crate::graphics_engine::post_effects::PostEffectContext::m_DamageAmount) to the unit range and stores it as the effect's
-    /// strength. When the strength is zero, draws nothing and returns `input` unchanged. Otherwise
+    /// Clamps [`PostEffectContext::m_DamageAmount`](crate::graphics_engine::post_effects::PostEffectContext::m_DamageAmount) to the unit range and stores it in
+    /// [`m_Strength`](crate::graphics_engine::post_effects::PlayerDamageEffect::m_Strength). When the strength is zero, draws nothing and returns
+    /// `input` unchanged. Otherwise
     /// uploads four fragment constants to the effect's full-screen draw -- the strength, the
     /// contrast enable, the contrast scale, and zero: the strength blends the scene towards
     /// greyscale, and when the contrast enable is set the contrast scale first stretches the luma

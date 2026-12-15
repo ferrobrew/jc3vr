@@ -36,7 +36,7 @@ pub struct RenderTuning {
     pub(crate) ssao: SsaoTuning,
     /// The volumetric fog.
     pub(crate) fog_volume: FogVolumeTuning,
-    /// How often the single-pass diagnostic log lines are written.
+    /// How often the diagnostic log lines are written.
     pub(crate) diagnostics: DiagnosticsTuning,
 }
 
@@ -101,6 +101,11 @@ impl Data for RenderTuning {
         positive(
             "diagnostics.cb13_interval_s",
             self.diagnostics.cb13_interval_s,
+            3600.0,
+        )?;
+        positive(
+            "diagnostics.shadow_refit_interval_s",
+            self.diagnostics.shadow_refit_interval_s,
             3600.0,
         )
     }
@@ -246,16 +251,20 @@ pub(crate) struct FogVolumeTuning {
     pub(crate) resolution: f32,
 }
 
-/// How often the single-pass diagnostic log lines are written.
+/// How often the diagnostic log lines are written.
 ///
 /// The single-pass vertex-constant upload's eye-matrix diagnostic (see
-/// [`crate::stereo::single_pass::cb13`]), which otherwise logs on every call.
+/// [`crate::stereo::single_pass::cb13`]), which otherwise logs on every call, and the shadow
+/// cascade refit summary (see [`crate::hooks::graphics_engine::render_pass`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DiagnosticsTuning {
     /// How often the single-pass eye-matrix diagnostic is logged, seconds. Raising it gives fewer
     /// log lines; lowering it tracks the headset's cant and eye offsets more closely.
     pub(crate) cb13_interval_s: f32,
+    /// How often the shadow-cascade refit summary is logged, seconds. Raising it gives fewer log
+    /// lines; lowering it resolves individual refits more finely.
+    pub(crate) shadow_refit_interval_s: f32,
 }
 
 #[cfg(test)]

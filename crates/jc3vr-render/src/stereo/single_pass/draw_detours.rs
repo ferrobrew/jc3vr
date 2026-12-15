@@ -114,6 +114,16 @@ pub(super) unsafe extern "system" fn draw_indexed_detour(
             }
         } else {
             UNPATCHED_DRAWS.bump();
+            note_unpatched_shader(
+                BOUND_VS.load(Ordering::Relaxed),
+                current_pass_id(),
+                "DrawIndexed",
+                if collapse_active() {
+                    "per-eye re-issue"
+                } else {
+                    "as issued"
+                },
+            );
             if collapse_active() {
                 // The shader was not rewritten, so it writes no `SV_ViewportArrayIndex` and always
                 // rasterises to slot 0. Left to the split binding it would appear in the left eye
@@ -211,6 +221,14 @@ pub(super) unsafe extern "system" fn draw_detour(
             if flags.has(SinglePassSwitch::Slot13PerEye)
                 && instanced_per_eye(&|eye| submit(Route::PerEye(eye)))
             {
+                if !patched {
+                    note_unpatched_shader(
+                        BOUND_VS.load(Ordering::Relaxed),
+                        pass,
+                        "Draw",
+                        "per-eye re-issue",
+                    );
+                }
                 return;
             }
         }
@@ -229,6 +247,9 @@ pub(super) unsafe extern "system" fn draw_detour(
             && promote_non_indexed(probes, context, vertex_count, start_vertex)
         {
             return;
+        }
+        if !patched && is_geometry_slot13_pass(pass) {
+            note_unpatched_shader(BOUND_VS.load(Ordering::Relaxed), pass, "Draw", "as issued");
         }
         ensure_collapse_viewport(context, CollapseViewport::Full);
     }
@@ -715,6 +736,14 @@ pub(super) unsafe extern "system" fn draw_indexed_instanced_detour(
             }
         } else {
             record_instanced_bystander(patched, in_range, instance_count);
+            if !patched && in_range {
+                note_unpatched_shader(
+                    BOUND_VS.load(Ordering::Relaxed),
+                    current_pass_id(),
+                    "DrawIndexedInstanced",
+                    "as issued",
+                );
+            }
             if patched && !in_range && collapse_active() {
                 // The shader writes `SV_ViewportArrayIndex` from instance parity whatever pass it is
                 // in, but this one binds no eye-half pair -- so the odd instances need slot 1 to hold

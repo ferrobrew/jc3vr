@@ -5,6 +5,7 @@
 use std::{
     ffi::c_void,
     sync::atomic::{AtomicU32, Ordering},
+    time::{Duration, Instant},
 };
 
 use detours_macro::detour;
@@ -28,6 +29,7 @@ use jc3vr_view::{
         },
     },
 };
+use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
 #[cfg(feature = "profiler")]
@@ -41,6 +43,7 @@ use crate::{
     probes,
     probes::{PassScope, PipelinePoint},
     stereo::single_pass::{ao_volumes, config_flags, is_sun_pass, reissue_sun_pass},
+    tuning::RENDER,
 };
 
 pub(super) fn hook_library() -> HookLibrary {
@@ -434,7 +437,11 @@ fn shadow_manager_update_render(this: *mut c_void, dt: f32, dtf: f32) -> u64 {
             .map(|cm| cm.m_ActiveCamera)
             .unwrap_or(std::ptr::null_mut());
         let Some(camera) = camera.as_mut() else {
-            return original.call(this, dt, dtf);
+            let result = original.call(this, dt, dtf);
+            if let Some(manager) = this.cast::<ShadowManager>().as_ref() {
+                log_shadow_cascade_refits(manager, update_every_frame);
+            }
+            return result;
         };
         // The fit bakes the cascade transform relative to this position (`m_TransformF`'s
         // translation); the shadow lookup is re-anchored to it in `set_global_shader_constants`.
@@ -466,8 +473,137 @@ fn shadow_manager_update_render(this: *mut c_void, dt: f32, dtf: f32) -> u64 {
         camera.m_TransformT1.data[8] = saved_row2[0];
         camera.m_TransformT1.data[9] = saved_row2[1];
         camera.m_TransformT1.data[10] = saved_row2[2];
+        if let Some(manager) = this.cast::<ShadowManager>().as_ref() {
+            log_shadow_cascade_refits(manager, update_every_frame);
+        }
         result
     }
+}
+
+/// The per-cascade refit mask the engine's schedule uses for `levels` and the whole rolling
+/// `counter`: cascade `i` refreshes when `((1 << levels[i]) - 1) & counter == 0`, as
+/// [`ShadowManager::m_CascadeUpdateLevels`] documents.
+fn cascade_refit_mask(active: u8, levels: &[i32; 6], counter: u32) -> u8 {
+    (0..usize::from(active.min(6))).fold(0u8, |mask, cascade| {
+        let level = u32::try_from(levels[cascade].clamp(0, 31)).unwrap_or(0);
+        let period_mask = (1u32 << level).wrapping_sub(1);
+        if period_mask & counter == 0 {
+            mask | (1 << cascade)
+        } else {
+            mask
+        }
+    })
+}
+
+/// One parity's cascade fit state, compared between log lines to skip intervals in which nothing
+/// changed: the shared shadow transform's translation row and each cascade's scale/blend and
+/// offset/slice vectors.
+#[derive(Clone, PartialEq)]
+struct ShadowFitSnapshot {
+    translation: [f32; 4],
+    scale_blend: [[f32; 4]; 6],
+    offset_radius: [[f32; 4]; 6],
+}
+
+fn shadow_fit_snapshot(manager: &ShadowManager, parity: usize) -> ShadowFitSnapshot {
+    let cascades = &manager.m_ShadowCascades[parity];
+    ShadowFitSnapshot {
+        translation: std::array::from_fn(|i| cascades.m_Transform.data[12 + i]),
+        scale_blend: std::array::from_fn(|i| cascades.m_ScaleBlend[i].data),
+        offset_radius: std::array::from_fn(|i| cascades.m_OffsetRadius[i].data),
+    }
+}
+
+struct ShadowLogState {
+    last_counter: Option<u32>,
+    schedule: Option<(bool, u8, [i32; 6])>,
+    last_log: Option<Instant>,
+    refits: [u32; 6],
+    last_refit_counter: [u32; 6],
+    last_fit: Option<ShadowFitSnapshot>,
+}
+
+static SHADOW_LOG: Mutex<ShadowLogState> = Mutex::new(ShadowLogState {
+    last_counter: None,
+    schedule: None,
+    last_log: None,
+    refits: [0; 6],
+    last_refit_counter: [0; 6],
+    last_fit: None,
+});
+
+/// Log the shadow cascades' refit schedule and fit state: immediately when the schedule changes
+/// (active count, update levels, or the every-frame override), and otherwise at most once per
+/// [`RENDER`]'s `diagnostics.shadow_refit_interval_s` while the fit is changing. The line carries
+/// which cascades refresh at the sampled counter, each cascade's refit count and last-refit counter
+/// over the interval, and the last fit's transform translation plus per-cascade scale/blend and
+/// offset/slice vectors.
+fn log_shadow_cascade_refits(manager: &ShadowManager, forced_every_frame: bool) {
+    // SAFETY: the render-frame counters live for the process.
+    let counters = unsafe { *jc3gi::graphics_engine::graphics_engine::get_render_frame_counters() };
+    let counter = counters.m_Counter;
+    let parity = (counter & 1) as usize;
+    let active = manager.m_ActiveCascades[parity].min(6);
+    let levels = manager.m_CascadeUpdateLevels;
+    let mask = if forced_every_frame {
+        (1u8 << active) - 1
+    } else {
+        cascade_refit_mask(active, &levels, counter)
+    };
+    let fit = shadow_fit_snapshot(manager, parity);
+    let interval = Duration::from_secs_f32(RENDER.get().diagnostics.shadow_refit_interval_s);
+    let mut state = SHADOW_LOG.lock();
+    if state.last_counter == Some(counter) {
+        return;
+    }
+    state.last_counter = Some(counter);
+    let active_count = usize::from(active);
+    for cascade in 0..active_count {
+        if mask & (1 << cascade) != 0 {
+            state.refits[cascade] = state.refits[cascade].saturating_add(1);
+            state.last_refit_counter[cascade] = counter;
+        }
+    }
+    let schedule = (forced_every_frame, active, levels);
+    let schedule_changed = state.schedule != Some(schedule);
+    if schedule_changed {
+        state.schedule = Some(schedule);
+    }
+    let now = Instant::now();
+    let due = state
+        .last_log
+        .is_none_or(|last| now.duration_since(last) >= interval);
+    let fit_changed = state.last_fit.as_ref() != Some(&fit);
+    if !schedule_changed && !(due && fit_changed) {
+        if due {
+            state.last_log = Some(now);
+            state.last_fit = Some(fit);
+            state.refits = [0; 6];
+        }
+        return;
+    }
+    let refits = &state.refits[..active_count];
+    let last_refit_counter = &state.last_refit_counter[..active_count];
+    let scale_blend = &fit.scale_blend[..active_count];
+    let offset_radius = &fit.offset_radius[..active_count];
+    tracing::info!(
+        target: "shadows",
+        forced = forced_every_frame,
+        active,
+        levels = ?levels,
+        counter,
+        refit_mask = mask,
+        schedule_changed,
+        refits = ?refits,
+        last_refit_counter = ?last_refit_counter,
+        translation = ?fit.translation,
+        scale_blend = ?scale_blend,
+        offset_radius = ?offset_radius,
+        "shadows: cascade refits"
+    );
+    state.last_log = Some(now);
+    state.last_fit = Some(fit);
+    state.refits = [0; 6];
 }
 
 // ShadowManager::GetSpotlightTextureIndex -- the atlas slice of the n-th shadow-casting spot light,
@@ -721,5 +857,34 @@ fn apply_shadow_cascade_anchor_fix(ctx: &mut RenderContext, delta: glam::Vec3) {
     let m = &mut ctx.m_ShadowCascades.m_Transform.data;
     for i in 0..4 {
         m[12 + i] += delta.x * m[i] + delta.y * m[4 + i] + delta.z * m[8 + i];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cascade_refit_mask_follows_each_levels_period_and_counter() {
+        let levels = [0, 1, 2, 3, 4, 5];
+        assert_eq!(cascade_refit_mask(6, &levels, 0), 0b11_1111);
+        assert_eq!(cascade_refit_mask(6, &levels, 1), 0b00_0001);
+        assert_eq!(cascade_refit_mask(6, &levels, 2), 0b00_0011);
+        assert_eq!(cascade_refit_mask(6, &levels, 4), 0b00_0111);
+        assert_eq!(cascade_refit_mask(6, &levels, 16), 0b01_1111);
+        assert_eq!(cascade_refit_mask(6, &levels, 32), 0b11_1111);
+    }
+
+    #[test]
+    fn cascade_refit_mask_respects_active_count_and_clamps_levels() {
+        let levels = [-3, 0, 40, 0, 0, 0];
+        assert_eq!(cascade_refit_mask(0, &levels, 1), 0);
+        assert_eq!(cascade_refit_mask(2, &levels, 1), 0b11);
+        // The out-of-range levels clamp to the extremes: below zero to level 0 (every frame), above
+        // 31 to level 31 (only when the low 31 bits of the counter are zero).
+        assert_eq!(cascade_refit_mask(3, &levels, 1), 0b011);
+        assert_eq!(cascade_refit_mask(3, &levels, 1 << 31), 0b111);
+        let mixed = [2, -1, 40, 0, 0, 0];
+        assert_eq!(cascade_refit_mask(3, &mixed, 1), 0b010);
     }
 }

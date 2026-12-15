@@ -704,6 +704,7 @@ pub(crate) fn uninstall_com_detours() -> bool {
         unsafe { com_release(shader as *mut c_void) };
     }
     PATCHED_VS_NAMES.lock().clear();
+    reset_vertex_shader_names();
     // The transform decisions go with them. They are normally cleared by the eject's shader bounce,
     // but a session that patched nothing never bounces, and a `static` outlives the payload -- so a
     // re-inject with different flags could otherwise consult the previous session's decisions for
@@ -759,6 +760,12 @@ thread_local! {
     /// recording it as patched: its draws must keep their per-eye submission. Thread-local for the
     /// same reason as [`PATCH_PENDING`].
     static PIN_PENDING: Cell<bool> = const { Cell::new(false) };
+
+    /// The engine name of every vertex shader the `CreateVertexProgram` hook is creating, patched or
+    /// not, carried across the engine's D3D create so `shader_detours` can record it against the
+    /// `ID3D11VertexShader` pointer the draw-time paths see. Thread-local for the same reason as
+    /// [`PATCH_PENDING`].
+    static CREATION_VS_NAME: Cell<Option<String>> = const { Cell::new(None) };
 }
 
 /// Set (or clear) this thread's [`PIN_PENDING`] flag. Called by the `CreateVertexProgram` hook around
@@ -774,10 +781,122 @@ pub(crate) fn set_patch_pending(pending: bool, name: Option<&str>) {
     PATCH_PENDING_NAME.with(|slot| slot.set(pending.then(|| name.map(str::to_owned)).flatten()));
 }
 
+/// Set (or clear) the engine name of the vertex shader the `CreateVertexProgram` hook is creating,
+/// patched or not. `shader_detours::create_vertex_shader_detour` consumes it and records the shader
+/// pointer's name.
+pub(crate) fn set_creation_vs_name(name: Option<&str>) {
+    CREATION_VS_NAME.with(|slot| slot.set(name.map(str::to_owned)));
+}
+
+/// Consume the engine name the current vertex-shader creation carries, if any.
+pub(crate) fn take_creation_vs_name() -> Option<String> {
+    CREATION_VS_NAME.with(Cell::take)
+}
+
+/// Clear the recorded vertex-shader names. Called with the patched-shader set on a reload and at
+/// eject, whose released pointers can be recycled.
+pub(crate) fn reset_vertex_shader_names() {
+    VERTEX_SHADER_NAMES.lock().clear();
+}
+
 /// The engine name of each recorded patched vertex shader, where one was available (the
 /// `CreateVertexProgram` path carries it; the re-acquire path does not). Read only by the diagnostic
 /// readouts, never on a draw path.
 static PATCHED_VS_NAMES: Mutex<BTreeMap<usize, String>> = Mutex::new(BTreeMap::new());
+/// The engine name of every vertex shader created while the name-recording detours were installed,
+/// keyed by its `ID3D11VertexShader` pointer. The draw-time diagnostic reads it for unpatched shaders
+/// as well as patched ones; a shader whose creation carried no name (the re-acquire path) has no
+/// entry. Cleared with [`reset_vertex_shader_names`] on a shader reload and at eject.
+static VERTEX_SHADER_NAMES: Mutex<BTreeMap<usize, String>> = Mutex::new(BTreeMap::new());
+
+/// Record the engine name of the vertex shader at `shader`, or clear any stale entry when the
+/// creation carried none.
+pub(crate) fn record_vertex_shader_name(shader: usize, name: Option<&str>) {
+    let mut names = VERTEX_SHADER_NAMES.lock();
+    match name {
+        Some(name) => {
+            names.insert(shader, name.to_owned());
+        }
+        None => {
+            names.remove(&shader);
+        }
+    }
+}
+
+/// The engine name of the vertex shader at `shader`, if its creation carried one.
+fn vertex_shader_name(shader: usize) -> Option<String> {
+    VERTEX_SHADER_NAMES.lock().get(&shader).cloned()
+}
+
+/// One unpatched-shader diagnostic sighting, deduplicated so each shader/pass/entry/route combination
+/// is logged once per session.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct UnpatchedShaderKey {
+    name: Option<String>,
+    pointer: usize,
+    pass: u8,
+    entry: &'static str,
+    route: &'static str,
+}
+
+/// The unpatched-shader sightings already logged this session. Named shaders dedupe by name (so a
+/// shader reload re-creating the same family does not repeat the line); unnamed shaders fall back to
+/// their pointer.
+static UNPATCHED_SHADERS_SEEN: Mutex<BTreeSet<UnpatchedShaderKey>> = Mutex::new(BTreeSet::new());
+
+/// The engine's debug name for pass id `pass`, matching the capture tools' pass labels.
+fn pass_name(pass: u8) -> String {
+    if i32::from(pass) < RenderPassId::RP_RENDERPASS_COUNT as i32 {
+        // SAFETY: `RenderPassId` is a contiguous `i32` enum starting at zero; the id was checked to
+        // lie below its count.
+        let id = unsafe { std::mem::transmute::<i32, RenderPassId>(i32::from(pass)) };
+        format!("{id:?}")
+    } else {
+        format!("unknown pass {pass:#04x}")
+    }
+}
+
+/// The dedupe key for one unpatched-shader sighting: a named shader keys on its name alone so a
+/// reload re-creating the same family does not repeat the line, while an unnamed one keys on its
+/// pointer.
+fn unpatched_shader_key(
+    shader: usize,
+    name: Option<String>,
+    pass: u8,
+    entry: &'static str,
+    route: &'static str,
+) -> UnpatchedShaderKey {
+    UnpatchedShaderKey {
+        pointer: if name.is_some() { 0 } else { shader },
+        name,
+        pass,
+        entry,
+        route,
+    }
+}
+
+/// Log the first time this session a vertex shader is drawn unpatched inside the routed G-buffer
+/// range, naming its engine shader, pass, draw entry point, and route. One line per unique
+/// combination; the draw paths call it only for the unpatched cases (the common patched path pays
+/// nothing).
+pub(crate) fn note_unpatched_shader(
+    shader: usize,
+    pass: u8,
+    entry: &'static str,
+    route: &'static str,
+) {
+    let name = vertex_shader_name(shader);
+    let key = unpatched_shader_key(shader, name.clone(), pass, entry, route);
+    if !UNPATCHED_SHADERS_SEEN.lock().insert(key) {
+        return;
+    }
+    let label = name.unwrap_or_else(|| format!("<unnamed {shader:#x}>"));
+    tracing::info!(
+        target: "single_pass",
+        "unpatched shader in routed range: {label} (pass {} [{pass:#04x}], entry {entry}, route {route})",
+        pass_name(pass),
+    );
+}
 /// The `ID3D11VertexShader`s created from patched blobs, keyed by their raw pointer.
 ///
 /// The set *owns* a reference to each shader: [`com_add_ref`] on record, [`com_release`] on
@@ -966,5 +1085,98 @@ mod tests {
             b"not a dxbc container"
         ));
         assert!(!baked_cb_block_owns_vs(Some("nvwaterbox_tess"), &[]));
+    }
+
+    #[test]
+    fn named_unpatched_shaders_dedupe_by_name_and_unnamed_ones_by_pointer() {
+        let first = unpatched_shader_key(
+            0x1000,
+            Some("particleeffect".to_owned()),
+            0x40,
+            "DrawIndexed",
+            "per-eye re-issue",
+        );
+        let recreated = unpatched_shader_key(
+            0x2000,
+            Some("particleeffect".to_owned()),
+            0x40,
+            "DrawIndexed",
+            "per-eye re-issue",
+        );
+        assert_eq!(first, recreated);
+        assert_ne!(
+            first,
+            unpatched_shader_key(
+                0x1000,
+                Some("distortionparticle".to_owned()),
+                0x40,
+                "DrawIndexed",
+                "per-eye re-issue",
+            )
+        );
+        assert_ne!(
+            first,
+            unpatched_shader_key(
+                0x1000,
+                Some("particleeffect".to_owned()),
+                0x41,
+                "DrawIndexed",
+                "per-eye re-issue",
+            )
+        );
+        assert_ne!(
+            first,
+            unpatched_shader_key(
+                0x1000,
+                Some("particleeffect".to_owned()),
+                0x40,
+                "DrawIndexedInstanced",
+                "as issued",
+            )
+        );
+
+        let unnamed = unpatched_shader_key(0x3000, None, 0x40, "Draw", "as issued");
+        assert_ne!(
+            unnamed,
+            unpatched_shader_key(0x3001, None, 0x40, "Draw", "as issued")
+        );
+        assert_eq!(
+            unnamed,
+            unpatched_shader_key(0x3000, None, 0x40, "Draw", "as issued")
+        );
+        assert_ne!(
+            unnamed,
+            unpatched_shader_key(
+                0x3000,
+                Some("particleeffect".to_owned()),
+                0x40,
+                "Draw",
+                "as issued"
+            )
+        );
+    }
+
+    #[test]
+    fn pass_names_format_known_ids_and_reject_out_of_range_ones() {
+        assert_eq!(
+            pass_name(RenderPassId::RP_MODELS_DYNAMIC_MASK_DAMAGE_POST_EFFECT as u8),
+            "RP_MODELS_DYNAMIC_MASK_DAMAGE_POST_EFFECT"
+        );
+        assert_eq!(pass_name(0xFF), "unknown pass 0xff");
+        assert_eq!(
+            pass_name(RenderPassId::RP_RENDERPASS_COUNT as u8),
+            "unknown pass 0x9d"
+        );
+    }
+
+    #[test]
+    fn vertex_shader_names_replace_and_clear() {
+        let shader = 0xDEAD_BEEF;
+        record_vertex_shader_name(shader, Some("first"));
+        assert_eq!(vertex_shader_name(shader).as_deref(), Some("first"));
+        record_vertex_shader_name(shader, Some("second"));
+        assert_eq!(vertex_shader_name(shader).as_deref(), Some("second"));
+        record_vertex_shader_name(shader, None);
+        assert_eq!(vertex_shader_name(shader), None);
     }
 }

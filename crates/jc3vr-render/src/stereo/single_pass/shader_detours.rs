@@ -31,8 +31,9 @@ use crate::stereo::single_pass::{
     CVS_REACQ_CB13, CVS_REACQ_ERR, CVS_REACQ_NOREFS, CVS_REACQ_PATCHED, DetourSlot, PATCH_PENDING,
     PATCH_PENDING_NAME, PATCHED_VS, PATCHED_VS_NAMES, PIN_PENDING, VS_TRANSFORM_CACHE, VsTransform,
     active, apply_vs_transform, cached_vs_transform, com_add_ref, com_release, deferred_count,
-    errored_count, no_refs_count, patched_count, remap_vertex_shader, report_malformed,
-    reset_instanced_exposure, tag_pinned_eye, vegetation_once,
+    errored_count, no_refs_count, patched_count, record_vertex_shader_name, remap_vertex_shader,
+    report_malformed, reset_instanced_exposure, reset_vertex_shader_names, tag_pinned_eye,
+    take_creation_vs_name, vegetation_once,
 };
 
 /// `ID3D11Device::CreateVertexShader` (device vtable slot 12) and `ID3D11DeviceContext::VSSetShader`
@@ -102,6 +103,7 @@ pub(super) unsafe extern "system" fn create_vertex_shader_detour(
     // Taken unconditionally, so a name left behind by a create that did not reach the record below
     // cannot be attributed to a later, unrelated shader.
     let pending_name = PATCH_PENDING_NAME.with(Cell::take);
+    let creation_name = take_creation_vs_name();
     // A pinned-eye blob was substituted by the hook as well, so it short-circuits the re-acquire the
     // same way.
     let pin_pending = PIN_PENDING.with(Cell::take);
@@ -163,6 +165,13 @@ pub(super) unsafe extern "system" fn create_vertex_shader_detour(
     };
     let generation = vertex_identity_generation();
     let hr = unsafe { detour.call(device, blob, len, linkage, out) };
+    if hr >= 0
+        && !out.is_null()
+        && let shader = unsafe { *out }
+        && !shader.is_null()
+    {
+        record_vertex_shader_name(shader as usize, creation_name.as_deref());
+    }
     if let Some(generation) = generation
         && hr >= 0
         && !out.is_null()
@@ -442,6 +451,7 @@ pub(crate) fn reset_patched_vs() {
     // Both are keyed by shader pointer, and those addresses become reusable the moment the references
     // above are dropped, so an entry that survived the reset would be attributed to a different shader.
     PATCHED_VS_NAMES.lock().clear();
+    reset_vertex_shader_names();
     // The transform decisions go with them: this runs mid-bounce, so the pass that follows re-decides
     // every shader under the current config and repopulates the map. Keeping the old entries would let
     // a decision made under config that has since changed outlive the shader it was made for, and
