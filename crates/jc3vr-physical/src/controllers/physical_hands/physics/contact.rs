@@ -203,6 +203,12 @@ pub(super) fn record_motion(source: impl Into<Source>, position: Vec3, velocity:
     MOTION.lock()[source.into().index()] = Some((position, velocity));
 }
 
+/// What [`record_motion`] last noted for `source`: where its body was before the step and the
+/// velocity it was driven at, if one was noted since the body was last forgotten.
+pub(super) fn recorded_motion(source: impl Into<Source>) -> Option<(Vec3, Vec3)> {
+    MOTION.lock()[source.into().index()]
+}
+
 /// Take the contacts recorded since the last call, and how many were dropped because the queue was
 /// full.
 pub(super) fn take() -> (Vec<Contact>, u64) {

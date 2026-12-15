@@ -19,9 +19,11 @@ use crate::controllers::physical_hands::{
     physics::{
         PHYSICS,
         body::{BodyShape, BodySpec, Capsule, HandBody, player_system_group},
+        contact,
         drive::{DriveTuning, Goal, JoinedLoad, PushTuning, contact_gain, lag_push, smooth_push},
         guns,
         guns::step::GunStep,
+        joined,
         joint::Joint,
         lifecycle::{ActRequest, HANDS, RenderTuning},
         render::RenderOffset,
@@ -227,6 +229,7 @@ pub unsafe fn step() {
     let mut error = None;
     let mut hand_push = Vec2::ZERO;
     let mut press_lags = [None; 2];
+    let mut joined_samples = [None; 2];
     for hand in Hand::BOTH {
         let i = hand.index();
         let target = targets[i].filter(|_| fresh);
@@ -253,12 +256,8 @@ pub unsafe fn step() {
                 });
                 let held = holds[i].map_or(0, |h| h.object.get());
                 let mut clear = |from: Vec3, to: Vec3| unsafe { path_clear(from, to, held) };
-                // A hand held back rests on what holds it, and one that just struck hard follows
-                // through rather than stopping dead.
-                let mut linear_gain = contact_gain(tuning.linear_gain, b.contact_gain, pressed[i]);
-                if follow_through[i] {
-                    linear_gain *= b.hits.follow_through_gain.clamp(0.0, 1.0);
-                }
+                let joined_hold = holding.filter(|_| !on_gun[i]);
+                let slack_m = b.constrained_slack_m * scale;
                 let held_tuning = if on_gun[i] {
                     gun_tuning(&tuning, held_guns::carried_mass(hand, b.mass_kg))
                 } else {
@@ -266,6 +265,14 @@ pub unsafe fn step() {
                         holding_tuning(&tuning, &h, b.constrained_gain_share)
                     })
                 };
+                // A hand held back rests on what holds it, and one that just struck hard follows
+                // through rather than stopping dead; both start from the hold's own gain, so a
+                // ragdoll's soft pull stays soft.
+                let mut linear_gain =
+                    contact_gain(held_tuning.linear_gain, b.contact_gain, pressed[i]);
+                if follow_through[i] {
+                    linear_gain *= b.hits.follow_through_gain.clamp(0.0, 1.0);
+                }
                 let hand_tuning = DriveTuning {
                     linear_gain,
                     ..held_tuning
@@ -295,13 +302,17 @@ pub unsafe fn step() {
                     // object that drags the hand's body behind stays held.
                     break_distance_m: holding.is_none().then_some(b.break_distance_m * scale),
                     tuning: &hand_tuning,
-                    joined: holding.filter(|_| !on_gun[i]).map(|_| JoinedLoad {
+                    joined: joined_hold.map(|h| JoinedLoad {
                         hand_mass_kg: spec.mass_kg,
                         gravity: Vec3::NEG_Y * GRAVITY_MPS2,
+                        slack_m: h.constrained.then_some(slack_m),
                     }),
                     lifecycle: &physics.lifecycle,
                     step_s,
                 };
+                let sent_palm = hands.sent_palm(hand);
+                // SAFETY: forwarded from the caller.
+                let before = joined_hold.and_then(|_| unsafe { joined::before(&hands, hand) });
                 // SAFETY: forwarded from the caller.
                 match unsafe { hands.act(request) } {
                     Ok(acted) => {
@@ -312,6 +323,39 @@ pub unsafe fn step() {
                         statuses[i] = acted.status;
                         statuses[i].joint = hands.joints[i].as_ref().map(Joint::id);
                         offsets[i] = acted.render;
+                        if let (Some(before), Some(hold)) = (&before, joined_hold) {
+                            // The drive's change of the body's velocity, if this step's drive is the
+                            // one the lifecycle recorded.
+                            let driven = contact::recorded_motion(hand)
+                                .filter(|(at, _)| at.abs_diff_eq(before.position, 1e-4))
+                                .map(|(_, velocity)| velocity);
+                            joined_samples[i] = driven.map(|velocity| {
+                                before.sample(
+                                    velocity - before.linear,
+                                    hand_tuning.linear_gain,
+                                    acted.status.force_share,
+                                    hold.constrained.then_some(slack_m),
+                                    slack_m,
+                                )
+                            });
+                            // A hand on a ragdoll or an articulated object is drawn on the seat its
+                            // joint gives it on the held body, which moves smoothly, not on its
+                            // own body, which can leave it from one step to the next.
+                            if hold.constrained
+                                && let Some(sent) = sent_palm
+                            {
+                                offsets[i] = joined::drawn_at_seat(
+                                    Pose {
+                                        position: sent.position,
+                                        orientation: sent.orientation,
+                                    },
+                                    before.seat,
+                                    before.orientation,
+                                    before.kind,
+                                    &render_holding,
+                                );
+                            }
+                        }
                         loads[i] = if bracing[i] {
                             0.0
                         } else {
@@ -366,6 +410,9 @@ pub unsafe fn step() {
                 statuses[i].body_id = hands.bodies[i].as_ref().map(HandBody::body_id);
             }
         }
+    }
+    for hand in Hand::BOTH {
+        joined::observe(hand, joined_samples[hand.index()]);
     }
     // SAFETY: forwarded from the caller; the hands acted above, so a gun hangs only from a body
     // that acts.
@@ -424,6 +471,7 @@ pub unsafe fn step() {
         .is_none_or(|at| now.saturating_duration_since(at) >= physics.step.readout_period());
     if log_now && statuses.iter().any(|s| s.phase == BodyPhase::Acting) {
         hands.last_log = Some(now);
+        joined::log_due();
         for hand in Hand::BOTH {
             let s = &statuses[hand.index()];
             if s.phase == BodyPhase::Acting {

@@ -18,6 +18,8 @@
 //! - [`render`]: the offset that draws a hand where its body is, pure;
 //! - [`joint`]: the fixed constraint that joins a hand body to an object its grip holds, or to a
 //!   held gun's body;
+//! - [`joined`]: a hand joined to a ragdoll or an articulated object, drawn at its seat on the
+//!   held body, and the readout of the hold;
 //! - [`guns`]: a held gun as a body of its own, joined to the hand bodies that hold it;
 //! - [`state`]: the shared state the tick's two halves and the rest of the controllers read, and
 //!   the small readers over it, with the readout's types in [`types`];
@@ -58,6 +60,7 @@ pub(crate) mod drawn_body;
 pub mod drive;
 pub mod guns;
 pub mod hit;
+mod joined;
 mod joint;
 mod lifecycle;
 mod observe;

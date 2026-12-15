@@ -127,13 +127,21 @@ pub fn drive(
 pub(crate) struct JoinedLoad {
     pub(crate) hand_mass_kg: f32,
     pub gravity: Vec3,
+    /// How far the hand body may open its joint in one step, metres, or `None` for no bound: the
+    /// most the drive adds to the hand's velocity is this over the step. An assembly that hangs on
+    /// constraints of its own does not take the hand's momentum in the step it is given, so a hand
+    /// driven past this leaves its seat and is pulled back on the next step, and so on every other
+    /// step.
+    pub(crate) slack_m: Option<f32>,
 }
 
 /// Drive a joined assembly by injecting a finite impulse through its hand body. The assembly's
 /// mass determines the requested momentum change, but the actual hand mass converts the capped
 /// impulse into a hand velocity. The constraint solver shares that momentum with the assembly.
 /// Gravity compensation consumes the same force budget and covers only the carried mass. The speed
-/// cap limits the desired assembly velocity, not the hand's pre-solver velocity.
+/// cap limits the desired assembly velocity, not the hand's pre-solver velocity. The change the
+/// impulse gives the hand's velocity is bounded by [`JoinedLoad::slack_m`] over the step; the
+/// impulse the bound leaves out is asked for again on the next step, from the error then.
 pub(crate) fn drive_joined(
     body: &BodyMotion,
     goal: &Goal,
@@ -192,7 +200,11 @@ pub(crate) fn drive_joined(
     let limit = f64::from(tuning.max_force_n.max(0.0)) * dt;
     let needed = impulse.length();
     let applied = impulse.clamp_length_max(limit);
-    let linear = (body.linear.as_dvec3() + applied / hand_mass).as_vec3();
+    let mut change = applied / hand_mass;
+    if let Some(slack) = load.slack_m.filter(|slack| slack.is_finite()) {
+        change = change.clamp_length_max(f64::from(slack.max(0.0)) / dt);
+    }
+    let linear = (body.linear.as_dvec3() + change).as_vec3();
     if linear.is_finite() {
         kept.linear = linear;
         kept.force_share = if limit > 0.0 {
@@ -399,6 +411,7 @@ mod tests {
             let load = JoinedLoad {
                 hand_mass_kg: 3.0,
                 gravity: Vec3::ZERO,
+                slack_m: None,
             };
             let goal = Goal {
                 position: Vec3::X * 0.2,
@@ -430,6 +443,122 @@ mod tests {
         }
     }
 
+    /// A hand of 3 kg joined to a bone of a ragdoll the drive sees as 7 kg, which hangs 93 kg more
+    /// on constraints of its own, pulled toward a goal 3 m along X. The solver takes only a
+    /// share of the hand's velocity relative to the assembly each step, and pulls the hand back
+    /// toward its seat by half its offset. Returns, for each step, how far the hand is from its
+    /// seat on the bone and the hand's velocity along X after the solver.
+    fn ragdoll_hold(slack_m: Option<f32>, linear_gain: f32) -> Vec<(f32, f32)> {
+        const HAND_KG: f32 = 3.0;
+        const ASSEMBLY_KG: f32 = 100.0;
+        const SOLVED_SHARE: f32 = 0.3;
+        const SEATING: f32 = 0.5;
+        let tuning = DriveTuning {
+            mass_kg: HAND_KG + 7.0,
+            max_force_n: 3333.0,
+            linear_gain,
+            max_speed_mps: 20.0,
+            ..tuning()
+        };
+        let load = JoinedLoad {
+            hand_mass_kg: HAND_KG,
+            gravity: Vec3::ZERO,
+            slack_m,
+        };
+        let goal = goal(Vec3::X * 3.0);
+        let (mut hand_x, mut bone_x, mut hand_v, mut bone_v) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
+        (0..60)
+            .map(|_| {
+                let body = BodyMotion {
+                    linear: Vec3::X * hand_v,
+                    ..at_rest(Vec3::X * hand_x)
+                };
+                let driven = drive_joined(&body, &goal, Vec3::ZERO, &tuning, &load, STEP)
+                    .linear
+                    .x;
+                let relative = driven - bone_v;
+                let offset = hand_x - bone_x;
+                let pulled_back = SEATING * offset / STEP * 0.5;
+                hand_v = driven
+                    - SOLVED_SHARE * ASSEMBLY_KG / (HAND_KG + ASSEMBLY_KG) * relative
+                    - pulled_back;
+                bone_v += SOLVED_SHARE * HAND_KG / (HAND_KG + ASSEMBLY_KG) * relative
+                    + pulled_back * HAND_KG / ASSEMBLY_KG;
+                hand_x += hand_v * STEP;
+                bone_x += bone_v * STEP;
+                (hand_x - bone_x, hand_v)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_hand_joined_to_a_ragdoll_cycles_between_two_places_unless_its_drive_is_bounded() {
+        let flips = |steps: &[(f32, f32)]| {
+            steps
+                .windows(2)
+                .filter(|pair| pair[0].1 * pair[1].1 < 0.0)
+                .count()
+        };
+        let farthest = |steps: &[(f32, f32)]| steps.iter().fold(0.0_f32, |m, s| m.max(s.0.abs()));
+        // The drive sized for the bone alone gives the hand the whole step's impulse, whether it
+        // closes the lag or only a share of it: the hand leaves the bone by a quarter of a metre
+        // and is pulled back, every other step.
+        for gain in [1.0, 0.4] {
+            let unbounded = ragdoll_hold(None, gain);
+            assert!(flips(&unbounded[10..]) > 30, "gain {gain}: {unbounded:?}");
+            assert!(farthest(&unbounded) > 0.2, "gain {gain}: {unbounded:?}");
+            // Bounded, the hand settles: it never reverses, and the joint opens a fraction of that.
+            let bounded = ragdoll_hold(Some(0.06), gain);
+            assert_eq!(flips(&bounded[10..]), 0, "gain {gain}: {bounded:?}");
+            assert!(
+                farthest(&bounded) < farthest(&unbounded) * 0.6,
+                "gain {gain}: {bounded:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_joined_drive_adds_no_more_to_a_hands_velocity_than_the_slack_over_the_step() {
+        let (tuning, load) = joined_tuning(7.0);
+        let tuning = DriveTuning {
+            max_speed_mps: 20.0,
+            linear_gain: 1.0,
+            ..tuning
+        };
+        let load = JoinedLoad {
+            gravity: Vec3::ZERO,
+            ..load
+        };
+        let bounded = JoinedLoad {
+            slack_m: Some(0.06),
+            ..load
+        };
+        let body = at_rest(Vec3::ZERO);
+        // A goal far enough off that the hand's strength is the limit: the change of velocity is
+        // the slack's, 0.06 m over a step.
+        let far = goal(Vec3::X * 0.5);
+        let unbounded = drive_joined(&body, &far, Vec3::ZERO, &tuning, &load, STEP);
+        let capped = drive_joined(&body, &far, Vec3::ZERO, &tuning, &bounded, STEP);
+        assert!(unbounded.linear.x > 10.0, "{unbounded:?}");
+        assert!((capped.linear.x - 0.06 / STEP).abs() < 1e-4, "{capped:?}");
+        // The load reports what the drive asked for of the hand's strength, bounded or not.
+        assert_eq!(capped.force_share, unbounded.force_share);
+        // A change smaller than the slack is untouched, and a slack of nothing adds nothing.
+        let near = goal(Vec3::X * 0.001);
+        assert_eq!(
+            drive_joined(&body, &near, Vec3::ZERO, &tuning, &bounded, STEP).linear,
+            drive_joined(&body, &near, Vec3::ZERO, &tuning, &load, STEP).linear
+        );
+        let none = JoinedLoad {
+            slack_m: Some(-1.0),
+            ..load
+        };
+        assert_eq!(
+            drive_joined(&body, &far, Vec3::ZERO, &tuning, &none, STEP).linear,
+            Vec3::ZERO
+        );
+    }
+
     fn joined_tuning(carried_kg: f32) -> (DriveTuning, JoinedLoad) {
         (
             DriveTuning {
@@ -441,6 +570,7 @@ mod tests {
             JoinedLoad {
                 hand_mass_kg: 3.0,
                 gravity: Vec3::NEG_Y * 9.81,
+                slack_m: None,
             },
         )
     }

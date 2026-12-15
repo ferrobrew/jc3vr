@@ -85,6 +85,13 @@ pub struct HandBodyTuning {
     /// The share of the drive's gains a hand joined to a ragdoll or an articulated object pulls
     /// with, `0..=1`.
     pub(crate) constrained_gain_share: f32,
+    /// How far a hand body joined to a ragdoll or an articulated object may open its joint in one
+    /// step, metres of the player's hand: the most the drive adds to the hand's velocity is this
+    /// over the step. The assembly hangs on constraints of its own and does not take the hand's
+    /// momentum in one step, so a hand driven harder leaves the body it holds and is pulled back on
+    /// the next step, and the hand flickers between the two. A smaller bound holds steadier and
+    /// pulls the assembly less hard.
+    pub(crate) constrained_slack_m: f32,
     /// The fastest a hand body is driven, metres per second, so that a tracking glitch cannot fling
     /// what it touches.
     pub max_speed_mps: f32,
@@ -133,6 +140,11 @@ impl HandBodyTuning {
             self.constrained_gain_share,
             0.0,
             1.0,
+        )?;
+        positive(
+            "hand_bodies.constrained_slack_m",
+            self.constrained_slack_m,
+            10.0,
         )?;
         nonnegative("hand_bodies.max_speed_mps", self.max_speed_mps, 1000.0)?;
         nonnegative(

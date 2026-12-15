@@ -37,7 +37,10 @@ use jc3vr_body::controllers::physics::{
 use jc3vr_input::frame::Pose;
 use windows::Win32::System::Threading::TlsGetValue;
 
-use crate::controllers::physical_hands::{physics::body::release, world::World};
+use crate::controllers::physical_hands::{
+    physics::{body::release, joined::seat_of},
+    world::World,
+};
 
 /// Why a joint could not be made.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -82,7 +85,7 @@ pub enum JointKind {
 }
 
 /// A constraint between a hand body and an object's body.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct Joint {
     id: u32,
     hand_body: u32,
@@ -93,6 +96,9 @@ pub struct Joint {
     /// The constraint's data, as an address, which the world's slot must still hold.
     data: usize,
     kind: JointKind,
+    /// The hand body's frame in the object body's space where the constraint holds no error: the
+    /// seat the hand body is pulled to.
+    rest: Affine3A,
 }
 
 impl Joint {
@@ -143,9 +149,11 @@ impl Joint {
             None => actual_hand_frame,
         };
         let object_frame = affine(&slot(object_body)?.m_transform);
-        let (pivot_a, pivot_b) = coincident_pivots(actual_hand_frame, object_frame, hand_frame);
-        let pivot_a = transform(pivot_a);
-        let pivot_b = transform(pivot_b);
+        let (pivot_a_frame, pivot_b_frame) =
+            coincident_pivots(actual_hand_frame, object_frame, hand_frame);
+        let rest = rest_frame(pivot_a_frame, pivot_b_frame);
+        let pivot_a = transform(pivot_a_frame);
+        let pivot_b = transform(pivot_b_frame);
 
         let data: *mut hkReferencedObject = match kind {
             JointKind::Fixed => {
@@ -186,6 +194,7 @@ impl Joint {
             object,
             data: data as usize,
             kind,
+            rest,
         };
         let made = unsafe { joint.entry(world.world()) }.map(|entry| entry.m_flags);
         // The world's constraint holds its own reference; this one was the joint's.
@@ -207,6 +216,19 @@ impl Joint {
 
     pub fn id(&self) -> u32 {
         self.id
+    }
+
+    /// Where the constraint holds the hand body's frame, game space, with the object's body where
+    /// it is now: the pose the hand body is pulled to. `None` when the world or the object's body
+    /// cannot be read.
+    ///
+    /// # Safety
+    ///
+    /// The thread that steps the physics world, outside the step.
+    pub(crate) unsafe fn seat(&self) -> Option<Pose> {
+        let world = unsafe { World::get() }?;
+        let slot = unsafe { bodies::slot(world.world(), self.object_body) }?;
+        seat_of(affine(&slot.m_transform), self.rest, world.shift)
     }
 
     /// The object and the body the joint holds; no object for a body of the mod's own.
@@ -270,6 +292,12 @@ pub(crate) fn pivot_in(object: Affine3A, hand: Affine3A) -> Affine3A {
 
 fn coincident_pivots(hand: Affine3A, object: Affine3A, contact: Affine3A) -> (Affine3A, Affine3A) {
     (pivot_in(hand, contact), pivot_in(object, contact))
+}
+
+/// The hand body's frame in the object body's space at which the two pivots coincide, from the
+/// contact frame's place in the hand body (`on_hand`) and in the object body (`on_object`).
+fn rest_frame(on_hand: Affine3A, on_object: Affine3A) -> Affine3A {
+    on_object * on_hand.inverse()
 }
 
 fn palm_frame(palm: Pose, shift: Vec3) -> Option<Affine3A> {
@@ -351,6 +379,20 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn the_rest_frame_seats_the_hand_where_the_pivots_coincide() {
+        let object = frame(Vec3::Y, 0.6, Vec3::new(2.0, 3.0, 4.0));
+        let hand = frame(Vec3::Z, 0.2, Vec3::new(2.0, 5.0, 4.0));
+        let contact = frame(Vec3::X, -0.3, Vec3::new(2.2, 3.4, 4.1));
+        let (on_hand, on_object) = coincident_pivots(hand, object, contact);
+        let rest = rest_frame(on_hand, on_object);
+        // Made at the hand's own frame, the seat is the hand where it is.
+        assert!((object * rest).abs_diff_eq(hand, 2e-4));
+        // The object moving takes the seat with it, so the contact stays on both.
+        let moved = frame(Vec3::new(1.0, 1.0, 0.0), 0.9, Vec3::new(-4.0, 0.5, 1.0)) * object;
+        assert!((moved * rest * on_hand).abs_diff_eq(moved * on_object, 2e-4));
     }
 
     #[test]
