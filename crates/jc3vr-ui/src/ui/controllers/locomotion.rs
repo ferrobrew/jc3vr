@@ -4,7 +4,7 @@
 use egui::Ui;
 use jc3vr_body::controllers::locomotion::{
     LocomotionFrame,
-    anchor::{AnchorStatus, remeasure},
+    anchor::{AnchorStatus, HeldSource, remeasure},
     config::SkipsConfig,
     strokes::StrokeStatus,
 };
@@ -65,6 +65,16 @@ pub(super) fn locomotion_readout(ui: &mut Ui, stick: &LocomotionFrame, anchor: &
     ui.label(format!(
         "View anchor height smoothing {:+.3} m",
         anchor.height_offset
+    ));
+    ui.label(format!(
+        "View anchor held {} · escape {} at {:.2} m",
+        match anchor.held {
+            Some(HeldSource::Root) => "over the root",
+            Some(HeldSource::Head) => "following the animated head",
+            None => "not held",
+        },
+        if anchor.escaped { "on" } else { "off" },
+        anchor.escape_distance_m,
     ));
     if let Some(neutral) = anchor.neutral {
         ui.label(format!(

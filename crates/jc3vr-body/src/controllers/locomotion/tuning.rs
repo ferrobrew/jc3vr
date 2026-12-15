@@ -64,6 +64,7 @@ impl Data for LocomotionTuning {
         positive("anchor.capture_s", a.capture_s, 60.0)?;
         nonnegative("anchor.blend_s", a.blend_s, 10.0)?;
         nonnegative("anchor.jump_grace_s", a.jump_grace_s, 10.0)?;
+        positive("anchor.ground_reel_m", a.ground_reel_m, 100.0)?;
 
         let h = &self.height;
         positive("height.release_s", h.release_s, 10.0)?;
@@ -79,6 +80,7 @@ impl Data for LocomotionTuning {
         positive("follow.escape_drop_m", f.escape_drop_m, 10.0)?;
         nonnegative("follow.escape_s", f.escape_s, 10.0)?;
         range("follow.escape_return_m", f.escape_return_m, 0.0, f.escape_m)?;
+        positive("follow.seed_drop_m", f.seed_drop_m, 10.0)?;
 
         let l = &self.speed_log;
         range("speed_log.min_stick", l.min_stick, 0.0, 1.0)?;
@@ -178,6 +180,12 @@ pub struct AnchorTuning {
     ///
     /// The procedural body's hand-over table reads a jump by the same grace.
     pub(crate) jump_grace_s: f32,
+    /// How far over the ground Rico may be for a grapple reel-in to keep the torso procedural and
+    /// the view on the root, metres.
+    ///
+    /// A reel along the ground keeps the player's own level view over the root, the neck craning to
+    /// it, rather than riding the clip's low, forward-pitched head.
+    pub(crate) ground_reel_m: f32,
 }
 
 /// How the steady view smooths height changes, such as stairs, while Rico is on the ground.
@@ -233,6 +241,12 @@ pub struct FollowTuning {
     pub(crate) escape_s: f32,
     /// How close the head must come back for the view to return to the steady head, metres.
     pub(crate) escape_return_m: f32,
+    /// How far below the steady head the animated head must be at a handover for the view to start
+    /// on it rather than blending straight to the root, metres.
+    ///
+    /// A body that comes up from a crouch, such as after a grapple reel, then rises with the view
+    /// instead of the view cutting through it.
+    pub(crate) seed_drop_m: f32,
 }
 
 impl StrokeTuning {

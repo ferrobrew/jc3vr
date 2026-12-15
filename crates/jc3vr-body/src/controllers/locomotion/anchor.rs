@@ -13,6 +13,7 @@ use jc3vr_view::{
 };
 use parking_lot::Mutex;
 
+pub use crate::controllers::locomotion::view_follow::HeldSource;
 use crate::{
     controllers::{
         body::procedural::{
@@ -28,7 +29,7 @@ use crate::{
                 Eligibility, Handover, HeightFilter, Neutral, NeutralCapture, blend, face_clear,
                 face_offset, neck_model_anchors, stable_anchors,
             },
-            view_follow::{CameraHead, Escape, HeadFollower, HeldSource, escape_distance},
+            view_follow::{CameraHead, Escape, HeadFollower, escape_distance},
         },
         mode::{AirborneVariant, Mode, OnFootVariant, current as current_mode},
         scheme,
@@ -59,6 +60,13 @@ pub struct AnchorStatus {
     pub capture_progress: f32,
     /// The smoothed root height minus the raw one, metres: what the height smoothing hides.
     pub height_offset: f32,
+    /// The head the held view hangs from, when it is held at all.
+    pub held: Option<HeldSource>,
+    /// Whether the held view is following Rico's animated head rather than the root.
+    pub escaped: bool,
+    /// How far the animated head is from the neutral head over the root, as the escape measures
+    /// it, metres.
+    pub escape_distance_m: f32,
 }
 
 /// The last tick's status.
@@ -191,6 +199,9 @@ pub(crate) unsafe fn stabilize(
         neutral: state.neutral,
         capture_progress: state.capture.progress(),
         height_offset: height.current - world_t1.w_axis.y,
+        held: None,
+        escaped: false,
+        escape_distance_m: 0.0,
     };
     let stable = weight > 0.0;
     if stable != state.stable {
@@ -208,8 +219,8 @@ pub(crate) unsafe fn stabilize(
     if source() == Source::Vr {
         // A ragdoll, a get-up, a death, and a landing that carries the head well away from the
         // root hang the held view from the followed animated head rather than over the root.
-        let distance =
-            stable_target.map_or(0.0, |stable| escape_distance(animated.head - stable.head));
+        let away = stable_target.map_or(Vec3::ZERO, |stable| animated.head - stable.head);
+        let distance = escape_distance(away);
         let may_escape = case.is_some_and(Case::view_may_escape);
         // A handover from a case that held the view on the animated head (a wingsuit, a vehicle)
         // with that head far from the root's starts on it, and the view returns to the root once
@@ -220,7 +231,7 @@ pub(crate) unsafe fn stabilize(
         let left_follow =
             state.held == Some(HeldSource::Head) && !case.is_some_and(Case::view_follows_head);
         if stable_target.is_some() && may_escape && (state.held.is_none() || left_follow) {
-            state.escape.seed(distance);
+            state.escape.seed(away);
         }
         let escaped = state.escape.step(weight > 0.0 && may_escape, distance, dt);
         let held = if case.is_some_and(Case::view_follows_head) || escaped {
@@ -258,6 +269,9 @@ pub(crate) unsafe fn stabilize(
                 None
             }
         };
+        state.status.held = state.held;
+        state.status.escaped = escaped;
+        state.status.escape_distance_m = distance;
         // The headset's view takes only the camera's anchors: the body's pose and IK keep the
         // animated head, so the head bone stays on the animation while the view does not bob.
         // Under the neck model the eyes hang from the neutral head as the body's head target
@@ -359,6 +373,9 @@ static STATE: Mutex<State> = Mutex::new(State {
         neutral: None,
         capture_progress: 0.0,
         height_offset: 0.0,
+        held: None,
+        escaped: false,
+        escape_distance_m: 0.0,
     },
 });
 

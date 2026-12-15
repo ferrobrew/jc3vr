@@ -22,6 +22,7 @@
 //! | hanging in a helicopter's stunt position | procedural on the animation's hips |
 //! | in or on a vehicle otherwise (entering, leaving, a mounted gun, a stunt traversal) | animation |
 //! | attached to a wall at the end of a grapple, a hang | procedural on the attach's hips |
+//! | reeling in on the grapple line near the ground | procedural |
 //! | grapple traversal, hanging, stunt traversal, grapple struggle | animation, after a flight's hold |
 //! | the grapple's ledge climb | animation |
 //! | swimming | procedural on the swim's hips |
@@ -38,10 +39,13 @@
 //! [`TorsoBlend`] eases the torso's weight toward its case's with a critically damped spring,
 //! quicker toward the animation than back, and at once where the case says so. A fall is
 //! procedural however it began, so a landing never meets the clip's torso, which bends forward and
-//! hunches round the head under a view held upright. A flight keeps the torso for a while through
-//! the cases that are not a fall: a grapple traversal, or a takeoff not yet classified, that
-//! follows a jump or the parachute leaves it procedural for the tuning's `blend.flight_hold_s` of
-//! the simulation's time, which each jump or spell under the parachute renews. The canopy closed
+//! hunches round the head under a view held upright. A reel that pulls Rico along near the ground
+//! keeps the torso procedural too, so the neck cranes up to the tracked, level view instead of the
+//! clip's low, forward-pitched head carrying the view into the collar; the clip keeps the legs. A
+//! flight keeps the torso for a while through the cases that are not a fall: a grapple
+//! traversal, or a takeoff not yet classified, that follows a jump or the parachute leaves it
+//! procedural for the tuning's `blend.flight_hold_s` of the simulation's time, which each jump or
+//! spell under the parachute renews. The canopy closed
 //! and opened again around a grapple's reel then never hands the torso to the animation and back
 //! within a second.
 
@@ -71,6 +75,9 @@ pub enum Case {
     Vehicle,
     /// Attached to a wall at the end of a grapple's reel: a hang the clip holds still.
     GrappleAttach,
+    /// Reeling in on the grapple line near the ground: the torso follows the tracked head and the
+    /// view holds the root, while the clip keeps the legs.
+    GroundReel,
     Traversal,
     GrappleLock,
     LedgeClimb,
@@ -103,6 +110,7 @@ impl Case {
             Self::StuntHanging => "hanging from a helicopter",
             Self::Vehicle => "vehicle",
             Self::GrappleAttach => "grapple wall attach",
+            Self::GroundReel => "ground grapple reel",
             Self::Traversal => "grapple or stunt traversal",
             Self::GrappleLock => "grapple line locked",
             Self::LedgeClimb => "grapple ledge climb",
@@ -130,6 +138,7 @@ impl Case {
             | Self::StuntStanding
             | Self::StuntHanging
             | Self::GrappleAttach
+            | Self::GroundReel
             | Self::Flight
             | Self::Swimming => 1.0,
             _ => 0.0,
@@ -186,9 +195,10 @@ impl Case {
     /// where [`view_follows_head`](Self::view_follows_head), from the followed animated head.
     /// That is everything that happens to Rico on foot, through a fall and its landing, a stumble,
     /// an authored one-off, a ragdoll and its get-up, and a death. The player stands on their own
-    /// feet through all of it, so no clip turns their view. The grapple line's lock and the
-    /// parachute hold the root as well: the physics that swings the body there moves the body and
-    /// not the eyes. Vehicles and their stunt positions, the grapple's traversals and hangs, the
+    /// feet through all of it, so no clip turns their view. The grapple line's lock, a reel-in
+    /// along the ground, and the parachute hold the root as well: the physics that swings the body
+    /// there moves the body and not the eyes, and a ground reel cranes the neck up to the level
+    /// view. Vehicles and their stunt positions, the grapple's other traversals and hangs, the
     /// ledge climb, swimming, the wingsuit, and scripted sequences keep the animated head.
     pub(crate) const fn view_holds_root(self) -> bool {
         matches!(
@@ -201,6 +211,7 @@ impl Case {
                 | Self::AuthoredMotion
                 | Self::NoMovementTask
                 | Self::GrappleLock
+                | Self::GroundReel
                 | Self::Parachute
                 | Self::Ragdoll
                 | Self::GettingUp
@@ -269,6 +280,8 @@ pub struct CharacterState {
     pub traversal: bool,
     /// Attached to a wall at the end of a grapple's reel.
     pub(crate) grapple_attach: bool,
+    /// Reeling in on the grapple line near the ground.
+    pub(crate) ground_reel: bool,
     /// Climbing over a ledge at the end of a grapple.
     pub(crate) ledge_climb: bool,
     pub swimming: bool,
@@ -288,6 +301,11 @@ pub struct CharacterState {
     pub(crate) authored_motion: bool,
     /// Whether the on-foot movement task ran since the last gate.
     pub(crate) movement_task: bool,
+}
+
+/// Whether a reel-in's height over the ground places it on the ground, within `near_ground_m`.
+pub(crate) fn reeling_near_ground(height_over_ground_m: Option<f32>, near_ground_m: f32) -> bool {
+    height_over_ground_m.is_some_and(|height| height.is_finite() && height <= near_ground_m)
 }
 
 /// The case `state` falls in.
@@ -314,6 +332,8 @@ pub fn classify(state: &CharacterState) -> Case {
         Case::Vehicle
     } else if state.grapple_attach {
         Case::GrappleAttach
+    } else if state.ground_reel && !state.clip_owns_body() {
+        Case::GroundReel
     } else if state.traversal {
         Case::Traversal
     } else if state.ledge_climb {
@@ -530,6 +550,49 @@ mod tests {
             movement_task: true,
             ..CharacterState::default()
         }
+    }
+
+    #[test]
+    fn a_ground_reel_takes_the_torso_and_holds_the_view_on_the_root() {
+        let reeling = CharacterState {
+            traversal: true,
+            ground_reel: true,
+            flight: true,
+            ..on_foot()
+        };
+        assert_eq!(classify(&reeling), Case::GroundReel);
+        assert_eq!(Case::GroundReel.target(), 1.0);
+        assert!(Case::GroundReel.view_holds_root());
+        assert!(!Case::GroundReel.view_follows_head());
+        assert!(!Case::GroundReel.game_poses_body());
+        assert!(!relaxes_legs(Case::GroundReel, &reeling));
+        // A reel up in the air stays the traversal's.
+        assert_eq!(
+            classify(&CharacterState {
+                ground_reel: false,
+                ..reeling
+            }),
+            Case::Traversal
+        );
+        // A clip that owns the body still wins, as it does over a traversal.
+        assert_eq!(
+            classify(&CharacterState {
+                swimming: true,
+                ..reeling
+            }),
+            Case::Traversal
+        );
+        // The line's lock does not replace the ground reel's hold on the root.
+        assert_eq!(classify_locked(&reeling, true), Case::GroundReel);
+    }
+
+    #[test]
+    fn a_ground_reel_is_a_reel_near_the_ground() {
+        assert!(reeling_near_ground(Some(0.0), 1.5));
+        assert!(reeling_near_ground(Some(1.5), 1.5));
+        assert!(!reeling_near_ground(Some(1.6), 1.5));
+        assert!(!reeling_near_ground(Some(f32::NAN), 1.5));
+        assert!(!reeling_near_ground(None, 1.5));
     }
 
     #[test]

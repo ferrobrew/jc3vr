@@ -39,6 +39,7 @@ impl Track {
             | Case::StuntHanging
             | Case::Vehicle
             | Case::GrappleAttach
+            | Case::GroundReel
             | Case::GrappleLock
             | Case::Traversal
             | Case::LedgeClimb

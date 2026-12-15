@@ -204,11 +204,20 @@ impl Escape {
         self.escaped
     }
 
-    /// Start escaped: the view takes over from a source that left the head `distance`
-    /// ([`escape_distance`]) from the root's, and follows the animated head until it is over the
-    /// root again rather than cutting through the body to the root.
-    pub fn seed(&mut self, distance: f32) {
-        if distance.is_finite() && distance > LOCOMOTION.get().follow.escape_m {
+    /// Start escaped: the view takes over from a source that left the head well away from the
+    /// root's, and follows the animated head until it is over the root again rather than cutting
+    /// through the body. `away` is the animated head less the neutral head over the root:
+    /// horizontally past [`escape_m`](FollowTuning::escape_m), or dropped below it by more than
+    /// [`seed_drop_m`](FollowTuning::seed_drop_m), which starts the view on the head after a body
+    /// that came up from a crouch.
+    pub fn seed(&mut self, away: Vec3) {
+        if !away.is_finite() {
+            return;
+        }
+        let tuning = &LOCOMOTION.get().follow;
+        let horizontal = Vec3::new(away.x, 0.0, away.z).length();
+        let drop = (-away.y).max(0.0);
+        if horizontal > tuning.escape_m || drop > tuning.seed_drop_m {
             self.escaped = true;
         }
     }
@@ -313,12 +322,28 @@ mod tests {
     #[test]
     fn a_seeded_escape_follows_until_the_head_is_back() {
         let mut escape = Escape::new();
-        escape.seed(0.2);
+        escape.seed(Vec3::new(0.2, 0.0, 0.0));
         assert!(!escape.step(true, 0.3, DT), "a near head seeds nothing");
-        escape.seed(1.0);
+        escape.seed(Vec3::new(0.0, -0.5, 0.0));
         assert!(escape.step(true, 1.0, DT));
         assert!(escape.step(true, 0.3, DT));
         assert!(!escape.step(true, 0.1, DT));
+    }
+
+    #[test]
+    fn a_handover_by_a_drop_starts_the_view_on_the_head() {
+        let mut escape = Escape::new();
+        escape.seed(Vec3::new(0.0, -0.2, 0.0));
+        assert!(
+            !escape.step(true, 0.9, DT),
+            "a shallow drop does not seed the escape"
+        );
+        let mut escape = Escape::new();
+        escape.seed(Vec3::new(0.0, -0.4, 0.0));
+        assert!(
+            escape.step(true, 0.25, DT),
+            "a deeper drop starts the view on the head"
+        );
     }
 
     #[test]

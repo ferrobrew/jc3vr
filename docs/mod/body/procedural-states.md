@@ -2,7 +2,7 @@
 
 Outside standing play the IK body stands down and the animation carries the hips and legs: the seat's pose, the swim, the parachute harness, and the wingsuit's flight pose are authored, and they are what the vehicle, the water, and the air move. The procedural torso ([procedural-body.md](procedural-body.md)) still poses the spine, neck, and clavicles in most of these states, as its [hand-over table](procedural-body.md#the-hand-over-table) says. The code is in `crates/jc3vr-body/src/controllers/body/procedural/`.
 
-The torso is solved as on foot ([procedural-body.md](procedural-body.md#the-torso-on-the-animations-hips)) with two differences. The clip's forward lean is kept, so a bike's lean into a turn and a driver's reach stay and the player's motion adds to them. And the rig has a chest heading only while Rico is grounded ([rig.md](rig.md#the-yaw)), so the chest keeps the clip's facing. The clavicles and the wrist targets work as on foot ([procedural-body.md](procedural-body.md#the-arms)), but the elbow hints, which point down and back from the chest, are queued only while the written chest is near upright. The view's anchor here is the animated head captured before the gate writes the pose ([head-and-body.md](head-and-body.md)), so the solve reaches for the clip's head moved by the player's tracked motion, with no feedback from the written spine.
+The torso is solved as on foot ([procedural-body.md](procedural-body.md#the-torso-on-the-animations-hips)) with two differences. The clip's forward lean is kept, so a bike's lean into a turn and a driver's reach stay and the player's motion adds to them. And the rig has a chest heading only while Rico is grounded ([rig.md](rig.md#the-yaw)), so the chest keeps the clip's facing. The clavicles and the wrist targets work as on foot ([procedural-body.md](procedural-body.md#the-arms)), but the elbow hints, which point down and back from the chest, are queued only while the written chest is near upright. Except in the ground grapple reel, the view's anchor here is the animated head captured before the gate writes the pose ([head-and-body.md](head-and-body.md)), so the solve reaches for the clip's head moved by the player's tracked motion, with no feedback from the written spine.
 
 Each state has a status row in the debug UI's Body fit live status with the torso's weight and the neck's distance from its target.
 
@@ -38,6 +38,10 @@ So a spread is a spread, a hand lowered for a bank goes toward the ground, and t
 ## The parachute
 
 Under the parachute the torso is procedural on the harness's hips and the legs keep the harness clip. The hand tier is free, so a hand follows its controller or holds the handle it took ([hands-and-aiming.md](../input/hands-and-aiming.md#hand-tiers)). The canopy is a separate model; whether its lines ride the harness bones the solve moves is not established, so a big lean may part them a little. The row is `Parachute body`.
+
+## The ground grapple reel
+
+A grapple reel-in along the ground is the rule state `S_GRAPPLE_REEL_IN` with Rico's height over the ground within `anchor.ground_reel_m` of the locomotion tuning (`procedural::state::reeling_in` and `authority::reeling_near_ground`). The clip holds Rico low and pitched forward while the line drags him along, so the clip's head would carry the view into the collar; instead the case is `ground grapple reel`, the torso is procedural on the clip's hips, and the clip keeps the legs. The view holds the root ([locomotion.md](locomotion.md#the-steady-view)), so the spine and neck crane up to the tracked, level view at standing height and the head is placed under it, as a person yanked along a line keeps looking ahead. The hips follower resets, since the line rather than the feet steers the body. A reel up in the air stays the traversal case, with the animation's torso and the animated head. The row is the hand-over case row.
 
 ## The grapple's wall attach
 

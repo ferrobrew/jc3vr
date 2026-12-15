@@ -16,17 +16,17 @@ use jc3vr_view::headpose::{Source, source};
 use crate::{
     controllers::{
         body::procedural::{
-            authority::CharacterState,
+            authority::{CharacterState, reeling_near_ground},
             signals::{in_hit_reaction, in_ledge_climb},
             tuning::PROCEDURAL,
         },
         body_frame,
         facts::climb,
         hands::tiers::TierState,
-        locomotion::LocomotionFrame,
+        locomotion::{LocomotionFrame, tuning::LOCOMOTION},
         mode::{AirborneVariant, Mode, OnFootVariant, current as current_mode},
     },
-    hooks::animation::active_state_type_id,
+    hooks::animation::{active_state_type_id, body_rule_system},
 };
 
 /// Whether the game's animation moves the body this tick, rather than the movement task's
@@ -142,6 +142,12 @@ impl StateTracker {
                 || unsafe { character.IsGrappleHanging() }
                 || has(StateBitFlag::SB_IN_GRAPPLE_STRUGGLE),
             grapple_attach: grapple_attached(rule_state),
+            ground_reel: reeling_in(rule_state)
+                && reeling_near_ground(
+                    // SAFETY: the live local character, inside its pose-finalization pass.
+                    (unsafe { body_rule_system(character) }).map(|rules| rules.m_HeightOverGround),
+                    LOCOMOTION.get().anchor.ground_reel_m,
+                ),
             ledge_climb: in_ledge_climb(now),
             hit_reaction: in_hit_reaction(now),
             hand_climb: climb::climbing(),
@@ -183,6 +189,14 @@ fn grapple_attached(rule_state: Option<u32>) -> bool {
     static ATTACH: OnceLock<u32> = OnceLock::new();
     rule_state
         .is_some_and(|state| state == *ATTACH.get_or_init(|| hashlittle(b"S_GRAPPLE_ATTACH_0")))
+}
+
+/// Whether the body rule system is in the grapple's reel-in. Its height over the ground, read
+/// alongside, says whether the line pulls Rico along the ground or through the air.
+fn reeling_in(rule_state: Option<u32>) -> bool {
+    static REEL_IN: OnceLock<u32> = OnceLock::new();
+    rule_state
+        .is_some_and(|state| state == *REEL_IN.get_or_init(|| hashlittle(b"S_GRAPPLE_REEL_IN")))
 }
 
 /// The state bits of an authored motion: the animation carries the body through it.

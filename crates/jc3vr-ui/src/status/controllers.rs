@@ -366,6 +366,7 @@ fn hand_over_line(case: Case) -> Line {
             Case::StuntHanging => "On a helicopter rail",
             Case::Vehicle => "Vehicle",
             Case::GrappleAttach => "Wall attach",
+            Case::GroundReel => "Ground reel",
             Case::Traversal => "Traversal",
             Case::GrappleLock => "Line locked",
             Case::LedgeClimb => "Ledge climb",
@@ -381,9 +382,10 @@ fn hand_over_line(case: Case) -> Line {
             Case::OnFoot => "On foot",
         }
     );
-    // The animation has the body in every case but on foot, which is what the hand-over is for.
+    // The animation has the body in every case but on foot and the ground reel, which is what the
+    // hand-over is for.
     let health = match case {
-        Case::OnFoot => Health::Ok,
+        Case::OnFoot | Case::GroundReel => Health::Ok,
         _ => Health::Waiting,
     };
     Line::new(health, word).with_note(case.label())
