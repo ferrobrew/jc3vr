@@ -6,6 +6,7 @@ use jc3vr_input::frame::Hand;
 
 use crate::controllers::grab::{
     GrabVolume, PickupKind,
+    latch::GripLatch,
     target::{GripTarget, TargetReach, Tier},
     tuning::GRAB,
 };
@@ -78,7 +79,9 @@ pub fn reaches(hand: Hand, targets: &[GripTarget], grip: Option<Vec3>) -> Vec<Re
 /// The one of `reaches` a grip takes: the nearest target, or with no target, the nearest fallback.
 /// A character loses to a weapon to take within reach however much nearer the character is, so a
 /// hand closing by a gun in a character's hands takes the gun rather than the character holding
-/// it. A target worked by the palm is never taken. Of equally near ones, the first.
+/// it. A slot on the body loses the same way to a vehicle's control within reach, so a seated hand
+/// reaching for a throttle by its hip takes the throttle rather than drawing the holstered gun. A
+/// target worked by the palm is never taken. Of equally near ones, the first.
 pub fn choose(reaches: impl IntoIterator<Item = Reach>) -> Option<Reach> {
     let takeable: Vec<Reach> = reaches
         .into_iter()
@@ -88,15 +91,78 @@ pub fn choose(reaches: impl IntoIterator<Item = Reach>) -> Option<Reach> {
         .iter()
         .copied()
         .min_by(|a, b| a.tier.cmp(&b.tier).then(a.distance.total_cmp(&b.distance)))?;
-    if nearest.volume != CHARACTER {
+    let preferred: fn(GrabVolume) -> bool = if nearest.volume == CHARACTER {
+        |volume| volume == GrabVolume::WorldWeapon
+    } else if nearest.volume.on_body() {
+        is_vehicle_control
+    } else {
         return Some(nearest);
-    }
+    };
     takeable
         .iter()
         .copied()
-        .filter(|r| r.volume == GrabVolume::WorldWeapon && r.tier == nearest.tier)
+        .filter(|r| preferred(r.volume) && r.tier == nearest.tier)
         .min_by(|a, b| a.distance.total_cmp(&b.distance))
         .or(Some(nearest))
+}
+
+/// Whether `targets` offers `hand` a vehicle's control: the hand sits at a seat's controls.
+pub fn at_controls(hand: Hand, targets: &[GripTarget]) -> bool {
+    targets
+        .iter()
+        .any(|t| t.for_hand(hand) && is_vehicle_control(t.volume))
+}
+
+/// Hold a fist at a seat's controls off the body: when `latch`, the hand's grip as the last tick
+/// left it, is a fist, `targets` offers the hand a vehicle's control ([`at_controls`]), and the
+/// hand's choice in `resolved` is a slot on the body, the slot is dropped for the best of the rest.
+/// A fist closed by the controls missed one of them, and a holster or pouch it passes on the way
+/// back would draw its weapon, which the hand then throws when it opens to take the control. A
+/// press made at the slot itself still takes it. Returns the slot left alone.
+pub fn seated_fist(
+    hand: Hand,
+    targets: &[GripTarget],
+    resolved: &mut Resolved,
+    latch: GripLatch,
+) -> Option<Reach> {
+    if !matches!(latch, GripLatch::Fist { .. }) || !at_controls(hand, targets) {
+        return None;
+    }
+    let left = resolved.chosen.filter(|chosen| chosen.volume.on_body())?;
+    resolved.chosen = choose(
+        resolved
+            .reaches
+            .iter()
+            .copied()
+            .filter(|r| !r.volume.on_body()),
+    );
+    Some(left)
+}
+
+/// The vehicle control offered to `hand` nearest its drawn grip at `grip`, and how far the grip is
+/// outside its reach, metres, negative within it: for the log of a seated press.
+pub fn nearest_control(
+    hand: Hand,
+    targets: &[GripTarget],
+    grip: Option<Vec3>,
+) -> Option<(usize, f32)> {
+    let grip = grip?;
+    targets
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.for_hand(hand) && is_vehicle_control(t.volume))
+        .filter_map(|(index, t)| match t.reach {
+            TargetReach::Sphere { centre, radius } => {
+                let outside = grip.distance(centre) - radius;
+                outside.is_finite().then_some((index, outside))
+            }
+            TargetReach::Measured { distance } => Some((index, -distance)),
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+fn is_vehicle_control(volume: GrabVolume) -> bool {
+    matches!(volume, GrabVolume::VehicleControl(_))
 }
 
 /// The body slot a hand that is in reach of nothing (or of only a remote target) takes: of
@@ -188,6 +254,8 @@ pub enum Lost {
     Touch,
     /// A character, and a weapon to take is in reach.
     Character,
+    /// A slot on the body, and a vehicle's control is in reach.
+    Control,
     /// A mounted gun's handle or a held grenade's pin was in reach, which ranks over every other
     /// target.
     Handle,
@@ -202,6 +270,7 @@ impl Lost {
             Lost::Remote => "out of reach, and something is in reach".to_owned(),
             Lost::Touch => "worked by the palm, not the grip".to_owned(),
             Lost::Character => "a character, and a weapon to take is in reach".to_owned(),
+            Lost::Control => "a slot on the body, and a vehicle control is in reach".to_owned(),
             Lost::Handle => "a mounted gun's handle or a grenade's pin is in reach".to_owned(),
             Lost::Farther(by) => format!("{:.0} mm farther", by * 1000.0),
         }
@@ -229,6 +298,11 @@ pub fn lost_to(reach: Reach, chosen: Reach) -> Lost {
         Lost::Fallback
     } else if reach.volume == CHARACTER && chosen.volume == GrabVolume::WorldWeapon {
         Lost::Character
+    } else if reach.volume.on_body()
+        && is_vehicle_control(chosen.volume)
+        && reach.distance < chosen.distance
+    {
+        Lost::Control
     } else {
         Lost::Farther(reach.distance - chosen.distance)
     }

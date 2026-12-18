@@ -19,7 +19,7 @@ use crate::{
             GrabVolume, GripTarget, Reach, Resolved, Tier,
             latch::GripLatch,
             markers::{self, MarkerFrame},
-            resolve::{self, losers, nearest_miss},
+            resolve::{self, losers, nearest_control, nearest_miss},
             tuning::GRAB,
         },
         hands::ActiveHands,
@@ -69,6 +69,7 @@ pub fn resolve(
     let now = Stamp::now();
     let slow = step_speeds(grips, now);
     recall_body_slots(&targets, grips, &mut resolved, &mut notes, now);
+    seat_fists(&targets, &mut resolved, &mut notes);
     Tick {
         targets,
         resolved,
@@ -121,6 +122,45 @@ fn recall_body_slots(
     }
 }
 
+/// Hold each hand's fist at a seat's controls off the body ([`resolve::seated_fist`]), by the grips
+/// as the last tick left them, and log the first slot, per slot and per closing of the hand, that
+/// such a fist left alone.
+fn seat_fists(targets: &[GripTarget], resolved: &mut [Resolved; 2], notes: &mut [Vec<String>; 2]) {
+    let latches = *LATCHES.lock();
+    let mut declined = SEATED_DECLINED.lock();
+    for hand in Hand::BOTH {
+        let i = hand.index();
+        let latch = latches[i];
+        if !matches!(latch, GripLatch::Fist { .. }) {
+            declined[i] = None;
+        }
+        let Some(left) = resolve::seated_fist(hand, targets, &mut resolved[i], latch) else {
+            continue;
+        };
+        notes[i].push(format!(
+            "a fist at the vehicle's controls left the {} alone",
+            left.volume.label()
+        ));
+        if declined[i] == Some(left.volume) {
+            continue;
+        }
+        declined[i] = Some(left.volume);
+        tracing::info!(
+            target: "controllers",
+            hand = hand.label(),
+            slot = left.volume.label(),
+            distance_mm = left.distance * 1000.0,
+            "grip: a fist at the vehicle's controls left a body slot alone"
+        );
+    }
+}
+
+/// Each hand's grip as the last tick left it, for [`seat_fists`].
+static LATCHES: Mutex<[GripLatch; 2]> = Mutex::new([GripLatch::Open; 2]);
+
+/// The body slot each hand's fist at a seat's controls last left alone, cleared when the fist opens.
+static SEATED_DECLINED: Mutex<[Option<GrabVolume>; 2]> = Mutex::new([None; 2]);
+
 /// Each hand's grip as it is drawn, where every target is reached.
 pub fn hand_grips(active: &ActiveHands) -> [Option<Vec3>; 2] {
     active.hands.map(|hand| hand.map(|h| h.grip.position))
@@ -155,6 +195,7 @@ pub fn finish(finish: &Finish) {
         }
         note_line_fist(hand, tick, latches[i]);
     }
+    *LATCHES.lock() = latches;
     match markers {
         Some(frame) => markers::submit(&tick.targets, &tick.resolved, &frame),
         None => markers::clear(),
@@ -180,6 +221,8 @@ pub fn stand_down() {
     *SPEEDS.lock() = [None; 2];
     *RECENT.lock() = [Vec::new(), Vec::new()];
     *LINE_DECLINED.lock() = [None; 2];
+    *LATCHES.lock() = [GripLatch::Open; 2];
+    *SEATED_DECLINED.lock() = [None; 2];
     markers::clear();
     let mut published = STATUS.lock();
     published.0.live = false;
@@ -267,6 +310,17 @@ fn log_press(hand: Hand, tick: &Tick, latch: GripLatch, acquired: bool) {
             })
         }
     };
+    // Seated, a press says how near the vehicle's nearest control was, so a press that took a slot
+    // on the body by a control reads as such.
+    let control =
+        nearest_control(hand, &tick.targets, tick.grips[hand.index()]).map(|(index, outside)| {
+            let label = tick.targets[index].volume.label();
+            if outside > 0.0 {
+                format!("{label} is {:.0} mm out of reach", outside * 1000.0)
+            } else {
+                format!("{label} is in reach")
+            }
+        });
     tracing::info!(
         target: "controllers",
         hand = hand.label(),
@@ -275,6 +329,7 @@ fn log_press(hand: Hand, tick: &Tick, latch: GripLatch, acquired: bool) {
         chosen = chosen.as_deref().unwrap_or("nothing in reach"),
         others = if considered.is_empty() { "none" } else { considered.as_str() },
         nearest_miss = missed.as_deref().unwrap_or("none"),
+        nearest_control = control.as_deref(),
         notes = if notes.is_empty() { "none" } else { notes.as_str() },
         palms = contributions::get()
             .and_then(|contributions| contributions.palm_summary)

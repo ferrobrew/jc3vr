@@ -692,3 +692,93 @@ fn a_mounted_gun_s_handle_beats_the_gun_s_nearer_body() {
     let lost = losers(&resolved.reaches, chosen);
     assert_eq!(lost[0].1, Lost::Handle);
 }
+
+const THROTTLE: GrabVolume = GrabVolume::VehicleControl(ControlKind::Throttle);
+const LEFT_HIP: GrabVolume = GrabVolume::Socket(Socket::Hip(Hand::Left));
+
+#[test]
+fn a_vehicle_control_in_reach_beats_a_nearer_slot_on_the_body() {
+    // Seated in the jet, the left hand reaches the throttle with the hip socket's wide reach nearer.
+    let t = [
+        sphere(LEFT_HIP, 0.0, 0.25, None),
+        sphere(THROTTLE, 0.08, 0.1, Some(Hand::Left)),
+    ];
+    assert_eq!(takes(&t, Hand::Left, 0.0), Some(THROTTLE));
+    let resolved = &resolve(&t, [at(0.0), None])[0];
+    let lost = losers(&resolved.reaches, resolved.chosen.unwrap());
+    assert_eq!(lost[0].1, Lost::Control);
+    // Out of the throttle's reach, the hip is taken: a press made at the holster still draws.
+    assert_eq!(takes(&t, Hand::Left, -0.1), Some(LEFT_HIP));
+    // A control outranks only a slot on the body: a nearer prop is still taken first.
+    let prop = sphere(GrabVolume::Pickup(PickupKind::Prop), 0.01, 0.1, None);
+    assert_eq!(
+        takes(&[prop, t[1]], Hand::Left, 0.0),
+        Some(GrabVolume::Pickup(PickupKind::Prop))
+    );
+}
+
+#[test]
+fn a_fist_at_a_seat_s_controls_leaves_the_body_alone() {
+    let t = [
+        sphere(LEFT_HIP, 0.0, 0.25, None),
+        sphere(THROTTLE, 0.4, 0.1, Some(Hand::Left)),
+    ];
+    let fist = GripLatch::Fist {
+        closed_s: 0.1,
+        line: false,
+    };
+    // The fist that missed the throttle comes back past the hip: the hip is left alone.
+    let mut resolved = resolve(&t, [at(0.0), None]);
+    assert_eq!(resolved[0].chosen.map(|c| c.volume), Some(LEFT_HIP));
+    let left = resolve::seated_fist(Hand::Left, &t, &mut resolved[0], fist);
+    assert_eq!(left.map(|r| r.volume), Some(LEFT_HIP));
+    assert_eq!(resolved[0].chosen, None);
+    // Laid on the throttle, it takes it.
+    let mut resolved = resolve(&t, [at(0.35), None]);
+    assert_eq!(
+        resolve::seated_fist(Hand::Left, &t, &mut resolved[0], fist),
+        None
+    );
+    assert_eq!(resolved[0].chosen.map(|c| c.volume), Some(THROTTLE));
+    // A press at the hip, an open hand, and a fist with no controls offered take the hip.
+    for (targets, latch) in [(&t[..], GripLatch::Open), (&t[..1], fist)] {
+        let mut resolved = resolve(targets, [at(0.0), None]);
+        assert_eq!(
+            resolve::seated_fist(Hand::Left, targets, &mut resolved[0], latch),
+            None
+        );
+        assert_eq!(resolved[0].chosen.map(|c| c.volume), Some(LEFT_HIP));
+    }
+    // The other hand's controls do not hold this hand's fist.
+    let right_stick = sphere(
+        GrabVolume::VehicleControl(ControlKind::FlightStick),
+        0.4,
+        0.1,
+        Some(Hand::Right),
+    );
+    let targets = [t[0], right_stick];
+    let mut resolved = resolve(&targets, [at(0.0), None]);
+    assert_eq!(
+        resolve::seated_fist(Hand::Left, &targets, &mut resolved[0], fist),
+        None
+    );
+}
+
+#[test]
+fn a_seated_press_names_the_nearest_control() {
+    let t = [
+        sphere(THROTTLE, 0.3, 0.1, Some(Hand::Left)),
+        sphere(
+            GrabVolume::VehicleControl(ControlKind::Yoke),
+            0.6,
+            0.1,
+            Some(Hand::Left),
+        ),
+    ];
+    let (index, outside) = resolve::nearest_control(Hand::Left, &t, at(0.0)).unwrap();
+    assert_eq!(index, 0);
+    assert!((outside - 0.2).abs() < 1e-6);
+    let (_, inside) = resolve::nearest_control(Hand::Left, &t, at(0.28)).unwrap();
+    assert!(inside < 0.0);
+    assert_eq!(resolve::nearest_control(Hand::Right, &t, at(0.0)), None);
+}
