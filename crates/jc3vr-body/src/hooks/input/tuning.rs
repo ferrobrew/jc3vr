@@ -85,12 +85,12 @@ impl Data for ParachuteAlignmentFile {
 /// How the speed of a grapple reel carries into the fall or wingsuit flight that follows it.
 ///
 /// The air physics' carried speed: the fall's speed cap is raised to the reel's speed and eased
-/// back to the game's own cap.
+/// back to the game's own cap, and the fall's drag eases in from none over the same time.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AirTuning {
     /// How long the speed carried from a grapple reel takes to ease back to the game's usual top
-    /// falling speed, seconds.
+    /// falling speed and air drag, seconds.
     pub(crate) carry_s: f32,
 }
 

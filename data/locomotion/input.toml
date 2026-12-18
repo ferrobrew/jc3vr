@@ -4,7 +4,7 @@
 # How the speed of a grapple reel carries into the fall or wingsuit flight that follows it.
 [air]
 # How long the speed carried from a grapple reel takes to ease back to the game's usual top falling
-# speed, seconds.
+# speed and air drag, seconds.
 carry_s = 1.5
 
 # How Rico turns with the view on foot, and how small a stick push counts as none.

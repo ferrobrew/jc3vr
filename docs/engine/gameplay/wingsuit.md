@@ -41,6 +41,10 @@ The evade is a barrel roll, one act ([`ACT_BOOST_WINGSUIT_BARREL_ROLL`](https://
 
 The directions are segments of the one clip (`SEG_IN_BARREL_ROLL_EVADE_MOVEMENT` and its `_LEFT`, `_RIGHT`, `_UP`, and `_DOWN` variants, then `SEG_IN_BARREL_ROLL_RECOVERY_MOVEMENT`), which rolls the pose a full turn. During the evade-movement segment, the air physics orients the body from a matrix the character holds and the velocity's heading rather than the steering alone; that the matrix is the animated reference bone, so the clip carries the body sideways without velocity alignment, is unverified.
 
+## The air physics' drag and cap
+
+The air physics drags the velocity directly against itself, with one rate for the whole vector: the settings' `m_DragX`, `m_DragY`, and `m_DragZ`, each interpolated between its three entries by the drag input spring that follows the move stick's along axis (the first entry with the stick forward, the middle at rest, the last back), weighted by how the velocity's direction lines up with the character's right, up, and back axes. The speed is then drawn toward the settings' `m_MaxVelocity` (and the horizontal speed toward `m_MaxVelocityXZ`, divided by the cosine of the climb or dive, while the boost does not accelerate) at `m_ClampVelocitySpeed` a second, not in one step. In a plain fall, after the drag and the cap, the fall's own air steering replaces the horizontal velocity, clamped to its top speed with the stick held, and a rising fall loses speed to a further upward deceleration of the fall's tuning on top of gravity; neither reads the settings the air physics is passed (`NAirMovement::UpdateFallSteering` and the fall's upward deceleration are not bound).
+
 ## The landing
 
 The suit lands only through its close act; still gliding at the ground, the character ends in the crash ragdoll.
