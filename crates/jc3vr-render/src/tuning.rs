@@ -107,6 +107,11 @@ impl Data for RenderTuning {
             "diagnostics.shadow_refit_interval_s",
             self.diagnostics.shadow_refit_interval_s,
             3600.0,
+        )?;
+        positive(
+            "diagnostics.single_pass_interval_s",
+            self.diagnostics.single_pass_interval_s,
+            3600.0,
         )
     }
 }
@@ -254,8 +259,9 @@ pub(crate) struct FogVolumeTuning {
 /// How often the diagnostic log lines are written.
 ///
 /// The single-pass vertex-constant upload's eye-matrix diagnostic (see
-/// [`crate::stereo::single_pass::cb13`]), which otherwise logs on every call, and the shadow
-/// cascade refit summary (see [`crate::hooks::graphics_engine::render_pass`]).
+/// [`crate::stereo::single_pass::cb13`]), which otherwise logs on every call, the shadow cascade
+/// refit summary (see [`crate::hooks::graphics_engine::render_pass`]), and the single-pass draw
+/// split's per-frame summaries (see [`crate::stereo::single_pass`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DiagnosticsTuning {
@@ -265,6 +271,10 @@ pub(crate) struct DiagnosticsTuning {
     /// How often the shadow-cascade refit summary is logged, seconds. Raising it gives fewer log
     /// lines; lowering it resolves individual refits more finely.
     pub(crate) shadow_refit_interval_s: f32,
+    /// How often the single-pass draw split's summaries (each pass range's draw counts and the
+    /// already-instanced draws) are logged for one frame, seconds. Raising it gives fewer log lines;
+    /// lowering it samples the draw counts more often.
+    pub(crate) single_pass_interval_s: f32,
 }
 
 #[cfg(test)]

@@ -544,7 +544,10 @@ fn log_shadow_cascade_refits(manager: &ShadowManager, forced_every_frame: bool) 
     let counter = counters.m_Counter;
     let parity = (counter & 1) as usize;
     let active = manager.m_ActiveCascades[parity].min(6);
-    let levels = manager.m_CascadeUpdateLevels;
+    // Only the active cascades' entries are meaningful; the rest hold whatever was last written there
+    // and would read as a schedule change whenever it moved.
+    let mut levels = manager.m_CascadeUpdateLevels;
+    levels[usize::from(active)..].fill(0);
     let mask = if forced_every_frame {
         (1u8 << active) - 1
     } else {
@@ -590,7 +593,7 @@ fn log_shadow_cascade_refits(manager: &ShadowManager, forced_every_frame: bool) 
         target: "shadows",
         forced = forced_every_frame,
         active,
-        levels = ?levels,
+        levels = ?&levels[..active_count],
         counter,
         refit_mask = mask,
         schedule_changed,

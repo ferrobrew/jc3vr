@@ -27,6 +27,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::c_void,
     sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering},
+    time::{Duration, Instant},
 };
 
 use jc3gi::{
@@ -160,7 +161,7 @@ use viewport::{
 pub(crate) use viewport::{duplicate_current_viewport, with_wave_simulation_viewports};
 pub(crate) use water_fragment_state::begin_water_surface;
 
-use crate::draw_path::DrawPathCounter;
+use crate::{draw_path::DrawPathCounter, tuning::RENDER};
 
 /// The live `cb13` rows the remap and reprojection blocks occupy (the clip-origin rows after them
 /// are left out).
@@ -456,7 +457,7 @@ fn drain_slot13_census() -> Vec<(u8, u32)> {
     seen
 }
 
-/// Open a new real frame: advance the frame ordinal the diagnostics are keyed to, and fold the
+/// Open a new real frame: decide whether the per-frame diagnostics log on it, and fold the
 /// previous frame's already-instanced exposure into the history.
 ///
 /// The exposure counters are per *frame*, but the G-buffer range is entered once per
@@ -474,14 +475,21 @@ pub fn begin_frame() {
     // from here tears a live range out from under it.
     //
     // The frame that just ended owns both the exposure fold and, if it was a diagnostic frame, the
-    // trailing exposure line -- so it carries the same ordinal as its own range lines, which were
-    // emitted before the ordinal advanced.
+    // trailing exposure line, so the line follows its own range lines before the next frame's
+    // decision is made.
     let logged = diagnostic_frame();
     let exposure = accumulate_instanced_exposure();
     if logged {
         log_instanced_exposure(exposure);
     }
-    FRAME_ORDINAL.fetch_add(1, Ordering::Relaxed);
+    let interval = Duration::from_secs_f32(RENDER.get().diagnostics.single_pass_interval_s);
+    let now = Instant::now();
+    let mut last = LAST_DIAGNOSTIC_FRAME.lock();
+    let due = diagnostic_frame_due(*last, now, interval);
+    if due {
+        *last = Some(now);
+    }
+    DIAGNOSTIC_FRAME.store(due, Ordering::Relaxed);
 }
 
 /// Open a dispatch on the draw thread: pin this dispatch's config flags, and close a G-buffer range
@@ -506,17 +514,18 @@ pub(crate) fn begin_dispatch() {
     vegetation_once::begin_dispatch();
 }
 
-/// Whether this frame is one the per-frame single-pass diagnostics log on.
+/// Whether this frame is one the per-frame single-pass diagnostics log on: the first frame, and then
+/// the first frame once [`RENDER`]'s `diagnostics.single_pass_interval_s` has passed since the last
+/// logged one. Every range of a logged frame reports, so the frame's whole pass-range sequence
+/// appears together and can be read as one frame rather than as unrelated samples.
 fn diagnostic_frame() -> bool {
-    FRAME_ORDINAL
-        .load(Ordering::Relaxed)
-        .is_multiple_of(DIAGNOSTIC_FRAME_CADENCE)
+    DIAGNOSTIC_FRAME.load(Ordering::Relaxed)
 }
 
-/// How often the single-pass bring-up diagnostics log, in real frames. Every range of a logged frame
-/// reports, so the frame's whole pass-range sequence appears together and can be read as one frame
-/// rather than as unrelated samples.
-const DIAGNOSTIC_FRAME_CADENCE: usize = 120;
+/// Whether a frame beginning at `now` logs, given when the last logged frame began.
+fn diagnostic_frame_due(last: Option<Instant>, now: Instant, interval: Duration) -> bool {
+    last.is_none_or(|last| now.saturating_duration_since(last) >= interval)
+}
 
 /// Log and reset the patched/unpatched draw counts of one G-buffer range -- called at each range's
 /// exit, tagged with the `[first, last)` pass-index window the range covered so the frame's several
@@ -733,8 +742,11 @@ fn allow_com_reclamation(
 }
 
 static IN_GBUFFER_RANGE: AtomicBool = AtomicBool::new(false);
-/// Real frames since injection, advanced by [`begin_frame`]; the diagnostics' cadence and grouping.
-static FRAME_ORDINAL: AtomicUsize = AtomicUsize::new(0);
+/// Whether the frame [`begin_frame`] last opened is one the per-frame diagnostics log on (see
+/// [`diagnostic_frame`]). The first frame after injection logs.
+static DIAGNOSTIC_FRAME: AtomicBool = AtomicBool::new(true);
+/// When the last frame the per-frame diagnostics logged on began.
+static LAST_DIAGNOSTIC_FRAME: Mutex<Option<Instant>> = Mutex::new(None);
 /// Ranges closed from outside their guard since the last [`log_draw_split`], and the session total --
 /// see [`GBufferRange::drop`]. The tear is intermittent, so the total is never reset: a diagnostic
 /// frame that reports zero of its own still shows whether it has ever happened.
@@ -1028,6 +1040,30 @@ static TERRAIN_DS_REPROJECTED: AtomicUsize = AtomicUsize::new(0);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first frame logs, then the first frame once the interval has passed since the last logged
+    /// one, and a clock that steps back does not log.
+    #[test]
+    fn diagnostic_frames_follow_the_interval() {
+        let interval = Duration::from_secs(30);
+        let start = Instant::now();
+        assert!(diagnostic_frame_due(None, start, interval));
+        assert!(!diagnostic_frame_due(
+            Some(start),
+            start + Duration::from_secs(29),
+            interval
+        ));
+        assert!(diagnostic_frame_due(
+            Some(start),
+            start + interval,
+            interval
+        ));
+        assert!(!diagnostic_frame_due(
+            Some(start + interval),
+            start,
+            interval
+        ));
+    }
 
     #[test]
     fn com_reclamation_fails_closed() {

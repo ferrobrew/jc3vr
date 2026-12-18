@@ -76,4 +76,8 @@ resolution = 0.5
 cb13_interval_s = 10.0
 # How often the shadow-cascade refit summary is logged, seconds. Raising it gives fewer log lines;
 # lowering it resolves individual refits more finely.
-shadow_refit_interval_s = 1.0
+shadow_refit_interval_s = 30.0
+# How often the single-pass draw split's summaries (each pass range's draw counts and the
+# already-instanced draws) are logged for one frame, seconds. Raising it gives fewer log lines;
+# lowering it samples the draw counts more often.
+single_pass_interval_s = 30.0

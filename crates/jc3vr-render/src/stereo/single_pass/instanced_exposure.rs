@@ -10,9 +10,7 @@ use std::{
 
 use parking_lot::Mutex;
 
-use crate::stereo::single_pass::{
-    BOUND_VS, DIAGNOSTIC_FRAME_CADENCE, PATCHED_VS_NAMES, VIEWPORT_UNIFIED, diagnostic_frame,
-};
+use crate::stereo::single_pass::{BOUND_VS, PATCHED_VS_NAMES, VIEWPORT_UNIFIED, diagnostic_frame};
 
 /// Tally one already-instanced draw the eye-parity case applies to, and attribute it to the bound
 /// vertex shader. `handled` distinguishes a per-eye re-issue from a draw left exposed.
@@ -359,8 +357,8 @@ pub fn instanced_offenders(limit: usize) -> Vec<InstancedOffenderReport> {
     offenders
 }
 
-/// Log the already-instanced draw handling, at the draw split's cadence
-/// ([`DIAGNOSTIC_FRAME_CADENCE`]). Emitted
+/// Log the already-instanced draw handling, on the draw split's logged frames
+/// ([`diagnostic_frame`]). Emitted
 /// only once there is something to report, so a session where the case never arises stays quiet.
 pub(super) fn log_instanced_exposure(frame: InstancedExposure) {
     if frame.handled == 0 && frame.affected == 0 && frame.out_of_range_patched == 0 {
@@ -384,7 +382,7 @@ pub(super) fn log_instanced_exposure(frame: InstancedExposure) {
         "instanced eye-parity: {} re-issued per eye ({} instances) and {} still exposed ({} \
          single-instance, {} multi-instance, {} instances) of {} DrawIndexedInstanced this frame, max \
          {} instances | mean over {} frames: {:.1} handled + {:.1} exposed of {:.1}, {:.1} handled \
-         instances, peak {} | top (sampled every {}th frame, not the exhaustive total above): {}",
+         instances, peak {} | top (sampled on the logged frames, not the exhaustive total above): {}",
         frame.handled,
         frame.handled_instances,
         frame.affected,
@@ -399,7 +397,6 @@ pub(super) fn log_instanced_exposure(frame: InstancedExposure) {
         report.mean_total,
         report.mean_handled_instances,
         report.peak_instances,
-        DIAGNOSTIC_FRAME_CADENCE,
         if offenders.is_empty() { "-".to_string() } else { offenders.join(", ") },
     );
     tracing::info!(
