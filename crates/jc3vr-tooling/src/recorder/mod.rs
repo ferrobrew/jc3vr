@@ -11,8 +11,8 @@
 //! The frame size is fixed once the eye views' size has settled (`settle`), so a take that starts
 //! as the VR session does is not fixed at the flatscreen size; a later size change is fitted into
 //! the fixed frame with black bars. The take's video writer (`stream`) encodes the frames as they
-//! arrive, paced to a constant rate by the wall clock (`pacing`), with audio from WASAPI loopback
-//! (`audio`).
+//! arrive, paced to a constant rate by the display's predicted time or else the wall clock
+//! (`pacing`), with audio from WASAPI loopback (`audio`).
 //!
 //! The payload writes the take's sidecar, `frames.jsonl`: one line per rendered frame with the wall
 //! clock, the engine's game time, and the located HMD views, plus lines for take markers ([`mark`]).
@@ -47,7 +47,7 @@ use crate::{
             DEFAULT_EYE_WIDTH, EyeSizes, PixelBudget, StreamLayout, clamp_eye_width, size_label,
         },
         owners::{Completion, Takes},
-        pacing::{Backlog, Pacer},
+        pacing::{Backlog, DisplayPacer, Pacer, Repeats, whole_periods},
         settle::{FormatGate, Settle},
         stream::{FrameStamp, QueueError, VideoChannel, VideoFrame},
         take::{FrameRecord, PanelSample, PoseSample, Record, Take, TakeRequest},
@@ -226,11 +226,13 @@ pub fn stop() {
     if let Some(video) = state.takes.active().and_then(Take::video) {
         let stats = video.stats();
         tracing::info!(
-            "recorder: the encoder wrote {} frames ({} repeated) from {} captured; {} dropped, {} \
-             given up",
+            "recorder: the encoder wrote {} frames ({} repeated: {}) from {} captured, with {} \
+             rendered frames not captured; {} dropped, {} given up",
             stats.written.load(Ordering::Relaxed),
             stats.repeated.load(Ordering::Relaxed),
+            stats.repeats().describe(),
             stats.captured.load(Ordering::Relaxed),
+            stats.skipped.load(Ordering::Relaxed),
             stats.dropped.load(Ordering::Relaxed),
             stats.given_up.load(Ordering::Relaxed),
         );
@@ -545,10 +547,18 @@ struct StreamCapture {
     channel: Arc<VideoChannel>,
     converter: Converter,
     frame_rate: u32,
+    /// Whether the take paces on the display's predicted time (see [`crate::recorder::pacing`]):
+    /// it follows the display, and a session reported the display's period when its format was
+    /// fixed. Otherwise, and for a frame with no display time, the wall clock paces it.
+    on_display: bool,
+    display_pacer: DisplayPacer,
     pacer: Pacer,
     backlog: Backlog,
     /// When the stream's first frame was due, once the encoder is ready for frames.
     origin: Option<Instant>,
+    /// When the last frame came to be captured, which tells a slow frame from the clock's phase
+    /// when the wall clock paces.
+    last_frame: Option<Instant>,
 }
 
 impl StreamCapture {
@@ -565,7 +575,8 @@ impl StreamCapture {
         settings: StreamSettings,
     ) -> anyhow::Result<Self> {
         let (width, height) = sizes[0];
-        let frame_rate = settings.resolve_rate(jc3vr_view::vr::display_period());
+        let display_period = jc3vr_view::vr::display_period();
+        let frame_rate = settings.resolve_rate(display_period);
         let budget = PixelBudget {
             frame_rate,
             pixels_per_second: f64::from(TOOLING.get().recording.encoder_pixel_rate_mpx) * 1e6,
@@ -595,14 +606,26 @@ impl StreamCapture {
                 String::new()
             }
         );
+        let on_display = settings.follow_display && display_period.is_some();
+        tracing::info!(
+            "recorder: pacing the stream on {}",
+            if on_display {
+                "the display's predicted time: one stream frame for each display period"
+            } else {
+                "the wall clock"
+            }
+        );
         channel.publish(VideoFormat { layout, frame_rate });
         Ok(Self {
             channel,
             converter,
             frame_rate,
+            on_display,
+            display_pacer: DisplayPacer::new(),
             pacer: Pacer::new(frame_rate),
             backlog: Backlog::new(frame_rate),
             origin: None,
+            last_frame: None,
         })
     }
 
@@ -621,11 +644,12 @@ impl StreamCapture {
         }
         let now = Instant::now();
         let origin = *self.origin.get_or_insert(now);
-        let due = self.pacer.due(now - origin);
+        let (due, slow) = self.due(now - origin, now);
+        let stats = self.channel.stats();
         if due == 0 {
+            stats.skipped.fetch_add(1, Ordering::Relaxed);
             return Ok(());
         }
-        let stats = self.channel.stats();
         let mut buffer = self
             .channel
             .take_buffer(self.converter.layout().frame_len());
@@ -647,10 +671,13 @@ impl StreamCapture {
         };
         let fresh = u32::from(image.is_some());
         let message = VideoFrame {
-            repeats: due - fresh + self.backlog.take(),
+            repeats: Repeats {
+                backlog: self.backlog.take(),
+                ..Repeats::of_frame(due, fresh, slow)
+            },
             image,
         };
-        let frames = message.repeats + fresh;
+        let frames = message.repeats.total() + fresh;
         match self.channel.send(message) {
             Ok(()) => {
                 stats.captured.fetch_add(fresh, Ordering::Relaxed);
@@ -677,6 +704,43 @@ impl StreamCapture {
         }
         Ok(())
     }
+
+    /// How many stream frames this frame is due, and whether it came a stream period or more
+    /// late (so that its extra frames are a missed period and not the clock's phase).
+    ///
+    /// The wall clock's count advances on every frame, whoever paces it, so that a frame it paces
+    /// after a run the display paced owes only the time since the frame before.
+    fn due(&mut self, elapsed: Duration, now: Instant) -> (u32, bool) {
+        let by_clock = self.pacer.due(elapsed);
+        let since_last = self.last_frame.replace(now).map(|last| now - last);
+        let display = self.on_display.then(display_clock).flatten();
+        match display {
+            Some((display_ns, period_ns)) => {
+                let due = self.display_pacer.due(display_ns, period_ns);
+                (due, due >= 2)
+            }
+            None => {
+                self.display_pacer.restart();
+                let period_ns = 1_000_000_000 / i64::from(self.frame_rate);
+                let slow = since_last.is_some_and(|since| {
+                    let since_ns = i64::try_from(since.as_nanos()).unwrap_or(i64::MAX);
+                    whole_periods(since_ns, period_ns) >= 2
+                });
+                (by_clock, slow)
+            }
+        }
+    }
+}
+
+/// The frame in flight's predicted display time and the display's period, nanoseconds, while the
+/// session renders VR frames.
+fn display_clock() -> Option<(i64, i64)> {
+    let views = jc3vr_view::vr::capture_views()?;
+    let period = jc3vr_view::vr::display_period()?;
+    Some((
+        views.predicted_display_time_ns,
+        i64::try_from(period.as_nanos()).ok()?,
+    ))
 }
 
 /// The take's render-thread state, created on the first captured frame and released on the render

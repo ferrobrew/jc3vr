@@ -55,13 +55,15 @@ use parking_lot::Mutex;
 #[cfg(feature = "static-ffmpeg")]
 use serde::Serialize;
 
-use crate::recorder::{Capture, VideoFormat};
+#[cfg(feature = "static-ffmpeg")]
+use crate::recorder::pacing::RepeatCause;
+use crate::recorder::{Capture, VideoFormat, pacing::Repeats};
 #[cfg(feature = "static-ffmpeg")]
 use crate::{
     recorder::{
-        audio::{AudioInput, Format as AudioFormat, clock_100ns},
+        audio::{AudioChunk, AudioInput, Format as AudioFormat, Latency, align, clock_100ns},
         encoder::{AudioConfig, Encoder, EncoderConfig},
-        stream::progress::{Cadence, Counts, EncodeWindow, describe},
+        stream::progress::{AudioReport, Cadence, Counts, EncodeWindow, describe},
     },
     tuning::TOOLING,
 };
@@ -70,7 +72,7 @@ use crate::{
 /// planar bytes of a fresh frame with the stamp of the frame it was converted from.
 #[derive(Debug)]
 pub(crate) struct VideoFrame {
-    pub(crate) repeats: u32,
+    pub(crate) repeats: Repeats,
     pub(crate) image: Option<(Vec<u8>, FrameStamp)>,
 }
 
@@ -93,10 +95,46 @@ pub(crate) enum QueueError {
 pub(crate) struct VideoStats {
     pub(crate) captured: AtomicU32,
     pub(crate) written: AtomicU32,
+    /// The stream frames that repeat the image before them, all causes.
     pub(crate) repeated: AtomicU32,
+    /// The repeats that followed a slow rendered frame.
+    pub(crate) repeated_slow: AtomicU32,
+    /// The repeats made while the readback ring had no image.
+    pub(crate) repeated_readback: AtomicU32,
+    /// The repeats owed by frames the writer's queue could not take.
+    pub(crate) repeated_backlog: AtomicU32,
+    /// The repeats from the wall clock's phase against the game's frames.
+    pub(crate) repeated_clock: AtomicU32,
+    /// The rendered frames that were not captured, because no stream frame fell due at them.
+    pub(crate) skipped: AtomicU32,
     pub(crate) dropped: AtomicU32,
     pub(crate) given_up: AtomicU32,
     pub(crate) queued: AtomicU32,
+}
+
+impl VideoStats {
+    /// Count a repeat written for `cause`.
+    #[cfg(feature = "static-ffmpeg")]
+    pub(crate) fn note_repeat(&self, cause: RepeatCause) {
+        self.repeated.fetch_add(1, Ordering::Relaxed);
+        let counter = match cause {
+            RepeatCause::SlowFrame => &self.repeated_slow,
+            RepeatCause::Readback => &self.repeated_readback,
+            RepeatCause::Backlog => &self.repeated_backlog,
+            RepeatCause::Clock => &self.repeated_clock,
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The repeats written so far, by cause.
+    pub(crate) fn repeats(&self) -> Repeats {
+        Repeats {
+            slow_frame: self.repeated_slow.load(Ordering::Relaxed),
+            readback: self.repeated_readback.load(Ordering::Relaxed),
+            backlog: self.repeated_backlog.load(Ordering::Relaxed),
+            clock: self.repeated_clock.load(Ordering::Relaxed),
+        }
+    }
 }
 
 /// The render thread's end of the writer.
@@ -356,18 +394,23 @@ impl<W: Write> WriterThread<W> {
             let counts = Counts {
                 written: stats.written.load(Ordering::Relaxed),
                 repeated: stats.repeated.load(Ordering::Relaxed),
+                causes: stats.repeats(),
+                skipped: stats.skipped.load(Ordering::Relaxed),
                 captured: stats.captured.load(Ordering::Relaxed),
                 dropped: stats.dropped.load(Ordering::Relaxed),
                 given_up: stats.given_up.load(Ordering::Relaxed),
                 queued: stats.queued.load(Ordering::Relaxed),
             };
             let window = self.encode.take();
+            let video_rate = self.channel.format.get().map(|format| format.frame_rate);
+            let audio = video_rate.and_then(|rate| self.local.audio_report(counts.written, rate));
             tracing::info!(
                 "{}",
                 describe(
                     &counts,
                     &window,
-                    now.saturating_duration_since(self.started)
+                    now.saturating_duration_since(self.started),
+                    audio.as_ref(),
                 )
             );
         }
@@ -416,16 +459,18 @@ impl<W: Write> WriterThread<W> {
     }
 
     fn write_frame(&mut self, frame: VideoFrame) -> anyhow::Result<()> {
-        for _ in 0..frame.repeats {
-            match self.last.take() {
-                Some(last) => {
-                    let result = self.send(&last.0, last.1, true);
-                    self.last = Some(last);
-                    result?;
-                    self.channel.stats.repeated.fetch_add(1, Ordering::Relaxed);
+        for (cause, count) in frame.repeats.by_cause() {
+            for _ in 0..count {
+                match self.last.take() {
+                    Some(last) => {
+                        let result = self.send(&last.0, last.1, true);
+                        self.last = Some(last);
+                        result?;
+                        self.channel.stats.note_repeat(cause);
+                    }
+                    // Nothing to repeat yet: the stream starts with the first fresh image.
+                    None => break,
                 }
-                // Nothing to repeat yet: the stream starts with the first fresh image.
-                None => break,
             }
         }
         if let Some((buffer, source)) = frame.image {
@@ -491,7 +536,22 @@ struct LocalOutput {
     encoder: Option<Encoder>,
     audio: Option<AudioInput>,
     audio_format: Option<AudioFormat>,
+    /// The wall-clock time the audio's timeline starts at, milliseconds since the Unix epoch.
+    audio_origin_unix_ms: f64,
+    /// How much of the audio timeline has gone to the encoder, and how much of its start was cut.
+    track: AudioTrack,
     metadata: Option<serde_json::Value>,
+}
+
+/// The audio's position in the encoder.
+#[cfg(feature = "static-ffmpeg")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct AudioTrack {
+    /// The frames dropped from the start of the capture's timeline, so that the audio starts
+    /// with the video's first image ([`align`]).
+    skip: u64,
+    /// The end of the audio the encoder has been given, in frames of the encoder's timeline.
+    end: u64,
 }
 
 #[cfg(feature = "static-ffmpeg")]
@@ -503,6 +563,8 @@ impl LocalOutput {
             encoder: None,
             audio: None,
             audio_format: None,
+            audio_origin_unix_ms: 0.0,
+            track: AudioTrack::default(),
             metadata: None,
         }
     }
@@ -540,8 +602,14 @@ impl LocalOutput {
         .context("recorder: video bitrate overflow")?;
         let audio_bit_rate =
             usize::try_from(tuning.audio_bit_rate).context("recorder: audio bitrate overflow")?;
-        let (mut audio, mut audio_error) = match AudioInput::start(clock_100ns()) {
-            Ok(audio) => (Some(audio), None),
+        // The audio's origin on the performance counter and on the wall clock, read together.
+        let audio_origin = clock_100ns();
+        self.audio_origin_unix_ms = unix_ms_precise();
+        let (mut audio, mut audio_error) = match AudioInput::start(audio_origin) {
+            Ok(audio) => {
+                log_audio_latency(audio.description(), audio.latency());
+                (Some(audio), None)
+            }
             Err(error) => {
                 tracing::warn!("recorder: {error}; the take records video only");
                 (None, Some(error))
@@ -604,6 +672,13 @@ impl LocalOutput {
     /// Encode one stream frame showing the image stamped `source`. The first one places the video:
     /// its image's draw time is the video's start.
     fn write_video(&mut self, bytes: &[u8], source: FrameStamp) -> anyhow::Result<()> {
+        if self
+            .metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata["video_start_unix_ms"].is_null())
+        {
+            self.align_audio(source.unix_ms);
+        }
         self.write_audio()?;
         self.encoder
             .as_mut()
@@ -618,6 +693,40 @@ impl LocalOutput {
         Ok(())
     }
 
+    /// Start the audio with the video: the capture opened before the first image was drawn, and
+    /// both streams call their start zero, so the audio before the image goes.
+    fn align_audio(&mut self, video_start_unix_ms: i64) {
+        let Some(format) = self.audio_format else {
+            return;
+        };
+        let lead_ms = video_start_unix_ms as f64 - self.audio_origin_unix_ms;
+        self.track.skip = align::frames_before(
+            video_start_unix_ms as f64,
+            self.audio_origin_unix_ms,
+            format.rate,
+        );
+        tracing::info!(
+            "recorder: audio: the capture opened {lead_ms:.0} ms before the video's first image \
+             was drawn; the first {} audio frames are dropped so that both start together",
+            self.track.skip
+        );
+    }
+
+    /// The audio's length against the video's, and the ages of its timestamps since the last
+    /// report, for the counts line. `video_frames` stream frames have been written at
+    /// `video_rate`.
+    fn audio_report(&self, video_frames: u32, video_rate: u32) -> Option<AudioReport> {
+        let (audio, format) = self.audio.as_ref().zip(self.audio_format)?;
+        let stamps = audio.take_stamps();
+        Some(AudioReport {
+            audio_s: self.track.end as f64 / f64::from(format.rate),
+            video_s: f64::from(video_frames) / f64::from(video_rate.max(1)),
+            stamps: stamps.ages(),
+            stamped: stamps.stamped,
+            unstamped: stamps.unstamped,
+        })
+    }
+
     fn write_audio(&mut self) -> anyhow::Result<()> {
         let (Some(audio), Some(format), Some(encoder)) = (
             self.audio.as_ref(),
@@ -626,7 +735,7 @@ impl LocalOutput {
         ) else {
             return Ok(());
         };
-        let error = drain_audio(audio, format, encoder)?;
+        let error = drain_audio(audio, format, encoder, &mut self.track)?;
         if let Some(error) = error {
             self.note_audio_error(error)?;
         }
@@ -650,7 +759,9 @@ impl LocalOutput {
         if let Some(mut audio) = self.audio.take() {
             let stopped = audio.stop();
             let drained = match (self.audio_format, self.encoder.as_mut()) {
-                (Some(format), Some(encoder)) => drain_audio(&audio, format, encoder),
+                (Some(format), Some(encoder)) => {
+                    drain_audio(&audio, format, encoder, &mut self.track)
+                }
                 _ => Ok(None),
             };
             audio_result = audio_result.and_then(|()| {
@@ -690,10 +801,19 @@ fn drain_audio(
     audio: &AudioInput,
     format: AudioFormat,
     encoder: &mut Encoder,
+    track: &mut AudioTrack,
 ) -> anyhow::Result<Option<String>> {
     loop {
         match audio.try_recv() {
-            Ok(chunk) => encoder.write_capture(format, &chunk)?,
+            Ok(chunk) => {
+                let Some(chunk) = align::trim_start(chunk, track.skip, format.block_align) else {
+                    continue;
+                };
+                track.end = track
+                    .end
+                    .max(chunk.start_frame + AudioChunk::frames(&chunk, format.block_align));
+                encoder.write_capture(format, &chunk)?;
+            }
             Err(
                 std::sync::mpsc::TryRecvError::Empty | std::sync::mpsc::TryRecvError::Disconnected,
             ) => return Ok(audio.error()),
@@ -714,6 +834,31 @@ fn stream_start(format: VideoFormat) -> serde_json::Value {
         "layout": format.layout.arrangement.label(),
         "eyes": format.layout.eyes,
     })
+}
+
+/// The loopback client's own latency and periods, once at the take's start: what the capture
+/// can say about how late its audio is before any packet is read.
+#[cfg(feature = "static-ffmpeg")]
+fn log_audio_latency(description: &str, latency: Latency) {
+    let ms = |units_100ns: i64| units_100ns as f64 / 1.0e4;
+    tracing::info!(
+        "recorder: audio: {description}; the client reports a stream latency of {:.1} ms, a device \
+         period of {:.1} ms ({:.1} ms at the least), and a buffer of {} frames",
+        ms(latency.stream_100ns),
+        ms(latency.default_period_100ns),
+        ms(latency.minimum_period_100ns),
+        latency.buffer_frames,
+    );
+}
+
+/// The wall clock, milliseconds since the Unix epoch, to the microsecond.
+#[cfg(feature = "static-ffmpeg")]
+fn unix_ms_precise() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+        * 1000.0
 }
 
 #[cfg(feature = "static-ffmpeg")]

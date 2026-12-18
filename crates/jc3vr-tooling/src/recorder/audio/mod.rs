@@ -4,7 +4,14 @@
 //! [`AudioChunk`]s, and places them by capture time so gaps become silence. A bounded queue feeds
 //! the encoder from the video writer thread. Stopping joins the worker; no capture thread outlives
 //! the value.
+//!
+//! The capture reports what the analysis of a take's audio against its video needs: the loopback
+//! client's own latency and periods at open ([`Latency`]), and how old each packet's timestamp is
+//! when the packet is read ([`StampWindow`]). [`align`] lines the audio up with the video's first
+//! image, which is drawn after the capture opens.
 
+pub(crate) mod align;
+mod stamps;
 mod timeline;
 
 use std::{
@@ -38,6 +45,7 @@ use windows::{
     core::GUID,
 };
 
+pub(crate) use crate::recorder::audio::stamps::{StampAges, StampWindow};
 use crate::recorder::audio::timeline::Timeline;
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -66,6 +74,26 @@ pub(crate) struct Format {
     pub(crate) channel_mask: u32,
 }
 
+/// What the loopback client reports about its own timing when it opens, in 100 ns units.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Latency {
+    /// The stream's latency (`GetStreamLatency`), the delay the client says it adds.
+    pub(crate) stream_100ns: i64,
+    /// The device's default period (`GetDevicePeriod`).
+    pub(crate) default_period_100ns: i64,
+    /// The device's minimum period.
+    pub(crate) minimum_period_100ns: i64,
+    /// The client's buffer, in frames (`GetBufferSize`).
+    pub(crate) buffer_frames: u32,
+}
+
+/// What the capture thread reports when the loopback has opened.
+struct Opened {
+    name: String,
+    format: Format,
+    latency: Latency,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Samples {
     Pcm(Vec<u8>),
@@ -78,10 +106,22 @@ pub(crate) struct AudioChunk {
     pub(crate) samples: Samples,
 }
 
+impl AudioChunk {
+    /// How many audio frames the chunk covers, for PCM frames of `block_align` bytes.
+    pub(crate) fn frames(&self, block_align: usize) -> u64 {
+        match &self.samples {
+            Samples::Pcm(bytes) => (bytes.len() / block_align.max(1)) as u64,
+            Samples::Silence(frames) => *frames,
+        }
+    }
+}
+
 pub(crate) struct AudioInput {
     description: String,
     format: Format,
+    latency: Latency,
     chunks: Receiver<AudioChunk>,
+    stamps: Arc<Mutex<StampWindow>>,
     error: Arc<Mutex<Option<String>>>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -93,8 +133,10 @@ impl AudioInput {
         let (chunks_tx, chunks) = mpsc::sync_channel(QUEUE_CAPACITY);
         let stop = Arc::new(AtomicBool::new(false));
         let error = Arc::new(Mutex::new(None));
+        let stamps = Arc::new(Mutex::new(StampWindow::default()));
         let thread_stop = Arc::clone(&stop);
         let thread_error = Arc::clone(&error);
+        let thread_stamps = Arc::clone(&stamps);
         let thread = thread::Builder::new()
             .name("jc3vr-audio".into())
             .spawn(move || {
@@ -104,17 +146,24 @@ impl AudioInput {
                     chunks_tx,
                     thread_stop,
                     thread_error,
+                    thread_stamps,
                 )
             })
             .map_err(|e| format!("audio: could not spawn capture thread: {e}"))?;
         match opened_rx.recv_timeout(OPEN_TIMEOUT) {
-            Ok(Ok((name, format))) => Ok(Self {
+            Ok(Ok(Opened {
+                name,
+                format,
+                latency,
+            })) => Ok(Self {
                 description: format!(
                     "loopback of {name}, {} Hz, {} channels",
                     format.rate, format.channels
                 ),
                 format,
+                latency,
                 chunks,
+                stamps,
                 error,
                 stop,
                 thread: Some(thread),
@@ -137,6 +186,14 @@ impl AudioInput {
     }
     pub(crate) fn format(&self) -> Format {
         self.format
+    }
+    /// What the loopback client reported about its timing when it opened.
+    pub(crate) fn latency(&self) -> Latency {
+        self.latency
+    }
+    /// The ages of the packet timestamps read since the last call.
+    pub(crate) fn take_stamps(&self) -> StampWindow {
+        std::mem::take(&mut *self.stamps.lock().unwrap_or_else(|e| e.into_inner()))
     }
     pub(crate) fn try_recv(&self) -> Result<AudioChunk, TryRecvError> {
         self.chunks.try_recv()
@@ -172,10 +229,11 @@ impl Drop for AudioInput {
 
 fn worker(
     origin: i64,
-    opened: SyncSender<Result<(String, Format), String>>,
+    opened: SyncSender<Result<Opened, String>>,
     chunks: SyncSender<AudioChunk>,
     stop: Arc<AtomicBool>,
     error: Arc<Mutex<Option<String>>>,
+    stamps: Arc<Mutex<StampWindow>>,
 ) {
     // SAFETY: COM is initialized and uninitialized on this worker thread.
     if let Err(e) = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok() {
@@ -190,9 +248,13 @@ fn worker(
                 match unsafe { loopback.client.Start() } {
                     Ok(()) => {
                         if opened
-                            .send(Ok((loopback.name.clone(), loopback.format)))
+                            .send(Ok(Opened {
+                                name: loopback.name.clone(),
+                                format: loopback.format,
+                                latency: loopback.latency,
+                            }))
                             .is_ok()
-                            && let Err(e) = loopback.run(origin, &chunks, &stop)
+                            && let Err(e) = loopback.run(origin, &chunks, &stop, &stamps)
                         {
                             *error.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
                         }
@@ -231,10 +293,11 @@ impl Loopback {
         origin: i64,
         chunks: &SyncSender<AudioChunk>,
         stop: &AtomicBool,
+        stamps: &Mutex<StampWindow>,
     ) -> Result<(), String> {
         let mut timeline = Timeline::new(self.format.rate);
         loop {
-            self.drain(chunks, &mut timeline, origin)?;
+            self.drain(chunks, &mut timeline, origin, stamps)?;
             let now = frames_since(origin, clock_100ns(), self.format.rate);
             let start = timeline.written();
             let silence = if stop.load(Ordering::Acquire) {
@@ -257,6 +320,7 @@ impl Loopback {
         chunks: &SyncSender<AudioChunk>,
         timeline: &mut Timeline,
         origin: i64,
+        stamps: &Mutex<StampWindow>,
     ) -> Result<(), String> {
         let block = self.format.block_align;
         // SAFETY: every acquired buffer is copied before it is released on this thread.
@@ -282,6 +346,16 @@ impl Loopback {
                     .map_err(|e| format!("audio: get buffer: {e}"))?;
                 let timestamped =
                     flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32 == 0 && position != 0;
+                {
+                    let mut window = stamps.lock().unwrap_or_else(|e| e.into_inner());
+                    if timestamped {
+                        window.stamped(
+                            clock_100ns().saturating_sub(position.min(i64::MAX as u64) as i64),
+                        );
+                    } else {
+                        window.unstamped();
+                    }
+                }
                 let packet_start = timestamped.then(|| {
                     frames_since(
                         origin,
@@ -353,6 +427,7 @@ fn sample_format(tag: u16, bits: u16, sub_format: Option<GUID>) -> Result<Sample
 struct Loopback {
     name: String,
     format: Format,
+    latency: Latency,
     client: IAudioClient,
     capture: IAudioCaptureClient,
 }
@@ -399,9 +474,18 @@ impl Loopback {
             let capture: IAudioCaptureClient = client
                 .GetService()
                 .map_err(|e| fail("get the capture client", e))?;
+            let (mut default_period, mut minimum_period) = (0i64, 0i64);
+            let _ = client.GetDevicePeriod(Some(&mut default_period), Some(&mut minimum_period));
+            let latency = Latency {
+                stream_100ns: client.GetStreamLatency().unwrap_or(0),
+                default_period_100ns: default_period,
+                minimum_period_100ns: minimum_period,
+                buffer_frames: client.GetBufferSize().unwrap_or(0),
+            };
             Ok(Self {
                 name,
                 format,
+                latency,
                 client,
                 capture,
             })
@@ -549,7 +633,9 @@ mod tests {
                 block_align: 8,
                 channel_mask: 0,
             },
+            latency: Latency::default(),
             chunks,
+            stamps: Arc::new(Mutex::new(StampWindow::default())),
             error: Arc::new(Mutex::new(None)),
             stop: Arc::new(AtomicBool::new(false)),
             thread: Some(worker),
@@ -581,7 +667,9 @@ mod tests {
                 block_align: 8,
                 channel_mask: 0,
             },
+            latency: Latency::default(),
             chunks,
+            stamps: Arc::new(Mutex::new(StampWindow::default())),
             error: Arc::new(Mutex::new(None)),
             stop: Arc::new(AtomicBool::new(false)),
             thread: Some(thread),

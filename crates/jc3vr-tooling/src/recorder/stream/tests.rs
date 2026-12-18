@@ -86,19 +86,19 @@ fn repeats_resend_the_previous_image_and_the_sidecar_names_each_frames_source() 
 
     for frame in [
         VideoFrame {
-            repeats: 2,
+            repeats: Repeats::of(2),
             image: None,
         },
         VideoFrame {
-            repeats: 0,
+            repeats: Repeats::of(0),
             image: Some((image(&small_format(), 10), stamp(3))),
         },
         VideoFrame {
-            repeats: 2,
+            repeats: Repeats::of(2),
             image: None,
         },
         VideoFrame {
-            repeats: 1,
+            repeats: Repeats::of(1),
             image: Some((image(&small_format(), 20), stamp(8))),
         },
     ] {
@@ -125,6 +125,43 @@ fn repeats_resend_the_previous_image_and_the_sidecar_names_each_frames_source() 
     assert!(fs::metadata(folder.0.join("video.mkv")).unwrap().len() > 0);
 }
 
+/// Each repeat is counted under its cause as well as in the total.
+#[test]
+fn repeats_are_counted_by_cause() {
+    let folder = TempFolder::new();
+    let mut writer = folder.writer();
+    let channel = Arc::clone(writer.channel());
+    channel.publish(small_format());
+    wait_until(|| channel.streaming());
+
+    let causes = Repeats {
+        slow_frame: 2,
+        readback: 1,
+        backlog: 1,
+        clock: 3,
+    };
+    for frame in [
+        VideoFrame {
+            repeats: Repeats::default(),
+            image: Some((image(&small_format(), 10), stamp(1))),
+        },
+        VideoFrame {
+            repeats: causes,
+            image: None,
+        },
+    ] {
+        assert!(channel.send(frame).is_ok());
+        wait_until(|| channel.stats().queued.load(Ordering::Relaxed) == 0);
+    }
+    assert!(writer.finish(Duration::from_secs(5)));
+    assert_eq!(writer.error(), None);
+
+    let stats = channel.stats();
+    assert_eq!(stats.repeats(), causes);
+    assert_eq!(stats.repeated.load(Ordering::Relaxed), 7);
+    assert_eq!(stats.written.load(Ordering::Relaxed), 8);
+}
+
 /// The video's start is when its first image was drawn, however late the writer got to it, so a
 /// stream that starts frames into the take still lines up with the sidecar.
 #[test]
@@ -137,15 +174,15 @@ fn the_video_starts_when_its_first_image_was_drawn() {
 
     for frame in [
         VideoFrame {
-            repeats: 1,
+            repeats: Repeats::of(1),
             image: None,
         },
         VideoFrame {
-            repeats: 0,
+            repeats: Repeats::of(0),
             image: Some((image(&small_format(), 10), stamp(120))),
         },
         VideoFrame {
-            repeats: 0,
+            repeats: Repeats::of(0),
             image: Some((image(&small_format(), 20), stamp(122))),
         },
     ] {
@@ -172,7 +209,7 @@ fn frames_before_the_encoder_opens_are_dropped_and_counted() {
     assert!(
         channel
             .send(VideoFrame {
-                repeats: 0,
+                repeats: Repeats::of(0),
                 image: Some((image(&small_format(), 1), stamp(0))),
             })
             .is_ok()
@@ -182,7 +219,7 @@ fn frames_before_the_encoder_opens_are_dropped_and_counted() {
     assert!(!writer.wrote_frames());
     assert!(matches!(
         channel.send(VideoFrame {
-            repeats: 0,
+            repeats: Repeats::of(0),
             image: None
         }),
         Err(QueueError::Closed)
@@ -197,7 +234,7 @@ fn a_full_queue_hands_the_frame_back() {
     let mut refused = None;
     for i in 0..10_000u32 {
         match channel.send(VideoFrame {
-            repeats: 0,
+            repeats: Repeats::of(0),
             image: Some((image(&small_format(), 0), stamp(i))),
         }) {
             Ok(()) => {}
@@ -230,7 +267,7 @@ fn the_frame_map_reaches_the_file_while_the_take_runs() {
         assert!(
             channel
                 .send(VideoFrame {
-                    repeats: 0,
+                    repeats: Repeats::of(0),
                     image: Some((image(&small_format(), 10), stamp(frame))),
                 })
                 .is_ok()

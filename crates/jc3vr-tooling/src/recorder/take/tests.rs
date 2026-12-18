@@ -14,6 +14,7 @@ use super::*;
 #[cfg(feature = "static-ffmpeg")]
 use crate::recorder::{
     layout::{Arrangement, MIN_EYE_WIDTH, StreamLayout, VideoFormat},
+    pacing::Repeats,
     stream::{FrameStamp, VideoFrame},
 };
 
@@ -108,7 +109,7 @@ fn a_local_take_encodes_eye_frames_into_the_take_folder() {
         assert!(
             video
                 .send(VideoFrame {
-                    repeats: 0,
+                    repeats: Repeats::of(0),
                     image: Some((
                         vec![frame as u8 * 40; format.layout.frame_len()],
                         FrameStamp {
