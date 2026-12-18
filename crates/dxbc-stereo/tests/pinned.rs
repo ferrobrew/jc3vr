@@ -35,6 +35,39 @@ const INSTANCED_BASEMESH_SHADERS: [&str; 2] = [
     "sh_0196_00075060.dxbc", // volumetricterrain4notessellationinstanced
 ];
 
+/// The particle domain shaders: the tessellated sprites (and the distance-lit one) build clip in
+/// the domain shader from the world-view-projection in the block's own `cb1`, and their draws are
+/// re-issued once per eye, so the payload gives them the pinned reprojection.
+const PARTICLE_DOMAIN_SHADERS: [&str; 27] = [
+    "sh_1524_00a9aca0.dxbc", // particleeffectdistancelight
+    "sh_1525_00a9e910.dxbc", // particleeffecttess
+    "sh_1526_00aa19f0.dxbc", // particleeffecttessblend
+    "sh_1527_00aa4b40.dxbc", // particleeffecttessblendnormal
+    "sh_1528_00aa81e0.dxbc", // particleeffecttessblendnormalshadow
+    "sh_1529_00aad290.dxbc", // particleeffecttessblendnormalshadowsoft
+    "sh_1530_00ab24e0.dxbc", // particleeffecttessblendnormalsoft
+    "sh_1531_00ab5cc0.dxbc", // particleeffecttessblendnormalspecular
+    "sh_1532_00ab93b0.dxbc", // particleeffecttessblendnormalspecularshadow
+    "sh_1533_00abe500.dxbc", // particleeffecttessblendnormalspecularshadowsoft
+    "sh_1534_00ac3750.dxbc", // particleeffecttessblendnormalspecularsoft
+    "sh_1535_00ac6fb0.dxbc", // particleeffecttessblendshadow
+    "sh_1536_00acbb10.dxbc", // particleeffecttessblendshadowsoft
+    "sh_1537_00ad0810.dxbc", // particleeffecttessblendsoft
+    "sh_1538_00ad3aa0.dxbc", // particleeffecttesserosion
+    "sh_1539_00ad6ba0.dxbc", // particleeffecttesserosionshadow
+    "sh_1540_00adb690.dxbc", // particleeffecttessnormal
+    "sh_1541_00adece0.dxbc", // particleeffecttessnormalshadow
+    "sh_1542_00ae3d60.dxbc", // particleeffecttessnormalshadowsoft
+    "sh_1543_00ae8ef0.dxbc", // particleeffecttessnormalsoft
+    "sh_1544_00aec6b0.dxbc", // particleeffecttessnormalspecular
+    "sh_1545_00aefd00.dxbc", // particleeffecttessnormalspecularshadow
+    "sh_1546_00af4de0.dxbc", // particleeffecttessnormalspecularshadowsoft
+    "sh_1547_00afa000.dxbc", // particleeffecttessnormalspecularsoft
+    "sh_1548_00afd810.dxbc", // particleeffecttessshadow
+    "sh_1549_00b02360.dxbc", // particleeffecttessshadowsoft
+    "sh_1550_00b07000.dxbc", // particleeffecttesssoft
+];
+
 /// The shaders the pinned rewrite exists for are exactly the ones the existing transforms decline:
 /// the eye-lane domain rewrite refuses the patch domain shaders for want of a lane (and takes
 /// the others), and both vertex transforms refuse the instanced basemesh shaders on their instance
@@ -85,6 +118,7 @@ fn pinned_rewrite_is_sound_on_every_target() {
     for name in PATCH_DOMAIN_SHADERS
         .iter()
         .chain(INSTANCED_BASEMESH_SHADERS.iter())
+        .chain(PARTICLE_DOMAIN_SHADERS.iter())
     {
         let blob = std::fs::read(dir.join(name)).expect("read shader");
         let out = reproject_pinned_eye(&blob).unwrap_or_else(|e| panic!("{name}: {e}"));

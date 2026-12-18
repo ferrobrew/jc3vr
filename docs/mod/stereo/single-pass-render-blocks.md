@@ -86,6 +86,6 @@ The buffer is uploaded when the frame's cameras or the target's size change and 
 - The terrain patch system's tessellated and GPU-indirect passes, pinned-eye re-issues.
 - The fullscreen passes split per eye (the subsurface skin, the light assignment and clustered resolve, the atmospheric scattering, and the fog volume's blur), a second masked run each.
 
-The tessellated particles' draw entry points are unmeasured. Their domain shaders need a per-eye transform even when the draw is re-issued (see [Known gaps](single-pass-stereo.md#known-gaps)).
+The tessellated particles are non-indexed draws in `RP_MODELS_TRANSPARENT`, re-issued once per eye with `cb13` pinned to the eye; their domain shaders take the pinned-eye reprojection ([single-pass-stereo.md, "Particles"](single-pass-stereo.md#particles)).
 
 Nothing in the prepasses is issued twice: under the collapse `PreDraw` runs once, and the per-dispatch passes multipass runs twice (the vegetation interaction volumes and the rain occluder) run once. The census scenes measured about a third fewer routed-range submissions than multipass ([single-pass-validation.md](single-pass-validation.md) has the census).

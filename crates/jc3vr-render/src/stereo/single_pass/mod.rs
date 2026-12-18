@@ -66,6 +66,7 @@ pub mod impostor_depth;
 mod impostor_pixel_size;
 mod instanced_exposure;
 // The mod-owned constant buffers the rewritten shaders read their per-eye rows from.
+mod particle_routes;
 mod per_eye_cb;
 mod per_eye_reissue;
 mod pinned_eye;
@@ -119,6 +120,7 @@ use jc3vr_view::stereo::{
     config::SinglePassSwitch,
     layout::{Capability, capability, collapse_active},
 };
+pub(crate) use particle_routes::note as note_particle_submission;
 pub(crate) use per_eye_cb::PerEyeCb;
 #[cfg(test)]
 pub(crate) use per_eye_reissue::eye_half_screen_uv_rows;
@@ -140,11 +142,13 @@ pub(crate) use shader_detours::{
 use shader_policy::{VS_TRANSFORM_CACHE, cached_vs_transform};
 pub(crate) use shader_policy::{
     VsTransform, applied, apply_vs_transform, decide_vs_transform, is_terrain_shadow_pass,
-    record_domain_reprojected, record_hull_forwarded, record_patch_outcome, remap_vertex_shader,
-    remember_vs_transform, report_malformed, reset_census, should_pin_terrain, terrain_active,
+    record_domain_reprojected, record_hull_forwarded, record_particle_domain_pinned,
+    record_patch_outcome, remap_vertex_shader, remember_vs_transform, report_malformed,
+    reset_census, should_pin_particle_domain, should_pin_terrain, terrain_active,
 };
 pub use shader_policy::{
-    deferred_count, errored_count, no_refs_count, patched_count, terrain_counts,
+    deferred_count, errored_count, no_refs_count, particle_domain_count, patched_count,
+    terrain_counts,
 };
 pub(crate) use static_lights::EyeLightWidth;
 pub(crate) use sun::{consumed_far_bits, far_depth_corrected, is_sun_pass, reissue_sun_pass};

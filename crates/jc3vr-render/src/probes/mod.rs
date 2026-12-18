@@ -43,7 +43,9 @@ use crate::{
     draw_path::DrawPathCounter,
     probes::arming::{capture_armed, capture_or_benchmark_armed},
     screenshot::CaptureSource,
-    stereo::single_pass::{current_pass_id, detour_timing, per_eye_reissue_eye},
+    stereo::single_pass::{
+        current_pass_id, detour_timing, note_particle_submission, per_eye_reissue_eye,
+    },
 };
 
 /// What the capture tooling does at the render hooks' events. Every method has an inert default.
@@ -303,6 +305,7 @@ pub(crate) fn submit(
     draw: impl Fn(),
 ) {
     count_submission(probes.is_some());
+    note_particle_submission(entry, route);
     match probes {
         Some(probes) => {
             let eye = match route {

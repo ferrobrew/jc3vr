@@ -626,8 +626,11 @@ fn create_hull_program(
 /// hull stages carried. Gated structurally like the hull hook. A terrain domain shader with no free
 /// lane reads the pinned eye's rows instead ([`dxbc_stereo::rebase_pinned_domain_shader`], under
 /// [`crate::stereo::single_pass::should_pin_terrain`]), and its D3D object is tagged so the per-eye
-/// re-issue knows to pin `cb13` for its draws. The domain shader reads `cb13`, which is bound to the
-/// domain stage in [`crate::stereo::single_pass`]'s per-view upload.
+/// re-issue knows to pin `cb13` for its draws. A tessellated particle's domain shader takes the
+/// pinned-eye reprojection ([`dxbc_stereo::reproject_pinned_eye`], under
+/// [`crate::stereo::single_pass::should_pin_particle_domain`]) and is tagged the same way. The domain
+/// shader reads `cb13`, which is bound to the domain stage in [`crate::stereo::single_pass`]'s
+/// per-view upload.
 #[detour(address = jc3gi::graphics_engine::draw::CreateDomainProgram_ADDRESS)]
 fn create_domain_program(
     device: *mut c_void,
@@ -635,18 +638,28 @@ fn create_domain_program(
 ) -> *mut HDomainProgram_t {
     let mut saved: Option<(*const u8, u64, Vec<u8>)> = None;
     let mut pinned = false;
-    if terrain_active()
-        && let Some(p) = unsafe { params.as_mut() }
+    if let Some(p) = unsafe { params.as_mut() }
         && !p.m_Code.is_null()
         && p.m_Size >= 4
     {
         let name = program_name(p.m_Name);
-        // Skip shadow-pass terrain: reprojecting a shadow-atlas draw by the eye M_eye (and routing it to
-        // a per-eye viewport that does not exist in the shadow pass) corrupts the shadow map.
-        if !is_terrain_shadow_pass(name.as_deref()) {
-            let code = unsafe { std::slice::from_raw_parts(p.m_Code, p.m_Size as usize) };
-            // A terrain domain shader with no free eye lane is drawn once per eye instead, and reads
-            // the camera rows of whichever eye that re-issue pins `cb13` to.
+        let code = unsafe { std::slice::from_raw_parts(p.m_Code, p.m_Size as usize) };
+        let rewrite = if crate::stereo::single_pass::should_pin_particle_domain(name.as_deref()) {
+            // A tessellated particle's draws are re-issued once per eye; its domain shader reads the
+            // `M_eye` of whichever eye that re-issue pins `cb13` to.
+            crate::stereo::single_pass::applied(
+                "particle domain pinned-eye reprojection",
+                dxbc_stereo::reproject_pinned_eye(code),
+            )
+            .map(|blob| {
+                crate::stereo::single_pass::record_particle_domain_pinned();
+                (blob, "pinned")
+            })
+        } else if terrain_active() && !is_terrain_shadow_pass(name.as_deref()) {
+            // Shadow-pass terrain is skipped: reprojecting a shadow-atlas draw by the eye M_eye (and
+            // routing it to a per-eye viewport that does not exist in the shadow pass) corrupts the
+            // shadow map. A terrain domain shader with no free eye lane is drawn once per eye
+            // instead, and reads the camera rows of whichever eye that re-issue pins `cb13` to.
             let rewrite = match dxbc_stereo::rebase_domain_shader(code) {
                 Ok(blob) => Some((blob, "lane")),
                 Err(dxbc_stereo::DxbcError::NoEyeLane)
@@ -663,15 +676,20 @@ fn create_domain_program(
                     None
                 }
             };
-            if let Some((blob, path)) = rewrite {
-                let len = blob.len() as u64;
+            if let Some((_, path)) = &rewrite {
                 tracing::info!(target: "single_pass", stage = "domain", name = ?name, path, "terrain: reprojected");
-                pinned = path == "pinned";
-                saved = Some((p.m_Code, p.m_Size, blob));
-                p.m_Code = saved.as_ref().expect("just set").2.as_ptr();
-                p.m_Size = len;
                 crate::stereo::single_pass::record_domain_reprojected();
             }
+            rewrite
+        } else {
+            None
+        };
+        if let Some((blob, path)) = rewrite {
+            let len = blob.len() as u64;
+            pinned = path == "pinned";
+            saved = Some((p.m_Code, p.m_Size, blob));
+            p.m_Code = saved.as_ref().expect("just set").2.as_ptr();
+            p.m_Size = len;
         }
     }
 

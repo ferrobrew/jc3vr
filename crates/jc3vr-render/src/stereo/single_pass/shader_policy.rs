@@ -7,7 +7,10 @@
 //! render block that re-issues its draws instead -- and that decision is cached against the blob so
 //! both creation paths reach the same answer.
 
-use std::{collections::BTreeMap, sync::atomic::Ordering};
+use std::{
+    collections::BTreeMap,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
 use dxbc_stereo::{Applicable, DxbcError, DxbcErrorKind};
 use jc3vr_view::stereo::config::SinglePassSwitch;
@@ -126,7 +129,8 @@ const PARTICLE_EXACT_NAMES: &[&str] = &[
 /// (`particleeffectflare*`) write a screen-space position scaled by a size in their own constants,
 /// with depth zero and `w` one, so `M_eye` would move them off the screen. The tessellated
 /// permutations (`particleeffecttess*`) build clip in a domain shader and write no `SV_Position`;
-/// they stay with the remap and the per-eye re-issue of the draws a domain shader feeds.
+/// they stay with the remap, and their domain shaders take the pinned-eye reprojection
+/// ([`should_pin_particle_domain`]) for the per-eye re-issue of the draws a domain shader feeds.
 const PARTICLE_EXCLUDED_PREFIXES: &[&str] = &["particleeffectflare", "particleeffecttess"];
 
 /// Whether `name` is a particle vertex shader that takes the per-eye transform under
@@ -251,6 +255,53 @@ pub(crate) fn should_pin_terrain(name: Option<&str>) -> bool {
         && name.is_some_and(|n| TERRAIN_VS_NAME_PREFIXES.iter().any(|p| n.starts_with(p)))
         && !is_terrain_shadow_pass(name)
 }
+
+/// Whether a domain shader named `name` takes the pinned-eye reprojection
+/// (`dxbc_stereo::reproject_pinned_eye`): single-pass is [`active`], the
+/// [`ParticlesPerEye`](SinglePassSwitch::ParticlesPerEye) switch is on, and the name is a particle
+/// domain shader ([`is_particle_domain`]).
+///
+/// The tessellated particles (the large lit smoke and dust of explosions, fires, and rocket trails)
+/// build clip in the domain shader from the world-view-projection baked into the block's own
+/// constant buffer, which is the render camera's. Behind a domain shader the vertex shader's
+/// viewport index never reaches the rasteriser, so their draws are re-issued once per eye with the
+/// viewport pinned to the eye's half, and with the domain shader left alone both eyes drew each
+/// sprite from the render camera: at one eye-local position in both eyes, with no parallax and no
+/// display cant. Rewritten, the domain shader multiplies its clip position by the `M_eye` of the eye
+/// the re-issue pins `cb13` to. Outside the routed range `cb13`'s `M_eye` is the identity, so the
+/// shadow and reflection passes draw what the engine's shader draws.
+pub(crate) fn should_pin_particle_domain(name: Option<&str>) -> bool {
+    active()
+        && config_flags().has(SinglePassSwitch::ParticlesPerEye)
+        && name.is_some_and(is_particle_domain)
+}
+
+/// Whether `name` is one of the bundle's particle domain shaders: the tessellated permutations
+/// (`particleeffecttess*`) and the distance-lit one (`particleeffectdistancelight`).
+fn is_particle_domain(name: &str) -> bool {
+    name.starts_with(PARTICLE_DOMAIN_PREFIX)
+}
+
+/// The prefix every particle domain shader's name carries.
+const PARTICLE_DOMAIN_PREFIX: &str = "particleeffect";
+
+/// Record that a particle domain shader was given the pinned-eye reprojection, logging the first.
+pub(crate) fn record_particle_domain_pinned() {
+    if PARTICLE_DS_PINNED.fetch_add(1, Ordering::Relaxed) == 0 {
+        tracing::info!(
+            target: "single_pass",
+            "particles: the tessellated particles' domain shaders draw each eye of their per-eye \
+             re-issue through that eye's view",
+        );
+    }
+}
+
+/// How many particle domain shaders have been given the pinned-eye reprojection since injection.
+pub fn particle_domain_count() -> usize {
+    PARTICLE_DS_PINNED.load(Ordering::Relaxed)
+}
+
+static PARTICLE_DS_PINNED: AtomicUsize = AtomicUsize::new(0);
 
 /// The reprojection of a vertex shader whose clip position comes from a scene view-projection: a
 /// shader that projects through the full view-projection (`cb0[0..3]`) reads the eye's copy of it
@@ -628,5 +679,19 @@ mod tests {
     #[test_case("particle", false; "a prefix of a family is not the family")]
     fn particle_families(name: &str, expected: bool) {
         assert_eq!(is_particle_family(name), expected, "{name}");
+    }
+
+    /// The names the bundle gives its domain shaders, and whether each is a particle's: every
+    /// tessellated particle permutation and the distance-lit sprite are, the terrain and water are
+    /// not.
+    #[test_case("particleeffecttess", true; "the tessellated sprite")]
+    #[test_case("particleeffecttessblendnormalshadowsoft", true; "a lit tessellated sprite")]
+    #[test_case("particleeffecttesserosion", true; "the eroding tessellated sprite")]
+    #[test_case("particleeffectdistancelight", true; "the distance-lit sprite")]
+    #[test_case("volumetricterrain4", false; "the terrain patch")]
+    #[test_case("nvwaterhighend", false; "the water")]
+    #[test_case("particle", false; "a prefix of the family is not the family")]
+    fn particle_domains(name: &str, expected: bool) {
+        assert_eq!(is_particle_domain(name), expected, "{name}");
     }
 }
