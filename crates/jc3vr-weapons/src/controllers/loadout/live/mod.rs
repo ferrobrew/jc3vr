@@ -62,7 +62,7 @@ use crate::controllers::loadout::{
     item::{ItemKind, WeaponType},
     live::state::{Hold, Live, ResetWatch},
     projection::{StoreProjection, project_store},
-    reset::{CacheKind, SlotObject},
+    reset::{CacheKind, ResetKind, SlotObject},
     restore::{RestoreAdmission, RestoreRefusal},
     table::{Loadout, LoadoutSnapshot, Place},
     transition::{Delivery, Give, GiveSource, LostWhy, Removal, RemovalWhy, Restored, TakeSource},
@@ -492,6 +492,12 @@ pub(crate) fn displaced(object: ObjectAddress) {
 /// reset its teleport enters is a respawn.
 pub(crate) fn respawning() {
     LIVE.lock().reset.respawn = true;
+}
+
+/// Whether the spawn reset under way is the player's respawn ([`respawning`]), not a load or a
+/// travel, as the seams before it said ([`ResetWatch::kind`]).
+pub(crate) fn reset_is_respawn() -> bool {
+    LIVE.lock().reset.kind() == ResetKind::Respawn
 }
 
 /// The frontend reset the game's systems (the quit to the menu): whatever follows starts the table

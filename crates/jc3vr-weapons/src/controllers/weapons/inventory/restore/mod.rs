@@ -144,13 +144,20 @@ pub fn status() -> RestoreStatus {
 
 /// The spawn system is resetting: record the carried weapons, which the reset's release of the
 /// carry set lets go, for the respawn, and whether the pistol slot held one pistol. Any spawn still
-/// on its way belongs to the world before the reset and is forgotten.
+/// on its way belongs to the world before the reset and is forgotten. `respawn` says whether the
+/// reset is the player's respawn. Returns whether the respawn gives the slot's one pistol a twin
+/// for the empty hip ([`lone_pistol`]), which must be known before the slot's new pistol arrives.
 ///
 /// A respawn the mission manager replays a checkpoint for records the carried weapons as they were
 /// at that checkpoint instead ([`checkpoint_restoring`]). While a mission or a challenge holds the
 /// player's weapons (`stashed`), the record is held back until the give-back ([`give_back`]),
 /// rather than respawned onto the body during the hold.
-pub(crate) fn on_pre_reset(records: Vec<Record>, slot_pistol_single: bool, stashed: bool) {
+pub(crate) fn on_pre_reset(
+    records: Vec<Record>,
+    slot_pistol_single: bool,
+    stashed: bool,
+    respawn: bool,
+) -> bool {
     let mut plan = PLAN.lock();
     plan.generation = plan.generation.wrapping_add(1);
     plan.spawning.clear();
@@ -158,6 +165,7 @@ pub(crate) fn on_pre_reset(records: Vec<Record>, slot_pistol_single: bool, stash
         Some(checkpoint) => checkpoint,
         None => (records, slot_pistol_single),
     };
+    let lone = lone_pistol(respawn, slot_pistol_single, &records, stashed);
     let pending = Pending {
         records,
         slot_pistol_single: Some(slot_pistol_single),
@@ -178,6 +186,22 @@ pub(crate) fn on_pre_reset(records: Vec<Record>, slot_pistol_single: bool, stash
     SPAWNED.clear();
     TWINS.clear();
     give::clear_pending();
+    lone
+}
+
+/// Whether a reset's respawn gives the pistol slot's one pistol a twin for the empty hip, as a
+/// split of the game's pair does, rather than leaving one holster empty: the reset is the player's
+/// respawn (`respawn`), the slot held one pistol (`slot_pistol_single`), and none of the carried
+/// weapons recorded for it (`records`) is a single pistol, the twin, which the respawn would bring
+/// back itself. A load or a travel keeps what it has, and a reset during a mission's or a
+/// challenge's hold (`stashed`) respawns nothing carried.
+pub(crate) fn lone_pistol(
+    respawn: bool,
+    slot_pistol_single: bool,
+    records: &[Record],
+    stashed: bool,
+) -> bool {
+    respawn && !stashed && slot_pistol_single && !records.iter().any(|record| record.single)
 }
 
 /// The spawn system has reset: the next input tick with the player respawns the carried weapons.
@@ -313,13 +337,11 @@ pub(crate) unsafe fn input_tick(game: &GameTick<'_>, owner: &mut Character, read
         .take_due(ready, owner as *const Character as usize);
     if let Some(chosen) = plan {
         single::cover_respawn(chosen.slot_pistol_single);
-        // A respawn with the slot's one pistol and no carried twin replicates it onto the empty
-        // hip; a load or a mission's give-back keeps what was saved.
-        if chosen.origin == Origin::Reset
-            && chosen.slot_pistol_single == Some(true)
-            && !chosen.records.iter().any(|record| record.single)
-        {
-            single::cover_lone_respawn();
+        // The pre-reset decided whether a respawn's lone pistol gets a twin ([`lone_pistol`]),
+        // since the slot's new pistol can arrive before this; a load since then keeps what was
+        // saved.
+        if chosen.origin == Origin::Load {
+            single::forget_lone_respawn();
         }
         unsafe { request(owner, chosen.origin, chosen.records) };
     }
@@ -588,15 +610,29 @@ struct Chosen {
     slot_pistol_single: Option<bool>,
 }
 
-/// The set to respawn: a load's, when there was one since the reset; otherwise the reset's own,
-/// when it is recent and for the same character.
+/// The set to respawn: a load's, when there was one within a load screen of the reset; otherwise the
+/// reset's own, when it is recent and for the same character.
+///
+/// A load's record is for the reset that spawns what the load put in the inventory, which follows
+/// it within a load screen. The first load of a session is followed by no reset the mod sees, so
+/// its record would otherwise wait for the first death and stand in for the weapons carried then.
 fn choose(from_load: Option<Pending>, from_reset: Option<Pending>, character: usize) -> Chosen {
-    if let Some(load) = from_load {
-        return Chosen {
-            origin: Origin::Load,
-            records: load.records,
-            slot_pistol_single: load.slot_pistol_single,
-        };
+    let lifetime = INVENTORY.get().restore.reset_record();
+    match from_load {
+        Some(load) if load.at.elapsed() <= lifetime => {
+            return Chosen {
+                origin: Origin::Load,
+                records: load.records,
+                slot_pistol_single: load.slot_pistol_single,
+            };
+        }
+        Some(load) => tracing::info!(
+            target: "controllers",
+            carried = load.records.len(),
+            age_s = load.at.elapsed().as_secs_f32(),
+            "inventory: a load's record of the carried weapons is too old for this reset; the reset's own record stands"
+        ),
+        None => {}
     }
     let nothing = Chosen {
         origin: Origin::Reset,
@@ -604,16 +640,11 @@ fn choose(from_load: Option<Pending>, from_reset: Option<Pending>, character: us
         slot_pistol_single: None,
     };
     match from_reset {
-        Some(reset)
-            if reset.at.elapsed() <= INVENTORY.get().restore.reset_record()
-                && reset.character == character =>
-        {
-            Chosen {
-                origin: Origin::Reset,
-                records: reset.records,
-                slot_pistol_single: reset.slot_pistol_single,
-            }
-        }
+        Some(reset) if reset.at.elapsed() <= lifetime && reset.character == character => Chosen {
+            origin: Origin::Reset,
+            records: reset.records,
+            slot_pistol_single: reset.slot_pistol_single,
+        },
         Some(reset) => {
             if !reset.records.is_empty() {
                 tracing::info!(

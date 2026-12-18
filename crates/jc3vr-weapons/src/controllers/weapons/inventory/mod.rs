@@ -607,8 +607,10 @@ fn live_slot(object: ObjectKey) -> Option<SlotObject> {
 ///    set before it lets go of them in step 7;
 /// 4. the gives in flight;
 /// 5. the restore's record of the carried weapons for the respawn (`restore::on_pre_reset`), with
-///    whether the slot's pistol is a single one, read before step 6 forgets it;
-/// 6. the single pistols;
+///    whether the slot's pistol is a single one, read before step 6 forgets it, and whether a
+///    respawn's lone pistol gets a twin;
+/// 6. the single pistols, covered for the slot's new pistol, which can arrive before the restore
+///    runs;
 /// 7. the inventory's own state, then the carry set, which releases its weapons.
 ///
 /// The respawn's restore is set due at the post-reset event (`restore::on_post_reset`, in
@@ -623,8 +625,13 @@ fn on_reset() {
     live::reset_began(&released);
     gives::on_reset();
     let slot_single = single::slot_single();
-    restore::on_pre_reset(carry::records(), slot_single, carry::stashed());
-    single::on_reset(Some(slot_single));
+    let lone = restore::on_pre_reset(
+        carry::records(),
+        slot_single,
+        carry::stashed(),
+        live::reset_is_respawn(),
+    );
+    single::on_reset(Some(slot_single), lone);
     let mut state = STATE.lock();
     state.status.resets += 1;
     state.release_all("the spawn system reset");

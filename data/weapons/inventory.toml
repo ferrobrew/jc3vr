@@ -85,8 +85,9 @@ give_wait_loading_s = 45.0
 # How long a restored weapon's spawn is waited for.
 spawn_wait_s = 10.0
 
-# How long the carried weapons are remembered across a reset, about a load screen's length. Older
-# than this counts as a quit to the menu, and a new game does not get them back.
+# How long a record of the carried weapons waits for its respawn, about a load screen's length: a
+# reset's own record, and a load's sidecar. Older than this counts as a quit to the menu, and a new
+# game does not get them back.
 reset_record_s = 120.0
 
 # How long the hands' loadout waits on the game.

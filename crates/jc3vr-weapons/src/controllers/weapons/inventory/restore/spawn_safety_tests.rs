@@ -21,7 +21,7 @@ fn clear_reset_and_expiry_never_erase_callback_exposure_or_block_preparation() {
     still_exposed();
     clear();
     still_exposed();
-    on_pre_reset(Vec::new(), false, false);
+    on_pre_reset(Vec::new(), false, false, false);
     on_post_reset();
     on_frontend();
     still_exposed();

@@ -168,6 +168,12 @@ impl Grants {
         self.lone = self.respawn.is_some_and(|(single, _)| single);
     }
 
+    /// The respawn restores a load's record after all, which keeps what was saved: no twin for the
+    /// lone pistol [`Self::cover_lone_respawn`] covered.
+    pub(crate) fn forget_lone_respawn(&mut self) {
+        self.lone = false;
+    }
+
     /// A mission took the slots' weapons, the pistol slot holding one pistol or not.
     pub(crate) fn cover_mission(&mut self, single: bool) {
         self.mission = Some(single);
@@ -550,5 +556,41 @@ mod tests {
         g.cover_respawn(Some(true));
         let grant = g.observe(tick(Some(PAIR)));
         assert!(matches!(grant, Grant::One { .. }), "{grant:?}");
+    }
+
+    #[test]
+    fn a_lone_pistol_covered_at_the_reset_asks_for_its_twin_when_the_slot_fills_first() {
+        // The 18 December respawn: the pre-reset covers the lone pistol, the slot's new pistol
+        // arrives 2.8 s later, and the restore's plan runs 1.2 s after that, re-covering the
+        // respawn as the reset's record says.
+        let mut g = Grants::new();
+        g.cover_respawn(Some(true));
+        g.cover_lone_respawn();
+        for _ in 0..(2.8 / TICK) as usize {
+            assert_eq!(g.observe(tick(None)), Grant::Nothing);
+        }
+        assert_eq!(g.observe(tick(Some(PAIR))), Grant::Request { object: PAIR });
+        g.cover_respawn(Some(true));
+        assert_eq!(g.observe(tick(Some(PAIR))), Grant::Nothing);
+        assert!(matches!(g.state(), TwinState::Pending { object: PAIR, .. }));
+    }
+
+    #[test]
+    fn a_load_since_the_reset_keeps_the_lone_pistol_alone() {
+        let mut g = Grants::new();
+        g.cover_respawn(Some(true));
+        g.cover_lone_respawn();
+        g.forget_lone_respawn();
+        let grant = g.observe(tick(Some(PAIR)));
+        assert!(
+            matches!(
+                grant,
+                Grant::One {
+                    why: OneWhy::Respawn,
+                    ..
+                }
+            ),
+            "{grant:?}"
+        );
     }
 }

@@ -255,8 +255,12 @@ pub(crate) unsafe fn taken_from_world(owner: &mut Character, weapon: &mut Weapon
 }
 
 /// A reset is under way: the slot's pistol comes back as one pistol, a pair, or with nothing
-/// known (`None`). Every single pistol is let go of, since the reset releases every object.
-pub(crate) fn on_reset(slot_single: Option<bool>) {
+/// known (`None`), and with `lone` it was the only pistol carried, which the respawn gives a twin
+/// for the empty hip ([`restore::lone_pistol`]). Every single pistol is let go of, since the reset
+/// releases every object.
+///
+/// [`restore::lone_pistol`]: crate::controllers::weapons::inventory::restore::lone_pistol
+pub(crate) fn on_reset(slot_single: Option<bool>, lone: bool) {
     for object in set::all() {
         set::remove(object);
     }
@@ -264,6 +268,13 @@ pub(crate) fn on_reset(slot_single: Option<bool>) {
     let mut state = STATE.lock();
     state.grants.clear();
     state.grants.cover_respawn(slot_single);
+    if lone {
+        state.grants.cover_lone_respawn();
+        tracing::info!(
+            target: "controllers",
+            "single pistols: the respawn's pistol is the only one carried; it gets a twin for the empty hip"
+        );
+    }
     state.slot_single = false;
     state.unrestored.clear();
 }
@@ -305,10 +316,10 @@ pub(crate) fn cover_respawn(slot_single: Option<bool>) {
     STATE.lock().grants.cover_respawn(slot_single);
 }
 
-/// The respawn's one pistol was the only pistol carried: it comes back with a twin on the empty
-/// hip.
-pub(crate) fn cover_lone_respawn() {
-    STATE.lock().grants.cover_lone_respawn();
+/// The respawn restores a load's record: the slot's pistol comes back as the save had it, with no
+/// twin for a lone pistol the reset covered ([`on_reset`]).
+pub(crate) fn forget_lone_respawn() {
+    STATE.lock().grants.forget_lone_respawn();
 }
 
 /// A mission took the slots' weapons: whether the pistol slot held one pistol, for its give-back.

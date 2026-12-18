@@ -118,8 +118,12 @@ pub struct RestoreTuning {
     pub(crate) give_wait_loading_s: f32,
     /// How long a restored weapon's spawn is waited for.
     pub(crate) spawn_wait_s: f32,
-    /// How long the carried weapons are remembered across a reset, about a load screen's length.
-    /// Older than this counts as a quit to the menu, and a new game does not get them back.
+    /// How long a record of the carried weapons waits for its respawn, about a load screen's
+    /// length: a reset's own record, and a load's sidecar. Older than this counts as a quit to the
+    /// menu, and a new game does not get them back.
+    ///
+    /// A load's record older than this belongs to no reset the mod saw, as the session's first
+    /// load's does, and the next reset respawns its own record instead.
     pub(crate) reset_record_s: f32,
 }
 
