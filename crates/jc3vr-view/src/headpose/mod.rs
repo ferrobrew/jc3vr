@@ -40,8 +40,10 @@ pub mod animation;
 pub mod config;
 pub mod follow;
 pub(crate) mod participants;
+pub(crate) mod recovery;
 pub mod sim;
 pub mod skeleton;
+pub(crate) mod swing;
 pub mod teleport;
 pub mod xr;
 

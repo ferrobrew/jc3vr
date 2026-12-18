@@ -160,6 +160,26 @@ pub struct FollowTuning {
     /// The turn the pair the engine blends between turns by: the previous tick's pose against the
     /// current one's, which differ by a few degrees in play.
     pub(crate) large_turn_log_deg: f32,
+    /// How far the body may turn and still count as holding its heading after a ragdoll's hold
+    /// ends off foot, degrees.
+    ///
+    /// Recovering into the wingsuit, the game turns the body to its flight's heading, by up to half
+    /// a turn; the view steps toward the body as at a vehicle's entry until the body holds a heading
+    /// this closely for [`recovery_still_s`](Self::recovery_still_s).
+    pub(crate) recovery_turn_deg: f32,
+    /// How long the body must hold its heading for its turn after a ragdoll's hold to be over,
+    /// seconds.
+    pub(crate) recovery_still_s: f32,
+    /// The longest the view waits out the body's turn after a ragdoll's hold, seconds.
+    pub(crate) recovery_max_s: f32,
+    /// How far the view may turn without the player's head before the turn is logged, degrees.
+    ///
+    /// Measured over [`swing_log_window_s`](Self::swing_log_window_s), so a sustained swing that
+    /// no single tick's turn reaches [`large_turn_log_deg`](Self::large_turn_log_deg) with is
+    /// logged too.
+    pub(crate) swing_log_deg: f32,
+    /// The window the view's turn without the head is measured over, seconds.
+    pub(crate) swing_log_window_s: f32,
 }
 
 /// How the mouse looks around when playing without a headset.
@@ -606,6 +626,16 @@ impl Data for ViewTuning {
             follow.large_turn_log_deg,
             180.0,
         )?;
+        positive("follow.recovery_turn_deg", follow.recovery_turn_deg, 90.0)?;
+        positive("follow.recovery_still_s", follow.recovery_still_s, 5.0)?;
+        range(
+            "follow.recovery_max_s",
+            follow.recovery_max_s,
+            follow.recovery_still_s,
+            10.0,
+        )?;
+        positive("follow.swing_log_deg", follow.swing_log_deg, 360.0)?;
+        positive("follow.swing_log_window_s", follow.swing_log_window_s, 5.0)?;
 
         let look = &self.flatscreen_look;
         positive(

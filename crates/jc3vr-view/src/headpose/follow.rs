@@ -41,7 +41,9 @@
 //!   turn with either. A stunt entry's hold also names the heading to keep ([`FollowTick::hold_heading`]),
 //!   so it holds the heading from before the body's turn rather than reading it back from the
 //!   already-turned body. Once the body follows again it turns to the player's torso under the held
-//!   view; off foot, what is left is frozen and banked as below.
+//!   view; off foot, what is left is frozen and banked as below, unless the caller has the view
+//!   step toward a body the game is still turning, as through a recovery into the wingsuit
+//!   ([`crate::headpose::recovery`]).
 //!
 //! A recenter clears the offset: it re-bases the cockpit to the head, which already turns the view.
 //! Once the body stops following, the frozen offset is folded into the cockpit baseline at the top

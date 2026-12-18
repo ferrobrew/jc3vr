@@ -38,7 +38,10 @@
 //! heading relative to the view ([`follow_turn`]), so only the turn input turns the view.
 
 use std::{
-    sync::atomic::{AtomicU32, Ordering},
+    sync::{
+        LazyLock,
+        atomic::{AtomicU32, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -54,8 +57,10 @@ use crate::{
         config::{HeadPoseConfig, VrTurnMode},
         follow::{BodyFollow, FollowMode, FollowTick, Outcome},
         participants::{body_frame_filter, head_participants, tilt_holds},
+        recovery::RecoveryTurn,
+        swing::SwingWatch,
     },
-    tuning::VIEW,
+    tuning::{FollowTuning, VIEW},
 };
 
 /// Compose a world-space head pose from a cockpit-frame center pose and the body frame. Pure and
@@ -95,6 +100,7 @@ pub(crate) fn publish_pair(prev: HeadPose, cur: HeadPose) {
 /// the difference is the body frame's turn between ticks, which is a few degrees in play; a large
 /// one names what the follow was doing and how the body stood.
 fn note_large_turn(prev: HeadPose, cur: HeadPose) {
+    note_swing(cur);
     let turn = wrap(heading(cur.orientation) - heading(prev.orientation));
     let limit = VIEW.get().follow.large_turn_log_deg.to_radians();
     if turn.abs() < limit {
@@ -114,6 +120,44 @@ fn note_large_turn(prev: HeadPose, cur: HeadPose) {
         "headpose: the view's tick poses differ by a large turn"
     );
 }
+
+/// Log a sustained swing of the view without the player's head: the frame the cockpit pose
+/// composes onto (the view less the head's own turn) turning past the tuning's `swing_log_deg`
+/// within `swing_log_window_s`, which no single tick's turn need reach.
+fn note_swing(cur: HeadPose) {
+    let Some(cockpit) = cockpit_pose() else {
+        return;
+    };
+    let frame = heading(cur.orientation * cockpit.orientation.inverse());
+    let tuning = &VIEW.get().follow;
+    let now = SWING_EPOCH.elapsed().as_secs_f64();
+    let Some(turn) = SWING.lock().sample(
+        now,
+        frame,
+        tuning.swing_log_window_s,
+        tuning.swing_log_deg.to_radians(),
+    ) else {
+        return;
+    };
+    let (mode, thrown, tipped, recovering) = {
+        let s = BODY_YAW.lock();
+        (s.follow.mode(), s.thrown, s.tipped, s.recovery.is_some())
+    };
+    tracing::info!(
+        target: "headpose",
+        turn_deg = turn.to_degrees(),
+        window_s = tuning.swing_log_window_s,
+        follow = mode.label(),
+        thrown,
+        tipped,
+        recovering,
+        body_tilt_deg = body_tilt(body_rotation_raw()).to_degrees(),
+        "headpose: the view swung without the head"
+    );
+}
+
+static SWING: Mutex<SwingWatch> = Mutex::new(SwingWatch::new());
+static SWING_EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 /// The HMD's head pose in the cockpit frame: its position delta and orientation relative to the
 /// recenter baseline, before the body-frame composition [`compose`] applies. This is the raw
@@ -184,6 +228,7 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
     } = tick;
     // Asked before the lock: the gate reads the mode detector's state.
     let tumbling = tilt_holds() && !swimming;
+    let filtered = (body_frame_filter().engaged)();
     let body_raw = body_rotation_raw();
     let body = heading(body_raw);
     let mount_hold = active_mount_hold(body, Instant::now());
@@ -214,6 +259,17 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
         );
     }
     let hold = body_thrown || tipped || mount_hold.is_some();
+    let recovering = s.recovery_tick(
+        RecoveryFacts {
+            off_foot: !on_foot && !swimming,
+            thrown_hold: body_thrown || tipped,
+            vehicle_transition,
+            filtered,
+            body,
+            dt,
+        },
+        &VIEW.get().follow,
+    );
     // Off foot only: back on foot, the follow's own exit handling re-seeds the body's offset.
     if vehicle_left && !on_foot && !swimming && s.follow.end_steps() {
         tracing::info!(
@@ -225,13 +281,16 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
     }
     if !on_foot && !swimming {
         let heading = s.yaw.unwrap_or(body);
+        // Through a recovery the steps aim the view's own heading at the body's, so the cockpit's
+        // forward ends on the flight's rather than on wherever the player looked meanwhile.
+        let facing = if s.recovery_steps { None } else { facing };
         let outcome = s.follow.tick(FollowTick {
             follow: false,
             heading,
             body,
             torso: None,
             deadband: 0.0,
-            step: vehicle_transition,
+            step: vehicle_transition || recovering,
             hold,
             hold_heading: mount_hold,
             facing,
@@ -344,7 +403,7 @@ fn body_tilt(rotation: Quat) -> f32 {
 /// Whether the view holds its heading through a body tipped `tilt` from upright, as it did last
 /// tick (`was`), where a tipped body is a tumble (`applies`): it holds from the tuning's tipped
 /// angle until the body is back within the release angle.
-fn tipped_hold(tilt: f32, was: bool, applies: bool, tuning: &crate::tuning::FollowTuning) -> bool {
+fn tipped_hold(tilt: f32, was: bool, applies: bool, tuning: &FollowTuning) -> bool {
     let limit = if was {
         tuning.tipped_release_deg
     } else {
@@ -659,6 +718,9 @@ static BODY_YAW: Mutex<VrBodyYaw> = Mutex::new(VrBodyYaw {
     thrown: false,
     tipped: false,
     settle: None,
+    thrown_held: false,
+    recovery: None,
+    recovery_steps: false,
 });
 
 struct VrBodyYaw {
@@ -674,11 +736,78 @@ struct VrBodyYaw {
     tipped: bool,
     /// How the steps last ended, until the bank that records it ([`pending_bank`]).
     settle: Option<SettleNote>,
+    /// Whether the view held its heading through a thrown or tipped body on the last tick.
+    thrown_held: bool,
+    /// The body's turn after a thrown body's hold ended off foot, while it lasts.
+    recovery: Option<RecoveryTurn>,
+    /// Whether the steps in progress began at such a recovery rather than at a vehicle's entry or
+    /// exit: their end records no settle for the seat lock.
+    recovery_steps: bool,
+}
+
+/// One tick's facts for [`VrBodyYaw::recovery_tick`].
+#[derive(Debug, Copy, Clone, PartialEq)]
+struct RecoveryFacts {
+    /// Off foot and out of the water, where the view rides the body.
+    off_foot: bool,
+    /// Whether the view holds its heading through a thrown or tipped body this tick.
+    thrown_hold: bool,
+    /// Whether a vehicle's entry or exit animation turns the body: its own steps take over.
+    vehicle_transition: bool,
+    /// Whether the body frame filter holds the view, as through a grapple's reel: the filter
+    /// cancels the body's turn itself.
+    filtered: bool,
+    /// The body's heading.
+    body: f32,
+    /// The tick's length, seconds.
+    dt: f32,
 }
 
 impl VrBodyYaw {
+    /// Fold in one tick of the body's recovery from a thrown body's hold, and return whether the
+    /// view keeps stepping toward the body this tick rather than riding its turn. A hold that ends
+    /// off foot (a ragdoll recovering into the wingsuit) hands the body to the game's recovery,
+    /// which turns it to its flight's heading by up to half a turn; the view holds its heading
+    /// through that turn and steps toward the body as at a vehicle's entry.
+    fn recovery_tick(&mut self, facts: RecoveryFacts, tuning: &FollowTuning) -> bool {
+        let released = std::mem::replace(&mut self.thrown_held, facts.thrown_hold)
+            && !facts.thrown_hold
+            && facts.off_foot
+            && self.follow.is_stepping();
+        if released && !facts.vehicle_transition && !facts.filtered {
+            self.recovery = Some(RecoveryTurn::begin(facts.body));
+            self.recovery_steps = true;
+            tracing::info!(
+                target: "headpose",
+                body_deg = facts.body.to_degrees(),
+                view_deg = wrap(facts.body - self.follow.offset(facts.body, true)).to_degrees(),
+                "headpose: the view steps toward the body through its recovery from the hold"
+            );
+        }
+        if !facts.off_foot || facts.thrown_hold || facts.vehicle_transition {
+            self.recovery = None;
+            self.recovery_steps &= facts.off_foot && !facts.vehicle_transition;
+        }
+        let Some(turn) = self.recovery.as_mut() else {
+            return false;
+        };
+        if turn.step(facts.body, facts.dt, tuning) {
+            return true;
+        }
+        tracing::info!(
+            target: "headpose",
+            seconds = turn.elapsed_s(),
+            body_deg = facts.body.to_degrees(),
+            "headpose: the body's turn after the hold is over"
+        );
+        self.recovery = None;
+        false
+    }
+
     /// Count and log what a tick did to the view's steps.
     fn note_steps(&mut self, outcome: Outcome, body: f32) {
+        let recovery = self.recovery_steps;
+        self.recovery_steps &= self.follow.is_stepping();
         if let Some(step) = outcome.step {
             note_rig_turn();
             tracing::info!(
@@ -689,10 +818,26 @@ impl VrBodyYaw {
                 remaining_deg = step.remaining.to_degrees(),
                 facing_deg = step.facing.map(f32::to_degrees),
                 body_deg = body.to_degrees(),
-                "headpose: the view stepped toward the vehicle's forward"
+                "headpose: the view stepped toward {}",
+                if recovery {
+                    "the recovering body's heading"
+                } else {
+                    "the vehicle's forward"
+                }
             );
         }
         if let Some(settled) = outcome.settled {
+            if recovery {
+                tracing::info!(
+                    target: "headpose",
+                    frozen_deg = settled.frozen.to_degrees(),
+                    steps = settled.steps,
+                    seconds = settled.seconds,
+                    body_deg = body.to_degrees(),
+                    "headpose: the view's steps after the recovery settled"
+                );
+                return;
+            }
             self.settle = Some(SettleNote {
                 steps: settled.steps,
                 seconds: settled.seconds,
@@ -797,7 +942,7 @@ fn body_rotation_from(
 mod tests {
     use super::*;
 
-    fn follow_tuning() -> crate::tuning::FollowTuning {
+    fn follow_tuning() -> FollowTuning {
         VIEW.get().follow
     }
 
@@ -815,6 +960,105 @@ mod tests {
         assert!(!tipped_hold(deg(release - 1.0), true, true, &tuning));
         // Where a tipped body is flying, seated, or on the grapple, it never holds.
         assert!(!tipped_hold(deg(120.0), true, false, &tuning));
+    }
+
+    /// A body yaw state as the input tick keeps it, before any tick.
+    fn body_yaw() -> VrBodyYaw {
+        VrBodyYaw {
+            yaw: None,
+            snap_armed: true,
+            follow: BodyFollow::new(),
+            thrown: false,
+            tipped: false,
+            settle: None,
+            thrown_held: false,
+            recovery: None,
+            recovery_steps: false,
+        }
+    }
+
+    /// One off-foot input tick, as [`advance_body_yaw`] runs it: the view's heading after it.
+    fn off_foot_tick(s: &mut VrBodyYaw, thrown: bool, body: f32, dt: f32) -> f32 {
+        let recovering = s.recovery_tick(
+            RecoveryFacts {
+                off_foot: true,
+                thrown_hold: thrown,
+                vehicle_transition: false,
+                filtered: false,
+                body,
+                dt,
+            },
+            &follow_tuning(),
+        );
+        let outcome = s.follow.tick(FollowTick {
+            follow: false,
+            heading: body,
+            body,
+            torso: None,
+            deadband: 0.0,
+            step: recovering,
+            hold: thrown,
+            hold_heading: None,
+            facing: (!s.recovery_steps).then_some(0.4),
+            dt,
+        });
+        s.note_steps(outcome, body);
+        wrap(body - s.follow.offset(body, true))
+    }
+
+    #[test]
+    fn a_recovery_into_the_suit_steps_the_view_rather_than_swinging_it() {
+        let tuning = follow_tuning();
+        let deg = |d: f32| d.to_radians();
+        let dt = 1.0 / 75.0;
+        let mut s = body_yaw();
+        // The ragdoll tumbles with the view held at -120 degrees.
+        let held = deg(-120.0);
+        s.follow.tick(FollowTick {
+            follow: true,
+            heading: held,
+            body: held,
+            torso: None,
+            deadband: 0.0,
+            step: false,
+            hold: false,
+            hold_heading: None,
+            facing: None,
+            dt,
+        });
+        let mut body = deg(-53.0);
+        for _ in 0..30 {
+            let view = off_foot_tick(&mut s, true, body, dt);
+            assert!(wrap(view - held).abs() < 1e-4);
+        }
+        // The suit recovers: the body turns 165 degrees in under half a second, and the view
+        // holds its heading through the turn.
+        for tick in 0..33 {
+            if tick % 3 == 0 {
+                body = wrap(body + deg(15.0));
+            }
+            let view = off_foot_tick(&mut s, false, body, dt);
+            assert!(wrap(view - held).abs() < 1e-4, "tick {tick}");
+        }
+        assert!(s.recovery_steps);
+        // Then it steps toward the body's heading, never by more than a step a tick, until the
+        // view faces the body, and the end records no settle for a seat lock.
+        let mut last = wrap(body - s.follow.offset(body, true));
+        let mut steps = 0;
+        for _ in 0..(10.0 / dt) as usize {
+            let view = off_foot_tick(&mut s, false, body, dt);
+            let turned = wrap(view - last).abs();
+            assert!(turned <= tuning.step_rad + 1e-4, "{}", turned.to_degrees());
+            if turned > 1e-4 {
+                steps += 1;
+            }
+            last = view;
+        }
+        assert!(steps >= 3, "{steps}");
+        assert!(!s.follow.is_stepping());
+        assert!(!s.recovery_steps);
+        assert!(s.settle.is_none());
+        assert!(wrap(last - body).abs() <= tuning.step_settled_rad + 1e-4);
     }
 
     #[test]

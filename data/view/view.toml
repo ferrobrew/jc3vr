@@ -44,6 +44,22 @@ tipped_release_deg = 55.0
 # How large a turn between the view's two tick poses is logged, degrees.
 large_turn_log_deg = 25.0
 
+# How far the body may turn and still count as holding its heading after a ragdoll's hold ends off
+# foot, degrees.
+recovery_turn_deg = 10.0
+
+# How long the body must hold its heading for its turn after a ragdoll's hold to be over, seconds.
+recovery_still_s = 0.25
+
+# The longest the view waits out the body's turn after a ragdoll's hold, seconds.
+recovery_max_s = 1.5
+
+# How far the view may turn without the player's head before the turn is logged, degrees.
+swing_log_deg = 90.0
+
+# The window the view's turn without the head is measured over, seconds.
+swing_log_window_s = 0.5
+
 # How the mouse looks around when playing without a headset.
 [flatscreen_look]
 # How far a mouse movement turns the simulated head, degrees per unit of mouse input.
