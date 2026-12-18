@@ -141,12 +141,18 @@ pub struct GrappleComfortConfig {
     /// The body-frame filter mode. Under [`GrappleComfortMode::HoldView`] on foot in VR, the yaw
     /// accumulated over the reel is handed to the body at the reel's end rather than to the view.
     pub mode: GrappleComfortMode,
+    /// Keep a reel onto a moving vehicle landing ahead along its approach: the vehicle's landing
+    /// entry is chosen along the reel's starting direction rather than its last, so a reel that
+    /// overshoots the entry on a fast vehicle does not turn back for one behind Rico. The grapple
+    /// crate's `grapple::physical::stunt_entry` acts on it.
+    pub vehicle_entry_ahead: bool,
 }
 
 impl GrappleComfortConfig {
     pub const fn new() -> Self {
         Self {
             mode: GrappleComfortMode::HoldView,
+            vehicle_entry_ahead: true,
         }
     }
 }

@@ -28,6 +28,7 @@ pub mod pull;
 pub mod reel;
 pub mod swing;
 pub mod tether;
+mod stunt_entry;
 
 pub use config::PhysicalGrappleTuning;
 use jc3gi::equipment::grappling_hook::GrapplingHookState;
@@ -64,7 +65,9 @@ use crate::{
 
 /// The physical grapple's hooks: the reel's and the lock's.
 pub fn hook_library() -> HookLibrary {
-    reel::hook_library().with_hook_library(lock::hook_library())
+    reel::hook_library()
+        .with_hook_library(lock::hook_library())
+        .with_hook_library(stunt_entry::hook_library())
 }
 
 /// What the bindings hand the input tick.

@@ -4,7 +4,9 @@
 use jc3vr_core::config::{Parts, edit_parts};
 use jc3vr_grapple::grapple;
 use jc3vr_view::{
-    headpose, hooks,
+    headpose,
+    headpose::config::HEADPOSE_CONFIG,
+    hooks,
     hooks::camera::config::CAMERA_CONFIG,
     vr,
     vr::{FreezeMode, VR_CONFIG, pose_control},
@@ -57,6 +59,18 @@ pub(crate) fn head_view_status(ui: &mut egui::Ui) {
     // The engine's sub-frame interpolation fraction (issue #20): stuck at 0 or 1 means the
     // engine's camera lerp is inert and the sim-tick cadence shows as judder.
     ui.label(format!("Camera dtf: {:.3}", hooks::camera::last_dtf()));
+}
+
+/// The grapple's switches kept with its comfort settings: the landing ahead on a moving vehicle.
+pub(crate) fn grapple_settings(ui: &mut egui::Ui) {
+    ui.checkbox(
+        &mut HEADPOSE_CONFIG.edit().grapple.vehicle_entry_ahead,
+        "Land ahead on a moving vehicle",
+    )
+    .on_hover_text(
+        "Choose a vehicle reel's landing spot along the reel's approach, so a reel that \
+         overshoots it on a fast vehicle does not drag Rico back along the roof.",
+    );
 }
 
 /// The grapple comfort filter's blend (issue #36), and the switch for its reel telemetry capture.
