@@ -15,12 +15,17 @@
 //! - [`stable_anchors`] composes the anchors from the neutral pose and the root's two tick-spaced
 //!   transforms, [`neck_model_anchors`] hangs the headset's eyes from them by the tracked neck
 //!   model, and [`blend`] mixes them with the animated ones.
+//! - [`LockHold`] reads the grapple line's lock through its release, and [`is_wingsuit_opening`]
+//!   names the wingsuit's openings, through which the view is held upright on the followed head.
+
+use std::sync::LazyLock;
 
 use body_rig::{
     body::EYES_TO_NECK,
     math::smooth::{critically_damped, smoothstep},
 };
 use glam::{Mat4, Vec3};
+use jc3vr_core::hash::StateSet;
 use jc3vr_view::headpose::Anchors;
 
 use crate::controllers::{body::procedural::authority::Case, locomotion::tuning::LOCOMOTION};
@@ -215,6 +220,37 @@ impl Handover {
     }
 }
 
+/// Whether the view reads the grapple line's lock this tick: while the lock holds the line, and
+/// for a short hold after it lets go. The release passes through the reel's traversal for a few
+/// ticks before the fall, which would start the view toward the reel's low, animated head and
+/// bring it back; held, the view stays over the root from the lock into the fall.
+#[derive(Debug, Copy, Clone, PartialEq, Default)]
+pub(crate) struct LockHold {
+    /// Seconds since the lock last held the line, while the hold lasts.
+    since_s: Option<f32>,
+}
+
+impl LockHold {
+    pub const fn new() -> Self {
+        Self { since_s: None }
+    }
+
+    /// Step one tick of `dt` seconds with whether the lock `holds` the line, and return whether
+    /// the view reads the lock: while it holds, and for `hold_s` seconds after it lets go.
+    pub fn step(&mut self, holds: bool, dt: f32, hold_s: f32) -> bool {
+        if holds {
+            self.since_s = Some(0.0);
+            return true;
+        }
+        let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+        self.since_s = self
+            .since_s
+            .map(|since| since + dt)
+            .filter(|since| *since <= hold_s);
+        self.since_s.is_some()
+    }
+}
+
 /// What decides whether the view hangs from the root this tick.
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
 pub struct Eligibility {
@@ -244,6 +280,25 @@ impl Eligibility {
                 None => !self.ragdoll && (self.on_ground || self.falling_in_grace),
             }
     }
+}
+
+/// Whether the body's rule state `state` is one of the wingsuit's openings: the clips that lay Rico
+/// from upright to prone as the suit opens out of a fall, a free fall, a reel, or the canopy, and
+/// the boost suit's recovery into it from a fall. The game also pitches the root toward the
+/// flight through them. The view's frame would turn with the root's pitch, so through an opening
+/// the view is held upright on the followed head, and the suit's attitude comes into it after.
+pub(crate) fn is_wingsuit_opening(state: u32) -> bool {
+    static OPENINGS: LazyLock<StateSet> = LazyLock::new(|| {
+        StateSet::new([
+            "S_JC_WINGSUIT_OPEN_FROM_FALL",
+            "S_JC_WINGSUIT_OPEN_FROM_FREEFALL",
+            "S_JC_WINGSUIT_OPEN_FROM_REEL_IN",
+            "S_JC_WINGSUIT_FANCY_OPEN_FROM_REEL_IN",
+            "S_JC_WINGSUIT_OPEN_FROM_PARACHUTE",
+            "S_JC_BOOST_WINGSUIT_RECOVER_FROM_FALL",
+        ])
+    });
+    OPENINGS.contains(state)
 }
 
 /// The anchors of the neutral pose carried by the root: `world_t0` and `world_t1` are the
@@ -347,6 +402,7 @@ const MAX_BONE_SPREAD_M: f32 = 0.5;
 #[cfg(test)]
 mod tests {
     use glam::Quat;
+    use jc3vr_core::hash::hashlittle;
 
     use super::*;
     use crate::controllers::body::procedural::authority::{CharacterState, classify};
@@ -630,6 +686,43 @@ mod tests {
             handover.step(false, DT, 0.25);
         }
         assert_eq!(handover.weight(), 0.0);
+    }
+
+    #[test]
+    fn the_wingsuit_openings_are_named_and_its_flight_is_not() {
+        for name in [
+            "S_JC_WINGSUIT_OPEN_FROM_FALL",
+            "S_JC_WINGSUIT_OPEN_FROM_REEL_IN",
+            "S_JC_BOOST_WINGSUIT_RECOVER_FROM_FALL",
+        ] {
+            assert!(is_wingsuit_opening(hashlittle(name.as_bytes())), "{name}");
+        }
+        for name in [
+            "S_JC_WINGSUIT_IDLE",
+            "S_JC_WINGSUIT_BOOST_BREAK",
+            "S_FALLING",
+        ] {
+            assert!(!is_wingsuit_opening(hashlittle(name.as_bytes())), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_lock_holds_the_view_over_the_release_and_then_lets_go() {
+        let mut hold = LockHold::new();
+        assert!(!hold.step(false, DT, 0.2), "never locked");
+        assert!(hold.step(true, DT, 0.2));
+        // The release's ticks of the reel's traversal still read as the lock.
+        assert!(hold.step(false, DT, 0.2));
+        assert!(hold.step(false, DT, 0.2));
+        let held = (0..10).filter(|_| hold.step(false, DT, 0.2)).count();
+        assert!(held < 10, "the hold runs out");
+        assert!(!hold.step(false, DT, 0.2));
+        // A lock taken again holds again, and a zero hold lets go on the release.
+        assert!(hold.step(true, DT, 0.0));
+        assert!(!hold.step(false, DT, 0.0));
+        // A broken step does not stretch the hold.
+        assert!(hold.step(true, DT, 0.2));
+        assert!(hold.step(false, f32::NAN, 0.2));
     }
 
     #[test]

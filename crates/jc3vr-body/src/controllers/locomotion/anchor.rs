@@ -17,17 +17,18 @@ pub use crate::controllers::locomotion::view_follow::HeldSource;
 use crate::{
     controllers::{
         body::procedural::{
-            authority::{Case, classify},
+            authority::{Case, classify_locked},
             is_standing_idle,
             state::StateTracker,
             torso_weight,
         },
+        facts::lock,
         locomotion::{
             status as locomotion_status,
             tuning::LOCOMOTION,
             view::{
-                Eligibility, Handover, HeightFilter, Neutral, NeutralCapture, blend, face_clear,
-                face_offset, neck_model_anchors, stable_anchors,
+                Eligibility, Handover, HeightFilter, LockHold, Neutral, NeutralCapture, blend,
+                face_clear, face_offset, is_wingsuit_opening, neck_model_anchors, stable_anchors,
             },
             view_follow::{CameraHead, Escape, HeadFollower, Recovery, escape_distance},
         },
@@ -112,8 +113,12 @@ pub(crate) unsafe fn stabilize(
         && !traversing;
     // In the headset the procedural body's hand-over table says who moves the body, read with the
     // anchor's own history; the movement task's stamp it reads is written only then. Elsewhere the
-    // mode alone decides.
-    let mut tracker = STATE.lock().tracker;
+    // mode alone decides. The table's lock case comes from the grapple's own fact, as the
+    // procedural body reads it, held over the release's few ticks of traversal.
+    let (mut tracker, mut lock_hold) = {
+        let state = STATE.lock();
+        (state.tracker, state.lock_hold)
+    };
     let mut airborne = false;
     let case = (controllers_enabled && source() == Source::Vr).then(|| {
         let step = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
@@ -126,7 +131,8 @@ pub(crate) unsafe fn stabilize(
                 <= FRESHNESS.get().locomotion.movement_task_grace_s
         });
         airborne = read.jump || read.flight;
-        classify(&read)
+        let locked = lock_hold.step(lock::holds(), step, tuning.lock_release_hold_s);
+        classify_locked(&read, locked)
     });
     let ragdoll = character.m_CurrentMotionState == Character::MOTION_STATE_RAGDOLL
         || character.m_CurrentMotionState == Character::MOTION_STATE_SWIMMING;
@@ -138,12 +144,19 @@ pub(crate) unsafe fn stabilize(
 
     let mut state = STATE.lock();
     state.tracker = tracker;
+    state.lock_hold = lock_hold;
     if on_ground && grounded {
         state.grounded_at = Some(now);
     }
     let in_grace = state
         .grounded_at
         .is_some_and(|at| now.saturating_duration_since(at).as_secs_f32() <= tuning.jump_grace_s);
+    // SAFETY: the pass's entry, on the thread running it.
+    let rule_state = unsafe { active_state_type_id(character) };
+    // Through the wingsuit's opening the view is held upright on the followed head, as through a
+    // ragdoll: the clip lays Rico prone and the game pitches the root toward the flight, and the
+    // view's frame would turn with the root.
+    let opening = case == Some(Case::Wingsuit) && rule_state.is_some_and(is_wingsuit_opening);
     let eligible = Eligibility {
         enabled: in_gameplay(),
         ragdoll,
@@ -151,10 +164,8 @@ pub(crate) unsafe fn stabilize(
         falling_in_grace: falling && in_grace,
         case,
     }
-    .root_fixed();
-
-    // SAFETY: the pass's entry, on the thread running it.
-    let rule_state = unsafe { active_state_type_id(character) };
+    .root_fixed()
+        || (opening && in_gameplay());
     let measuring = Measuring {
         unmeasured: state.neutral.is_none(),
         eligible,
@@ -183,9 +194,21 @@ pub(crate) unsafe fn stabilize(
         .height
         .step(world_t1.w_axis.y, dt, eligible && supported);
     let measured = state.neutral.is_some();
-    let weight = state
-        .handover
-        .step(eligible && measured, dt, tuning.blend_s);
+    // Out of an opening the suit's attitude comes into the view over the slower release.
+    if opening {
+        state.opening_release = true;
+    } else if eligible {
+        state.opening_release = false;
+    }
+    let blend_s = if state.opening_release {
+        tuning.opening_release_s
+    } else {
+        tuning.blend_s
+    };
+    let weight = state.handover.step(eligible && measured, dt, blend_s);
+    if weight <= 0.0 {
+        state.opening_release = false;
+    }
     // Where a clip carries the head, the eyes are held out in front of its face.
     let posed = case.is_some_and(Case::game_poses_body);
     let head_may_lie = case.is_none_or(Case::head_may_lie);
@@ -221,7 +244,7 @@ pub(crate) unsafe fn stabilize(
         // root hang the held view from the followed animated head rather than over the root.
         let away = stable_target.map_or(Vec3::ZERO, |stable| animated.head - stable.head);
         let distance = escape_distance(away);
-        let follows = case.is_some_and(Case::view_follows_head);
+        let follows = case.is_some_and(Case::view_follows_head) || opening;
         // An instant recovery from a ragdoll stands Rico up while his pose still lies on the
         // ground: the view cuts to the root with him, and stays there as the pose rises under it.
         if take_recovery() {
@@ -244,7 +267,11 @@ pub(crate) unsafe fn stabilize(
             state.escape.seed(away);
         }
         let escaped = state.escape.step(weight > 0.0 && may_escape, distance, dt);
-        let held = if follows || escaped {
+        // A case that hands the view back to the animated head while it follows the head (a
+        // ragdoll recovering into the wingsuit) blends out from the followed head, which is where
+        // the animated head is, rather than from over the root a metre away.
+        let leaving_head = !eligible && state.held == Some(HeldSource::Head);
+        let held = if follows || escaped || leaving_head {
             HeldSource::Head
         } else {
             HeldSource::Root
@@ -254,7 +281,8 @@ pub(crate) unsafe fn stabilize(
             state.camera_head = Some(camera_head);
             report("view", None, "the camera's head changes", || {
                 Some(format!(
-                    "head={} case={} weight={weight:.2} escaped={escaped} \
+                    "head={} case={} eligible={eligible} measured={measured} \
+                     wingsuit_opening={opening} weight={weight:.2} escaped={escaped} \
                      escape_distance_m={distance:.3} torso_weight={:.2} recovery_cut={cut}",
                     camera_head.label(),
                     case.map_or("none", Case::label),
@@ -348,6 +376,10 @@ struct State {
     face_clear: Handover,
     /// The hand-over table's history for the anchor's own reads, apart from the procedural body's.
     tracker: StateTracker,
+    /// The grapple line's lock as the view reads it, held over the release.
+    lock_hold: LockHold,
+    /// Whether the view is releasing a wingsuit opening's hold, over the slower release.
+    opening_release: bool,
     grounded_at: Option<Stamp>,
     /// Whether the root-fixed anchor had any weight last tick, for the handover log.
     stable: bool,
@@ -371,6 +403,8 @@ static STATE: Mutex<State> = Mutex::new(State {
     handover: Handover::new(),
     face_clear: Handover::new(),
     tracker: StateTracker::new(),
+    lock_hold: LockHold::new(),
+    opening_release: false,
     grounded_at: None,
     stable: false,
     follower: HeadFollower::new(),

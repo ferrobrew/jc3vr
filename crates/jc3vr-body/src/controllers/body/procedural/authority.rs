@@ -22,7 +22,8 @@
 //! | hanging in a helicopter's stunt position | procedural on the animation's hips |
 //! | in or on a vehicle otherwise (entering, leaving, a mounted gun, a stunt traversal) | animation |
 //! | attached to a wall at the end of a grapple, a hang | procedural on the attach's hips |
-//! | reeling in on the grapple line near the ground | procedural |
+//! | reeling in on the grapple line near the ground, or winding up for it on the ground | procedural |
+//! | the grapple line's lock (read by [`classify_locked`]) | procedural on the line's hips |
 //! | grapple traversal, hanging, stunt traversal, grapple struggle | animation, after a flight's hold |
 //! | the grapple's ledge climb | animation |
 //! | swimming | procedural on the swim's hips |
@@ -41,13 +42,15 @@
 //! procedural however it began, so a landing never meets the clip's torso, which bends forward and
 //! hunches round the head under a view held upright. A reel that pulls Rico along near the ground
 //! keeps the torso procedural too, so the neck cranes up to the tracked, level view instead of the
-//! clip's low, forward-pitched head carrying the view into the collar; the clip keeps the legs. A
-//! flight keeps the torso for a while through the cases that are not a fall: a grapple
-//! traversal, or a takeoff not yet classified, that follows a jump or the parachute leaves it
-//! procedural for the tuning's `blend.flight_hold_s` of the simulation's time, which each jump or
-//! spell under the parachute renews. The canopy closed
-//! and opened again around a grapple's reel then never hands the torso to the animation and back
-//! within a second.
+//! clip's low, forward-pitched head carrying the view into the collar; the clip keeps the legs.
+//! The grapple line's lock plays the same reel clip, folding Rico's head down toward his hips
+//! under a view held over the root, so its torso is procedural as well, on the hips the firm
+//! ragdoll swings. A flight keeps the torso for a while through the cases that are not a fall: a
+//! grapple traversal, or a takeoff not yet classified, that follows a jump, the parachute, or the
+//! lock leaves it procedural for the tuning's `blend.flight_hold_s` of the simulation's time,
+//! which each jump, spell under the parachute, or tick of the lock renews. The canopy closed and
+//! opened again around a grapple's reel then never hands the torso to the animation and back
+//! within a second, and the release's few ticks of the reel's traversal before the fall keep it.
 
 use body_rig::math::smooth::critically_damped;
 
@@ -75,8 +78,8 @@ pub enum Case {
     Vehicle,
     /// Attached to a wall at the end of a grapple's reel: a hang the clip holds still.
     GrappleAttach,
-    /// Reeling in on the grapple line near the ground: the torso follows the tracked head and the
-    /// view holds the root, while the clip keeps the legs.
+    /// Reeling in on the grapple line near the ground, or winding up for the reel on the ground: the
+    /// torso follows the tracked head and the view holds the root, while the clip keeps the legs.
     GroundReel,
     Traversal,
     GrappleLock,
@@ -139,6 +142,7 @@ impl Case {
             | Self::StuntHanging
             | Self::GrappleAttach
             | Self::GroundReel
+            | Self::GrappleLock
             | Self::Flight
             | Self::Swimming => 1.0,
             _ => 0.0,
@@ -179,7 +183,7 @@ impl Case {
 
     /// Whether the case renews the torso's hold through a flight: the procedural cases in the air.
     const fn renews_flight_hold(self) -> bool {
-        matches!(self, Self::Jump | Self::Parachute)
+        matches!(self, Self::Jump | Self::Parachute | Self::GrappleLock)
     }
 
     /// Whether the torso's hold through a flight keeps the torso procedural in the case: the
@@ -197,8 +201,8 @@ impl Case {
     /// an authored one-off, a ragdoll and its get-up, and a death. The player stands on their own
     /// feet through all of it, so no clip turns their view. The grapple line's lock, a reel-in
     /// along the ground, and the parachute hold the root as well: the physics that swings the body
-    /// there moves the body and not the eyes, and a ground reel cranes the neck up to the level
-    /// view. Vehicles and their stunt positions, the grapple's other traversals and hangs, the
+    /// there moves the body and not the eyes, and the procedural torso of a ground reel and of the
+    /// lock cranes the neck up to the level view. Vehicles and their stunt positions, the grapple's other traversals and hangs, the
     /// ledge climb, swimming, the wingsuit, and scripted sequences keep the animated head.
     pub(crate) const fn view_holds_root(self) -> bool {
         matches!(
@@ -280,7 +284,7 @@ pub struct CharacterState {
     pub traversal: bool,
     /// Attached to a wall at the end of a grapple's reel.
     pub(crate) grapple_attach: bool,
-    /// Reeling in on the grapple line near the ground.
+    /// Reeling in on the grapple line near the ground, or winding up for the reel on the ground.
     pub(crate) ground_reel: bool,
     /// Climbing over a ledge at the end of a grapple.
     pub(crate) ledge_climb: bool,
@@ -377,7 +381,10 @@ impl CharacterState {
     }
 }
 
-pub(super) fn classify_locked(state: &CharacterState, locked: bool) -> Case {
+/// The case `state` falls in while the grapple line's lock holds the line, if `locked`: a
+/// traversal, a wall attach, a fall past the grace, or on foot without the movement task read as
+/// the lock, unless a clip owns the body. The procedural body and the steady view both read it.
+pub(crate) fn classify_locked(state: &CharacterState, locked: bool) -> Case {
     let case = classify(state);
     if locked
         && !state.clip_owns_body()
@@ -780,7 +787,17 @@ mod tests {
         for case in [Case::GrappleLock, Case::Parachute] {
             assert!(case.view_holds_root(), "{case:?}");
             assert!(!case.view_follows_head(), "{case:?}");
+            // The neck cranes up to the held view rather than the clip's head hanging under it.
+            assert_eq!(case.target(), 1.0, "{case:?}");
         }
+        // The view reads the lock through the same table the procedural body does: a reel that
+        // the lock holds is the lock's case, which holds the root.
+        let reeling = CharacterState {
+            traversal: true,
+            ..on_foot()
+        };
+        assert!(classify_locked(&reeling, true).view_holds_root());
+        assert!(!classify_locked(&reeling, false).view_holds_root());
         // The rest of the line's cases and the suit still hang the view from the animated head.
         for case in [
             Case::Traversal,
@@ -1053,6 +1070,20 @@ mod tests {
                 let weights = ease(&mut blend, case, seconds);
                 assert!(weights.iter().all(|&w| w == 1.0), "{case:?}: {weights:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_lock_keeps_the_torso_through_the_release_into_the_fall() {
+        let mut blend = TorsoBlend::new();
+        ease(&mut blend, Case::Traversal, 1.0);
+        let lock = ease(&mut blend, Case::GrappleLock, 2.0);
+        assert!(lock.windows(2).all(|pair| pair[0] <= pair[1]), "{lock:?}");
+        assert_eq!(lock.last(), Some(&1.0));
+        // The release passes through the reel's traversal for a few ticks before the fall.
+        for (case, seconds) in [(Case::Traversal, 0.1), (Case::Flight, 1.0)] {
+            let weights = ease(&mut blend, case, seconds);
+            assert!(weights.iter().all(|&w| w == 1.0), "{case:?}: {weights:?}");
         }
     }
 

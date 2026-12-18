@@ -17,6 +17,12 @@
 //!
 //! Switching between the two sources never jumps the view: the follower starts where the view is,
 //! and on the way back to the root the difference winds down to nothing ([`HeadFollower`]).
+//!
+//! A ragdoll's root is not always the body's: the game re-places it under the tumbling body from
+//! time to time, and at the get-up's pose match, a metre in one tick while the head moves half as
+//! far. Following, a tick whose head moves that far against the root is taken as the root re-placed
+//! rather than the body moving: the view carries on at the root's last velocity and eases onto the
+//! head from there, rather than jumping with the root.
 
 use body_rig::math::smooth::damp;
 use glam::Vec3;
@@ -85,8 +91,53 @@ enum FollowState {
     Idle,
     /// Over the root, with what is left of the difference from the previous source and its rate.
     Root { offset: Vec3, rate: Vec3 },
-    /// Following the animated head: the followed head's offset from the root and its rate.
-    Head { offset: Vec3, rate: Vec3 },
+    /// Following the animated head: the followed head's offset from the root and its rate, and
+    /// the root's last tick, for telling the body's motion from the root's re-placing.
+    Head {
+        offset: Vec3,
+        rate: Vec3,
+        root: RootTrack,
+    },
+}
+
+/// The root and the head's offset from it at the last followed tick, and the root's velocity
+/// before it.
+#[derive(Debug, Copy, Clone, PartialEq)]
+struct RootTrack {
+    root: Vec3,
+    target: Vec3,
+    velocity: Vec3,
+}
+
+impl RootTrack {
+    fn new(root: Vec3, target: Vec3) -> Self {
+        Self {
+            root,
+            target,
+            velocity: Vec3::ZERO,
+        }
+    }
+
+    /// Fold in this tick's `root` and the head's `target` offset from it over `dt` seconds, and
+    /// return how far the followed offset `from` moves so the view does not ride a re-placed
+    /// root: when the head's offset moved more than `jump_m` against the root this tick, the root
+    /// was re-placed under the body, and the view takes the root's last velocity instead of its
+    /// step. Zero on any other tick.
+    fn rebase(&mut self, root: Vec3, target: Vec3, dt: f32, jump_m: f32) -> Vec3 {
+        let step = root - self.root;
+        let jumped = (target - self.target).length() > jump_m;
+        let shift = if jumped {
+            self.velocity * dt - step
+        } else {
+            if dt > 0.0 {
+                self.velocity = step / dt;
+            }
+            Vec3::ZERO
+        };
+        self.root = root;
+        self.target = target;
+        if shift.is_finite() { shift } else { Vec3::ZERO }
+    }
 }
 
 impl HeadFollower {
@@ -137,8 +188,17 @@ impl HeadFollower {
                 };
                 self.advance(source, root, animated, dt)
             }
-            (HeldSource::Head, FollowState::Head { offset: from, rate }) => {
-                let (offset, rate) = damp(from, rate, animated - root, tuning.smoothing_s, dt);
+            (
+                HeldSource::Head,
+                FollowState::Head {
+                    offset: from,
+                    rate,
+                    root: mut track,
+                },
+            ) => {
+                let target = animated - root;
+                let from = from + track.rebase(root, target, dt, tuning.root_jump_m);
+                let (offset, rate) = damp(from, rate, target, tuning.smoothing_s, dt);
                 let step = offset - from;
                 let max_step = tuning.max_speed_mps * dt;
                 let (offset, rate) = if step.length() > max_step {
@@ -149,13 +209,19 @@ impl HeadFollower {
                 } else {
                     (offset, rate)
                 };
-                self.state = FollowState::Head { offset, rate };
+                self.state = FollowState::Head {
+                    offset,
+                    rate,
+                    root: track,
+                };
                 root + offset
             }
             (HeldSource::Head, _) => {
+                // Seeded on this tick's root, so the first followed tick sees no jump.
                 self.state = FollowState::Head {
                     offset: shown.unwrap_or(animated) - root,
                     rate: Vec3::ZERO,
+                    root: RootTrack::new(root, animated - root),
                 };
                 self.advance(source, root, animated, dt)
             }
@@ -357,6 +423,45 @@ mod tests {
             "the view keeps up with the body: {last} against {}",
             root + offset
         );
+    }
+
+    #[test]
+    fn a_root_re_placed_under_the_ragdoll_does_not_jump_the_view() {
+        // A ragdoll sliding at 3 m/s whose root the game moves a metre ahead in one tick, while
+        // the head moves half as far: the shape of the wingsuit crashes' ragdolls.
+        let jump_m = LOCOMOTION.get().follow.root_jump_m;
+        let max_speed = LOCOMOTION.get().follow.max_speed_mps;
+        let velocity = Vec3::new(3.0, 0.0, 0.0);
+        let mut follow = HeadFollower::new();
+        let mut root = Vec3::new(0.0, 0.3, 0.0);
+        let mut head = root + Vec3::new(0.0, 0.1, -0.7);
+        follow.step(HeldSource::Root, root, head, DT);
+        let mut last = follow.step(HeldSource::Head, root, head, DT).current;
+        for _ in 0..60 {
+            root += velocity * DT;
+            head += velocity * DT;
+            last = follow.step(HeldSource::Head, root, head, DT).current;
+        }
+        root += Vec3::new(1.0, 0.0, 0.0);
+        head += Vec3::new(0.45, 0.0, 0.0);
+        assert!((Vec3::new(0.55, 0.0, 0.0)).length() > jump_m);
+        let after = follow.step(HeldSource::Head, root, head, DT).current;
+        // The view carries on at the root's velocity and takes one capped step toward the head,
+        // rather than the root's metre.
+        assert!(
+            after.distance(last) <= (velocity.length() + max_speed) * DT + 1e-4,
+            "the view carries on at the root's velocity: {after} from {last}"
+        );
+        // From there it eases onto the head, never faster than the follow's cap about the root.
+        let mut previous = after;
+        for _ in 0..120 {
+            root += velocity * DT;
+            head += velocity * DT;
+            let next = follow.step(HeldSource::Head, root, head, DT).current;
+            assert!(next.distance(previous) <= (velocity.length() + max_speed) * DT + 1e-4);
+            previous = next;
+        }
+        assert!(previous.distance(head) < 0.01, "{previous} against {head}");
     }
 
     #[test]

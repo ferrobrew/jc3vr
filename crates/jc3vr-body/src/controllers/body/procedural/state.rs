@@ -7,10 +7,14 @@
 //! engine itself reads from the pose-finalization pass (`Character::IsInStuntPosition` and
 //! `Character::IsGrappleHanging` among them).
 
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 use jc3gi::{character::character::Character, state::StateBitFlag};
-use jc3vr_core::{hash::hashlittle, hooks::in_gameplay, published::Stamp};
+use jc3vr_core::{
+    hash::{StateSet, hashlittle},
+    hooks::in_gameplay,
+    published::Stamp,
+};
 use jc3vr_view::headpose::{Source, source};
 
 use crate::{
@@ -191,12 +195,20 @@ fn grapple_attached(rule_state: Option<u32>) -> bool {
         .is_some_and(|state| state == *ATTACH.get_or_init(|| hashlittle(b"S_GRAPPLE_ATTACH_0")))
 }
 
-/// Whether the body rule system is in the grapple's reel-in. Its height over the ground, read
-/// alongside, says whether the line pulls Rico along the ground or through the air.
+/// Whether the body rule system is in the grapple's reel-in, or in its wind-up on the ground before
+/// the reel launches. Its height over the ground, read alongside, says whether the line pulls Rico
+/// along the ground or through the air. The wind-up crouches the clip's head as low as the reel's,
+/// and between Rico standing and the reel along the ground it would take the view down to it.
 fn reeling_in(rule_state: Option<u32>) -> bool {
-    static REEL_IN: OnceLock<u32> = OnceLock::new();
-    rule_state
-        .is_some_and(|state| state == *REEL_IN.get_or_init(|| hashlittle(b"S_GRAPPLE_REEL_IN")))
+    static REEL: LazyLock<StateSet> = LazyLock::new(|| {
+        StateSet::new([
+            "S_GRAPPLE_REEL_IN",
+            "S_ON_GROUND_PRE_REEL",
+            "S_ON_GROUND_PRE_REEL_120L",
+            "S_ON_GROUND_PRE_REEL_120R",
+        ])
+    });
+    rule_state.is_some_and(|state| REEL.contains(state))
 }
 
 /// The state bits of an authored motion: the animation carries the body through it.
@@ -263,6 +275,27 @@ mod tests {
 
         state.ragdoll = is_ragdoll(motion, false, Some(hashlittle(b"S_JUMP")));
         assert_eq!(classify(&state), Case::Jump);
+    }
+
+    #[test]
+    fn the_reel_and_its_wind_up_on_the_ground_read_as_reeling() {
+        for name in [
+            "S_GRAPPLE_REEL_IN",
+            "S_ON_GROUND_PRE_REEL",
+            "S_ON_GROUND_PRE_REEL_120L",
+            "S_ON_GROUND_PRE_REEL_120R",
+        ] {
+            assert!(reeling_in(Some(hashlittle(name.as_bytes()))), "{name}");
+        }
+        // The wind-ups in the air or out of a ragdoll are not on the ground.
+        for name in [
+            "S_IN_AIR_PRE_REEL",
+            "S_RAGDOLL_PRE_REEL",
+            "S_JC_REEL_IN_TO_FALLING_HIGH",
+        ] {
+            assert!(!reeling_in(Some(hashlittle(name.as_bytes()))), "{name}");
+        }
+        assert!(!reeling_in(None));
     }
 
     #[test]

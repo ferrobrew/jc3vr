@@ -67,6 +67,8 @@ impl Data for LocomotionTuning {
         nonnegative("anchor.blend_s", a.blend_s, 10.0)?;
         nonnegative("anchor.jump_grace_s", a.jump_grace_s, 10.0)?;
         positive("anchor.ground_reel_m", a.ground_reel_m, 100.0)?;
+        nonnegative("anchor.lock_release_hold_s", a.lock_release_hold_s, 2.0)?;
+        nonnegative("anchor.opening_release_s", a.opening_release_s, 10.0)?;
 
         let h = &self.height;
         positive("height.release_s", h.release_s, 10.0)?;
@@ -83,6 +85,7 @@ impl Data for LocomotionTuning {
         nonnegative("follow.escape_s", f.escape_s, 10.0)?;
         range("follow.escape_return_m", f.escape_return_m, 0.0, f.escape_m)?;
         positive("follow.seed_drop_m", f.seed_drop_m, 10.0)?;
+        positive("follow.root_jump_m", f.root_jump_m, 10.0)?;
 
         let n = &self.near_field;
         positive("near_field.hide_m", n.hide_m, 1.0)?;
@@ -194,6 +197,17 @@ pub struct AnchorTuning {
     /// A reel along the ground keeps the player's own level view over the root, the neck craning to
     /// it, rather than riding the clip's low, forward-pitched head.
     pub(crate) ground_reel_m: f32,
+    /// How long after the grapple line's lock lets go the view keeps the lock's hold over the root,
+    /// seconds.
+    ///
+    /// The release passes through the reel's traversal for a few ticks before the fall, and the
+    /// view would start toward the reel's low, animated head there and come back.
+    pub(crate) lock_release_hold_s: f32,
+    /// How long the wingsuit's attitude takes to come into the view after its opening, seconds.
+    ///
+    /// Through the opening the view is held upright on Rico's head; after it the view's frame
+    /// turns from upright to the suit's pitch and bank over this time.
+    pub(crate) opening_release_s: f32,
 }
 
 /// How the steady view smooths height changes, such as stairs, while Rico is on the ground.
@@ -255,6 +269,13 @@ pub struct FollowTuning {
     /// A body that comes up from a crouch, such as after a grapple reel, then rises with the view
     /// instead of the view cutting through it.
     pub(crate) seed_drop_m: f32,
+    /// How far the followed head may move against Rico's root in one tick before the root is taken
+    /// as re-placed under the body rather than the body moving, metres.
+    ///
+    /// The game moves a ragdoll's root under the tumbling body and at the get-up's pose match, a
+    /// metre in one tick; past this, the view carries on at the root's last velocity and eases onto
+    /// the head instead of jumping with the root.
+    pub(crate) root_jump_m: f32,
 }
 
 /// When the camera's eye comes inside Rico's body: the near-field hide of the torso in the colour

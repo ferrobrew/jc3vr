@@ -61,6 +61,13 @@ jump_grace_s = 1.0
 # view on the root, metres.
 ground_reel_m = 1.5
 
+# How long after the grapple line's lock lets go the view keeps the lock's hold over the root,
+# seconds.
+lock_release_hold_s = 0.2
+
+# How long the wingsuit's attitude takes to come into the view after its opening, seconds.
+opening_release_s = 0.8
+
 # How the steady view smooths height changes, such as stairs, while Rico is on the ground.
 [height]
 # How long the height the smoothing held back takes to catch up once Rico leaves the ground,
@@ -110,6 +117,10 @@ escape_return_m = 0.2
 # How far below the steady head the animated head must be at a handover for the view to start on it
 # rather than blending straight to the root, metres.
 seed_drop_m = 0.3
+
+# How far the followed head may move against Rico's root in one tick before the root is taken as
+# re-placed under the body rather than the body moving, metres.
+root_jump_m = 0.3
 
 # When the camera's eye comes inside Rico's body: the near-field hide of the torso in the colour
 # passes, and the diagnostic that records it.
