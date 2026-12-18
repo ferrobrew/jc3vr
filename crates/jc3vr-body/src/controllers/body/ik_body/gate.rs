@@ -7,12 +7,12 @@
 //! it, and then calls [`crate::controllers::body::ik_body::effectors::queue`] to hold the seeded
 //! pelvis and place the feet through HumanIK's effectors for the solve that follows.
 
-use std::{sync::LazyLock, time::Duration};
+use std::{collections::VecDeque, sync::LazyLock, time::Duration};
 
 use body_rig::{
     contact::{
         ContactEvent, ContactFrame, FootContacts, FootPose, FootTarget, Handover, Probe, Stance,
-        StepRate, SupportFrame, SupportId, Surroundings,
+        StepRate, SupportFrame, SupportId, Surroundings, rise,
     },
     fk::PelvisSource,
     ik_weight::{IkBlend, IkState, IkWeights},
@@ -166,6 +166,8 @@ pub struct IkStatus {
     /// for them in the last solve, metres.
     pub hips_gap_m: Option<f32>,
     pub ankle_gap_m: [Option<f32>; 2],
+    /// How far each planted foot stood over the floor under the root at the last gate, metres.
+    pub rise_m: [Option<f32>; 2],
 }
 
 /// What the IK body keeps between gates.
@@ -192,6 +194,30 @@ pub(crate) struct GateState {
     pub(crate) pending_tick: Option<GateTick>,
     /// The step the `MAIN` solve latched just before it ran, for the check after it.
     pub(crate) pending_step: Option<PassStep>,
+    /// The body over the last [`STEP_CONTEXT`] of standing, oldest first, for the step lines.
+    recent: VecDeque<Recent>,
+}
+
+/// Where the body stood at one gate, for what it did before a step.
+#[derive(Debug, Copy, Clone, PartialEq)]
+struct Recent {
+    at: Stamp,
+    root: Vec3,
+    pelvis: Vec3,
+    pelvis_yaw: f32,
+}
+
+/// What the body did over the [`STEP_CONTEXT`] before a step, and where the feet stood: the step
+/// line's context.
+#[derive(Debug, Copy, Clone, PartialEq, Default)]
+struct StepContext {
+    /// How far the pelvis turned, degrees.
+    turned_deg: f32,
+    /// How far the pelvis and the root moved across the floor, metres.
+    pelvis_moved_m: f32,
+    root_moved_m: f32,
+    /// How far each foot stood over the root's floor before the step, metres.
+    rise_m: [Option<f32>; 2],
 }
 
 /// The seeded pose's points as the gate read them, for the IK body's recording event: model space.
@@ -261,6 +287,7 @@ impl GateState {
                 solve_step: None,
                 hips_gap_m: None,
                 ankle_gap_m: [None; 2],
+                rise_m: [None; 2],
             },
             logged: None,
             in_idle: false,
@@ -279,6 +306,7 @@ impl GateState {
             check: SolveCheck::new(),
             pending_tick: None,
             pending_step: None,
+            recent: VecDeque::new(),
         }
     }
 
@@ -331,6 +359,7 @@ impl GateState {
     pub(crate) fn drop_contacts(&mut self) {
         self.contacts.reset();
         self.last_feet = [None; 2];
+        self.recent.clear();
     }
 
     /// Log a change of the state or the reason the IK stands down.
@@ -401,6 +430,8 @@ impl GateState {
             hips_gap_m = s.hips_gap_m,
             left_ankle_gap_m = s.ankle_gap_m[0],
             right_ankle_gap_m = s.ankle_gap_m[1],
+            left_rise_m = s.rise_m[0],
+            right_rise_m = s.rise_m[1],
             estimate_weight,
             moving_support = s.on_moving_support,
             pelvis_speed_mps = self.contacts.pelvis_velocity().length(),
@@ -471,15 +502,20 @@ impl GateState {
             animated: [animated[0], animated[1]],
             dt,
         };
+        let context = self.remember(&frame, input.now);
         let out = self.contacts.update(
             &frame,
             &mut GameWorld { now: input.now },
             &input.config.contact,
             &RIG.get().core.contact,
         );
+        self.status.rise_m = out.feet.map(|foot| match foot {
+            FootTarget::Planted(pose) => Some(rise(&frame, pose)),
+            _ => None,
+        });
         let mut stepped = 0;
         for event in &out.events {
-            self.note(event, fk, &mut stepped);
+            self.note(event, fk, &context, &mut stepped);
         }
         self.rate.update(dt, stepped);
         self.status.steps = self.contacts.steps();
@@ -524,8 +560,47 @@ impl GateState {
         }
     }
 
-    /// Log a contact event, and count a step in `stepped`.
-    fn note(&mut self, event: &ContactEvent, fk: &FkPose, stepped: &mut usize) {
+    /// Note where the body stands in `frame` at `now`, and what it did over the last
+    /// [`STEP_CONTEXT`], with where the feet stood at the last gate.
+    fn remember(&mut self, frame: &ContactFrame, now: Stamp) -> StepContext {
+        while self
+            .recent
+            .front()
+            .is_some_and(|recent| now.saturating_duration_since(recent.at) > STEP_CONTEXT)
+        {
+            self.recent.pop_front();
+        }
+        let flat = |v: Vec3| Vec2::new(v.x, v.z);
+        let context = self
+            .recent
+            .front()
+            .map_or_else(StepContext::default, |then| StepContext {
+                turned_deg: wrap(frame.pelvis_yaw - then.pelvis_yaw).to_degrees(),
+                pelvis_moved_m: flat(frame.pelvis - then.pelvis).length(),
+                root_moved_m: flat(frame.root - then.root).length(),
+                rise_m: [None; 2],
+            });
+        self.recent.push_back(Recent {
+            at: now,
+            root: frame.root,
+            pelvis: frame.pelvis,
+            pelvis_yaw: frame.pelvis_yaw,
+        });
+        StepContext {
+            rise_m: self.status.rise_m,
+            ..context
+        }
+    }
+
+    /// Log a contact event, with what the body did before it in `context`, and count a step in
+    /// `stepped`.
+    fn note(
+        &mut self,
+        event: &ContactEvent,
+        fk: &FkPose,
+        context: &StepContext,
+        stepped: &mut usize,
+    ) {
         match *event {
             ContactEvent::Released {
                 side,
@@ -537,12 +612,39 @@ impl GateState {
                 self.status.last_step = Some((side, reason));
                 report("ik body", None, "a foot steps", || {
                     Some(format!(
-                        "{} foot, {}, {length_m:.2} m; estimate weight {:.2}",
+                        "{} foot, {}, {length_m:.2} m; {} over the root's floor; over the last \
+                         second the pelvis turned {:.0} deg and moved {:.2} m, and the root moved \
+                         {:.2} m; estimate weight {:.2}",
                         side.label(),
                         reason.label(),
+                        context.rise_m[side.index()].map_or_else(
+                            || "not planted".to_owned(),
+                            |rise| format!("{rise:.2} m")
+                        ),
+                        context.turned_deg,
+                        context.pelvis_moved_m,
+                        context.root_moved_m,
                         fk.estimate_weight
                     ))
                 });
+            }
+            ContactEvent::Narrowed {
+                side,
+                rise_m,
+                narrowed_rise_m,
+            } => {
+                report(
+                    "ik body",
+                    None,
+                    "a step's landing stood high, so it lands nearer the body",
+                    || {
+                        Some(format!(
+                            "{} foot, {rise_m:.2} m over the root's floor, now \
+                             {narrowed_rise_m:.2} m",
+                            side.label()
+                        ))
+                    },
+                );
             }
             ContactEvent::Missed { side } => {
                 self.status.missed += 1;
@@ -1013,6 +1115,9 @@ static SETTLE_STATES: LazyLock<StateSet> = LazyLock::new(|| {
 
 /// How often the standing body's state is logged while it lasts.
 const STANDING_LOG: Duration = Duration::from_secs(10);
+
+/// How far back a step line looks at what the body did before the step.
+const STEP_CONTEXT: Duration = Duration::from_secs(1);
 
 /// The world as the contact model asks of it at `now`: each support's frame from its last snapshot
 /// ([`support`]), and the ground probed through the mailbox ([`probe`]).

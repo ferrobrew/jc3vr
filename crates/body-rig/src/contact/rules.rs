@@ -10,6 +10,48 @@ use crate::{
     },
 };
 
+/// What the rules carry from frame to frame.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct RuleMemory {
+    /// How long the twist has held past its threshold, seconds.
+    pub twist_held: f32,
+    /// How long each foot has stood off its stance spot, seconds.
+    pub tidy_held: [f32; 2],
+    /// How long each foot has stood raised over the root's floor, seconds.
+    pub rise_held: [f32; 2],
+    /// How far each foot stood over the root's floor when it landed, where no lower ground was
+    /// found for it, metres; zero for a foot that landed low or was planted where it stood.
+    pub landed_rise: [f32; 2],
+    /// How far something other than the player has carried the root away from the pelvis since
+    /// the last landing or planting, metres.
+    pub drift: f32,
+}
+
+impl RuleMemory {
+    pub(crate) const fn new() -> Self {
+        Self {
+            twist_held: 0.0,
+            tidy_held: [0.0; 2],
+            rise_held: [0.0; 2],
+            landed_rise: [0.0; 2],
+            drift: 0.0,
+        }
+    }
+
+    /// Start `side`'s timers and landing afresh, as a foot leaves or is planted.
+    pub(crate) fn forget(&mut self, side: Side) {
+        self.tidy_held[side.index()] = 0.0;
+        self.rise_held[side.index()] = 0.0;
+        self.landed_rise[side.index()] = 0.0;
+    }
+}
+
+/// How far the foot at `pose` stands over the root's floor in `frame`, metres: zero for a foot on
+/// the floor the root stands on.
+pub fn rise(frame: &ContactFrame, pose: FootPose) -> f32 {
+    pose.ankle.y - frame.ankle_height_m - frame.root.y
+}
+
 /// What the rules found this frame.
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
 pub(crate) struct Need {
@@ -25,18 +67,16 @@ pub(crate) struct Need {
 }
 
 /// Evaluate the rules for the planted feet `planted` (left then right, `None` where a foot is not
-/// planted), advancing the twist's and the tidy's timers by `dt`. `drift` is how far something
-/// other than the player has carried the root since the last landing.
+/// planted), advancing the twist's, the tidy's, and the rise's timers in `memory` by `dt`.
 pub(crate) fn needs(
     frame: &ContactFrame,
     planted: [Option<FootPose>; 2],
-    drift: Vec2,
-    twist_held: &mut f32,
-    tidy_held: &mut [f32; 2],
+    memory: &mut RuleMemory,
     dt: f32,
     rules: Rules,
 ) -> Need {
     let tuning = rules.tuning;
+    let file = rules.file;
     let mut need = Need::default();
     let both = planted[0].is_some() && planted[1].is_some();
     let off = |side: Side| {
@@ -82,7 +122,7 @@ pub(crate) fn needs(
         }
     }
 
-    if drift.length() > tuning.root_tolerance_m
+    if memory.drift > tuning.root_tolerance_m
         && let Some(side) = furthest_off()
     {
         want(&mut need.reasons, side, Release::RootMoved);
@@ -103,11 +143,11 @@ pub(crate) fn needs(
         _ => None,
     };
     match twist {
-        Some(twist) if twist.abs() > tuning.twist_deg.to_radians() => *twist_held += dt,
-        _ => *twist_held = 0.0,
+        Some(twist) if twist.abs() > tuning.twist_deg.to_radians() => memory.twist_held += dt,
+        _ => memory.twist_held = 0.0,
     }
     if let Some(twist) = twist
-        && *twist_held >= tuning.twist_hold_s
+        && memory.twist_held >= tuning.twist_hold_s
     {
         // A turn toward positive headings is a turn left: the left foot opens it.
         let side = if twist > 0.0 { Side::Left } else { Side::Right };
@@ -119,8 +159,27 @@ pub(crate) fn needs(
         want(&mut need.reasons, side, Release::Twist);
     }
 
+    // A foot raised over the floor the root stands on bends its knee by however far it stands
+    // above it, while the player stands straight: a ledge or a rock the body is not standing on,
+    // or one it has moved off. Higher than it landed by the threshold, since a foot that landed
+    // high found no lower ground there.
     for side in Side::BOTH {
-        let slot = &mut tidy_held[side.index()];
+        let index = side.index();
+        let slot = &mut memory.rise_held[index];
+        let raised = planted[index]
+            .is_some_and(|pose| rise(frame, pose) - memory.landed_rise[index] > file.rise_m);
+        if raised {
+            *slot += dt;
+        } else {
+            *slot = 0.0;
+        }
+        if *slot >= file.rise_s {
+            want(&mut need.reasons, side, Release::Raised);
+        }
+    }
+
+    for side in Side::BOTH {
+        let slot = &mut memory.tidy_held[side.index()];
         if both && off_stance(frame, side, planted[side.index()], tuning, 1.0) {
             *slot += dt;
         } else {
@@ -202,10 +261,11 @@ fn want(reasons: &mut [Option<Release>; 2], side: Side, reason: Release) {
 /// How strongly a reason calls for a step: the highest wins a foot.
 fn priority(reason: Release) -> u8 {
     match reason {
-        Release::Reach => 6,
-        Release::CentreOfMass => 5,
-        Release::RootMoved => 4,
-        Release::Twist => 3,
+        Release::Reach => 7,
+        Release::CentreOfMass => 6,
+        Release::RootMoved => 5,
+        Release::Twist => 4,
+        Release::Raised => 3,
         Release::FollowUp => 2,
         Release::Tidy => 1,
     }

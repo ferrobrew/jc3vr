@@ -391,7 +391,10 @@ fn validate_core(core: &CoreTuning) -> Result<(), Invalid> {
         contact.follow_up_share,
         0.0,
         1.0,
-    )
+    )?;
+    positive("core.contact.rise_m", contact.rise_m, 1.0)?;
+    nonnegative("core.contact.rise_s", contact.rise_s, 10.0)?;
+    range("core.contact.narrow_share", contact.narrow_share, 0.0, 1.0)
 }
 
 #[cfg(test)]

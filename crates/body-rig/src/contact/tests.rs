@@ -20,10 +20,13 @@ fn file() -> &'static ContactFileTuning {
     &shipped().contact
 }
 
-/// Flat ground at zero; past `ledge_x` (if any) there is none; a platform support moves.
+/// Flat ground at zero, raised over the strips of `rocks`; past `ledge_x` (if any) there is none; a
+/// platform support moves.
 #[derive(Default)]
 struct World {
     ledge_x: Option<f32>,
+    /// Strips of raised ground across `x`: from, to, and height.
+    rocks: Vec<(f32, f32, f32)>,
     /// How many frames each probe takes to answer.
     latency: u32,
     asked: HashMap<usize, (Vec2, u32)>,
@@ -63,8 +66,13 @@ impl Surroundings for World {
                 support: PLATFORM,
             });
         }
+        let height = self
+            .rocks
+            .iter()
+            .find(|(from, to, _)| (*from..*to).contains(&at.x))
+            .map_or(0.0, |(_, _, height)| *height);
         Probe::Hit(Ground {
-            height: 0.0,
+            height,
             support: SupportId::WORLD,
         })
     }
@@ -402,6 +410,162 @@ fn the_root_carried_past_the_tolerance_steps_a_foot() {
         released(&events)
             .iter()
             .any(|(_, reason)| *reason == Release::RootMoved),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_root_catching_up_with_the_pelvis_as_the_feet_are_planted_steps_no_foot() {
+    // The idle takes over with the root half a metre from the player's pelvis, and the rig brings
+    // it under the pelvis over 0.4 s while the probes answer late.
+    let mut contacts = FootContacts::new();
+    let mut world = World {
+        latency: 12,
+        ..World::default()
+    };
+    let (events, handover, out) = run(&mut contacts, &mut world, 2.0, |t| {
+        let mut f = standing_at(0.0, 0.0, 0.0);
+        f.root.x = 0.5 * (1.0 - t / 0.4).max(0.0);
+        f
+    });
+    assert_eq!(handover, None);
+    assert!(released(&events).is_empty(), "{events:?}");
+    assert_eq!(out.planted(), 2);
+}
+
+#[test]
+fn a_root_following_a_step_aside_late_is_not_carried_away() {
+    let mut contacts = FootContacts::new();
+    let mut world = World::default();
+    run(&mut contacts, &mut world, 0.5, |_| {
+        standing_at(0.0, 0.0, 0.0)
+    });
+    // The player steps aside, and the rig brings the root along half a second behind.
+    let (events, ..) = run(&mut contacts, &mut world, 3.0, |t| {
+        let mut f = frame(Vec3::new(0.35 * (t / 0.6).min(1.0), STANDING_M, 0.0), 0.0);
+        f.root.x = 0.35 * ((t - 0.5) / 0.6).clamp(0.0, 1.0);
+        f
+    });
+    let steps = released(&events);
+    assert!(!steps.is_empty());
+    assert!(
+        steps
+            .iter()
+            .all(|(_, reason)| *reason != Release::RootMoved),
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn only_the_roots_own_travel_away_from_the_pelvis_carries_it_away() {
+    let behind = Vec2::new(-0.3, 0.0);
+    let step = Vec2::new(0.02, 0.0);
+    // The rig brings a lagging root toward the pelvis: it comes back.
+    assert!((carried_away(behind, step, Vec2::ZERO) + 0.02).abs() < 1e-6);
+    // Carried away from a still pelvis: all of it.
+    assert!((carried_away(behind, -step, Vec2::ZERO) - 0.02).abs() < 1e-6);
+    // The pelvis moves and the root does not: none of it.
+    assert_eq!(carried_away(behind, Vec2::ZERO, step), 0.0);
+    // The root under the pelvis follows it exactly: it closes the gap the pelvis opened.
+    assert!(carried_away(Vec2::ZERO, step, step) <= 0.0);
+}
+
+#[test]
+fn a_foot_left_on_a_rock_steps_down_under_the_body() {
+    // The left foot stands on a rock a quarter of a metre up and a little wide of the stance,
+    // while the root and the pelvis are on the floor beside it.
+    let mut contacts = FootContacts::new();
+    let mut world = World {
+        rocks: vec![(-1.0, -0.3, 0.25)],
+        ..World::default()
+    };
+    let on_rock = |_| {
+        let mut f = standing_at(0.0, 0.0, 0.0);
+        f.animated[0].ankle.x = -0.4;
+        f
+    };
+    let first = contacts.update(&on_rock(0.0), &mut world, &TUNING, file());
+    let raised = first.feet[0].pose().unwrap();
+    assert!((raised.ankle.y - (0.25 + ANKLE_M)).abs() < 1e-5);
+    let (events, handover, out) = run(&mut contacts, &mut world, 2.0, on_rock);
+    assert_eq!(handover, None);
+    assert_eq!(released(&events), vec![(Side::Left, Release::Raised)]);
+    let FootTarget::Planted(down) = out.feet[0] else {
+        panic!("not planted: {out:?}");
+    };
+    assert!((down.ankle.y - ANKLE_M).abs() < 1e-5, "{down:?}");
+}
+
+#[test]
+fn a_step_whose_landing_stands_on_a_rock_lands_nearer_the_body() {
+    // The right foot stands on a rock that also covers its stance spot, but not the ground nearer
+    // the pelvis; the probes answer a frame late, as in the game.
+    let mut contacts = FootContacts::new();
+    let mut world = World {
+        rocks: vec![(0.12, 0.5, 0.25)],
+        latency: 1,
+        ..World::default()
+    };
+    let on_rock = |_| {
+        let mut f = standing_at(0.0, 0.0, 0.0);
+        f.animated[1].ankle.x = 0.3;
+        f
+    };
+    let (events, handover, out) = run(&mut contacts, &mut world, 3.0, on_rock);
+    assert_eq!(handover, None);
+    assert_eq!(released(&events), vec![(Side::Right, Release::Raised)]);
+    let narrowed: Vec<_> = events
+        .iter()
+        .filter_map(|e| match *e {
+            ContactEvent::Narrowed {
+                side,
+                rise_m,
+                narrowed_rise_m,
+            } => Some((side, rise_m, narrowed_rise_m)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(narrowed.len(), 1, "{events:?}");
+    let (side, rise_m, narrowed_rise_m) = narrowed[0];
+    assert_eq!(side, Side::Right);
+    assert!((rise_m - 0.25).abs() < 1e-5 && narrowed_rise_m.abs() < 1e-5);
+    let FootTarget::Planted(right) = out.feet[1] else {
+        panic!("not planted: {out:?}");
+    };
+    assert!((right.ankle.y - ANKLE_M).abs() < 1e-5, "{right:?}");
+    assert!(right.ankle.x < 0.12, "{right:?}");
+}
+
+#[test]
+fn a_foot_that_landed_high_for_want_of_lower_ground_stays_until_the_root_drops() {
+    // The right foot stands on raised ground that runs under its stance spot and nearer the pelvis
+    // too: the second look finds no lower ground.
+    let mut contacts = FootContacts::new();
+    let mut world = World {
+        rocks: vec![(0.03, 2.0, 0.2)],
+        ..World::default()
+    };
+    let on_rock = |_| {
+        let mut f = standing_at(0.0, 0.0, 0.0);
+        f.animated[1].ankle.x = 0.3;
+        f
+    };
+    let (events, handover, out) = run(&mut contacts, &mut world, 3.0, on_rock);
+    assert_eq!(handover, None);
+    // One step for its height, which lands as high, and no more.
+    assert_eq!(released(&events), vec![(Side::Right, Release::Raised)]);
+    let FootTarget::Planted(right) = out.feet[1] else {
+        panic!("not planted: {out:?}");
+    };
+    assert!((right.ankle.y - (0.2 + ANKLE_M)).abs() < 1e-5, "{right:?}");
+    // The root drops a further 15 cm below the raised foot: now it steps again.
+    let (events, ..) = run(&mut contacts, &mut world, 2.0, |t| {
+        let mut f = on_rock(t);
+        f.root.y -= 0.15;
+        f
+    });
+    assert!(
+        released(&events).contains(&(Side::Right, Release::Raised)),
         "{events:?}"
     );
 }

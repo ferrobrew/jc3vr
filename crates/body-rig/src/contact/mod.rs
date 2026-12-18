@@ -15,6 +15,15 @@
 //! outruns a swinging foot, the movement is a walk rather than a step: the model drops its contacts
 //! and signals a hand-over ([`Handover`]) for the caller to give the legs to the game's walk.
 //!
+//! A foot raised more than a threshold over the floor the root stands on (a rock or a ledge the body
+//! has moved off) steps too, and a step whose landing stands that high looks once more for lower
+//! ground nearer the pelvis and lands on whichever stands nearer the root's floor ([`swing`]), so a
+//! player standing upright on rough ground keeps nearly straight legs where the ground allows.
+//!
+//! The root counts as carried away only by its own travel away from the pelvis's floor point, net of
+//! its travel back: the rig following the player brings it toward the pelvis, and a player leaning
+//! moves the pelvis, not the root. Travel while no foot is planted does not count.
+//!
 //! A planted foot and a swing are held in their support's frame ([`support`]), so a moving deck
 //! carries them, and the body standing on it is carried too: the pelvis's velocity and the root's
 //! travel that the rules read are taken relative to the support carrying the body, so a deck's
@@ -34,13 +43,13 @@ use glam::{Vec2, Vec3};
 
 pub use crate::contact::{
     rate::StepRate,
-    rules::{outside_support, support_points},
+    rules::{outside_support, rise, support_points},
     support::{SupportFrame, SupportId, SupportMotion},
     swing::Swing,
 };
 use crate::{
     contact::{
-        rules::{Need, needs},
+        rules::{Need, RuleMemory, needs},
         swing::{Landing, Plan, plan},
     },
     math::{
@@ -106,6 +115,8 @@ pub enum Release {
     CentreOfMass,
     /// Something other than the player carried the root past the tolerance.
     RootMoved,
+    /// The foot stood raised over the root's floor for a while.
+    Raised,
     /// The foot stood off its stance spot for a while.
     Tidy,
     /// The other foot just stepped and left this one off its stance spot.
@@ -119,6 +130,7 @@ impl Release {
             Release::Twist => "twist",
             Release::CentreOfMass => "centre of mass",
             Release::RootMoved => "root moved",
+            Release::Raised => "too high",
             Release::Tidy => "off its stance",
             Release::FollowUp => "follow-up",
         }
@@ -161,6 +173,13 @@ pub enum ContactEvent {
     },
     /// Planted at the end of a step.
     Landed { side: Side },
+    /// A step's landing stood high over the root's floor, and lower ground nearer the pelvis took
+    /// its place: the first landing's height over the root's floor, and the one taken, metres.
+    Narrowed {
+        side: Side,
+        rise_m: f32,
+        narrowed_rise_m: f32,
+    },
     /// The step's landing has no ground: the foot is unsupported.
     Missed { side: Side },
     /// The foot's support is gone: the foot is unsupported.
@@ -279,6 +298,17 @@ pub struct ContactFileTuning {
     /// How far out of place the other foot must be, as a share of the tidy-up step's distance or
     /// angle, to step at once after one foot lands.
     pub follow_up_share: f32,
+    /// How far above the floor Rico stands on a planted foot may stand before it steps back down,
+    /// metres: past it, a player standing straight sees one knee bent deep.
+    ///
+    /// Over the root's floor, and over where the foot landed if it found no lower ground there.
+    /// Also the height past which a step's landing looks once more nearer the pelvis.
+    pub rise_m: f32,
+    /// How long a foot must stand that high before it steps, seconds.
+    pub rise_s: f32,
+    /// How far toward the pelvis a step whose landing stands that high looks again for lower
+    /// ground, as a share of the way from its stance spot.
+    pub narrow_share: f32,
 }
 
 /// The settings' and the file's tuning together, as the rules read them.
@@ -377,12 +407,8 @@ pub enum FootState {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FootContacts {
     feet: [FootState; 2],
-    /// How long the twist has held past its threshold, seconds.
-    twist_held: f32,
-    /// How long each foot has stood off its stance spot, seconds.
-    tidy_held: [f32; 2],
-    /// How far something other than the player has carried the root since the last landing.
-    drift: Vec2,
+    /// The rules' timers, the feet's landings, and the root's drift.
+    memory: RuleMemory,
     /// The foot that stepped last.
     last_stepped: Option<Side>,
     /// The foot to step at once after the other landed, if it is off its stance spot.
@@ -407,9 +433,7 @@ impl FootContacts {
     pub const fn new() -> Self {
         Self {
             feet: [FootState::Unsupported, FootState::Unsupported],
-            twist_held: 0.0,
-            tidy_held: [0.0; 2],
-            drift: Vec2::ZERO,
+            memory: RuleMemory::new(),
             last_stepped: None,
             follow_up: None,
             steps: 0,
@@ -464,9 +488,9 @@ impl FootContacts {
         let mut events = Vec::new();
         self.travel(frame, world, dt, file.velocity_smoothing_s);
         let mut poses = self.resolve(world, &mut events);
-        self.advance_swings(frame, world, tuning, dt, &mut poses, &mut events);
-        self.acquire(frame, world, &mut poses, &mut events);
         let rules = Rules { tuning, file };
+        self.advance_swings(frame, world, rules, dt, &mut poses, &mut events);
+        self.acquire(frame, world, &mut poses, &mut events);
         if let Some(handover) = self.release(frame, world, rules, dt, &mut poses, &mut events) {
             self.reset();
             return ContactOutput {
@@ -494,8 +518,10 @@ impl FootContacts {
     }
 
     /// Take the root's and the pelvis's travel since the last frame, less what the carrier's
-    /// motion carried them: the pelvis's own velocity, smoothed over `smoothing_s` seconds, and the
-    /// root's drift the pelvis did not make.
+    /// motion carried them: the pelvis's own velocity, smoothed over `smoothing_s` seconds, and how
+    /// far the root's own travel has carried it away from the pelvis ([`carried_away`]), taken only
+    /// while a foot stands: a root that catches up with the pelvis while the feet are still being
+    /// planted has carried nothing away.
     fn travel(
         &mut self,
         frame: &ContactFrame,
@@ -524,9 +550,13 @@ impl FootContacts {
         let root = now.root - last.root - carried(now.root);
         let pelvis = now.pelvis - last.pelvis - carried(now.pelvis);
         let flat = |v: Vec3| Vec2::new(v.x, v.z);
-        let drift = flat(root - pelvis);
-        if drift.is_finite() {
-            self.drift += drift;
+        let standing = self
+            .feet
+            .iter()
+            .any(|foot| !matches!(foot, FootState::Unsupported));
+        let away = carried_away(flat(last.root - last.pelvis), flat(root), flat(pelvis));
+        if standing && away.is_finite() {
+            self.memory.drift = (self.memory.drift + away).max(0.0);
         }
         if dt > 0.0 {
             let blend = (dt / (smoothing_s + dt)).clamp(0.0, 1.0);
@@ -586,7 +616,7 @@ impl FootContacts {
         &mut self,
         frame: &ContactFrame,
         world: &mut impl Surroundings,
-        tuning: &ContactTuning,
+        rules: Rules,
         dt: f32,
         poses: &mut [Option<FootPose>; 2],
         events: &mut Vec<ContactEvent>,
@@ -603,7 +633,20 @@ impl FootContacts {
             if swing.landing == Landing::Pending {
                 let to = support.to_model(swing.to);
                 let probe = world.probe(side, to.flat(), to.ankle.y);
-                swing.answer(probe, &support, frame.ankle_height_m);
+                swing.answer(probe, &support, frame, rules.file);
+            }
+            if let Some(nearer) = swing.narrowing_at() {
+                let nearer = support.to_model(nearer);
+                let probe = world.probe(side, nearer.flat(), nearer.ankle.y);
+                if let Some((rise_m, narrowed_rise_m)) =
+                    swing.answer_narrowed(probe, &support, frame)
+                {
+                    events.push(ContactEvent::Narrowed {
+                        side,
+                        rise_m,
+                        narrowed_rise_m,
+                    });
+                }
             }
             swing.advance(dt);
             if !swing.arrived() {
@@ -621,11 +664,23 @@ impl FootContacts {
                                 support: ground.support,
                             };
                             poses[side.index()] = Some(pose);
-                            self.drift = Vec2::ZERO;
-                            self.twist_held = 0.0;
-                            self.tidy_held = [0.0; 2];
+                            self.memory.drift = 0.0;
+                            self.memory.twist_held = 0.0;
+                            self.memory.tidy_held = [0.0; 2];
+                            self.memory.rise_held = [0.0; 2];
+                            // A landing that stands high found no lower ground: it steps again
+                            // only once the root has dropped the threshold further below it.
+                            let landed = rise(frame, pose);
+                            self.memory.landed_rise[side.index()] = if landed > rules.file.rise_m {
+                                landed
+                            } else {
+                                0.0
+                            };
                             events.push(ContactEvent::Landed { side });
-                            if swing.reason != Release::Tidy && swing.reason != Release::FollowUp {
+                            if !matches!(
+                                swing.reason,
+                                Release::Tidy | Release::FollowUp | Release::Raised
+                            ) {
                                 self.follow_up = Some(side.other());
                             }
                         }
@@ -635,7 +690,7 @@ impl FootContacts {
                         }
                     }
                 }
-                Landing::Pending if swing.waited < tuning.landing_wait_s => {
+                Landing::Pending if swing.waited < rules.tuning.landing_wait_s => {
                     poses[side.index()] = Some(support.to_model(swing.pose()));
                     self.feet[side.index()] = FootState::Swinging(swing);
                 }
@@ -682,6 +737,9 @@ impl FootContacts {
                 support: ground.support,
             };
             poses[side.index()] = Some(pose);
+            // A planting starts the root's drift afresh, as a landing does.
+            self.memory.drift = 0.0;
+            self.memory.forget(side);
             events.push(ContactEvent::Acquired { side });
         }
     }
@@ -702,15 +760,7 @@ impl FootContacts {
             FootState::Planted { .. } => poses[side.index()],
             _ => None,
         });
-        let need = needs(
-            frame,
-            planted,
-            self.drift,
-            &mut self.twist_held,
-            &mut self.tidy_held,
-            dt,
-            rules,
-        );
+        let need = needs(frame, planted, &mut self.memory, dt, rules);
         let swinging = Side::BOTH
             .into_iter()
             .find(|side| matches!(self.feet[side.index()], FootState::Swinging(_)));
@@ -754,6 +804,7 @@ impl FootContacts {
             },
             world,
             tuning,
+            rules.file,
         );
         let length_m = (support_frame.to_model(swing.to).flat() - from.flat()).length();
         if length_m > tuning.max_step_m {
@@ -763,8 +814,8 @@ impl FootContacts {
         poses[side.index()] = Some(from);
         self.steps += 1;
         self.last_stepped = Some(side);
-        self.twist_held = 0.0;
-        self.tidy_held[side.index()] = 0.0;
+        self.memory.twist_held = 0.0;
+        self.memory.forget(side);
         events.push(ContactEvent::Released {
             side,
             reason,
@@ -823,4 +874,12 @@ fn off_stance(
     let off = (pose.flat() - spot).length();
     let turned = wrap(pose.yaw - yaw).abs();
     off > tuning.tidy_m * share || turned > tuning.tidy_deg.to_radians() * share
+}
+
+/// How much further from the pelvis's floor point the root's own travel `root` took it this frame,
+/// metres, with the root `separation` from the pelvis before and the pelvis's own travel `pelvis`,
+/// all `(x, z)`: negative where the root came back toward the pelvis, as the rig following the
+/// player brings it, and zero where only the pelvis moved.
+fn carried_away(separation: Vec2, root: Vec2, pelvis: Vec2) -> f32 {
+    (separation + root - pelvis).length() - (separation - pelvis).length()
 }

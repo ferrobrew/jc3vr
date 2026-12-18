@@ -225,6 +225,17 @@ heel_m = 0.05
 # to step at once after one foot lands.
 follow_up_share = 0.5
 
+# How far above the floor Rico stands on a planted foot may stand before it steps back down, metres:
+# past it, a player standing straight sees one knee bent deep.
+rise_m = 0.1
+
+# How long a foot must stand that high before it steps, seconds.
+rise_s = 0.5
+
+# How far toward the pelvis a step whose landing stands that high looks again for lower ground, as a
+# share of the way from its stance spot.
+narrow_share = 0.7
+
 # How Rico walks to catch up with the player, and when the body starts over after leaving the
 # ground.
 [grounded]
