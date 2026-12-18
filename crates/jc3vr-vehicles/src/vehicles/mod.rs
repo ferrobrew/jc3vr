@@ -52,6 +52,7 @@ mod entry;
 mod finish;
 pub mod grip_sources;
 mod health;
+mod impact;
 pub mod mounted;
 pub mod parachute;
 pub mod passenger;

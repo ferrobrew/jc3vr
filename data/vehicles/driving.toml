@@ -352,3 +352,9 @@ countdown_ms = 3000
 # How long a calibration request waits for the player to sit at a cockpit's controls before it is
 # dropped.
 expire_after_ms = 60000
+
+# When a sudden change of the occupied vehicle's speed is logged.
+[impacts]
+# The smallest change of the occupied vehicle's velocity between two input ticks that is logged,
+# metres per second.
+change_mps = 3.0

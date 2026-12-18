@@ -99,6 +99,8 @@ pub struct VehiclesTuning {
     pub driving_view: DrivingViewTuning,
     /// The cockpit calibration's countdown and how long its result lasts.
     pub calibration: CalibrationTuning,
+    /// When a sudden change of the occupied vehicle's speed is logged.
+    pub(crate) impacts: ImpactLogTuning,
 }
 
 impl Data for VehiclesTuning {
@@ -111,7 +113,25 @@ impl Data for VehiclesTuning {
         self.rail.validate()?;
         self.guides.validate()?;
         self.driving_view.validate()?;
-        self.calibration.validate()
+        self.calibration.validate()?;
+        self.impacts.validate()
+    }
+}
+
+/// When a sudden change of the occupied vehicle's speed is logged.
+///
+/// The log line of `vehicles::impact`, for a vehicle that stops dead or is thrown.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ImpactLogTuning {
+    /// The smallest change of the occupied vehicle's velocity between two input ticks that is
+    /// logged, metres per second.
+    pub(crate) change_mps: f32,
+}
+
+impl ImpactLogTuning {
+    fn validate(&self) -> Result<(), Invalid> {
+        positive("impacts.change_mps", self.change_mps, 100.0)
     }
 }
 

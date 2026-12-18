@@ -40,7 +40,7 @@ use crate::vehicles::{
         },
     },
     entry::{VehicleEntry, VehicleEntryIdentity},
-    grip_sources, health, mounted,
+    grip_sources, health, impact, mounted,
     mounted::input_tick::{MountedTick, mounted_tick, offered},
     parachute,
     parachute::handle_tick::handles_act,
@@ -72,6 +72,7 @@ pub fn begin_tick(game: &GameTick<'_>, mode: Mode) -> TickVolumes {
     let xf = CockpitTransform::current(active.head.position, active.world_scale);
     let entry = seat.and_then(|_| VehicleEntry::read(game));
     health::observe(entry.as_ref());
+    impact::observe(entry.as_ref());
     // The nitrous button is only on a vehicle with nitrous, where the game's own nitrous meter
     // shows: elsewhere it would be a marker and a press that do nothing.
     let nitrous = entry.as_ref().is_some_and(VehicleEntry::has_nitrous);

@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use glam::Vec3;
 use jc3vr_body::controllers::{
-    body_frame, facts, hands,
+    body_frame, facts,
+    grab::cockpit::ControlKind,
+    hands,
     hands::{CockpitHand, tiers},
     mode::VehicleSeat,
     physics::refs::Strong,
@@ -417,11 +419,17 @@ pub(super) fn push_events(status: &mut VehiclesStatus, events: Vec<ControlEvent>
                 );
             }
             ControlEvent::Released(hand, kind, why) => {
+                // The throttle stays where it is let go, so its output outlives the hold.
+                let stays_at = status
+                    .outputs
+                    .throttle
+                    .filter(|_| kind == ControlKind::Throttle);
                 tracing::info!(
                     target: "controllers",
                     hand = hand.label(),
                     control = kind.label(),
                     reason = why.label(),
+                    stays_at,
                     "vehicle control: let go of the control"
                 );
             }
