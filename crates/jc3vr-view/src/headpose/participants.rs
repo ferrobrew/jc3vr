@@ -30,6 +30,9 @@ pub struct HeadParticipants {
     pub swimming: fn() -> bool,
     /// Whether a seat transition is entering or leaving a vehicle.
     pub vehicle_transition: fn() -> bool,
+    /// Whether the character has left its vehicle partway through an exit, as in the detached half
+    /// of a bail by parachute: the view's entry and exit steps end where they are.
+    pub vehicle_left: fn() -> bool,
     /// Whether the body is thrown: ragdolling, getting up, or dead.
     pub body_thrown: fn() -> bool,
     /// The heading relative to the view the body follows while the boost wingsuit takes off from

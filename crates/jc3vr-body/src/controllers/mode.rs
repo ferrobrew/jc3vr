@@ -37,6 +37,8 @@
 //! the action set. Entering and leaving the UI is immediate: the UI signals do not flicker, and a
 //! late switch would send a menu press to the gameplay bindings.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use jc3gi::{
     character::character::Character,
     clock::Clock,
@@ -264,6 +266,14 @@ impl CharacterSnapshot {
     pub fn swimming(&self) -> bool {
         self.has(StateBitFlag::SB_IS_SWIMMING) || self.has(StateBitFlag::SB_IS_UW_SWIMMING)
     }
+
+    /// Whether the character has left its vehicle partway through an exit: the seat tables still
+    /// read the exit, but the character has no vehicle and is out of the game's attach states. The
+    /// detached half of an exit by parachute, of a fall out of the seat, and of a jump off a roof
+    /// are this, and the character is under the canopy or in the air by then.
+    pub fn left_vehicle(&self) -> bool {
+        self.seat == SeatPhase::Exiting && !self.has_vehicle && self.vehicle.is_none()
+    }
 }
 
 /// The debounced mode state machine.
@@ -412,6 +422,7 @@ pub fn tick(game: &GameTick<'_>) -> Detection {
     }
     if let Some(character) = &snapshot.character {
         warn_on_disagreement(character, &detection);
+        note_left_vehicle(character, &detection);
     }
     *LAST_SNAPSHOT.lock() = Some(snapshot);
     jc3vr_view::vr::input::set_active_action_set(detection.mode.action_set());
@@ -426,6 +437,15 @@ pub fn current() -> Detection {
 /// The last snapshot the detector read, for the debug UI.
 pub fn last_snapshot() -> Option<ModeSnapshot> {
     *LAST_SNAPSHOT.lock()
+}
+
+/// Whether the character had left its vehicle partway through an exit at the last snapshot
+/// ([`CharacterSnapshot::left_vehicle`]).
+pub fn left_vehicle() -> bool {
+    LAST_SNAPSHOT
+        .lock()
+        .and_then(|snapshot| snapshot.character)
+        .is_some_and(|character| character.left_vehicle())
 }
 
 /// Read the engine state the rules need, in a game tick before the world update (the game stage):
@@ -477,12 +497,35 @@ fn warn_on_disagreement(character: &CharacterSnapshot, detection: &Detection) {
 }
 
 /// Whether the seat tables say the character enters or exits a vehicle while the mode, settled and
-/// not a menu, is not one.
+/// not a menu, is not one. An exit whose character has left the vehicle
+/// ([`CharacterSnapshot::left_vehicle`]) is not a vehicle any more, and the mode is right not to
+/// count it.
 fn disagrees(character: &CharacterSnapshot, detection: &Detection) -> bool {
     character.seat.is_transition()
+        && !character.left_vehicle()
         && detection.held.is_none()
         && !matches!(detection.mode, Mode::Vehicle(_) | Mode::Ui)
 }
+
+/// Log the tick the character leaves its vehicle partway through an exit, once for each time it
+/// does: the view's entry and exit steps end there.
+fn note_left_vehicle(character: &CharacterSnapshot, detection: &Detection) {
+    let left = character.left_vehicle();
+    if LEFT_VEHICLE.swap(left, Ordering::Relaxed) == left || !left {
+        return;
+    }
+    tracing::info!(
+        target: "controllers",
+        state = format_args!("{:#010x}", character.rule_state.unwrap_or_default()),
+        name = character.rule_state.and_then(seat::state_name),
+        mode = ?detection.mode,
+        "mode: the character left the vehicle partway through its exit"
+    );
+}
+
+/// Whether the last snapshot had the character out of its vehicle partway through an exit, for
+/// [`note_left_vehicle`]'s edge.
+static LEFT_VEHICLE: AtomicBool = AtomicBool::new(false);
 
 /// The states [`warn_on_disagreement`] has warned of.
 static WARNED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
@@ -871,5 +914,44 @@ mod tests {
         };
         assert!(!disagrees(&entering, &ui));
         assert!(!disagrees(&CharacterSnapshot::default(), &on_foot));
+    }
+
+    #[test]
+    fn the_detached_half_of_an_exit_has_left_the_vehicle() {
+        // The parachute bail's detached half: the seat tables still read the exit, the character
+        // has no vehicle, and the mode is the parachute.
+        let detached = CharacterSnapshot {
+            seat: SeatPhase::Exiting,
+            state_bits: bits(&[StateBitFlag::SB_IS_PARACHUTING]),
+            ..Default::default()
+        };
+        assert!(detached.left_vehicle());
+        let parachute = Detection {
+            mode: classify(&detached),
+            ..Detection::default()
+        };
+        assert_eq!(parachute.mode, Mode::Airborne(AirborneVariant::Parachute));
+        assert!(!disagrees(&detached, &parachute), "not a missed entry");
+        // The attached half still has the vehicle, or is in the game's attach states.
+        let attached = CharacterSnapshot {
+            has_vehicle: true,
+            ..detached
+        };
+        assert!(!attached.left_vehicle());
+        let attach_state = CharacterSnapshot {
+            vehicle: Some(VehicleSeat {
+                class: VehicleClass::Car,
+                driver: true,
+            }),
+            ..detached
+        };
+        assert!(!attach_state.left_vehicle());
+        // An entry without a vehicle has not left one, and still warns.
+        let entering = CharacterSnapshot {
+            seat: SeatPhase::Entering,
+            ..Default::default()
+        };
+        assert!(!entering.left_vehicle());
+        assert!(disagrees(&entering, &Detection::default()));
     }
 }

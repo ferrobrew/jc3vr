@@ -41,6 +41,7 @@ static PARTICIPANTS: HeadParticipants = HeadParticipants {
             .filter(|shared| shared.fresh(Stamp::now()))
             .is_some_and(|shared| matches!(shared.seat, SeatPhase::Entering | SeatPhase::Exiting))
     },
+    vehicle_left: mode::left_vehicle,
     body_thrown: || {
         matches!(
             published_status().case,

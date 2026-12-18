@@ -175,6 +175,7 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
         on_foot,
         swimming,
         vehicle_transition,
+        vehicle_left,
         body_thrown,
         take_off_heading,
         swim_turn,
@@ -213,6 +214,15 @@ pub(crate) fn advance_body_yaw(tick: YawTick, config: &HeadPoseConfig, follow: &
         );
     }
     let hold = body_thrown || tipped || mount_hold.is_some();
+    // Off foot only: back on foot, the follow's own exit handling re-seeds the body's offset.
+    if vehicle_left && !on_foot && !swimming && s.follow.end_steps() {
+        tracing::info!(
+            target: "headpose",
+            body_deg = body.to_degrees(),
+            view_deg = wrap(body - s.follow.offset(body, true)).to_degrees(),
+            "headpose: the view's steps ended where they were: the character left the vehicle"
+        );
+    }
     if !on_foot && !swimming {
         let heading = s.yaw.unwrap_or(body);
         let outcome = s.follow.tick(FollowTick {
@@ -355,6 +365,9 @@ pub(crate) struct YawTick {
     /// Whether a vehicle's entry or exit animation turns the body, so the view steps toward it
     /// ([`BodyFollow`]).
     pub vehicle_transition: bool,
+    /// Whether the character has left its vehicle partway through an exit, so the steps end where
+    /// they are ([`BodyFollow::end_steps`]).
+    pub vehicle_left: bool,
     /// Whether a ragdoll, its get-up, or a death throws the body about, so the view holds its
     /// heading rather than riding the body ([`BodyFollow`]).
     pub body_thrown: bool,

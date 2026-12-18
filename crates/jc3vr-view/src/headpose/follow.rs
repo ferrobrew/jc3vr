@@ -28,9 +28,11 @@
 //!   going past the animation until the player faces within the settled angle of the body, so the
 //!   seat and everything off foot meet the body's forward; what is left is frozen and banked as
 //!   below, and the steps' end is reported ([`Settled`]) so the bank is recorded even when what
-//!   is left is nothing. Past the animation the vehicle carries the body, so there the view rides
-//!   the body's turn and steps only the difference the animation left: a vehicle that drives off
-//!   turning turns the view with it.
+//!   is left is nothing. A character that leaves the vehicle partway through an exit, as under a
+//!   parachute after a bail, ends the steps where they are ([`BodyFollow::end_steps`]): what is
+//!   left is frozen and banked as below, with no settle receipt. Past the animation the vehicle
+//!   carries the body, so there the view rides the body's turn and steps only the difference the
+//!   animation left: a vehicle that drives off turning turns the view with it.
 //! - **Holding** (off foot, through a ragdoll, its get-up, a death, or a body tipped far from
 //!   upright, and on a roof while a stunt entry holds the heading the view had before the game
 //!   turned the body): the view's heading is held as while stepping, but it never steps: the
@@ -383,6 +385,15 @@ impl BodyFollow {
         self.stepping.is_some()
     }
 
+    /// End the steps where they are, for a character that has left its vehicle partway through an
+    /// exit: with no vehicle to face, the steps would only chase the player's head. The next tick
+    /// off foot freezes and banks what is left, as at a hold's end, with no settle receipt for a
+    /// seat lock. A hold for a thrown body is not a step and is left alone. Returns whether steps
+    /// were ended.
+    pub(crate) fn end_steps(&mut self) -> bool {
+        !self.holding && self.stepping.take().is_some()
+    }
+
     /// The offset of a body whose heading is `body`, at the current tick (`current`) or the
     /// previous one.
     pub fn offset(&self, body: f32, current: bool) -> f32 {
@@ -714,6 +725,39 @@ mod tests {
         let view = wrap(deg(190.0) - follow.offset(deg(190.0), true));
         assert!((view - held).abs() < 1e-4, "{}", view.to_degrees());
         assert!((follow.frozen() - wrap(deg(190.0) - held)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn leaving_the_vehicle_ends_the_steps_where_they_are() {
+        let mut follow = BodyFollow::new();
+        let exit = |step, facing| FollowTick {
+            facing: Some(facing),
+            ..stepping_tick(step, deg(20.0))
+        };
+        follow.tick(exit(true, 0.0));
+        assert!(follow.is_stepping());
+        let view = wrap(deg(20.0) - follow.offset(deg(20.0), true));
+        // Out of the vehicle under the canopy, the player looks about; nothing steps after them.
+        assert!(follow.end_steps());
+        for facing in [-7.0, -29.0, -52.0, -33.0] {
+            for _ in 0..10 {
+                let outcome = follow.tick(exit(false, deg(facing)));
+                assert_eq!(outcome.step, None);
+                assert_eq!(outcome.settled, None, "no receipt for a seat lock");
+            }
+        }
+        assert_eq!(follow.mode(), FollowMode::Riding);
+        let after = wrap(deg(20.0) - follow.offset(deg(20.0), true));
+        assert!((after - view).abs() < 1e-4, "{}", after.to_degrees());
+        // With no steps in progress, ending them does nothing.
+        assert!(!follow.end_steps());
+        // A thrown body's hold is not a step.
+        follow.tick(FollowTick {
+            hold: true,
+            ..stepping_tick(false, deg(20.0))
+        });
+        assert!(!follow.end_steps());
+        assert_eq!(follow.mode(), FollowMode::Holding);
     }
 
     #[test]

@@ -32,7 +32,10 @@ pub enum SeatPhase {
     Locked,
     /// Moving between seats inside the vehicle.
     Shuffle,
-    /// Climbing out, stepping onto the roof, or ejecting.
+    /// Climbing out, stepping onto the roof, or ejecting. The detached half of an exit stays here
+    /// after the character has left the vehicle, under a parachute or in the air
+    /// ([`CharacterSnapshot::left_vehicle`](crate::controllers::mode::CharacterSnapshot::left_vehicle)),
+    /// until its clip ends.
     Exiting,
 }
 

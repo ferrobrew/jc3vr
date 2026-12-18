@@ -135,6 +135,7 @@ pub fn on_input_tick(look_x: f32, look_y: f32, look_x_delta: bool, dt: f32) {
         // same body-yaw target, and clearing the accumulator in water would hand the body back to
         // the game's act-quantized turns.
         let vehicle_transition = (participants.vehicle_transition)();
+        let vehicle_left = (participants.vehicle_left)();
         let body_thrown = (participants.body_thrown)();
         advance_body_yaw(
             YawTick {
@@ -143,6 +144,7 @@ pub fn on_input_tick(look_x: f32, look_y: f32, look_x_delta: bool, dt: f32) {
                 on_foot: s.mode == HeadMode::OnFoot,
                 swimming,
                 vehicle_transition,
+                vehicle_left,
                 body_thrown,
                 take_off_heading: (participants.take_off_heading)(),
                 swim_turn: (participants.take_swim_turn)(),

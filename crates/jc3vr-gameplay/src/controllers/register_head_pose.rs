@@ -92,11 +92,15 @@ static PARTICIPANTS: HeadParticipants = HeadParticipants {
     on_foot_ran: || body_frame::liveness().on_foot,
     swim_ran: || body_frame::liveness().swimming,
     swimming: swim::swimming,
+    // An exit whose character has left the vehicle (the parachute's detached half) has no vehicle
+    // left to face, so its steps would only chase the player's head under the canopy.
     vehicle_transition: || {
         frame_shared()
             .filter(|shared| shared.fresh(Stamp::now()))
             .is_some_and(|shared| matches!(shared.seat, SeatPhase::Entering | SeatPhase::Exiting))
+            && !mode::left_vehicle()
     },
+    vehicle_left: mode::left_vehicle,
     body_thrown: || {
         matches!(
             published_status().case,
