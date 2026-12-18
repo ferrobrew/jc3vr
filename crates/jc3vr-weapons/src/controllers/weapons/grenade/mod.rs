@@ -42,7 +42,7 @@ use jc3vr_body::controllers::{
     aim::targets::weak_target,
     body::rig::frames::Frames,
     grab::{Candidate, GrabVolume, resolve::nearest_within},
-    hands::ActiveHands,
+    hands::{ActiveHands, controller_grips},
     haptics, intent,
     intent::{
         controls::ButtonControl,
@@ -72,7 +72,7 @@ use crate::controllers::{
         grenade::{
             catch::{CatchCounts, Caught, Sighting},
             native::PinPull,
-            pin::{PinSource, Teeth, TeethPull, TeethTick},
+            pin::{Approach, PinSource, Teeth, TeethPull, TeethTick},
             pouch::{draw_from_pouch, return_to_pouch},
             stock::Stock,
             tuning::{GRENADE, GrenadeTuning, PinTuning},
@@ -511,10 +511,10 @@ pub(super) fn input_tick(game: &GameTick<'_>, inputs: &TickInputs, desired: &mut
             catch_one(hand, grip, &seen, tuning);
         }
     }
-    let teeth = {
+    let (teeth, misses) = {
         let mut state = STATE.lock();
         let mouth = state.mouth;
-        Hand::BOTH.map(|hand| {
+        let teeth = Hand::BOTH.map(|hand| {
             let seen = mouth[hand.index()];
             state.teeth[hand.index()].step(
                 TeethTick {
@@ -526,10 +526,24 @@ pub(super) fn input_tick(game: &GameTick<'_>, inputs: &TickInputs, desired: &mut
                 },
                 &tuning.pin,
             )
-        })
+        });
+        let misses = Hand::BOTH.map(|hand| {
+            let from_mouth = mouth[hand.index()].map(|seen| seen.from_mouth);
+            state.approaches[hand.index()].step(from_mouth, &tuning.pin)
+        });
+        (teeth, misses)
     };
     for hand in Hand::BOTH {
         note_teeth(hand, teeth[hand.index()], &tuning.pin);
+        if let Some(nearest_m) = misses[hand.index()] {
+            tracing::info!(
+                target: "controllers",
+                hand = hand.label(),
+                nearest_m,
+                mouth_radius_m = tuning.pin.mouth_radius_m,
+                "grenade: the pin passed near the mouth without reaching it"
+            );
+        }
     }
     for hand in Hand::BOTH {
         let source = if inputs.triggers[hand.index()].pressed {
@@ -628,6 +642,7 @@ pub(super) fn stand_down() {
     state.snatched_pickups = [None, None];
     state.mouth = [None; 2];
     state.teeth = [TeethPull::NEW; 2];
+    state.approaches = [Approach::NEW; 2];
     state.status.fuse = None;
     drop(state);
     if catch::caught().is_some() {
@@ -678,6 +693,8 @@ struct State {
     /// Where each hand's grenade stood to the mouth at the tick's start, for the teeth pull.
     mouth: [Option<Mouth>; 2],
     teeth: [TeethPull; 2],
+    /// Each hand's pin's approach to the mouth, for the near misses' log.
+    approaches: [Approach; 2],
 }
 
 /// How a hand's grenade stood to the mouth at the tick's start ([`at_mouth`]).
@@ -717,6 +734,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     next_pulse_s: 0.0,
     mouth: [None; 2],
     teeth: [TeethPull::NEW; 2],
+    approaches: [Approach::NEW; 2],
 });
 
 #[derive(Copy, Clone)]
@@ -732,20 +750,28 @@ thread_local! {
 }
 
 /// Where each hand's grenade with its pin in stands to the mouth: whether its pin is at the mouth,
-/// and whether the other hand is occupied, holding something ([`BeginInputs::free`]), closed on
-/// something, or untracked. `None` for a hand without such a grenade or without a pose.
+/// measured on the player's own hand ([`pin::pin_from_mouth`], with the controllers' own grips,
+/// [`controller_grips`]), and whether the other hand is occupied, holding something
+/// ([`BeginInputs::free`]), closed on something, or untracked. `None` for a hand without such a
+/// grenade or without a pose.
 fn at_mouth(inputs: &BeginInputs, tuning: &GrenadeTuning) -> [Option<Mouth>; 2] {
-    let mouth = pin::mouth_point(inputs.active.head, &tuning.pin);
+    let controllers = controller_grips();
     Hand::BOTH.map(|hand| {
         if !safe::pin_in(hand) {
             return None;
         }
-        let grip = inputs.active.hands[hand.index()]?.grip;
-        let pin = pin::pin_point(grip, hand, inputs.active.world_scale, tuning)?;
+        let from_mouth = pin::pin_from_mouth(
+            inputs.active.head,
+            inputs.active.hands[hand.index()]?.grip,
+            controllers[hand.index()]?,
+            hand,
+            inputs.active.world_scale,
+            tuning,
+        )?;
         let other = hand.other();
         Some(Mouth {
-            at_mouth: pin::at_mouth(pin, mouth, &tuning.pin),
-            from_mouth: pin - mouth,
+            at_mouth: pin::at_mouth(from_mouth, &tuning.pin),
+            from_mouth,
             other_occupied: !inputs.free[other.index()]
                 || intent::hand_closed(other)
                 || inputs.active.hands[other.index()].is_none(),
@@ -774,6 +800,7 @@ fn note_teeth(hand: Hand, teeth: Teeth, tuning: &PinTuning) {
                 hand = hand.label(),
                 by = by.label(),
                 at_mouth_s = visit.held_s,
+                closest_m = visit.closest_m,
                 peak_mps = visit.peak_mps,
                 "grenade: the teeth pulled the pin"
             );
@@ -784,6 +811,7 @@ fn note_teeth(hand: Hand, teeth: Teeth, tuning: &PinTuning) {
                 target: "controllers",
                 hand = hand.label(),
                 at_mouth_s = visit.held_s,
+                closest_m = visit.closest_m,
                 peak_mps = visit.peak_mps,
                 yank_mps = tuning.yank_mps,
                 window_s = tuning.yank_window_s,
@@ -791,10 +819,11 @@ fn note_teeth(hand: Hand, teeth: Teeth, tuning: &PinTuning) {
             );
         }
         Teeth::Passed(visit) => {
-            tracing::debug!(
+            tracing::info!(
                 target: "controllers",
                 hand = hand.label(),
                 at_mouth_s = visit.held_s,
+                closest_m = visit.closest_m,
                 dwell_s = tuning.teeth_dwell_s,
                 "grenade: the grenade left the mouth before the teeth's dwell"
             );

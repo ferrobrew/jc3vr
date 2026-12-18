@@ -79,6 +79,10 @@ mouth_in_head_m = [0.0, -0.08, -0.07]
 # How near the mouth the pin must come for the teeth to take it.
 mouth_radius_m = 0.08
 
+# How near the mouth a pin that never reaches it must pass for the log to note the near miss,
+# metres. It changes nothing the teeth do.
+near_miss_m = 0.16
+
 # How grenades are taken from a weapon locker.
 [locker]
 # How near a locker's grenade a hand must come to take it.

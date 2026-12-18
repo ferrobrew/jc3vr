@@ -237,6 +237,13 @@ pub struct PinTuning {
     pub(crate) mouth_in_head_m: Vec3,
     /// How near the mouth the pin must come for the teeth to take it.
     pub(crate) mouth_radius_m: f32,
+    /// How near the mouth a pin that never reaches it must pass for the log to note the near miss,
+    /// metres. It changes nothing the teeth do.
+    ///
+    /// A diagnostic: a grenade brought to the face but held too low or too far out shows in the
+    /// log with the nearest its pin came ([`Approach`](crate::controllers::weapons::grenade::pin::Approach)).
+    /// At least [`mouth_radius_m`](Self::mouth_radius_m).
+    pub(crate) near_miss_m: f32,
 }
 
 impl PinTuning {
@@ -246,7 +253,13 @@ impl PinTuning {
         positive("pin.yank_mps", self.yank_mps, 50.0)?;
         positive("pin.yank_window_s", self.yank_window_s, 5.0)?;
         vec3("pin.mouth_in_head_m", self.mouth_in_head_m, 1.0)?;
-        positive("pin.mouth_radius_m", self.mouth_radius_m, 1.0)
+        positive("pin.mouth_radius_m", self.mouth_radius_m, 1.0)?;
+        range(
+            "pin.near_miss_m",
+            self.near_miss_m,
+            self.mouth_radius_m,
+            1.0,
+        )
     }
 }
 

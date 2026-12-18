@@ -10,6 +10,12 @@
 //! trigger press on the holding hand pulls it as well, whatever the other hand does. The design is
 //! in `docs/mod/input/grenades.md`.
 //!
+//! The mouth is the player's own, below the eyes the view puts the character's at, so the teeth
+//! measure the pin on the player's own hand too, where the controller holds it
+//! ([`pin_from_mouth`]), not where the hands are placed on the character's arm. That placement
+//! carries the hand from the player's shoulder to his, which puts a grenade held at the mouth
+//! several centimetres lower and further back, under the chin.
+//!
 //! [`Tier::Handle`]: jc3vr_body::controllers::grab::Tier::Handle
 
 use glam::Vec3;
@@ -74,9 +80,68 @@ pub(crate) fn mouth_point(head: Pose, tuning: &PinTuning) -> Vec3 {
     head.position + head.orientation * tuning.mouth_in_head_m
 }
 
-/// Whether the pin at `pin` is at the mouth at `mouth`, both in the cockpit frame.
-pub(crate) fn at_mouth(pin: Vec3, mouth: Vec3, tuning: &PinTuning) -> bool {
-    pin.is_finite() && mouth.is_finite() && pin.distance(mouth) <= tuning.mouth_radius_m
+/// Whether a pin `from_mouth` from the mouth ([`pin_from_mouth`]) is at the mouth.
+pub(crate) fn at_mouth(from_mouth: Vec3, tuning: &PinTuning) -> bool {
+    from_mouth.is_finite() && from_mouth.length() <= tuning.mouth_radius_m
+}
+
+/// Where the pin of the grenade held in `hand` is from the mouth of the head `head` (the eye
+/// midpoint), cockpit metres, at the VR world scale `world_scale`. The pin is measured on the
+/// player's own hand: its grip where the controller holds it, `controller`, before the placement
+/// on the character's arm, turned as the hand's placed grip `placed` is, since that placement and
+/// the reach limit only move a grip. `None` for a degenerate scale or pose.
+pub(crate) fn pin_from_mouth(
+    head: Pose,
+    placed: Pose,
+    controller: Vec3,
+    hand: Hand,
+    world_scale: f32,
+    tuning: &GrenadeTuning,
+) -> Option<Vec3> {
+    let grip = Pose {
+        position: controller,
+        orientation: placed.orientation,
+    };
+    let from_mouth = pin_point(grip, hand, world_scale, tuning)? - mouth_point(head, &tuning.pin);
+    from_mouth.is_finite().then_some(from_mouth)
+}
+
+/// One approach of a grenade's pin to the mouth, for the log: a pin that comes within
+/// [`PinTuning::near_miss_m`] of the mouth and leaves without having reached it is a near miss,
+/// reported once with the nearest it came. Nothing the teeth do depends on it.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct Approach {
+    /// The nearest the pin has come to the mouth since it came within the near-miss reach, metres;
+    /// `None` while it is further.
+    nearest_m: Option<f32>,
+    /// Whether the pin reached the mouth on this approach.
+    reached: bool,
+}
+
+impl Approach {
+    /// No pin near the mouth.
+    pub(crate) const NEW: Self = Self {
+        nearest_m: None,
+        reached: false,
+    };
+
+    /// Follow the pin for one tick, `from_mouth` where it is from the mouth (`None` while no
+    /// grenade with its pin in is held, or the hand has no pose). Returns the nearest the pin came,
+    /// metres, on the tick a near miss ends.
+    pub(crate) fn step(&mut self, from_mouth: Option<Vec3>, tuning: &PinTuning) -> Option<f32> {
+        match from_mouth.map(Vec3::length).filter(|d| d.is_finite()) {
+            Some(distance) if distance <= tuning.near_miss_m => {
+                self.nearest_m = Some(self.nearest_m.map_or(distance, |n| n.min(distance)));
+                self.reached |= distance <= tuning.mouth_radius_m;
+                None
+            }
+            _ => {
+                let nearest = self.nearest_m.take();
+                let reached = std::mem::take(&mut self.reached);
+                nearest.filter(|_| !reached)
+            }
+        }
+    }
 }
 
 /// The teeth pull for one hand's grenade, one visit to the mouth at a time.
@@ -97,6 +162,8 @@ pub(crate) struct TeethPull {
     away_s: f32,
     /// The fastest the pin has moved away from the mouth since the teeth had it, metres per second.
     peak_mps: f32,
+    /// The nearest the pin has come to the mouth on this visit, metres.
+    closest_m: f32,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -164,6 +231,8 @@ pub(crate) struct Visit {
     pub held_s: f32,
     /// The fastest the pin moved away from the mouth once the teeth had it, metres per second.
     pub peak_mps: f32,
+    /// The nearest the pin came to the mouth on the visit, metres.
+    pub closest_m: f32,
 }
 
 impl TeethPull {
@@ -174,6 +243,7 @@ impl TeethPull {
         last: None,
         away_s: 0.0,
         peak_mps: 0.0,
+        closest_m: f32::INFINITY,
     };
 
     /// Advance one tick.
@@ -195,6 +265,9 @@ impl TeethPull {
             return Teeth::Idle;
         }
         let outcome = if tick.at_mouth {
+            if let Some(last) = last {
+                self.closest_m = self.closest_m.min(last.length());
+            }
             self.at_mouth(tick.other_occupied, dt, speed, tuning)
         } else {
             self.away(dt, speed, tuning)
@@ -259,6 +332,7 @@ impl TeethPull {
         Visit {
             held_s: self.held_s,
             peak_mps: self.peak_mps,
+            closest_m: self.closest_m,
         }
     }
 }
@@ -363,9 +437,9 @@ mod tests {
         assert!(mouth.y < head.position.y);
         // Turned to the left, forward is -X.
         assert!(mouth.x < head.position.x);
-        assert!(at_mouth(mouth, mouth, config()));
-        assert!(!at_mouth(mouth + Vec3::Y * 0.2, mouth, config()));
-        assert!(!at_mouth(Vec3::NAN, mouth, config()));
+        assert!(at_mouth(Vec3::ZERO, config()));
+        assert!(!at_mouth(Vec3::Y * 0.2, config()));
+        assert!(!at_mouth(Vec3::NAN, config()));
     }
 
     /// A tick with the pin `from_mouth` metres out from the mouth along +Y.
@@ -440,6 +514,7 @@ mod tests {
             panic!("the visit was not reported");
         };
         assert!((visit.held_s - config().teeth_dwell_s * 0.6).abs() < 0.02);
+        assert!((visit.closest_m - 0.02).abs() < 1e-6, "{}", visit.closest_m);
         assert_eq!(
             dwell(&mut teeth, true, config().teeth_dwell_s * 0.6),
             Teeth::Idle
@@ -558,6 +633,84 @@ mod tests {
             panic!("the fast tick past the window was not declined: {found:?}");
         };
         assert!(visit.peak_mps < config().yank_mps);
+    }
+
+    /// The cockpit grip that puts `hand`'s grenade pin at `at`, turned `orientation`.
+    fn grip_with_pin_at(at: Vec3, orientation: Quat, hand: Hand) -> Vec3 {
+        let unplaced = Pose {
+            position: Vec3::ZERO,
+            orientation,
+        };
+        at - pin_point(unplaced, hand, 1.0, GRENADE.get()).unwrap()
+    }
+
+    #[test]
+    fn the_teeth_measure_the_players_own_hand_not_its_place_on_the_characters_arm() {
+        let head = Pose {
+            position: Vec3::new(-1.1, 0.2, -0.1),
+            orientation: Quat::from_rotation_y(-0.7) * Quat::from_rotation_x(-0.2),
+        };
+        let mouth = mouth_point(head, config());
+        for hand in Hand::BOTH {
+            let orientation = Quat::from_rotation_x(0.6) * Quat::from_rotation_z(0.3);
+            let controller = grip_with_pin_at(mouth + Vec3::X * 0.03, orientation, hand);
+            // The 18 December take: the hand placed on Rico's arm sat 6 to 8 cm lower and 5 to 7
+            // cm further back than the controller while the grenade was at the mouth.
+            let placed = Pose {
+                position: controller + Vec3::new(0.0, -0.075, 0.065),
+                orientation,
+            };
+            let from_mouth =
+                pin_from_mouth(head, placed, controller, hand, 1.0, GRENADE.get()).unwrap();
+            assert!(
+                (from_mouth.length() - 0.03).abs() < 1e-5,
+                "{hand:?}: {from_mouth}"
+            );
+            assert!(at_mouth(from_mouth, config()));
+            // The placed grip alone never brings the pin to the mouth.
+            let placed_pin = pin_point(placed, hand, 1.0, GRENADE.get()).unwrap();
+            assert!(!at_mouth(placed_pin - mouth, config()), "{hand:?}");
+        }
+        assert_eq!(
+            pin_from_mouth(head, upright(), Vec3::NAN, Hand::Left, 1.0, GRENADE.get()),
+            None
+        );
+        assert_eq!(
+            pin_from_mouth(head, upright(), Vec3::ZERO, Hand::Left, 0.0, GRENADE.get()),
+            None
+        );
+    }
+
+    #[test]
+    fn a_pin_that_passes_near_the_mouth_without_reaching_it_is_a_near_miss_once() {
+        let near = config().near_miss_m;
+        let radius = config().mouth_radius_m;
+        assert!(near > radius);
+        let between = (near + radius) / 2.0;
+        let mut approach = Approach::NEW;
+        assert_eq!(approach.step(Some(Vec3::Y * (near * 2.0)), config()), None);
+        assert_eq!(approach.step(Some(Vec3::Y * between), config()), None);
+        assert_eq!(
+            approach.step(Some(Vec3::Y * (radius * 1.05)), config()),
+            None
+        );
+        assert_eq!(approach.step(Some(Vec3::Y * between), config()), None);
+        let nearest = approach
+            .step(Some(Vec3::Y * (near * 2.0)), config())
+            .expect("the near miss is reported as the pin leaves");
+        assert!((nearest - radius * 1.05).abs() < 1e-6);
+        assert_eq!(approach.step(Some(Vec3::Y * (near * 2.0)), config()), None);
+        // An approach that reaches the mouth is a visit, not a miss.
+        assert_eq!(approach.step(Some(Vec3::Y * between), config()), None);
+        assert_eq!(
+            approach.step(Some(Vec3::Y * (radius * 0.5)), config()),
+            None
+        );
+        assert_eq!(approach.step(Some(Vec3::Y * (near * 2.0)), config()), None);
+        // A pin that stops being read, out or untracked, ends the approach.
+        assert_eq!(approach.step(Some(Vec3::Y * between), config()), None);
+        assert!(approach.step(None, config()).is_some());
+        assert_eq!(approach.step(Some(Vec3::NAN), config()), None);
     }
 
     #[test]
