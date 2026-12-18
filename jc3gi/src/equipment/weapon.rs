@@ -5006,9 +5006,12 @@ impl WeaponData {
     }
     /// Starts `usage`'s effect and sound for `material` (an `EGameMaterialId`, usually
     /// [`EGameMaterialId_Default`](crate::physics::GameMaterialId::EGameMaterialId_Default)), attached to the
-    /// container's owner. With `restart_if_playing`, an instance of the usage that is still
-    /// playing is stopped and started again; without it, a playing instance for the same material
-    /// is left to play. A null `usage` does nothing. Returns whether an instance plays.
+    /// container's owner, and sets the usage's
+    /// [`m_WasActivated`](crate::equipment::attached_effects::AttachedEffectUsage::m_WasActivated). With `restart_if_playing`, an
+    /// instance of the usage that is still playing is stopped and started again; without it, a
+    /// playing instance for the same material is left to play. A variant within its retrigger
+    /// interval ([`m_RetriggerTime`](crate::equipment::attached_effects::AttachedEffectUsage::m_RetriggerTime)), or any variant before
+    /// the effect system exists, starts nothing. A null `usage` does nothing. Always returns true.
     pub unsafe fn ActivateAttachedEffect(
         &mut self,
         usage: *mut crate::equipment::attached_effects::AttachedEffectUsage,
@@ -5021,7 +5024,8 @@ impl WeaponData {
         }
     }
     /// Stops `usage`'s playing instances: its effects with `effect_stop_mode` and its sounds with
-    /// `sound_stop_mode`.
+    /// `sound_stop_mode`, and frees those that have finished. Does nothing unless the usage's
+    /// [`m_WasActivated`](crate::equipment::attached_effects::AttachedEffectUsage::m_WasActivated) is set, which it clears.
     pub unsafe fn DeactivateAttachedEffect(
         &mut self,
         usage: *mut crate::equipment::attached_effects::AttachedEffectUsage,

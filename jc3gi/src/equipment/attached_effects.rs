@@ -99,9 +99,12 @@ impl AttachedEffectContainer {
     pub const ActivateAttachedEffect_ADDRESS: usize = 0x140469340;
     /// Starts `usage`'s effect and sound for `material` (an `EGameMaterialId`, usually
     /// [`EGameMaterialId_Default`](crate::physics::GameMaterialId::EGameMaterialId_Default)), attached to the
-    /// container's owner. With `restart_if_playing`, an instance of the usage that is still
-    /// playing is stopped and started again; without it, a playing instance for the same material
-    /// is left to play. A null `usage` does nothing. Returns whether an instance plays.
+    /// container's owner, and sets the usage's
+    /// [`m_WasActivated`](crate::equipment::attached_effects::AttachedEffectUsage::m_WasActivated). With `restart_if_playing`, an
+    /// instance of the usage that is still playing is stopped and started again; without it, a
+    /// playing instance for the same material is left to play. A variant within its retrigger
+    /// interval ([`m_RetriggerTime`](crate::equipment::attached_effects::AttachedEffectUsage::m_RetriggerTime)), or any variant before
+    /// the effect system exists, starts nothing. A null `usage` does nothing. Always returns true.
     pub unsafe fn ActivateAttachedEffect(
         &mut self,
         usage: *mut crate::equipment::attached_effects::AttachedEffectUsage,
@@ -120,7 +123,8 @@ impl AttachedEffectContainer {
     }
     pub const DeactivateAttachedEffect_ADDRESS: usize = 0x140465D60;
     /// Stops `usage`'s playing instances: its effects with `effect_stop_mode` and its sounds with
-    /// `sound_stop_mode`.
+    /// `sound_stop_mode`, and frees those that have finished. Does nothing unless the usage's
+    /// [`m_WasActivated`](crate::equipment::attached_effects::AttachedEffectUsage::m_WasActivated) is set, which it clears.
     pub unsafe fn DeactivateAttachedEffect(
         &mut self,
         usage: *mut crate::equipment::attached_effects::AttachedEffectUsage,
@@ -179,8 +183,34 @@ impl std::convert::AsMut<AttachedEffectContainer> for AttachedEffectContainer {
 }
 #[repr(C, align(8))]
 /// One attached effect usage of a container (`NAttachedEffectContainer::SAttachedEffectBase`): a
-/// named slot that resolves to an effect and a sound per material.
-pub struct AttachedEffectUsage {}
+/// named slot that resolves to an effect and a sound per material. A usage with variants for
+/// several source materials chains them through [`m_NextVariant`](crate::equipment::attached_effects::AttachedEffectUsage::m_NextVariant); the
+/// activation flag is the first variant's.
+pub struct AttachedEffectUsage {
+    _field_0: [u8; 97],
+    /// Set by [`ActivateAttachedEffect`](crate::equipment::attached_effects::AttachedEffectContainer::ActivateAttachedEffect) on the
+    /// usage it is passed. [`DeactivateAttachedEffect`](crate::equipment::attached_effects::AttachedEffectContainer::DeactivateAttachedEffect)
+    /// does nothing while it is clear, and clears it as it stops the usage's instances.
+    pub m_WasActivated: bool,
+    _field_62: [u8; 14],
+    /// The container time ([`m_CurrentTime`](crate::equipment::attached_effects::AttachedEffectContainer::m_CurrentTime)) the variant last played
+    /// at, and how long after it the variant may start again: an activation within the interval
+    /// starts nothing.
+    pub m_LastPlayTime: f32,
+    pub m_RetriggerTime: f32,
+    _field_78: [u8; 72],
+    /// The usage's next variant, or null.
+    pub m_NextVariant: *mut crate::equipment::attached_effects::AttachedEffectUsage,
+    _field_c8: [u8; 40],
+    /// The link to the variant's playing instance: null while none plays.
+    pub m_PlayingInstance: *mut ::std::ffi::c_void,
+}
+fn _AttachedEffectUsage_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0xF8], AttachedEffectUsage>([0u8; 0xF8]);
+    }
+    unreachable!()
+}
 impl AttachedEffectUsage {}
 impl std::convert::AsRef<AttachedEffectUsage> for AttachedEffectUsage {
     fn as_ref(&self) -> &AttachedEffectUsage {

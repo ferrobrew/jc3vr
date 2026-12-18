@@ -646,10 +646,34 @@ pub struct Character {
     /// play a one-off idle break, then resets it to a random ~8.5-12 s the next time the character's
     /// aim reference moves.
     pub m_IdleFidgetTimer: f32,
-    _field_2bb4: [u8; 1104],
+    _field_2bb4: [u8; 640],
+    /// The wingsuit's per-character state; see [`WingsuitActionParams`](crate::character::wingsuit_action_params::WingsuitActionParams).
+    pub m_WingsuitActionParams: crate::character::wingsuit_action_params::WingsuitActionParams,
     /// The swim locomotion family's per-character state; see [`SwimActionParams`](crate::character::swim_action_params::SwimActionParams).
     pub m_SwimActionParams: crate::character::swim_action_params::SwimActionParams,
-    _field_3280: [u8; 704],
+    /// The grapple reel's per-character state; see [`ReelActionParams`](crate::character::reel_action_params::ReelActionParams).
+    pub m_ReelActionParams: crate::character::reel_action_params::ReelActionParams,
+    _field_3310: [u8; 320],
+    /// The `WingsuitBoost` usage of [`m_AttachedEffects`](crate::character::character::Character::m_AttachedEffects): the boost
+    /// wingsuit's thruster effect and its sound, resolved when the character's properties are set,
+    /// and null when the container did not load it. For the player,
+    /// [`UpdatePassFinalizePose_Parallel`](crate::character::character::Character::UpdatePassFinalizePose_Parallel) activates it,
+    /// with no restart and against
+    /// [`EGameMaterialId_Default`](crate::physics::GameMaterialId::EGameMaterialId_Default), on every
+    /// pass while the boost wingsuit ([`HasBoostWingsuit`](crate::character::character::Character::HasBoostWingsuit)) boosts in
+    /// flight or the boost suit's ground take-off runs, unless the
+    /// [`hash_upgrade_wingsuit_boost_increase_power`](crate::profile_manager::get_hash_upgrade_wingsuit_boost_increase_power)
+    /// gear mod is purchased and enabled, when it plays
+    /// [`m_WingsuitBoostUpgradeEffectUsage`](crate::character::character::Character::m_WingsuitBoostUpgradeEffectUsage) instead. On
+    /// every other pass it deactivates both usages softly
+    /// ([`DeactivateAttachedEffect`](crate::equipment::attached_effects::AttachedEffectContainer::DeactivateAttachedEffect)).
+    pub m_WingsuitBoostEffectUsage: *mut crate::equipment::attached_effects::AttachedEffectUsage,
+    /// The `WingsuitBoostUpgrade` usage of [`m_AttachedEffects`](crate::character::character::Character::m_AttachedEffects): the
+    /// boost's effect and sound while the boost-power gear mod is purchased and enabled, played in
+    /// place of [`m_WingsuitBoostEffectUsage`](crate::character::character::Character::m_WingsuitBoostEffectUsage) under the same
+    /// conditions.
+    pub m_WingsuitBoostUpgradeEffectUsage: *mut crate::equipment::attached_effects::AttachedEffectUsage,
+    _field_3460: [u8; 224],
 }
 fn _Character_size_check() {
     unsafe {
@@ -1172,8 +1196,8 @@ impl Character {
         }
     }
     pub const HasBoostWingsuit_ADDRESS: usize = 0x14077ECC0;
-    /// Whether the character has the boost wingsuit, the wingsuit with guns: the flag on its aim
-    /// control, false without one. While it has it and flies the wingsuit
+    /// Whether the character has the boost wingsuit, the wingsuit with guns: the boost flag of the
+    /// wingsuit object its inventory holds, false without one. While it has it and flies the wingsuit
     /// ([`IsUsingWingsuit`](crate::character::character::Character::IsUsingWingsuit)), the inventory's weapon updates
     /// ([`Inventory::UpdateWeapons_Parallel`](crate::character::inventory::Inventory::UpdateWeapons_Parallel))
     /// update the wingsuit's guns in place of the wielded weapon.

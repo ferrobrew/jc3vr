@@ -333,6 +333,36 @@ for NStateTask_MovementParachuteTask {
 /// build's tamper-check markers.
 pub struct NStateTask_MovementWingSuitTask {}
 impl NStateTask_MovementWingSuitTask {
+    pub const OnEnter_ADDRESS: usize = 0x14082D5B0;
+    /// The task's entry, run on entering every state that carries it: the wingsuit's openings,
+    /// its idle, and its other flying states. It records the character's world matrix as the
+    /// transition's start
+    /// ([`WingsuitActionParams::m_InitialTransitionTransform`](crate::character::wingsuit_action_params::WingsuitActionParams::m_InitialTransitionTransform))
+    /// and clears the rest of the transition's state. While the character is in its transition to
+    /// the suit
+    /// ([`SB_IN_TRANSITION_TO_WINGSUIT`](crate::state::StateBitFlag::SB_IN_TRANSITION_TO_WINGSUIT)), it
+    /// also records the character's forward, its velocity's direction, and its roll, and picks the
+    /// direction the transition turns the flight onto from the camera's input matrix
+    /// ([`WingsuitActionParams::m_TargetVelocityDir`](crate::character::wingsuit_action_params::WingsuitActionParams::m_TargetVelocityDir)).
+    /// With the transition's directional angle limit on the character's blackboard
+    /// (`Character_WingsuitTransition_DirectionalAngleLimit`, which the opening states set), it
+    /// sets the `TRANSITION_MODIFIER_LEFT` or `TRANSITION_MODIFIER_RIGHT` modifier on the character
+    /// and its suit when the camera's horizontal forward is further than that angle from the
+    /// character's, toward that side.
+    pub unsafe fn OnEnter(
+        ctx: *mut crate::state::StateContext,
+        p1: *mut ::std::ffi::c_void,
+        p2: *mut ::std::ffi::c_void,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                ctx: *mut crate::state::StateContext,
+                p1: *mut ::std::ffi::c_void,
+                p2: *mut ::std::ffi::c_void,
+            ) = ::std::mem::transmute(Self::OnEnter_ADDRESS);
+            f(ctx, p1, p2)
+        }
+    }
     pub const Update_ADDRESS: usize = 0x14082DDD0;
     pub unsafe fn Update(
         ctx: *mut crate::state::StateContext,

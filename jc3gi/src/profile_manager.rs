@@ -92,3 +92,10 @@ impl std::convert::AsMut<UpgradeInfo> for UpgradeInfo {
         self
     }
 }
+/// The id of the boost wingsuit's boost-power gear mod (`upgrade_wingsuit_boost_increase_power`),
+/// which the player character's finalize pass looks up with [`ProfileManager::GetUpgradeInfo`](crate::profile_manager::ProfileManager::GetUpgradeInfo) to
+/// choose the boost's effect usage
+/// ([`Character::m_WingsuitBoostUpgradeEffectUsage`](crate::character::character::Character::m_WingsuitBoostUpgradeEffectUsage)).
+pub unsafe fn get_hash_upgrade_wingsuit_boost_increase_power() -> &'static mut crate::hash::HashString {
+    unsafe { &mut *(0x142DA792C as *mut crate::hash::HashString) }
+}

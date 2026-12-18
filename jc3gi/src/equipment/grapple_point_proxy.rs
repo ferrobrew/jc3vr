@@ -316,14 +316,41 @@ impl std::convert::AsMut<GrapplePointProxyVftable> for GrapplePointProxyVftable 
         self
     }
 }
+#[repr(i32)]
+#[derive(PartialEq, Eq, PartialOrd, Ord, Debug, Copy, Clone)]
+/// How a vehicle reel places its chosen stunt-area entry
+/// (`CVehicleGrapplePointProxy::EStuntPlaneTargetPolicy`), in
+/// [`VehicleGrapplePointProxy::m_StuntplaneTargetPolicy`](crate::equipment::grapple_point_proxy::VehicleGrapplePointProxy::m_StuntplaneTargetPolicy). The entry selection
+/// ([`ExtractReelInEntryInfo`](crate::equipment::grapple_point_proxy::VehicleGrapplePointProxy::ExtractReelInEntryInfo)) sets it, from how
+/// far the character lies off the area's plane as seen from where the hook struck, and each
+/// recalculation
+/// ([`RecalculateReelInEntryTranslation`](crate::equipment::grapple_point_proxy::VehicleGrapplePointProxy::RecalculateReelInEntryTranslation))
+/// places the entry by it.
+pub enum StuntPlaneTargetPolicy {
+    STUNTPLANE_POLICY_NOT_SET = 0isize as _,
+    STUNTPLANE_POLICY_EDGE = 1isize as _,
+    STUNTPLANE_POLICY_ACTUAL_TARGET = 2isize as _,
+}
+fn _StuntPlaneTargetPolicy_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x4], StuntPlaneTargetPolicy>([0u8; 0x4]);
+    }
+    unreachable!()
+}
 #[repr(C, align(8))]
 /// A grapple attachment to a vehicle or one of its physics parts (`CVehicleGrapplePointProxy`).
 /// While the character reels toward a vehicle it also holds the vehicle interaction-graph entry
-/// the reel will end in: the reel prefers any valid entry on the vehicle's door side and falls back
-/// to a hang entry, so a reel onto a helicopter ends at its door side when one validates.
+/// the reel will end in, and the reel steers to that entry's start
+/// ([`GetReelInStuntPosition`](crate::equipment::grapple_point_proxy::VehicleGrapplePointProxy::GetReelInStuntPosition)) rather than to the hook. On a
+/// helicopter the reel prefers any valid entry on the door side and falls back to a hang entry, so
+/// a reel onto a helicopter ends at its door side when one validates. On a vehicle with stunt
+/// areas the entries are its stunt-area nodes, which carry no authored facing: the reel's direction
+/// supplies it.
 pub struct VehicleGrapplePointProxy {
     _field_0: [u8; 168],
-    /// Where the reel's chosen entry starts, in the vehicle's interaction graph's space.
+    /// Where the reel's chosen entry starts, in the vehicle's interaction graph's space: the
+    /// entry's goal less the land clip's root motion along the entry's facing. The reel's target
+    /// while the entry stands chosen.
     pub m_ReelInEntryPositionGS: crate::types::math::Vector3,
     /// Where the reel's chosen entry ends, in the graph's space. Its sideways part is what the
     /// reel's revalidation of the entry compares the character's with: the entry stays chosen
@@ -332,10 +359,12 @@ pub struct VehicleGrapplePointProxy {
     /// The index of the reel's chosen entry in the vehicle's interaction graph, or -1 for none.
     /// While the reel runs, its update revalidates the chosen entry on every tick and, with none
     /// chosen or the chosen one no longer valid, selects afresh from the character's position and
-    /// the reel's direction (`CVehicleGrapplePointProxy::ExtractReelInEntryInfo`): it prefers the
-    /// nearest valid entry on the door side and falls back to the nearest hang entry.
+    /// the reel's direction ([`ExtractReelInEntryInfo`](crate::equipment::grapple_point_proxy::VehicleGrapplePointProxy::ExtractReelInEntryInfo)): it prefers
+    /// the nearest valid entry on the door side and falls back to the nearest hang entry, or, on a
+    /// vehicle with stunt areas, takes the stunt-area entry whose start the reel's path reaches.
     pub m_ReelInEntryIndex: i32,
-    _field_c4: [u8; 4],
+    /// How the chosen stunt-area entry is placed.
+    pub m_StuntplaneTargetPolicy: crate::equipment::grapple_point_proxy::StuntPlaneTargetPolicy,
 }
 fn _VehicleGrapplePointProxy_size_check() {
     unsafe {
@@ -390,6 +419,11 @@ impl VehicleGrapplePointProxy {
     /// valid entry has its start and goal recalculated. With none chosen, or the chosen one no
     /// longer valid, an entry is selected afresh. Returns whether an entry stands chosen. Returns
     /// false without choosing for a vehicle that is upside down or refuses reel entries.
+    ///
+    /// The reel task passes the reel's direction on the previous tick
+    /// ([`ReelActionParams::m_PreviousReelDirection`](crate::character::reel_action_params::ReelActionParams::m_PreviousReelDirection)),
+    /// and records the result in the hook's attachment setup: an entry stands chosen, or the reel
+    /// steers to the hook itself.
     pub unsafe fn UpdateVehicleReelInEntrySelection(
         &mut self,
         character: *mut crate::character::character::Character,
@@ -406,6 +440,172 @@ impl VehicleGrapplePointProxy {
                 Self::UpdateVehicleReelInEntrySelection_ADDRESS,
             );
             f(self as *mut Self as _, character, extension_position, direction)
+        }
+    }
+    pub const GetReelInStuntPosition_ADDRESS: usize = 0x14093CA00;
+    /// Writes the chosen entry's start ([`m_ReelInEntryPositionGS`](crate::equipment::grapple_point_proxy::VehicleGrapplePointProxy::m_ReelInEntryPositionGS))
+    /// carried into the world through the vehicle's interaction graph's transform into
+    /// `ws_pos_out`. Returns false for a proxy that is not live, without a chosen entry, or without
+    /// a vehicle. The grappling hook reads it as the reel's target on a vehicle. The disassembler
+    /// labels this function `CGrapplingHookWire::IsTowingAnything`.
+    pub unsafe fn GetReelInStuntPosition(
+        &self,
+        ws_pos_out: *mut crate::types::math::Vector3,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                ws_pos_out: *mut crate::types::math::Vector3,
+            ) -> bool = ::std::mem::transmute(Self::GetReelInStuntPosition_ADDRESS);
+            f(self as *const Self as _, ws_pos_out)
+        }
+    }
+    pub const ExtractReelInEntryInfo_ADDRESS: usize = 0x14093B2F0;
+    /// Selects the reel's entry afresh for `character` reeling toward `grappled_pos_ws` along
+    /// `estimated_reel_direction_ws`, returning whether one was found. It first clears the chosen
+    /// entry, its start, and its goal, so a selection that finds nothing leaves none chosen. It
+    /// walks the vehicle's interaction-graph entries whose act, the grapple's stunt land, leads
+    /// from the character's state to the entry's state. For a stunt-area node it places a reference
+    /// transform at the hook's point, at the character's projection onto the area, or at the
+    /// area's nearest edge ([`StuntPlaneTargetPolicy`](crate::equipment::grapple_point_proxy::StuntPlaneTargetPolicy)), facing along the reel's direction, and
+    /// offsets the start from the goal by the land clip's root motion
+    /// ([`CalculateReelInEntryTranslation`](crate::equipment::grapple_point_proxy::VehicleGrapplePointProxy::CalculateReelInEntryTranslation)). A candidate
+    /// whose start lies behind the character along the direction is dropped, unless it is placed at
+    /// the nearest edge of an area the character is over. It scores the rest with a path check,
+    /// stores the winner in [`m_ReelInEntryIndex`](crate::equipment::grapple_point_proxy::VehicleGrapplePointProxy::m_ReelInEntryIndex) with its start, its
+    /// goal, and its policy, and adds it to the character's interaction user as a valid entry.
+    /// [`UpdateVehicleReelInEntrySelection`](crate::equipment::grapple_point_proxy::VehicleGrapplePointProxy::UpdateVehicleReelInEntrySelection) calls it.
+    pub unsafe fn ExtractReelInEntryInfo(
+        &mut self,
+        character: *mut crate::character::character::Character,
+        vehicle: *mut crate::vehicle::vehicle::Vehicle,
+        grappled_pos_ws: *const crate::types::math::Vector3,
+        estimated_reel_direction_ws: *const crate::types::math::Vector3,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                character: *mut crate::character::character::Character,
+                vehicle: *mut crate::vehicle::vehicle::Vehicle,
+                grappled_pos_ws: *const crate::types::math::Vector3,
+                estimated_reel_direction_ws: *const crate::types::math::Vector3,
+            ) -> bool = ::std::mem::transmute(Self::ExtractReelInEntryInfo_ADDRESS);
+            f(
+                self as *mut Self as _,
+                character,
+                vehicle,
+                grappled_pos_ws,
+                estimated_reel_direction_ws,
+            )
+        }
+    }
+    pub const RevalidateReelInEntry_ADDRESS: usize = 0x140910860;
+    /// Whether the chosen `entry` of `graph` is still valid for `character`, by the sideways test
+    /// [`m_ReelInGoalPositionGS`](crate::equipment::grapple_point_proxy::VehicleGrapplePointProxy::m_ReelInGoalPositionGS) describes.
+    pub unsafe fn RevalidateReelInEntry(
+        &mut self,
+        character: *mut crate::character::character::Character,
+        vehicle: *mut crate::vehicle::vehicle::Vehicle,
+        user: *mut crate::interaction::InteractionUserProxy,
+        graph: *mut crate::interaction::InteractionGraph,
+        entry: *mut crate::interaction::InteractionGraphEntry,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                character: *mut crate::character::character::Character,
+                vehicle: *mut crate::vehicle::vehicle::Vehicle,
+                user: *mut crate::interaction::InteractionUserProxy,
+                graph: *mut crate::interaction::InteractionGraph,
+                entry: *mut crate::interaction::InteractionGraphEntry,
+            ) -> bool = ::std::mem::transmute(Self::RevalidateReelInEntry_ADDRESS);
+            f(self as *mut Self as _, character, vehicle, user, graph, entry)
+        }
+    }
+    pub const RecalculateReelInEntryTranslation_ADDRESS: usize = 0x1408F7FC0;
+    /// Moves the chosen `entry`'s start for `character` reeling toward `grappled_pos_ws`. For a
+    /// stunt-area node it rebuilds the entry's reference transform facing along
+    /// `estimated_reel_dir_ws`, placed as [`m_StuntplaneTargetPolicy`](crate::equipment::grapple_point_proxy::VehicleGrapplePointProxy::m_StuntplaneTargetPolicy)
+    /// says; for another node, at the graph's closest point to the character. It offsets the start
+    /// from the land clip's root motion
+    /// ([`CalculateReelInEntryTranslation`](crate::equipment::grapple_point_proxy::VehicleGrapplePointProxy::CalculateReelInEntryTranslation)) and commits it
+    /// to [`m_ReelInEntryPositionGS`](crate::equipment::grapple_point_proxy::VehicleGrapplePointProxy::m_ReelInEntryPositionGS) only when it lies ahead of the
+    /// character along the entry's facing and, for a stunt-area node, the path to it is clear;
+    /// otherwise the start stays where it was. Since the reel steers toward the start and, through
+    /// the reel task's direction, the start's facing follows the reel, a character that passes the
+    /// start on a moving vehicle is given one facing back the way it came.
+    pub unsafe fn RecalculateReelInEntryTranslation(
+        &mut self,
+        character: *mut crate::character::character::Character,
+        grappled_pos_ws: *const crate::types::math::Vector3,
+        estimated_reel_dir_ws: *const crate::types::math::Vector3,
+        user: *mut crate::interaction::InteractionUserProxy,
+        graph: *mut crate::interaction::InteractionGraph,
+        entry: *mut crate::interaction::InteractionGraphEntry,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                character: *mut crate::character::character::Character,
+                grappled_pos_ws: *const crate::types::math::Vector3,
+                estimated_reel_dir_ws: *const crate::types::math::Vector3,
+                user: *mut crate::interaction::InteractionUserProxy,
+                graph: *mut crate::interaction::InteractionGraph,
+                entry: *mut crate::interaction::InteractionGraphEntry,
+            ) = ::std::mem::transmute(Self::RecalculateReelInEntryTranslation_ADDRESS);
+            f(
+                self as *mut Self as _,
+                character,
+                grappled_pos_ws,
+                estimated_reel_dir_ws,
+                user,
+                graph,
+                entry,
+            )
+        }
+    }
+    pub const CalculateReelInEntryTranslation_ADDRESS: usize = 0x1408D8DF0;
+    /// Computes `entry`'s start and goal in graph space (`start_out`, `goal_out`) from the
+    /// reference transform `reference_transform_gs` and the entry's animation's extracted root
+    /// motion, for a reel along `direction_gs`. Returns whether it could. `recalculating` is true
+    /// from the recalculation and false from the selection; `off_target` is true unless the entry is
+    /// placed by [`StuntPlaneTargetPolicy::STUNTPLANE_POLICY_ACTUAL_TARGET`](crate::equipment::grapple_point_proxy::StuntPlaneTargetPolicy::STUNTPLANE_POLICY_ACTUAL_TARGET).
+    pub unsafe fn CalculateReelInEntryTranslation(
+        &mut self,
+        user: *mut crate::interaction::InteractionUserProxy,
+        entry: *mut crate::interaction::InteractionGraphEntry,
+        direction_gs: *const crate::types::math::Vector3,
+        reference_transform_gs: *const crate::types::math::Matrix4,
+        recalculating: bool,
+        off_target: bool,
+        start_out: *mut crate::types::math::Vector3,
+        goal_out: *mut crate::types::math::Vector3,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                user: *mut crate::interaction::InteractionUserProxy,
+                entry: *mut crate::interaction::InteractionGraphEntry,
+                direction_gs: *const crate::types::math::Vector3,
+                reference_transform_gs: *const crate::types::math::Matrix4,
+                recalculating: bool,
+                off_target: bool,
+                start_out: *mut crate::types::math::Vector3,
+                goal_out: *mut crate::types::math::Vector3,
+            ) -> bool = ::std::mem::transmute(
+                Self::CalculateReelInEntryTranslation_ADDRESS,
+            );
+            f(
+                self as *mut Self as _,
+                user,
+                entry,
+                direction_gs,
+                reference_transform_gs,
+                recalculating,
+                off_target,
+                start_out,
+                goal_out,
+            )
         }
     }
     pub const ReattachToNewPos_ADDRESS: usize = 0x140944290;
