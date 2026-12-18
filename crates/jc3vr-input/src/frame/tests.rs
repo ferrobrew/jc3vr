@@ -281,6 +281,19 @@ fn a_frame_goes_stale_past_the_age_bound() {
 }
 
 #[test]
+fn a_stale_frame_is_still_the_last_published_until_it_is_cleared() {
+    let mut slot = empty_slot();
+    assert!(slot.last().is_none());
+    let t0 = Instant::now();
+    slot.publish(frame_with(ButtonSet::EMPTY), t0);
+    let long_after = t0 + MAX_FRAME_AGE * 20;
+    assert!(slot.fresh(long_after).is_none());
+    assert!(slot.last().is_some_and(ControllerFrame::any_active));
+    slot.clear();
+    assert!(slot.last().is_none());
+}
+
+#[test]
 fn a_clear_hides_the_frame() {
     let mut slot = empty_slot();
     let t0 = Instant::now();

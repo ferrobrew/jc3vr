@@ -657,6 +657,15 @@ pub fn with_latest<R>(f: impl FnOnce(&ControllerFrame) -> R) -> Option<R> {
     SLOT.lock().fresh(Instant::now()).map(f)
 }
 
+/// Run `f` against the latest published frame whatever its age, under the lock [`with_latest`]
+/// holds, or `None` when no frame stands since the last [`clear`]. For what a stalled frame loop
+/// does not change: the frame loop clears the frame when the controllers are disabled, the session
+/// stops, or sampling fails, so a frame older than [`MAX_FRAME_AGE`] that was never cleared says
+/// the loop is blocked in a long frame, not that the controllers are gone.
+pub fn with_last_published<R>(f: impl FnOnce(&ControllerFrame) -> R) -> Option<R> {
+    SLOT.lock().last().map(f)
+}
+
 /// Publish a frame: make it the latest. The caller leaves [`ControllerFrame::sequence`] and
 /// [`ControllerFrame::published_at`] to this function, which stamps them, and gets them back.
 pub fn publish(frame: ControllerFrame) -> (u64, Instant) {
@@ -687,6 +696,11 @@ struct Slot {
 impl Slot {
     fn fresh(&self, now: Instant) -> Option<&ControllerFrame> {
         self.frame.as_ref().filter(|f| f.is_fresh_at(now))
+    }
+
+    /// The frame last published, however old, until it is cleared.
+    fn last(&self) -> Option<&ControllerFrame> {
+        self.frame.as_ref()
     }
 
     /// Stamp `frame` and store it.

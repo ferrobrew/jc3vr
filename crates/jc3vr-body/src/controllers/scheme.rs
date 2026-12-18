@@ -15,9 +15,19 @@ pub fn enabled() -> bool {
 }
 
 /// The scheme in effect now. Cheap: one config read and a peek at the published controller frame.
+///
+/// A controller is present when the last published frame had one active, however old that frame
+/// is. The frame loop clears the frame when the controllers go (disabled, the session stopped, or
+/// sampling failed), so an old frame means only that the loop is blocked in a long frame: the
+/// first switch between the stereo modes held the frame for 1.8 s, which outlasts the age past
+/// which [`frame::latest`] counts a frame as gone, and for one input tick the scheme read as the
+/// gamepad's, which released every weapon, stood the body down, and removed the held-object
+/// capsules. A frame that stale still releases the buttons it holds, which is the bindings' own
+/// rule and not the scheme's.
 pub fn current() -> Scheme {
     let enabled = *CONTROLLERS_ENABLED.lock();
-    let present = enabled && frame::with_latest(ControllerFrame::any_active).unwrap_or(false);
+    let present =
+        enabled && frame::with_last_published(ControllerFrame::any_active).unwrap_or(false);
     resolve(enabled, present)
 }
 
