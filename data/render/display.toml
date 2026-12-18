@@ -19,3 +19,18 @@ max_drop = 0.8
 # How far the desktop window zooms into one eye's image. One fills the window; higher crops in on
 # the middle of the view.
 zoom = 1.0
+
+# How the desktop window's present is eased off when it blocks the frame.
+[mirror.slow_present]
+# A present that takes longer than this many display periods is slow.
+threshold_periods = 1.0
+
+# How long the mirror eases off after a slow present, seconds. A slow present within the time
+# renews it.
+hold_s = 5.0
+
+# While eased off, the mirror presents one frame in this many.
+every_frames = 2
+
+# The shortest time between the log lines about slow presents, seconds.
+log_interval_s = 5.0

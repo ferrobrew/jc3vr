@@ -415,7 +415,25 @@ impl Data for DisplayFile {
             2.0,
         )?;
         range("foveation.max_drop", foveation.max_drop, 0.0, 1.0)?;
-        range("mirror.zoom", self.mirror.zoom, 0.25, 4.0)
+        range("mirror.zoom", self.mirror.zoom, 0.25, 4.0)?;
+        let slow = &self.mirror.slow_present;
+        positive(
+            "mirror.slow_present.threshold_periods",
+            slow.threshold_periods,
+            100.0,
+        )?;
+        positive("mirror.slow_present.hold_s", slow.hold_s, 600.0)?;
+        range(
+            "mirror.slow_present.every_frames",
+            slow.every_frames as f32,
+            2.0,
+            16.0,
+        )?;
+        positive(
+            "mirror.slow_present.log_interval_s",
+            slow.log_interval_s,
+            3600.0,
+        )
     }
 }
 
@@ -457,6 +475,30 @@ pub struct MirrorTuning {
     /// The extra magnification applied to a single-eye mirror image on top of its fill, about the
     /// centre.
     pub zoom: f32,
+    /// How the desktop window's present is eased off when it blocks the frame.
+    pub slow_present: SlowPresentTuning,
+}
+
+/// How the desktop window's present is eased off when it blocks the frame.
+///
+/// The present ([`crate::vr::present_mirror`]) is unsynced, yet under Wine and DXVK it has been
+/// seen to block for tens of milliseconds, which holds the headset's frame behind it. After a
+/// present that blocks, the mirror presents only some of the frames for a while.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SlowPresentTuning {
+    /// A present that takes longer than this many display periods is slow.
+    ///
+    /// The mirror logs a slow present and eases off its present rate for
+    /// [`hold_s`](Self::hold_s).
+    pub threshold_periods: f32,
+    /// How long the mirror eases off after a slow present, seconds. A slow present within the
+    /// time renews it.
+    pub hold_s: f32,
+    /// While eased off, the mirror presents one frame in this many.
+    pub every_frames: u32,
+    /// The shortest time between the log lines about slow presents, seconds.
+    pub log_interval_s: f32,
 }
 
 /// How far the controllers' triggers, grips, and trackpads must be pressed to count as a button

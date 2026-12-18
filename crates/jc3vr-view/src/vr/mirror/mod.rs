@@ -52,7 +52,10 @@
 //! letterbox draw, egui composite, and present run under the engine's `Context::m_Mutex`,
 //! serialized with the engine's render work, the same discipline as [`crate::vr::blit`].
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::{
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
+    time::{Duration, Instant},
+};
 
 use anyhow::Context as _;
 use jc3gi::graphics_engine::device::Device;
@@ -83,18 +86,21 @@ use windows::{
 
 use crate::{
     hooks::graphics_engine::capture::{EGUI_DEBUG_RENDER_STATE, eye_capture_fresh},
+    tuning::DISPLAY,
     vr::{
-        MirrorView, VR_CONFIG,
+        MirrorView, VR_CONFIG, display_period,
         mirror::{
             layout::{AspectSize, MirrorFraming, Viewport, mirror_layout, mirror_viewport},
             participants::{overlay_srv, panel_srv},
+            slow::{Gate, SlowPresents, SlowReport},
         },
-        texture_size,
+        texture_size, window,
     },
 };
 
 mod layout;
 mod participants;
+mod slow;
 
 pub use crate::vr::mirror::participants::{
     MirrorLayers, mirror_layers_registered, register_mirror_layers,
@@ -188,7 +194,23 @@ static PRESENTS: AtomicU32 = AtomicU32::new(0);
 /// including the 90 Hz HMD submit -- down to the monitor's refresh. The compositor, not this present,
 /// paces the HMD.
 pub fn present_mirror(view: MirrorView) {
-    if let Err(e) = unsafe { present_mirror_inner(view) } {
+    let slow = &DISPLAY.get().mirror.slow_present;
+    let gate = SLOW_PRESENTS.lock().gate(Instant::now(), slow);
+    match gate {
+        Gate::Skip => return,
+        Gate::Resume { skipped } => tracing::info!(
+            target: "vr",
+            skipped,
+            "the desktop mirror presents every frame again; it skipped {skipped} frames while \
+             easing off after a slow present",
+        ),
+        Gate::Present => {}
+    }
+    let outcome = unsafe { present_mirror_inner(view) };
+    if let Ok(Some(presented)) = &outcome {
+        note_present(view, presented);
+    }
+    if let Err(e) = outcome {
         // Device-removed errors are fatal: the D3D11 device is gone, so the mirror cannot recover.
         // Other errors (e.g. a transient occlusion, surface loss) may clear on the next frame, so
         // rate-limit the warning (transition + periodic reminder) rather than flooding the log.
@@ -221,6 +243,72 @@ pub fn present_mirror(view: MirrorView) {
     }
 }
 
+/// What the mirror's present did, for the log of a slow one.
+struct Presented {
+    /// How long the swapchain's `Present` call took.
+    took: Duration,
+    /// The call's result code: `S_OK`, or a success status such as an occluded window's.
+    result: i32,
+}
+
+/// Time a present against the display period, and log it when it was slow. A slow present eases
+/// the mirror's present rate off ([`slow`]).
+fn note_present(view: MirrorView, presented: &Presented) {
+    let Some(period) = display_period() else {
+        return;
+    };
+    let slow = &DISPLAY.get().mirror.slow_present;
+    let report = SLOW_PRESENTS
+        .lock()
+        .record(Instant::now(), presented.took, period, slow);
+    if let Some(report) = report {
+        log_slow_present(view, presented, period, &report);
+    }
+}
+
+fn log_slow_present(
+    view: MirrorView,
+    presented: &Presented,
+    period: Duration,
+    report: &SlowReport,
+) {
+    let SlowReport {
+        slow,
+        presents,
+        skipped,
+        worst,
+        mean_slow,
+        over,
+        eased,
+    } = *report;
+    tracing::info!(
+        target: "vr",
+        slow,
+        presents,
+        skipped,
+        worst_ms = worst.as_secs_f32() * 1000.0,
+        mean_slow_ms = mean_slow.as_secs_f32() * 1000.0,
+        last_ms = presented.took.as_secs_f32() * 1000.0,
+        period_ms = period.as_secs_f32() * 1000.0,
+        result = %format_args!("{:#010x}", presented.result),
+        window = %window::state(),
+        view = ?view,
+        "the desktop mirror's present took longer than a display period: {slow} of {presents} \
+         presents in the last {:.1} s ({:.1} ms on average, {:.1} ms at worst); {}",
+        over.as_secs_f32(),
+        mean_slow.as_secs_f32() * 1000.0,
+        worst.as_secs_f32() * 1000.0,
+        if eased {
+            "the mirror presents only some frames while it eases off"
+        } else {
+            "the mirror presents every frame"
+        },
+    );
+}
+
+/// The slow presents' state: when the mirror eases off its present rate.
+static SLOW_PRESENTS: Mutex<SlowPresents> = Mutex::new(SlowPresents::new());
+
 /// Tear down the mirror pipeline (COM release), dropping the cached views over swapchain buffer 0
 /// with it; the next mirrored frame rebuilds them lazily. Called from the runtime cleanup, and from
 /// [`crate::vr::back_buffer::sync_swapchain_to_window`] before it resizes the swapchain, since
@@ -252,12 +340,12 @@ static LAST_MONO_VIEW: Mutex<MirrorView> = Mutex::new(MirrorView::Left);
 /// # Safety
 /// Reads engine singletons via raw pointer dereference; the graphics engine, device, and context must
 /// be live (they are while the hooks are installed and a frame is in flight on the game thread).
-unsafe fn present_mirror_inner(view: MirrorView) -> anyhow::Result<()> {
+unsafe fn present_mirror_inner(view: MirrorView) -> anyhow::Result<Option<Presented>> {
     // An eye went straight to the headset without refreshing its capture (the view changed after
     // its dispatch decided): leave the window on the previous frame rather than show a stale
     // capture.
     if !(0..2).all(|eye| !view.shows_eye(eye) || eye_capture_fresh(eye)) {
-        return Ok(());
+        return Ok(None);
     }
 
     // Clone (AddRef) the captured eye textures under a brief EGUI lock, dropped before the mirror
@@ -384,15 +472,20 @@ unsafe fn present_mirror_inner(view: MirrorView) -> anyhow::Result<()> {
 
         // Present the game swapchain ourselves -- the only present this frame (the engine's is
         // blocked). Unsynced by mandate (see the doc comment); errors bubble up to disable the mirror.
+        let started = Instant::now();
         let present = device
             .m_SwapChain
             .Present(0, windows::Win32::Graphics::Dxgi::DXGI_PRESENT::default());
+        let took = started.elapsed();
         LeaveCriticalSection(context.m_Mutex);
         present
             .ok()
             .context("vr: the mirror swapchain present failed")?;
+        Ok(Some(Presented {
+            took,
+            result: present.0,
+        }))
     }
-    Ok(())
 }
 
 /// The mirror pipeline: shaders, sampler, rasterizer, and caches of the back-buffer render-target view
