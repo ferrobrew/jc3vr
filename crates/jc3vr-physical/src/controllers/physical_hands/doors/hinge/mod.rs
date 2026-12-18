@@ -11,7 +11,9 @@
 //! - a free lid (a hood, a trunk, a hatch) above [`HingeTuning::strut_fraction`] of its travel is
 //!   held where it is against its weight, as a gas strut holds it, and falls freely below it;
 //! - a free aircraft canopy is held where it is left, pulled back when it drifts, and yields for a
-//!   while to a palm pushing it ([`yield_support`]) or to a hard closing;
+//!   while to a palm pushing it ([`yield_support`]) or to a hard closing; one let go at its hinge's
+//!   largest angle is first held still for [`CanopyTuning::release_settle_s`], since the stop pushes
+//!   it back the way it came and that rebound would read as a hard closing;
 //! - a free door latches only when it swings shut faster than [`HingeTuning::latch_speed_deg_s`], or
 //!   when it rests shut for [`HingeTuning::settle_s`], through the controller's own merge
 //!   ([`engine::latch`]).
@@ -73,7 +75,8 @@ pub(crate) fn yield_support(vehicle: NonZeroUsize, part_index: u32) {
         .iter_mut()
         .find(|door| door.vehicle == vehicle && door.part_index == part_index)
     {
-        door.support.yield_for_input(&DOORS.get().hinge.canopy);
+        door.support
+            .yield_to(&DOORS.get().hinge.canopy, YieldCause::Palm);
     }
 }
 
@@ -145,6 +148,8 @@ pub(crate) struct HingeTick {
     pub(crate) rate_rad_s: Option<f32>,
     /// How long the door has rested within the latch angle, seconds.
     pub(crate) rested_s: f32,
+    /// Whether a hand let the door go this tick at its hinge's largest angle.
+    pub(crate) released_at_limit: bool,
     pub dt: f32,
 }
 
@@ -220,16 +225,72 @@ struct Opened {
 #[derive(Debug, Copy, Clone, PartialEq)]
 enum CanopySupport {
     Free,
-    Supported { pose: Option<BodyPose> },
-    Yielding { remaining_s: f32, quiet_s: f32 },
+    /// Let go at its hinge's largest angle: held still, with no pose to return to yet, while the
+    /// stop's push back dies away.
+    Settling {
+        remaining_s: f32,
+    },
+    Supported {
+        pose: Option<BodyPose>,
+    },
+    Yielding {
+        remaining_s: f32,
+        quiet_s: f32,
+        cause: YieldCause,
+    },
+}
+
+/// Why a canopy's support gave way.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum YieldCause {
+    /// A palm pushed it.
+    Palm,
+    /// It closed faster than the support holds against.
+    HardClosing,
+}
+
+/// A canopy support's state without its timers, for the log.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum SupportKind {
+    Free,
+    Settling,
+    Supported,
+    Yielding(YieldCause),
+}
+
+impl SupportKind {
+    const fn label(self) -> &'static str {
+        match self {
+            SupportKind::Free => "is off",
+            SupportKind::Settling => "holds the canopy still: it was let go at its stop",
+            SupportKind::Supported => "holds the canopy where it was left",
+            SupportKind::Yielding(YieldCause::Palm) => "yields to a palm",
+            SupportKind::Yielding(YieldCause::HardClosing) => "yields to a hard closing",
+        }
+    }
 }
 
 impl CanopySupport {
+    #[cfg(test)]
     fn yield_for_input(&mut self, canopy: &CanopyTuning) {
+        self.yield_to(canopy, YieldCause::Palm);
+    }
+
+    fn yield_to(&mut self, canopy: &CanopyTuning, cause: YieldCause) {
         *self = Self::Yielding {
             remaining_s: canopy.yield_s,
             quiet_s: 0.0,
+            cause,
         };
+    }
+
+    fn kind(&self) -> SupportKind {
+        match self {
+            Self::Free => SupportKind::Free,
+            Self::Settling { .. } => SupportKind::Settling,
+            Self::Supported { .. } => SupportKind::Supported,
+            Self::Yielding { cause, .. } => SupportKind::Yielding(*cause),
+        }
     }
 
     fn swing(&mut self, tick: &HingeTick, config: &HingeTuning) -> Swing {
@@ -237,9 +298,22 @@ impl CanopySupport {
             *self = Self::Free;
             return Swing::Held;
         }
+        if tick.released_at_limit && tick.lid {
+            *self = Self::Settling {
+                remaining_s: config.canopy.release_settle_s.max(0.0),
+            };
+        }
+        if let Self::Settling { remaining_s } = self {
+            *remaining_s -= tick.dt.max(0.0);
+            if *remaining_s <= 0.0 {
+                *self = Self::Supported { pose: None };
+            }
+            return Swing::Strut;
+        }
         if let Self::Yielding {
             remaining_s,
             quiet_s,
+            ..
         } = self
         {
             let dt = tick.dt.max(0.0);
@@ -265,7 +339,7 @@ impl CanopySupport {
                 .rate_rad_s
                 .is_some_and(|rate| rate < -config.strut_rising_rad_s)
             {
-                self.yield_for_input(&config.canopy);
+                self.yield_to(&config.canopy, YieldCause::HardClosing);
                 return Swing::Free;
             }
             return Swing::Strut;
@@ -276,7 +350,7 @@ impl CanopySupport {
                 .rate_rad_s
                 .is_some_and(|rate| rate < -config.strut_rising_rad_s)
             {
-                self.yield_for_input(&config.canopy);
+                self.yield_to(&config.canopy, YieldCause::HardClosing);
                 return Swing::Free;
             }
             *self = Self::Supported { pose: None };
@@ -406,10 +480,26 @@ unsafe fn keep(door: &mut Opened, dt: f32, held: &[u32], config: &HingeTuning, g
         range_rad: hinge.range_rad,
         rate_rad_s: rate,
         rested_s: door.rested_s,
+        // The flag is still the last tick's, when a hand held the door.
+        released_at_limit: !held_now && door.at_limit,
         dt,
     };
     let swing = if door.canopy {
-        door.support.swing(&tick, config)
+        let before = door.support.kind();
+        let swing = door.support.swing(&tick, config);
+        let after = door.support.kind();
+        if after != before && !held_now {
+            tracing::info!(
+                target: "controllers",
+                part = door.part_index,
+                angle_deg = angle.to_degrees(),
+                range_deg = hinge.range_rad.to_degrees(),
+                rate_deg_s = rate.map(f32::to_degrees),
+                "physical hands: doors: the canopy's support {}",
+                after.label()
+            );
+        }
+        swing
     } else {
         swing(&tick, config)
     };

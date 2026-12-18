@@ -10,6 +10,7 @@ fn tick() -> HingeTick {
         range_rad: 1.2,
         rate_rad_s: Some(0.0),
         rested_s: 0.0,
+        released_at_limit: false,
         dt: 1.0 / 30.0,
     }
 }
@@ -387,6 +388,79 @@ fn a_closing_release_or_hold_does_not_lock_the_canopy_open() {
     assert_eq!(support.swing(&held, config()), Swing::Held);
     assert_eq!(support, CanopySupport::Free);
     assert_eq!(support.swing(&canopy, config()), Swing::Free);
+}
+
+#[test]
+fn a_canopy_let_go_at_its_stop_is_held_through_the_rebound() {
+    let mut support = CanopySupport::Free;
+    let canopy = HingeTick {
+        lid: true,
+        held: true,
+        ..tick()
+    };
+    assert_eq!(support.swing(&canopy, config()), Swing::Held);
+    // Let go at the stop, the stop pushes it back the way it came: that is not a hard closing.
+    let released = HingeTick {
+        held: false,
+        released_at_limit: true,
+        rate_rad_s: Some(-0.5),
+        ..canopy
+    };
+    assert_eq!(support.swing(&released, config()), Swing::Strut);
+    assert_eq!(support.kind(), SupportKind::Settling);
+    let rebound = HingeTick {
+        released_at_limit: false,
+        ..released
+    };
+    let ticks = (config().canopy.release_settle_s / rebound.dt).ceil() as usize + 1;
+    let mut settling = 0;
+    while support.kind() == SupportKind::Settling {
+        assert_eq!(support.swing(&rebound, config()), Swing::Strut);
+        settling += 1;
+        assert!(settling <= ticks, "the settle ends");
+    }
+    assert!(
+        settling + 1 >= ticks - 1,
+        "the rebound is held for the settle: {settling}"
+    );
+    // Settled, it is held where it came to rest, and still yields to a later hard closing.
+    assert_eq!(support.kind(), SupportKind::Supported);
+    let still = HingeTick {
+        rate_rad_s: Some(0.0),
+        ..rebound
+    };
+    assert_eq!(support.swing(&still, config()), Swing::Strut);
+    assert_eq!(support.swing(&rebound, config()), Swing::Free);
+    assert_eq!(
+        support.kind(),
+        SupportKind::Yielding(YieldCause::HardClosing)
+    );
+}
+
+#[test]
+fn a_palm_still_moves_a_canopy_settling_at_its_stop() {
+    let mut support = CanopySupport::Free;
+    let released = HingeTick {
+        lid: true,
+        released_at_limit: true,
+        ..tick()
+    };
+    assert_eq!(support.swing(&released, config()), Swing::Strut);
+    // The settle captures no pose, so nothing pulls the canopy anywhere while it lasts.
+    let chassis = state(Vec3::ZERO, Velocities::default());
+    let door = state(Vec3::Y, Velocities::default());
+    assert_velocities(
+        support.correction(&door, &chassis, 0.1, &config().canopy),
+        Velocities::default(),
+    );
+    support.yield_for_input(&config().canopy);
+    assert_eq!(support.kind(), SupportKind::Yielding(YieldCause::Palm));
+    let pushed = HingeTick {
+        released_at_limit: false,
+        rate_rad_s: Some(-0.4),
+        ..released
+    };
+    assert_eq!(support.swing(&pushed, config()), Swing::Free);
 }
 
 #[test]

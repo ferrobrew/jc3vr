@@ -161,8 +161,9 @@ pub(crate) struct HingeTuning {
     pub(crate) resting_rad_s: f32,
     /// How close to its hinge's largest angle a held door counts as standing at it, degrees.
     ///
-    /// Only the log reads it: a held door that reaches it is noted once, so that a door that
-    /// stops against its hinge is told from one that something else stops.
+    /// A held door that reaches it is noted once in the log, so that a door that stops against its
+    /// hinge is told from one that something else stops, and a canopy let go there settles against
+    /// its stop before its support may yield.
     pub(crate) limit_margin_deg: f32,
     /// How an aircraft canopy stays open where it is left and gives way to a palm.
     pub canopy: CanopyTuning,
@@ -184,6 +185,12 @@ pub(crate) struct CanopyTuning {
     pub(crate) restore_mps: f32,
     /// The fastest the pull back turns the canopy, radians per second.
     pub(crate) restore_rad_s: f32,
+    /// How long a canopy let go at its hinge's largest angle is held still before it may yield to
+    /// a hard closing, seconds.
+    ///
+    /// The stop pushes a canopy let go against it back the way it came, which reads as closing;
+    /// in this time that rebound is held rather than taken for a push shut.
+    pub(crate) release_settle_s: f32,
 }
 
 /// How a palm pressing on a door, without gripping it, opens or pushes it.

@@ -100,6 +100,10 @@ restore_mps = 0.5
 # The fastest the pull back turns the canopy, radians per second.
 restore_rad_s = 1.0
 
+# How long a canopy let go at its hinge's largest angle is held still before it may yield to a hard
+# closing, seconds.
+release_settle_s = 0.3
+
 # How a palm pressing on a door, without gripping it, opens or pushes it.
 [pressure]
 # How far from the palm a door may be and still be pressed, metres.
