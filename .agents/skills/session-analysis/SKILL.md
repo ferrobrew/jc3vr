@@ -1,0 +1,184 @@
+---
+description: Analyse a jc3vr headset playtest session. Prepare the take (time base, annotated log, tracking dump), write the initial harvest against the previous round's checklist and the earlier sessions' feedback, preallocate the reviewer's feedback file, and later turn that feedback into area reports and the next session's checklist. Use when asked to analyse the latest session, a take, or the reviewer's session feedback.
+polytoken:
+  tags: [sessions, analysis, jc3]
+---
+
+# Analysing a headset session
+
+A session is one launch of the game with the mod. It is played in the headset by the reviewer and
+recorded, and its analysis lives in `docs/sessions/<YYYY-MM-DD_HH-MM>/`, named after the
+session's stamp. The analysis runs in rounds:
+
+1. **Prepare** the take: the time base, the annotated log, and the dump (below).
+2. **Initial harvest**, before the reviewer's feedback exists: what the take shows, checked
+   against the previous round's checklist and the earlier sessions' feedback. Write `README.md` and
+   `timeline.txt`, and preallocate `philpax_feedback.md` for the reviewer to fill in.
+3. **Feedback analysis**, once the reviewer has written `philpax_feedback.md`: one report per area
+   in `feedback/<area>.md`, with the questions it raises answered by the reviewer.
+4. **Fixes**, as ordinary commits.
+5. **The next checklist**: `next-session.md`, which the next session exercises.
+
+Each round is its own commit, after the user agrees (the `committing` skill). The sessions'
+documents are not rewritten after their round, apart from recording the reviewer's answers and the
+fixes' status in the round's own files.
+
+## Where things are
+
+- `sessions/<YYYY-MM-DD_HH-MM-SS_mmm>/` (gitignored; layout in `docs/mod/sessions.md`):
+  `session.log`, `crash.log`, and `recordings/<take stamp>/` with `tracking.jc3trk`,
+  `frames.jsonl` (one line per game frame: wall clock, predicted display time, views, timing),
+  `frame_map.jsonl` (video frame to game frame, with repeats), `stream.json`, `video.mkv`,
+  `take.rrd`, `rerun.log`, and `view-scan.md`.
+- `docs/sessions/<name>/`: `README.md` (the harvest, and later pointers to the reports),
+  `philpax_feedback.md` (the reviewer's notes, verbatim), `feedback/<area>.md`,
+  `next-session.md`, `view-scan.md`, and the uncommitted `timeline.txt` and `log_annot.txt`
+  (`docs/sessions/.gitignore` ignores `*/*.txt`).
+- `docs/sessions/2026-12-15_04-33/` is the most complete example of every file; read its
+  `README.md` and one `feedback/` report before writing either.
+- Scratch work goes in `scratchpad/analysis/<name>/` (excluded from git).
+
+## Prepare
+
+```sh
+python3 -I .agents/skills/session-analysis/scripts/prepare_session.py [sessions/<stamp>] [--take <stamp>] [--no-dump]
+```
+
+It defaults to the newest session, builds `tracking-synth` if needed, and writes
+`log_annot.txt`, the copied `view-scan.md`, the empty `philpax_feedback.md` (never overwritten),
+`scratchpad/analysis/<name>/dump.txt` (the full text dump, about 450 KB per second of take), and
+`timebase.json`. It prints the build, the time base, the log's span, the crash, the take markers,
+the checklist lines, and whether the view scan's frame count matches the video's.
+
+The full harvest of a 24-minute take with seven area subagents took about 25 minutes of wall
+clock, each subagent running 15 to 27 minutes in parallel.
+
+The time base, used everywhere in the docs:
+
+- `t` is the Rerun `recording` timeline: seconds since the tracking recording's start. The script
+  anchors it by finding the first tracked frame's display time in `frames.jsonl`. Negative `t` is
+  loading, before the player existed; only the video, `frames.jsonl`, and the log cover it.
+- The video's time is roughly `t` plus the printed offset (from `stream.json`'s
+  `video_start_unix_ms`). Use it to find a stretch, never to decide which frame shows what.
+- **The reviewer's times are Rerun's.** Rerun places the video by the wall clock, which drifts
+  against the tracking clock by tens of ppm (57 ms over 24 minutes on 18 December), so late in a
+  take it shows tens of milliseconds past `t` plus the offset. And the image a stream frame
+  carries is the game frame `frame_map.jsonl` names, not the frame tracked at `t`: the
+  recorder's readback ring holds two frames, so Rerun's image depicts the game about 100 ms after
+  `t`, and through a stall (an F11 switch, a load) the stream repeats an image from before it.
+  Before reading anything into what the reviewer saw at a time, run
+  `python3 -I .agents/skills/session-analysis/scripts/locate.py <take> <t>...`: it prints the
+  video time and stream frame Rerun showed, and the game frame that image depicts. Decide the
+  state (a stereo mode, a menu) from that game frame. On 18 December a fixed offset put both
+  frames of each single-pass/multipass pair in one mode, and the harvest wrongly told the
+  reviewer that a difference they saw was not there.
+- The script's "frame-exact" offset is the video time of the frame that shows the game at `t`,
+  for the opposite question: where in the video a moment of the tracking is.
+- A log line's `t` (UTC less t0) is off from the tracking's by the same drift.
+
+Then check:
+
+- **The build.** The log's `jc3vr startup build=` is a local build time. Find the commit with
+  `git log --date=iso`; commits made just after a build were usually the tree it was built from.
+  Name the commit in the README's first line, and cite code at that commit.
+- **The crash.** An access violation in `cudart64_55.dll` under `gfsdk_waveworks.win64.dll` is the
+  game's known WaveWorks crash (CONTRIBUTING.md): note it and move on. Anything else is a finding.
+- **Take markers and checklist lines.** `director: take marker N` lines are the reviewer's F-key
+  marks; the F11 ones flip single-pass and multipass stereo, so each cluster is an A/B comparison
+  of something on screen and is worth frames from both sides. A marker names the mode switched
+  to, and the switch lands on the next long frame (300 ms or so in `frames.jsonl`'s `timing`),
+  whose own image is already in the new mode. Compare full-resolution crops of the same region
+  well inside each mode's window; the A/B differences can be subtle (a few grey levels). Checklist lines (`checklist`) mean
+  checks were marked deliberately; without them the checks table says what the take covered
+  incidentally.
+- **The view scan.** Its frame count must match the stream's frames. A count near the video's
+  duration times 1000 means it decoded the variable-rate container at its nominal rate, and its
+  flash counts are meaningless.
+
+## The initial harvest
+
+Split the work by area and give each area to a subagent (`task_spawn`, `subagent_type`
+`general`), in parallel. Write a brief to `scratchpad/analysis/<name>/brief.md` first, holding the
+paths, the time base, the tools, the take markers, the checklist to evaluate, and the style, so
+each prompt only adds its area. The areas that have worked:
+
+| Area | Covers |
+|---|---|
+| timing | The take's facts, frame timing by phase and its hitches, the recorder, the view scan, the warnings and errors, and the log's volume. Single-pass against multipass frame time at the F11 toggles. |
+| timeline | `timeline.txt` in the previous one's format: phases from the controller mode, vehicles, the grapple, menus, and markers, each frame-checked on contact sheets (marked `*`). A medium model suffices. |
+| rendering | Single-pass stereo and its artifacts, post effects, shadows, the F11 comparisons' frames, and the frontend (loading, panels, menus, recentering). |
+| body | The IK body, the estimate, the legs, the camera against Rico's head, and the skipped authored motions. |
+| flight | The grapple, the wingsuit, and the parachute. |
+| hands | Holds, weapons, reloads, grenades, C4, throws, glass, and their haptics and sounds. |
+| vehicles | Entries, exits, seats, the view's steps, the roof and stunt position, driving, mounted guns, and aircraft. |
+
+Assign every check of the previous `next-session.md` to exactly one area, by number, so none is
+dropped. Give each subagent the previous session's report for its area (`feedback/<area>.md`) and
+the list of fixes made since (`git log` between the two builds). Ask each to write
+`scratchpad/analysis/<name>/<area>/notes.md` with the sections "Checks", "Findings in the take",
+"Against earlier feedback", "Questions for the reviewer", and "Logging gaps", and to reply with a
+summary of at most 60 lines.
+
+Evidence comes from the tracking data, the video, and the code, not only from the log: look at
+frames before concluding anything visual. Every verdict carries `t` and what the data shows.
+Tell the subagents what earlier runs learned about the data:
+
+- The controller state's `root.position` is the rig's last root tick and stays frozen in the air;
+  measure falls, jumps, and traversals against the `pose` event's character position.
+- The camera (`controller_state`) and the drawn pose (`pose`) come from different ticks, which
+  is about a metre of error at 30 m/s.
+- The text dump has positions only for the head and the grips; anything about orientation needs
+  `dump --json` over a short window.
+
+When the area notes disagree (two agents reading the same frames differently), settle it with a
+frame of your own before writing the README.
+
+Then write `README.md`, with `docs/sessions/2026-12-15_04-33/README.md` as the model:
+
+1. `# Analysis of the <D Month YYYY HH:MM> session`, then a paragraph with the commit, the time
+   base, the take's path, that this is the initial harvest, and the list of files.
+2. "Summary": a table of items and verdicts.
+3. "The take", "The time base", "Frame timing" (loading, menus, play, hitches), and "The recorder".
+4. "The previous round's checks": a table of check, what this take did (Fixed, Partly, Not fixed,
+   Regressed, or Not exercised), and what the data shows, in the checklist's order, with runs of
+   unexercised checks compressed.
+5. "Warnings and errors": every WARN and ERROR, and the INFO lines that report a fault, counted.
+6. "Against earlier feedback": the issues the reviewer has raised in more than one session or that
+   remain open, by area, with the sessions each came up in and this take's status. Read every
+   earlier `philpax_feedback.md`, not only the last.
+7. "Findings in the take": faults the data shows, most severe first, for the reviewer to confirm.
+8. "Questions for the reviewer" (few, and only where the answer changes a priority), and "Logging
+   gaps" (each with a concrete proposal).
+
+## The feedback analysis
+
+Once `philpax_feedback.md` is filled in, assign each bullet to one area and write
+`feedback/<area>.md`, with `docs/sessions/2026-12-15_04-33/feedback/body.md` as the model: a
+provenance paragraph (the take, the commit, the time base, the evidence used), a "Summary" table of
+item and verdict, then one section per item (`## <t>: <what>`, with "What the design says", "What
+happened", "Root cause", and "Fix"), then "Questions for the reviewer", "Reviewer's answers",
+"Logging gaps", and "Outside this area". The harvest's findings go into the report of their area.
+Add the list of reports to the README's preamble, and record the reviewer's answers in the README
+and the reports as they arrive.
+
+## The next checklist
+
+`next-session.md` is titled `# After the <date> session` and holds `## Checks in the headset`, a
+numbered list in the order of the reviewer's feedback, each check saying what to do, what should
+happen, and the log lines that confirm it. The UI crate's build script embeds the newest session's
+list into the in-game session checklist (`crates/jc3vr-ui/build.rs`, `docs/mod/debug-ui.md`), so
+keep that heading and the plain numbered list. Carry the previous list's unmarked checks over after
+the new ones, keeping their original numbers in the text. End with `## Deferred and still open`.
+
+## Tools
+
+- `target/x86_64-unknown-linux-gnu/release/tracking-synth`: `dump [--json] [--from s] [--to s]`
+  (`--json` over a short window gives the full records), `rig-eval --weights
+  data/body/egoposer.safetensors --ik`, `estimate-body`, `scan-view`, and `export-rerun`
+  (`docs/mod/testing/rerun.md`). `scripts/rerun_take.sh <take>` reruns the export and the scan.
+- Grep the dump's `event diagnostic` lines too: they are finer-grained than the session log.
+- The video is H.264 at the display's rate in a variable-rate container. One frame:
+  `ffmpeg -v error -ss <video s> -i video.mkv -frames:v 1 -q:v 3 out.jpg` (about 2 s a seek); a
+  contact sheet: add `-t <s> -vf "fps=2,scale=607:-1,tile=4x2"`. The left eye is on the left.
+- Write the docs in the house style (CONTRIBUTING.md): pyxis symbols, never the game's addresses
+  or constants; `path:line` at the named commit; times as `t` 123.45.
