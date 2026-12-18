@@ -69,6 +69,12 @@ resolution = 0.5
 # The fog's resolution as a fraction of the render size on each axis. Lower is faster and blurrier.
 resolution = 0.5
 
+# The blur behind the in-game menus.
+[menu_blur]
+# The farthest the blur's far focus may lie behind a menu, metres: everything beyond it is blurred.
+# Lower blurs the ground at the player's feet too; higher keeps more of the near world sharp.
+far_focus_m = 0.5
+
 # How often the diagnostic log lines are written.
 [diagnostics]
 # How often the single-pass eye-matrix diagnostic is logged, seconds. Raising it gives fewer log

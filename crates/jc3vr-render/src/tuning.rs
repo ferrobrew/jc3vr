@@ -1,8 +1,8 @@
 //! The render layer's tuning, read from the shipped `data/render/render.toml` ([`RENDER`]): the scope
 //! lens's source staleness, the temporal resolve's weights, clipping, and rejection, the camera-cut test FSR
 //! and the temporal resolve reset on, the cull camera's size-cull field of view, the spawn and
-//! terrain detail budgets' scales, the ambient occlusion's working scale, and the diagnostic log
-//! interval.
+//! terrain detail budgets' scales, the ambient occlusion's working scale, the menu blur's far focus,
+//! and the diagnostic log intervals.
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
@@ -36,6 +36,8 @@ pub struct RenderTuning {
     pub(crate) ssao: SsaoTuning,
     /// The volumetric fog.
     pub(crate) fog_volume: FogVolumeTuning,
+    /// The blur behind the in-game menus.
+    pub(crate) menu_blur: MenuBlurTuning,
     /// How often the diagnostic log lines are written.
     pub(crate) diagnostics: DiagnosticsTuning,
 }
@@ -97,6 +99,12 @@ impl Data for RenderTuning {
             self.fog_volume.resolution,
             0.25,
             1.0,
+        )?;
+        range(
+            "menu_blur.far_focus_m",
+            self.menu_blur.far_focus_m,
+            0.01,
+            100.0,
         )?;
         positive(
             "diagnostics.cb13_interval_s",
@@ -254,6 +262,21 @@ pub(crate) struct FogVolumeTuning {
     /// half of that size and upsampled to it against the depth, and the apply pass stretches the
     /// result over the scene.
     pub(crate) resolution: f32,
+}
+
+/// The blur behind the in-game menus.
+///
+/// The game's own depth-of-field blur behind a world-locked menu, which VR lets through (see the post
+/// hooks' `post_effects` module).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MenuBlurTuning {
+    /// The farthest the blur's far focus may lie behind a menu, metres: everything beyond it is
+    /// blurred. Lower blurs the ground at the player's feet too; higher keeps more of the near world
+    /// sharp.
+    ///
+    /// A menu whose own far focus lies farther (the pause menu's) is held to it.
+    pub(crate) far_focus_m: f32,
 }
 
 /// How often the diagnostic log lines are written.

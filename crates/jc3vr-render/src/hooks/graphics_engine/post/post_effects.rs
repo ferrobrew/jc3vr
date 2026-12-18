@@ -29,6 +29,7 @@ use jc3gi::{
         },
         texture::Texture,
     },
+    types::math::Vector4,
     ui::ui_manager::GetIUIManager,
 };
 use jc3vr_view::{
@@ -61,6 +62,7 @@ use crate::{
     hooks::graphics_engine::config::POST_FX_CONFIG,
     probes,
     probes::{BlockScope, PipelinePoint, PostEffect, scoped},
+    tuning::RENDER,
 };
 
 /// Whether the motion blur and the depth of field are forced off: while a VR session runs, whatever
@@ -79,6 +81,7 @@ pub(super) fn hook_library() -> HookLibrary {
         .with_static_binder(&MOTION_BLUR_APPLY_BINDER)
         .with_static_binder(&DOF_APPLY_BINDER)
         .with_static_binder(&IS_BOKEH_ACTIVE_BINDER)
+        .with_static_binder(&GET_FOCAL_PARAMS_BINDER)
         .with_static_binder(&FADE_APPLY_BINDER)
         .with_static_binder(&GLARE_APPLY_BINDER)
         .with_static_binder(&PLAYER_DAMAGE_APPLY_BINDER)
@@ -574,14 +577,76 @@ fn is_bokeh_active(this: *const PostEffectsManager) -> bool {
     let answer = bokeh_answer(engine, true, menu_up);
     let state = ((menu_up as u8) << 2) | ((engine as u8) << 1) | answer as u8;
     if LAST_BOKEH_DECISION.swap(state, Ordering::Relaxed) != state {
+        // SAFETY: `this` is the live manager the engine asked about.
+        let (near_focus_m, far_focus_m) = unsafe { this.as_ref() }
+            .map_or((f32::NAN, f32::NAN), |m| {
+                (m.m_NearFocusDistance, m.m_FarFocusDistance)
+            });
         tracing::info!(
             engine,
             menu = menu_up,
             answer,
+            near_focus_m,
+            far_focus_m,
             "post: IsBokehActive (VR override)"
         );
     }
     answer
+}
+
+// DOFUtil::GetFocalParams -- the bokeh's four focal coefficients, built from the manager's smoothed
+// focus distances for the downscale prepass. Behind a world-locked menu in VR the engine's own menu
+// blur runs (`is_bokeh_active`), and the pause menu's far focus leaves the ground at the player's
+// feet sharp: on a flat screen that is the ground around the third-person character the menu frames,
+// but in the headset it is the near world, which reads as unblurred against the blurred distance. The
+// far focus is held to at most the render tuning's `menu_blur.far_focus_m` by rescaling the far pair
+// the engine built, so nothing is written to the manager.
+#[detour(address = jc3gi::graphics_engine::post_effects::GetFocalParams_ADDRESS)]
+fn get_focal_params(out: *mut Vector4, manager: *mut PostEffectsManager) -> *mut Vector4 {
+    let result = GET_FOCAL_PARAMS.get().unwrap().call(out, manager);
+    if !vr_forces_blurs_off() || !menu_world_lock() {
+        MENU_FOCUS_HELD.store(false, Ordering::Relaxed);
+        return result;
+    }
+    // SAFETY: the engine passes its own output vector and returns it, live for the caller's frame.
+    let Some(coefficients) = (unsafe { result.as_mut() }) else {
+        return result;
+    };
+    let cap = RENDER.get().menu_blur.far_focus_m;
+    let engine = coefficients.data;
+    if let Some(held) = hold_far_focus(engine, cap) {
+        coefficients.data = held;
+        if !MENU_FOCUS_HELD.swap(true, Ordering::Relaxed) {
+            tracing::info!(
+                engine_far_focus_m = far_focus_m(engine),
+                held_far_focus_m = far_focus_m(held),
+                "post: the menu blur's far focus is held nearer, so the near world blurs too"
+            );
+        }
+    }
+    result
+}
+
+/// Whether [`get_focal_params`] is holding the menu blur's far focus, so the hold logs once per menu.
+static MENU_FOCUS_HELD: AtomicBool = AtomicBool::new(false);
+
+/// The focal coefficients with the far focus held to at most `cap_m`, or `None` when the far range
+/// is off or already no farther. The engine builds the far pair as `w = 1 / far_differential` and
+/// `z = -w / far_focus` (both zero when the far range is off), so the far focus is `-w / z`, and
+/// rewriting `z` alone moves it and keeps the differential.
+fn hold_far_focus(coefficients: [f32; 4], cap_m: f32) -> Option<[f32; 4]> {
+    let far_focus = far_focus_m(coefficients)?;
+    if cap_m.is_nan() || cap_m <= 0.0 || far_focus <= cap_m {
+        return None;
+    }
+    let [x, y, _, w] = coefficients;
+    Some([x, y, -w / cap_m, w])
+}
+
+/// The far focus distance the far pair of `coefficients` encodes, or `None` when the far range is
+/// off.
+fn far_focus_m([_, _, z, w]: [f32; 4]) -> Option<f32> {
+    (w > 0.0 && z < 0.0 && w.is_finite() && z.is_finite()).then(|| -w / z)
 }
 
 /// The last `(menu, engine, answer)` state [`is_bokeh_active`] logged, or [`NO_BOKEH_DECISION`]
@@ -795,6 +860,22 @@ mod tests {
             copy_family(DXGI_FORMAT_R8G8B8A8_UNORM),
             copy_family(DXGI_FORMAT_B8G8R8A8_UNORM)
         );
+    }
+
+    /// A far focus farther than the hold moves to it with its differential kept; a nearer one, an
+    /// inactive far range, and the near pair are left alone.
+    #[test]
+    fn the_menu_blur_holds_only_a_farther_far_focus() {
+        let (far, differential) = (3.0f32, 0.5f32);
+        let engine = [0.4, 0.2, -1.0 / (far * differential), 1.0 / differential];
+        assert!((far_focus_m(engine).unwrap() - far).abs() < 1e-5);
+        let held = hold_far_focus(engine, 0.5).expect("a farther focus is held");
+        assert_eq!([held[0], held[1], held[3]], [0.4, 0.2, engine[3]]);
+        assert!((far_focus_m(held).unwrap() - 0.5).abs() < 1e-6);
+        let near = [0.0, 0.0, -1.0 / (0.25 * differential), 1.0 / differential];
+        assert_eq!(hold_far_focus(near, 0.5), None);
+        assert_eq!(hold_far_focus([0.4, 0.2, 0.0, 0.0], 0.5), None);
+        assert_eq!(hold_far_focus(engine, 0.0), None);
     }
 
     #[test]
