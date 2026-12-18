@@ -89,3 +89,9 @@ config = "cliff_view_dusk_production.toml"
 [scene.stage]
 settle_seconds = 20.0
 location = { position = [8257.701, 1486.9717, -4286.1167], yaw_deg = 0.0 }
+
+# A lake lookout under the index-like rig: distant forests on shadowed slopes, where an error that
+# grows toward each eye's inner edge shows first.
+[[scene]]
+name = "lake-vista-index"
+config = "lake_vista_index.toml"

@@ -78,7 +78,7 @@ The capture profile pins or turns off FSR, the foveation, the exposure metering,
 
 ### Coverage configs
 
-`tools/rendering/experiments/coverage_*.toml` stage eight locations (the capital's old town, a coastal town, an airport hangar, a military harbour, a road tunnel, a mountain-top base, a meadow, and farmland) at midday and night, some at dusk and in rain and snow, the town with spawned traffic, moving cameras, and fixed-camera configs at the poses those observed carrying the census, variants, or a left-out source. `coverage_*_fixes.toml` measure individual fixes.
+`tools/rendering/experiments/coverage_*.toml` stage eight locations (the capital's old town, a coastal town, an airport hangar, a military harbour, a road tunnel, a mountain-top base, a meadow, and farmland) at midday and night, some at dusk and in rain and snow, the town with spawned traffic, moving cameras, and fixed-camera configs at the poses those observed carrying the census, variants, or a left-out source. `coverage_*_fixes.toml` measure individual fixes. `lake_vista_index.toml` stages a lake lookout under the `index` rig, a fixed camera over distant forested slopes, with the late sky stages: an error that grows toward each eye's inner edge in the distant band shows there first (the tree impostors' pushed-back depth was one, [single-pass-render-blocks.md, "Tree impostors"](single-pass-render-blocks.md#tree-impostors)).
 
 ## The draw census
 

@@ -3,8 +3,9 @@
 //! A dev tool for producing rewritten shaders to inspect (disassemble, diff, feed a validator). The
 //! default is the vertex shader's `cb0` remap; `--reproject` takes the reprojection,
 //! `--reproject-instanced` the instanced reprojection, which halves the shader's own
-//! `SV_InstanceID`, `--velocity` the velocity pixel shader's per-eye motion vector, and
-//! `--distortion` the distortion particles' pixel-position scene lookup:
+//! `SV_InstanceID`, `--velocity` the velocity pixel shader's per-eye motion vector,
+//! `--distortion` the distortion particles' pixel-position scene lookup, and `--impostor-depth` the
+//! tree impostors' pushed-back depth in the eye's depth:
 //!
 //! ```sh
 //! cargo run -p dxbc-stereo --example patch --target x86_64-unknown-linux-gnu -- in.dxbc > out.dxbc
@@ -33,10 +34,15 @@ fn main() {
             args.remove(0);
             dxbc_stereo::localize_distortion
         }
+        Some("--impostor-depth") => {
+            args.remove(0);
+            dxbc_stereo::localize_impostor_depth
+        }
         _ => dxbc_stereo::patch_vertex_shader,
     };
     let path = args.first().expect(
-        "usage: patch [--reproject | --reproject-instanced | --velocity | --distortion] <in.dxbc>",
+        "usage: patch [--reproject | --reproject-instanced | --velocity | --distortion | \
+         --impostor-depth] <in.dxbc>",
     );
     let blob = std::fs::read(path).expect("read input");
     match rewrite(&blob) {

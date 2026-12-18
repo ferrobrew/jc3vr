@@ -27,7 +27,8 @@
 //! the eye whose half the pixel lies in, from the same buffer.
 //! `refraction` halves the lake permutation's refraction displacement for the water's per-eye
 //! re-issue. `distortion` addresses the distortion particles' scene-colour lookup by the pixel
-//! position, kept to the eye's half.
+//! position, kept to the eye's half. `impostor_depth` writes the depth the tree impostors push back
+//! from their cards in the eye's depth rather than the render camera's.
 //!
 //! `lake` and `resolve` hold the rewrites only the capture harness's experiments request (the lake
 //! traces and planar lookups, and the resolve, reflection-ray, impostor, bark, fog, depth-of-field,
@@ -50,7 +51,9 @@ mod distortion;
 pub use distortion::localize_distortion;
 mod domain_rows;
 mod full_vp;
+mod impostor_depth;
 pub use full_vp::remap_pinned_full_view_projection;
+pub use impostor_depth::localize_impostor_depth;
 #[cfg(feature = "capture-rewrites")]
 mod lake;
 mod lights;

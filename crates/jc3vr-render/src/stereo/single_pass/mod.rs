@@ -62,6 +62,7 @@ pub mod eye_camera;
 pub(crate) mod eye_globals;
 mod frame_diagnostics;
 pub mod hw_instanced;
+pub mod impostor_depth;
 mod impostor_pixel_size;
 mod instanced_exposure;
 // The mod-owned constant buffers the rewritten shaders read their per-eye rows from.

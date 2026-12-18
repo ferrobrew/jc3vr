@@ -1,0 +1,42 @@
+# A lake lookout over distant forested slopes (the 18 December take's comparison at `t` 997) under
+# the index-like rig, with the late sky stages. Single-pass once lightened the darks of the distant
+# forests toward each eye's inner edge, where the tree impostors' pushed-back depth dropped the trees;
+# an error that grows toward the inner edge in the distant band shows here first.
+name = "lake-vista-index"
+warmup_frames = 30
+samples = 3
+interval_seconds = 2.0
+
+[visual_overrides]
+headset = "index"
+
+[diagnostics]
+late_sky_stages = true
+shader_identity = true
+
+[scene]
+position = [8918.3, 1768.0, -3856.4]
+orientation = [0.0, -0.984808, 0.0, 0.173648]
+
+[scene.environment]
+hour = 16.5
+weather = "sunny"
+
+[scene.stage]
+settle_seconds = 20.0
+
+[scene.stage.location]
+position = [8918.3, 1766.4, -3856.4]
+yaw_deg = -160.0
+
+[[configurations]]
+mode = "left_only"
+
+[[configurations]]
+mode = "right_only"
+
+[[configurations]]
+mode = "multipass"
+
+[[configurations]]
+mode = "single_pass"

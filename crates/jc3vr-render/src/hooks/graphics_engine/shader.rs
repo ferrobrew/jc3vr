@@ -22,7 +22,8 @@
 //!    decals' depth-UV bias, and the composite's vignette, lens dirt, and bloom lookups kept to each
 //!    eye's half.
 //! 3. The eye camera rewrite (which also carries the local lights per eye), then the two
-//!    screen-door rewrites, then the velocity rewrite. The camera rewrite goes first because it
+//!    screen-door rewrites, then the tree impostors' depth, then the velocity rewrite and the
+//!    distortion particles' scene lookup. The camera rewrite goes first because it
 //!    declines a shader that already declares the eye-camera buffer's slot, and the later rewrites
 //!    read the eye boundary and rows from that declaration when it is there.
 //! 4. Once the engine has created the shader: the water's per-eye variants, built from the engine's
@@ -66,7 +67,7 @@ use crate::{
     probes::registered,
     stereo::{
         single_pass::{
-            VsTransform, ambient_occlusion, ao_volumes, config_flags, eye_camera,
+            VsTransform, ambient_occlusion, ao_volumes, config_flags, eye_camera, impostor_depth,
             is_terrain_shadow_pass, post_filters, screen_space_reflection, set_creation_vs_name,
             set_patch_pending, terrain_active, water_pixel_variants,
         },
@@ -313,6 +314,8 @@ fn create_fragment_program(
     // The tree impostors hash theirs from their own projected position, laid out per eye from the
     // same eye boundary.
     let localize_projected_screen_door = jc3vr_view::stereo::layout::collapse_active();
+    // The depth they push back from their cards is written in each eye's depth.
+    let localize_impostor_depth = jc3vr_view::stereo::layout::collapse_active();
     // The velocity pass's motion vectors are written in each eye's screen space.
     let localize_velocity = jc3vr_view::stereo::layout::collapse_active();
     // The distortion particles look the scene copy up by the pixel position, kept to the eye's half.
@@ -461,6 +464,11 @@ fn create_fragment_program(
             localize_projected_screen_door,
         );
         let earlier = projected_screen_door.or(screen_door).or(camera);
+        let impostor_depth = impostor_depth::rewrite_fragment_program(
+            earlier.as_deref().unwrap_or(current),
+            localize_impostor_depth,
+        );
+        let earlier = impostor_depth.or(earlier);
         let velocity =
             eye_camera::rewrite_velocity(earlier.as_deref().unwrap_or(current), localize_velocity);
         rewrote_velocity = velocity.is_some();
