@@ -11,7 +11,7 @@ jc3vr is a total VR conversion for Just Cause 3, rebuilding it as a first-person
 
 - Physical hands with real collision that push, slap, and shove loose objects, shatter car and building windows, and pick up, carry, or throw world props one- or two-handed with their real mass.
 - Improvised melee combat with held props (using velocity-based impact damage and material-matched sounds) and momentum-driven fist punches that stumble or ragdoll enemies.
-- Unarmed grappling to yank or shove characters non-lethally, or grab standing enemies to topple, drag, and throw them by the nearest limb.
+- Unarmed grappling to yank or shove characters non-lethally, or grab standing enemies to topple them and drag them with one hand, carry them with two, and throw them by the nearest limb.
 - Freehand climbing, vaulting, and mantling on world geometry, as well as climbing and hanging onto moving vehicles and helicopter skids.
 - Context-sensitive finger posing that wraps around grips, magazines, ledges, crates, door handles, and collars, paired with grab markers and weapon-icon hints.
 

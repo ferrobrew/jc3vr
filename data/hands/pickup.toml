@@ -33,8 +33,8 @@ break_distance_m = 0.6
 # How far a held object can lag behind the hand before the hold is let go however it moves, metres.
 tear_distance_m = 1.0
 
-# The slowest a lagging held object can come toward the hand and still count as following it, metres
-# per second of real time.
+# The slowest a lagging held object can come toward the hand, or move toward it at all, and still
+# count as following it, metres per second of real time.
 stuck_speed_mps = 0.1
 
 # How long a lagging held object can fail to follow the hand before the hold is let go, seconds of

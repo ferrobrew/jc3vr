@@ -60,6 +60,8 @@ pub(crate) struct PickupState {
     pub(crate) carrier_angular: Vec3,
     /// How far each hand's hold strains from it, for the body it was measured on.
     pub(crate) strains: [Option<HeldStrain>; 2],
+    /// How hard each hand pulled what it holds at the last tick, for the body it was measured on.
+    pub(crate) pulls: [Option<HeldPull>; 2],
 }
 
 impl PickupState {
@@ -80,6 +82,7 @@ impl PickupState {
             carrier_pose: None,
             carrier_angular: Vec3::ZERO,
             strains: [None; 2],
+            pulls: [None; 2],
         }
     }
 
@@ -91,11 +94,13 @@ impl PickupState {
         }
         self.held[index] = held;
         self.strains[index] = None;
+        self.pulls[index] = None;
     }
 
     /// End the hold of the hand at `index`, and with it the hand's strain ([`Self::set_held`]).
     pub(crate) fn take_held(&mut self, index: usize) -> Option<Held> {
         self.strains[index] = None;
+        self.pulls[index] = None;
         self.held[index].take()
     }
 
@@ -111,6 +116,23 @@ impl PickupState {
             object: held.object,
             body: held.body,
             strain,
+        });
+    }
+
+    /// The share of its strength `hand` pulled `held` with at the last tick, `0..=1`; all of it
+    /// for a hold whose pull was not measured, which its strain then judges by its lag alone.
+    pub(crate) fn pull_share(&self, hand: Hand, held: &Held) -> f32 {
+        self.pulls[hand.index()]
+            .filter(|p| p.object == held.object && p.body == held.body)
+            .map_or(1.0, |p| p.share)
+    }
+
+    /// Note that `hand` pulled `held` with `share` of its strength this tick.
+    pub(crate) fn set_pull_share(&mut self, hand: Hand, held: &Held, share: f32) {
+        self.pulls[hand.index()] = share.is_finite().then_some(HeldPull {
+            object: held.object,
+            body: held.body,
+            share: share.clamp(0.0, 1.0),
         });
     }
 
@@ -196,6 +218,7 @@ impl PickupState {
             carrier_pose: _,
             carrier_angular: _,
             strains: _,
+            pulls: _,
         } = self;
         let i = hand.index();
         held[i].is_some()
@@ -293,6 +316,7 @@ impl PickupState {
         self.evidence_holds = [None; 2];
         self.held = [None; 2];
         self.strains = [None; 2];
+        self.pulls = [None; 2];
         crate::controllers::physical_hands::impacts::publish([None; 2]);
         crate::controllers::physical_hands::carry_collision::publish([None; 2]);
         self.latches = [None; 2];
@@ -358,6 +382,15 @@ pub(crate) struct HeldStrain {
     object: NonZeroUsize,
     body: u32,
     strain: Strain,
+}
+
+/// How hard a hand pulled what it holds, with the body it was measured on.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct HeldPull {
+    object: NonZeroUsize,
+    body: u32,
+    /// The share of the hand's strength the pull used, `0..=1`.
+    share: f32,
 }
 
 /// What a held body is to the hand, for its finger pose.

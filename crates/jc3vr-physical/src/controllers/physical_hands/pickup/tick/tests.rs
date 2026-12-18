@@ -18,7 +18,7 @@ use crate::controllers::physical_hands::{
     characters::tuning::CHARACTERS,
     doors::tuning::DOORS,
     grasp,
-    grasp::{Grip, GripTarget},
+    grasp::{Grip, GripTarget, TearRule},
     hold::HoldTuning,
     pickup::{
         PICKUP,
@@ -669,22 +669,20 @@ fn a_ragdoll_carry_is_scoped_stronger_and_shares_one_assembly_between_hands() {
         assert_eq!(tuning.hand_force_n, HandStrength::current().force_n);
         assert_eq!(tuning.hand_torque_nm, HandStrength::current().torque_nm);
     }
-    // Two hands on different bones of one ragdoll carry half the whole body each, and the scoped
-    // pull lifts a body the hand's own strength cannot.
+    // Two hands on different bones of one ragdoll carry half the whole body each.
     let other_bone = Held { body: 8, ..ragdoll };
     let both = [Some(ragdoll), Some(other_bone)];
     assert_eq!(assembly_hands(&both, &ragdoll, 1), 2);
     assert_eq!(assembly_mass_share(&both, &ragdoll, 1), 50.0);
+    // Whether the hands lift a ragdoll is its mass against their lift, whatever the carry's
+    // strength: one hand drags a soldier, two lift him, and neither lifts a heavier body.
+    assert!(!lifts_count(&ragdoll, 1, &scoped));
+    assert!(lifts_count(&ragdoll, 2, &scoped));
     let heavy = Held {
         mass_kg: 600.0,
         ..ragdoll
     };
-    assert!(!lifts_count(
-        &heavy,
-        1,
-        &HoldTuning::of(PICKUP.get(), HandStrength::current())
-    ));
-    assert!(lifts_count(&heavy, 1, &scoped));
+    assert!(!lifts_count(&heavy, 2, &scoped));
     assert!(can_throw(&heavy, HandStrength::current()));
     assert!(!can_throw(
         &Held {
@@ -875,6 +873,40 @@ fn a_ragdoll_snag_still_tears_without_disabling_world_obstruction() {
     );
     assert!(ticks < 30);
     assert_eq!(outcome.losses[0], Some(HoldLoss::TornAway));
+    // The tear says it was caught, with what the strain measured.
+    let tear = outcome.torn[0].unwrap();
+    assert_eq!(tear.rule, TearRule::Caught);
+    assert!(tear.lag_m > PICKUP.get().break_distance_m, "{tear:?}");
+    assert!(tear.stuck_s >= PICKUP.get().stuck_s, "{tear:?}");
+}
+
+#[test]
+fn one_hand_raised_over_a_soldier_it_cannot_lift_keeps_him_and_pulls_him_whole() {
+    let soldier = Held {
+        mass_kg: 100.0,
+        ..held(true, HeldKind::Ragdoll)
+    };
+    // The hand is raised well over a body that stays on the ground: his sag is his weight, which
+    // one hand does not lift, not a snag.
+    let raised = Vec3::Y * (PICKUP.get().tear_distance_m - 0.1);
+    let (ticks, outcome) = ticks_held(soldier, raised, Vec3::ZERO, 90);
+    assert_eq!(ticks, 90, "{outcome:?}");
+    let report = outcome.reports[0].unwrap();
+    assert!(!report.liftable && report.joined);
+    // The hold is offered to the pull on the whole body, with where the hand would have it.
+    let pulled = outcome.ragdoll_holds[0].unwrap();
+    assert_eq!(Some(pulled.character), soldier.ragdoll);
+    assert_eq!(pulled.grab.hand, Hand::Left);
+    assert!(
+        pulled
+            .grab
+            .target
+            .abs_diff_eq(pulled.grab.anchor + raised, 1e-4)
+    );
+    assert_eq!(outcome.ragdoll_holds[1], None);
+    // A prop is never pulled so.
+    let (_, prop) = ticks_held(held(true, HeldKind::Door), Vec3::ZERO, Vec3::ZERO, 1);
+    assert_eq!(prop.ragdoll_holds, [None; 2]);
 }
 
 #[test]

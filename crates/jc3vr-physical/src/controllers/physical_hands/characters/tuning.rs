@@ -87,6 +87,45 @@ pub struct CharacterGripTuning {
     /// The way in through a pane the glass brought down is cast in legs; a shorter leg has no
     /// direction to cast along.
     pub(crate) min_pane_leg_m: f32,
+    /// How the hands pull a held limp character as a whole: one hand drags one along the ground,
+    /// and two hands lift and carry one.
+    pub(crate) pull: RagdollPullTuning,
+}
+
+/// How the hands pull a held limp character as a whole: one hand drags one along the ground, and
+/// two hands lift and carry one.
+///
+/// See [`crate::controllers::physical_hands::characters::pull`].
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RagdollPullTuning {
+    /// The strongest pull of one hand on a held limp character, newtons. Two hands pull twice as
+    /// hard.
+    ///
+    /// The pull moves the whole body, so it must outpull the friction of a soldier lying on the
+    /// ground, about his weight at most, with some to spare to get him moving.
+    pub(crate) force_n: f32,
+    /// The heaviest limp character one hand lifts clear of the ground, kilograms. Two hands lift
+    /// twice as much, so below a soldier's weight one hand drags a soldier and two hands carry one.
+    ///
+    /// One hand still lifts the end it holds with this much, so a dragged body's shoulders rise
+    /// toward the hand while its legs trail on the ground.
+    pub(crate) lift_kg: f32,
+    /// How briskly a held body follows the hand, as the rate it would sway at on a spring, hertz.
+    /// Higher follows the hand more closely and feels lighter.
+    pub(crate) frequency_hz: f32,
+    /// How much of that sway the pull damps: at one the body follows the hand without
+    /// overshooting it, and below one it swings past.
+    pub(crate) damping_ratio: f32,
+    /// The share of the pull that every part of the body takes alike, by its weight, `0..=1`. The
+    /// rest goes to the parts near the hands, so the held end leads and the far end trails or
+    /// hangs.
+    ///
+    /// The whole of it on the parts near the hand would ask the ragdoll's own constraints to pass
+    /// the pull on to the rest within a step, which they do not, and the body would stretch.
+    pub(crate) spread: f32,
+    /// How far from a hand its extra share of the pull falls to about a third, metres.
+    pub(crate) falloff_m: f32,
 }
 
 /// How the hands hold on while standing on a vehicle or hanging from a helicopter.
@@ -283,7 +322,24 @@ impl CharacterGripTuning {
             "characters.hijack_door_reach_m",
             self.hijack_door_reach_m,
             10.0,
-        )
+        )?;
+        self.pull.validate()
+    }
+}
+
+impl RagdollPullTuning {
+    fn validate(&self) -> Result<(), Invalid> {
+        positive("characters.pull.force_n", self.force_n, 100_000.0)?;
+        nonnegative("characters.pull.lift_kg", self.lift_kg, 10_000.0)?;
+        positive("characters.pull.frequency_hz", self.frequency_hz, 20.0)?;
+        range(
+            "characters.pull.damping_ratio",
+            self.damping_ratio,
+            0.0,
+            4.0,
+        )?;
+        range("characters.pull.spread", self.spread, 0.0, 1.0)?;
+        positive("characters.pull.falloff_m", self.falloff_m, 10.0)
     }
 }
 

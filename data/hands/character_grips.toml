@@ -46,6 +46,31 @@ hijack_door_reach_m = 1.2
 # obstacles, metres.
 min_pane_leg_m = 0.01
 
+# How the hands pull a held limp character as a whole: one hand drags one along the ground, and two
+# hands lift and carry one.
+[characters.pull]
+# The strongest pull of one hand on a held limp character, newtons. Two hands pull twice as hard.
+force_n = 1500.0
+
+# The heaviest limp character one hand lifts clear of the ground, kilograms. Two hands lift twice as
+# much, so below a soldier's weight one hand drags a soldier and two hands carry one.
+lift_kg = 90.0
+
+# How briskly a held body follows the hand, as the rate it would sway at on a spring, hertz. Higher
+# follows the hand more closely and feels lighter.
+frequency_hz = 1.5
+
+# How much of that sway the pull damps: at one the body follows the hand without overshooting it,
+# and below one it swings past.
+damping_ratio = 1.0
+
+# The share of the pull that every part of the body takes alike, by its weight, `0..=1`. The rest
+# goes to the parts near the hands, so the held end leads and the far end trails or hangs.
+spread = 0.5
+
+# How far from a hand its extra share of the pull falls to about a third, metres.
+falloff_m = 0.5
+
 # How the hands hold on while standing on a vehicle or hanging from a helicopter.
 [stunt]
 # How long the latest reading of the player's stunt position stays current, milliseconds.

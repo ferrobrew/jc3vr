@@ -20,6 +20,7 @@
 //! - `acquisition`: the grip a hand takes on a character, and the seat access it keeps;
 //! - [`get_up`]: holding a held ragdoll's get-up off, and what ended a hold;
 //! - [`pane`]: reaching an occupant through a window the glass brought down;
+//! - [`pull`]: the hands' pull on a held ragdoll as a whole, which one hand drags and two carry;
 //! - [`ragdoll`]: a ragdolling character's bodies, the bone nearest a point, and the whole
 //!   ragdoll's mass;
 //! - [`tuning`]: the tuning of the character grips, the stunt positions, and the held objects'
@@ -28,7 +29,9 @@
 //! A ragdolling character, fallen or dead, is taken by the dynamic body of its ragdoll nearest the
 //! point the reach hit, whichever of the character's bodies the hit was on. The hand holds that
 //! bone through the hand body's joint when it has one, the rest of the ragdoll hanging from it by
-//! the ragdoll's own constraints, and carries it within the scoped ragdoll strength otherwise.
+//! the ragdoll's own constraints, and the hands pull the whole body after them besides
+//! ([`pull`], [`move_held_ragdoll`]); without a body, the hand carries the bone within the scoped
+//! ragdoll strength.
 //!
 //! The pickup's reach ([`crate::controllers::physical_hands::pickup::reach`]) asks [`reach`] about
 //! every ray hit on a character. The pickup tick
@@ -41,6 +44,7 @@
 mod acquisition;
 pub(crate) mod get_up;
 pub(crate) mod pane;
+pub mod pull;
 pub mod ragdoll;
 pub mod tuning;
 
@@ -53,13 +57,18 @@ use jc3gi::{
     vehicle::vehicle::DoorSlot,
 };
 use jc3vr_body::controllers::{
+    clock::TimeScale,
     grab::world_reach::{CharacterTarget, Reach, SeatAccess, Seated, TargetKind},
     physics::{bodies, bodies::owner_of, characters as engine},
 };
 use jc3vr_input::frame::Pose;
 
 use crate::controllers::physical_hands::{
-    characters::{ragdoll::Ragdoll, tuning::CHARACTERS},
+    characters::{
+        pull::{Grab, Pull},
+        ragdoll::Ragdoll,
+        tuning::CHARACTERS,
+    },
     contact::SurfaceHit,
     doors::engine as door_engine,
 };
@@ -416,28 +425,47 @@ pub(crate) unsafe fn gunner_out(target: CharacterTarget) -> GunnerOut {
     unsafe { engine::gunner_out(character) }
 }
 
-/// Damp the ragdoll of `character`, held by its body `body`, within itself over a step of `dt`
-/// seconds ([`Ragdoll::internal_damping`] at
-/// [`tuning::CharacterGripTuning::held_ragdoll_damping_per_s`]): a hand drives only the bone it
-/// holds, and the rest of the body, hung off that bone on soft constraints, would otherwise keep
-/// its momentum and orbit and thrash about the palm, a few centimetres from the camera.
+/// Move the ragdoll of `character`, held by its body `body`, over a tick of `dt` game seconds at
+/// `time_scale`: pull it as a whole after the hands that hold it by `grabs` ([`pull::pull`]), and
+/// damp it within itself ([`Ragdoll::internal_damping`] at
+/// [`tuning::CharacterGripTuning::held_ragdoll_damping_per_s`]), in one impulse on each bone. The
+/// rest of the body, hung off the held bone on soft constraints, would otherwise keep its momentum
+/// and orbit and thrash about the palm, a few centimetres from the camera. Returns the hands' pull,
+/// or `None` when the ragdoll could not be read or nothing pulled it.
 ///
 /// # Safety
 ///
 /// The main thread, outside the physics step. The body's current owner is checked first.
-pub(crate) unsafe fn damp_held_ragdoll(character: NonZeroUsize, body: u32, dt: f32) {
+pub(crate) unsafe fn move_held_ragdoll(
+    character: NonZeroUsize,
+    body: u32,
+    grabs: &[Grab],
+    dt: f32,
+    time_scale: TimeScale,
+) -> Option<Pull> {
     if unsafe { owner_of(body) } != Some(character) {
-        return;
+        return None;
     }
     // SAFETY: the body's owner proves the character live.
-    let Some(ragdoll) = (unsafe { Ragdoll::of(&*(character.get() as *const Character)) }) else {
-        return;
-    };
-    let per_s = CHARACTERS.get().characters.held_ragdoll_damping_per_s;
-    for (bone, impulse) in ragdoll.internal_damping(per_s, dt) {
+    let ragdoll = unsafe { Ragdoll::of(&*(character.get() as *const Character)) }?;
+    let tuning = &CHARACTERS.get().characters;
+    let damping = ragdoll.internal_damping(tuning.held_ragdoll_damping_per_s, dt);
+    let pulled = pull::pull(&ragdoll, grabs, &tuning.pull, dt, time_scale);
+    let bones = ragdoll.bones();
+    for (i, bone) in bones.iter().enumerate() {
+        // Both are in the ragdoll's own order of its bones, or empty.
+        let impulse = damping.get(i).map_or(Vec3::ZERO, |(_, impulse)| *impulse)
+            + pulled
+                .as_ref()
+                .and_then(|p| p.impulses.get(i))
+                .map_or(Vec3::ZERO, |(_, impulse)| *impulse);
+        if impulse == Vec3::ZERO {
+            continue;
+        }
         // A bone the game has freed since the read is passed over.
         let _ = unsafe { bodies::shove(bone.body, bone.owner, impulse, bone.centre) };
     }
+    pulled
 }
 
 /// Take the character `target`, reached through a window the glass brought down, out of its seat

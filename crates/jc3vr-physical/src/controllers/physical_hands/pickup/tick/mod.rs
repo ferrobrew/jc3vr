@@ -17,10 +17,13 @@ use crate::controllers::physical_hands::{
     carry_collision,
     carry_collision::{Assembly, Landing},
     characters,
-    characters::{Regrip, Seize},
+    characters::{
+        Regrip, Seize,
+        pull::{Grab, HandPull},
+    },
     doors,
     doors::Latch,
-    grasp::{PalmMotion, StrainSample},
+    grasp::{PalmMotion, StrainSample, Tear},
     hold,
     hold::{HandHold, PlayerKeepOut},
     physics,
@@ -143,6 +146,23 @@ pub(crate) struct TickOutcome {
     /// The characters a hand's grip toppled this tick, so a second hand seizing the same one on
     /// the same tick does not topple it again.
     pub(crate) toppled: Vec<NonZeroUsize>,
+    /// Why each hand's hold was torn away this tick by its strain, when it was, with what the
+    /// strain measured.
+    pub(crate) torn: [Option<Tear>; 2],
+    /// Each hand's hold of a ragdoll through its joint this tick, which the hands pull as a whole
+    /// after the tick ([`characters::pull`]).
+    pub(crate) ragdoll_holds: [Option<RagdollHold>; 2],
+    /// Each hand's pull on the ragdoll it holds this tick.
+    pub(crate) ragdoll_pulls: [Option<HandPull>; 2],
+}
+
+/// A hand's hold of a ragdoll through its joint on a tick.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct RagdollHold {
+    /// The character whose ragdoll it is.
+    pub(crate) character: NonZeroUsize,
+    /// Where the hand holds it and would have it.
+    pub(crate) grab: Grab,
 }
 
 /// Why a hand's hold of a body ended other than by the grip opening.
@@ -218,9 +238,9 @@ pub(crate) unsafe fn tick(
         .map(|request| matches!(request, Some(Request::Release)));
     let time_scale = inputs.time_scale;
     let dt = inputs.dt;
-    let outcome = unsafe { tick_with(state, inputs, config, &mut NativeBodies) };
+    let mut outcome = unsafe { tick_with(state, inputs, config, &mut NativeBodies) };
     // SAFETY: forwarded from the caller.
-    unsafe { damping::damp_held(state, dt) };
+    unsafe { damping::move_held(state, &mut outcome, dt, time_scale) };
     // SAFETY: forwarded from the caller.
     unsafe { held_ragdolls::follow(state, &outcome, dt) };
     log_losses(subjects, &outcome);
@@ -235,11 +255,31 @@ fn log_losses(subjects: [Option<GripSubject>; 2], outcome: &TickOutcome) {
         let Some(loss) = outcome.losses[i] else {
             continue;
         };
+        let held = subjects[i].map_or("an object", |subject| subject.held);
+        let body = subjects[i].and_then(|subject| subject.body);
+        if let Some(tear) = outcome.torn[i] {
+            tracing::info!(
+                target: "controllers",
+                ?hand,
+                held,
+                body,
+                rule = tear.rule.label(),
+                lag_m = tear.lag_m,
+                approach_mps = tear.approach_mps,
+                yield_mps = tear.yield_mps,
+                stuck_s = tear.stuck_s,
+                pull_share = tear.pull_share,
+                liftable = tear.liftable,
+                "physical hands: pickup: a hold was lost: {}",
+                loss.label()
+            );
+            continue;
+        }
         tracing::info!(
             target: "controllers",
             ?hand,
-            held = subjects[i].map_or("an object", |subject| subject.held),
-            body = subjects[i].and_then(|subject| subject.body),
+            held,
+            body,
             detail = outcome.error.as_deref(),
             "physical hands: pickup: a hold was lost: {}",
             loss.label()
@@ -721,6 +761,12 @@ unsafe fn tick_with(
                 continue;
             };
             let mut strain = state.strain(hand, &held);
+            // How hard the hands pulled it, for the tear's log: a ragdoll is pulled as a whole
+            // after the tick and a carried hold by its solve, both noted on the tick before.
+            let pull_share = match (joined, held.kind) {
+                (true, HeldKind::Ragdoll) | (false, _) => state.pull_share(hand, &held),
+                (true, _) => joints.loads[k].0,
+            };
             let sample = StrainSample {
                 anchor: hold.anchor,
                 target: hold.target.point,
@@ -728,8 +774,13 @@ unsafe fn tick_with(
                 hand_velocity: hold.velocity,
                 liftable,
                 own_body,
+                // Without the player's velocity, moving toward the hand is judged as coming toward
+                // it.
+                carrier_velocity: carrier_velocity.unwrap_or(hold.velocity),
+                pull_share,
             };
-            if strain.torn(&sample, dt, time_scale, config) {
+            if let Some(tear) = strain.tear(&sample, dt, time_scale, config) {
+                outcome.torn[k] = Some(tear);
                 holds[k] = None;
                 state.set_held(k, None);
                 let hands = assembly_hands(&state.held, &held, holds.iter().flatten().count());
@@ -770,6 +821,17 @@ unsafe fn tick_with(
                     constrained: matches!(held.kind, HeldKind::Ragdoll | HeldKind::Articulated),
                 });
                 let (load, twist) = joints.loads[k];
+                if let Some(character) = held.ragdoll.filter(|_| held.kind == HeldKind::Ragdoll) {
+                    outcome.ragdoll_holds[k] = Some(RagdollHold {
+                        character,
+                        grab: Grab {
+                            hand: Hand::BOTH[k],
+                            anchor: hold.anchor,
+                            target: hold.target.point,
+                            hand_velocity: hold.velocity,
+                        },
+                    });
+                }
                 outcome.reports[k] = Some(HeldReport {
                     mass_kg: held.mass_kg,
                     liftable,
@@ -848,6 +910,9 @@ unsafe fn tick_with(
             let Some(hold) = hold else {
                 continue;
             };
+            if let Some(holder) = holders[k] {
+                state.set_pull_share(Hand::BOTH[k], &holder, solution.loads[k]);
+            }
             if let Some(palm) = palms[k] {
                 outcome.pins[k] = Some(palm.pose.position + hold.anchor - hold.target.point);
                 if let Some(holder) = holders[k] {

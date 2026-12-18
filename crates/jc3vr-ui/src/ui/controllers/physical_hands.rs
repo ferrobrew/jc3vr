@@ -1,12 +1,12 @@
-//! Physical hands: each palm's contacts and push, what each hand reaches and holds, and the human
-//! hull's switches.
+//! Physical hands: each palm's contacts and push, what each hand reaches and holds, the human
+//! hull's switches, and the switch for pulling held ragdolls as a whole.
 
 use egui::Ui;
 use jc3vr_body::controllers::grab::world_reach::{SeatAccess, TargetKind};
 use jc3vr_input::frame::Hand;
 use jc3vr_physical::controllers::physical_hands::{
-    PhysicalHandsStatus, doors, human_hull, human_hull::step_up, impacts, pickup::diagnostics,
-    sounds::SoundsStatus,
+    PhysicalHandsStatus, characters::pull, doors, human_hull, human_hull::step_up, impacts,
+    pickup::diagnostics, sounds::SoundsStatus,
 };
 
 pub(super) fn physical_hands_readout(ui: &mut Ui, status: &PhysicalHandsStatus) {
@@ -151,6 +151,18 @@ pub(super) fn physical_hands_readout(ui: &mut Ui, status: &PhysicalHandsStatus) 
 }
 
 pub(super) fn physical_hands_settings(ui: &mut Ui) {
+    let mut pull_enabled = pull::enabled();
+    if ui
+        .checkbox(&mut pull_enabled, "Pull held ragdolls as a whole")
+        .on_hover_text(
+            "One hand drags a held body along the ground and two hands lift and carry it. Off, a \
+             held body moves only as far as the hand's joint to the bone it holds passes the pull \
+             on, and a held soldier barely moves.",
+        )
+        .changed()
+    {
+        pull::set_enabled(pull_enabled);
+    }
     let mut hull_enabled = human_hull::status().enabled;
     if ui
         .checkbox(&mut hull_enabled, "Half-width human collision hulls")

@@ -29,8 +29,10 @@
 //! velocity, so that it is thrown. One hand carries what weighs less than
 //! [`HandStrength::force_n`], and two hands twice that; a character's ragdoll, which the hand drags
 //! by one of its bones, carries with the characters' tuning's `characters.ragdoll_carry_strength`
-//! times that pull. A hand that holds what it cannot lift drags it, and a body hinged to the world
-//! swings about its hinge. A hand that holds something does not probe, push off surfaces, or
+//! times that pull. A ragdoll held through joints is also pulled as a whole after each tick
+//! ([`crate::controllers::physical_hands::characters::pull`]), which one hand drags and two lift.
+//! A hand that holds what it cannot lift drags it, and a body hinged to the world swings about its
+//! hinge. A hand that holds something does not probe, push off surfaces, or
 //! strike.
 //! The module is split by concern: [`state`] holds the pickups' state across ticks,
 //![`reach`](mod@reach) what a hand could take, [`input`] the input tick's requests, and

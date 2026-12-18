@@ -152,12 +152,18 @@ impl Grip {
 /// hold is let go when its grab point is caught, past [`PickupTuning::break_distance_m`] and not
 /// closing on the hand for [`PickupTuning::stuck_s`] (a crate snagged on a wall, a door at its
 /// hinge's limit), or at once past [`PickupTuning::tear_distance_m`], further than the hand
-/// could reach. Closing is judged against the hand's own motion, from both velocities, so a door
-/// held while riding a fast car follows the hand however fast the two move together. An object
-/// the hands cannot lift is measured across the ground only: its sag below the hand is its weight
-/// resting on what supports it, not a snag. A grab point held back by
+/// could reach ([`TearRule`]). Closing is judged against the hand's own motion, from both
+/// velocities, so a door held while riding a fast car follows the hand however fast the two move
+/// together. An object the hands cannot lift is measured across the ground only: its sag below the
+/// hand is its weight resting on what supports it, not a snag. A grab point held back by
 /// the player's own body ([`StrainSample::own_body`]) is not caught either: the player can move it
 /// clear, and tearing the object from the hand for it would drop what is held against the chest.
+///
+/// Nor is one that still moves toward the hand in the frame that carries the player
+/// ([`StrainSample::carrier_velocity`]), however the hand outruns it: what slows it is its weight,
+/// which the pull is still overcoming, so it is heavy and coming, not caught, and it stays held
+/// until it lags past the tear distance. Something that holds an object back stops it moving
+/// toward the hand at all.
 ///
 /// The watch runs in real time, as the hold does: the palm moves in real time, so in slow motion
 /// a grab point keeps up with it as at full speed and a snag is let go as soon.
@@ -185,6 +191,53 @@ pub(crate) struct StrainSample {
     /// Whether the body rests against the player's own drawn torso, so that the lag is the
     /// player's body in the way rather than a snag in the world.
     pub(crate) own_body: bool,
+    /// The velocity of the frame that carries the player, the player character's, metres per
+    /// second of game time: a grab point that moves toward the hand in it yields to the pull.
+    pub(crate) carrier_velocity: Vec3,
+    /// The share of their strength the hands pulled the object with on the tick or physics step
+    /// before, `0..=1`, for the tear's log: one is a pull as hard as they can.
+    pub(crate) pull_share: f32,
+}
+
+/// Why a hold's strain tore it from the hand, with what it measured on the tick it did.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct Tear {
+    pub(crate) rule: TearRule,
+    /// How far the grab point lagged behind where the hand would have it, metres: across the
+    /// ground only for an object the hands cannot lift.
+    pub(crate) lag_m: f32,
+    /// How fast the grab point came toward the hand, metres per second of real time; below zero it
+    /// fell further behind.
+    pub(crate) approach_mps: f32,
+    /// How fast the grab point moved toward the hand in the frame that carries the player, metres
+    /// per second of real time: what it yielded to the pull.
+    pub(crate) yield_mps: f32,
+    /// How long the grab point had been caught, seconds of real time.
+    pub(crate) stuck_s: f32,
+    /// The share of their strength the hands pulled with ([`StrainSample::pull_share`]).
+    pub(crate) pull_share: f32,
+    /// Whether the hands could lift the object.
+    pub(crate) liftable: bool,
+}
+
+/// The rule by which a hold's strain tore it from the hand.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(crate) enum TearRule {
+    /// The grab point lagged past [`PickupTuning::tear_distance_m`], further than the hand could
+    /// reach, or its lag was not a number.
+    TooFar,
+    /// The grab point was caught past [`PickupTuning::break_distance_m`] for
+    /// [`PickupTuning::stuck_s`]: it neither came toward the hand nor moved toward it.
+    Caught,
+}
+
+impl TearRule {
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            TearRule::TooFar => "it lagged further than the hand reaches",
+            TearRule::Caught => "it was caught: it neither came nor moved toward the hand",
+        }
+    }
 }
 
 impl Strain {
@@ -204,14 +257,14 @@ impl Strain {
         }
     }
     /// Fold in one tick of `dt` game seconds at `time_scale` game seconds per real second, and
-    /// return whether the hold is torn away.
-    pub fn torn(
+    /// return the tear when the hold is torn away.
+    pub(crate) fn tear(
         &mut self,
         sample: &StrainSample,
         dt: f32,
         time_scale: f32,
         config: &PickupTuning,
-    ) -> bool {
+    ) -> Option<Tear> {
         let across = |v: Vec3| {
             if sample.liftable {
                 v
@@ -221,24 +274,42 @@ impl Strain {
         };
         let lag = across(sample.target - sample.anchor);
         let distance = lag.length();
-        if !distance.is_finite() || distance > config.tear_distance_m.max(0.0) {
-            return true;
-        }
         let scale = TimeScale::new(time_scale);
         let finite = |v: Vec3| if v.is_finite() { v } else { Vec3::ZERO };
         let closing = finite(sample.velocity) - finite(sample.hand_velocity);
         let approach = across(closing).dot(lag.normalize_or_zero()) * scale.get();
+        let yielding = across(finite(sample.velocity) - finite(sample.carrier_velocity))
+            .dot(lag.normalize_or_zero())
+            * scale.get();
+        let pull_share = if sample.pull_share.is_finite() {
+            sample.pull_share.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let tear = |rule, stuck_s| Tear {
+            rule,
+            lag_m: distance,
+            approach_mps: approach,
+            yield_mps: yielding,
+            stuck_s,
+            pull_share,
+            liftable: sample.liftable,
+        };
+        if !distance.is_finite() || distance > config.tear_distance_m.max(0.0) {
+            return Some(tear(TearRule::TooFar, self.stuck_s));
+        }
         self.acquisition_s = (self.acquisition_s - scale.real_dt(dt).max(0.0)).max(0.0);
         let caught = self.acquisition_s <= 0.0
             && !sample.own_body
             && distance > config.break_distance_m.max(0.0)
-            && approach < config.stuck_speed_mps.max(0.0);
+            && approach.max(yielding) < config.stuck_speed_mps.max(0.0);
         self.stuck_s = if caught {
             self.stuck_s + scale.real_dt(dt)
         } else {
             0.0
         };
-        self.stuck_s >= config.stuck_s.max(0.0) && caught
+        (caught && self.stuck_s >= config.stuck_s.max(0.0))
+            .then(|| tear(TearRule::Caught, self.stuck_s))
     }
 }
 
@@ -409,28 +480,34 @@ mod tests {
             hand_velocity: Vec3::ZERO,
             liftable: true,
             own_body: false,
+            carrier_velocity: Vec3::ZERO,
+            pull_share: 1.0,
         };
         let max_acquisition_s = PHYSICAL_HANDS.get().grasp.max_acquisition_s;
         let mut strain = Strain::acquired(11.0, 10.0, HandStrength::current().force_n);
         assert!(strain.acquisition_s <= max_acquisition_s);
         let mut torn_at = None;
         for tick in 0..100 {
-            if strain.torn(&sample, 0.01, 1.0, PICKUP.get()) {
+            if strain.tear(&sample, 0.01, 1.0, PICKUP.get()).is_some() {
                 torn_at = Some(tick as f32 * 0.01);
                 break;
             }
         }
         assert!(torn_at.unwrap() <= PICKUP.get().stuck_s + max_acquisition_s);
         let mut strain = Strain::acquired(100.0, 10.0, 1.0);
-        assert!(strain.torn(
-            &StrainSample {
-                target: Vec3::X * (PICKUP.get().tear_distance_m + 0.01),
-                ..sample
-            },
-            0.01,
-            1.0,
-            PICKUP.get()
-        ));
+        assert!(
+            strain
+                .tear(
+                    &StrainSample {
+                        target: Vec3::X * (PICKUP.get().tear_distance_m + 0.01),
+                        ..sample
+                    },
+                    0.01,
+                    1.0,
+                    PICKUP.get()
+                )
+                .is_some()
+        );
     }
 
     fn pose(position: Vec3, orientation: Quat) -> Pose {
@@ -533,6 +610,8 @@ mod tests {
             hand_velocity: Vec3::ZERO,
             liftable,
             own_body: false,
+            carrier_velocity: Vec3::ZERO,
+            pull_share: 1.0,
         }
     }
 
@@ -540,7 +619,11 @@ mod tests {
     fn ticks_held(sample: &StrainSample, time_scale: f32, limit: usize) -> usize {
         let mut strain = Strain::default();
         (0..limit)
-            .take_while(|_| !strain.torn(sample, TICK, time_scale, PICKUP.get()))
+            .take_while(|_| {
+                strain
+                    .tear(sample, TICK, time_scale, PICKUP.get())
+                    .is_none()
+            })
             .count()
     }
 
@@ -583,11 +666,11 @@ mod tests {
         let caught = sample(lag, Vec3::ZERO, true);
         let mut strain = Strain::default();
         for _ in 0..((PICKUP.get().stuck_s / TICK) as usize - 2) {
-            assert!(!strain.torn(&caught, TICK, 1.0, PICKUP.get()));
+            assert!(strain.tear(&caught, TICK, 1.0, PICKUP.get()).is_none());
         }
-        assert!(!strain.torn(&resting, TICK, 1.0, PICKUP.get()));
+        assert!(strain.tear(&resting, TICK, 1.0, PICKUP.get()).is_none());
         for _ in 0..((PICKUP.get().stuck_s / TICK) as usize - 2) {
-            assert!(!strain.torn(&caught, TICK, 1.0, PICKUP.get()));
+            assert!(strain.tear(&caught, TICK, 1.0, PICKUP.get()).is_none());
         }
         // Past the tear distance it is still torn at once.
         let far = StrainSample {
@@ -605,9 +688,9 @@ mod tests {
         let mut strain = Strain::default();
         for _ in 0..200 {
             for _ in 0..((PICKUP.get().stuck_s / TICK) as usize - 2) {
-                assert!(!strain.torn(&caught, TICK, 1.0, PICKUP.get()));
+                assert!(strain.tear(&caught, TICK, 1.0, PICKUP.get()).is_none());
             }
-            assert!(!strain.torn(&following, TICK, 1.0, PICKUP.get()));
+            assert!(strain.tear(&following, TICK, 1.0, PICKUP.get()).is_none());
         }
     }
 
@@ -620,23 +703,94 @@ mod tests {
         let riding = StrainSample {
             velocity: ride + lag.normalize() * 0.5,
             hand_velocity: ride,
+            carrier_velocity: ride,
             ..sample(lag, Vec3::ZERO, true)
         };
         assert_eq!(ticks_held(&riding, 1.0, 300), 300);
-        // Moving with the hand at the same speed, it is not closing on it: caught.
+        // Moving with the hand and the car at the same speed, it is neither closing on the hand
+        // nor moving toward it: caught, as a door at its hinge's stop is.
         let caught = StrainSample {
             velocity: ride,
             ..riding
         };
         let expected = (PICKUP.get().stuck_s / TICK).ceil() as usize;
         assert!(ticks_held(&caught, 1.0, 300).abs_diff(expected) <= 1);
-        // Coming toward a hand that pulls away faster still falls behind: caught.
-        let outrun = StrainSample {
-            velocity: lag.normalize() * 0.5,
-            hand_velocity: lag.normalize() * 1.5,
-            ..riding
+    }
+
+    #[test]
+    fn a_heavy_object_the_hand_outruns_stays_held_while_it_still_moves_toward_the_hand() {
+        let config = PICKUP.get();
+        let lag = Vec3::new(config.break_distance_m + 0.1, 0.0, 0.0);
+        let toward = lag.normalize();
+        // The hand pulls away faster than the object follows, so it falls further behind, but it
+        // moves toward the hand: its weight slows it, and the pull is still overcoming it.
+        let heavy = StrainSample {
+            velocity: toward * 0.5,
+            hand_velocity: toward * 1.5,
+            ..sample(lag, Vec3::ZERO, true)
         };
-        assert!(ticks_held(&outrun, 1.0, 300).abs_diff(expected) <= 1);
+        assert_eq!(ticks_held(&heavy, 1.0, 300), 300);
+        // The same on a platform that carries the player: what counts is its motion in the
+        // platform's frame.
+        let ride = Vec3::new(12.0, 0.0, -30.0);
+        let riding = StrainSample {
+            velocity: heavy.velocity + ride,
+            hand_velocity: heavy.hand_velocity + ride,
+            carrier_velocity: ride,
+            ..heavy
+        };
+        assert_eq!(ticks_held(&riding, 1.0, 300), 300);
+        // Not moving toward the hand at all while it pulls away, the object is caught.
+        let caught = StrainSample {
+            velocity: Vec3::ZERO,
+            ..heavy
+        };
+        let expected = (config.stuck_s / TICK).ceil() as usize;
+        assert!(ticks_held(&caught, 1.0, 300).abs_diff(expected) <= 1);
+        // Yielding again restarts the stuck time, as following again does.
+        let mut strain = Strain::default();
+        for _ in 0..200 {
+            for _ in 0..((config.stuck_s / TICK) as usize - 2) {
+                assert!(strain.tear(&caught, TICK, 1.0, config).is_none());
+            }
+            assert!(strain.tear(&heavy, TICK, 1.0, config).is_none());
+        }
+        // Yielding does not keep a hold past the tear distance.
+        let far = StrainSample {
+            target: Vec3::X * (config.tear_distance_m + 0.05),
+            ..heavy
+        };
+        assert_eq!(ticks_held(&far, 1.0, 10), 0);
+    }
+
+    #[test]
+    fn a_tear_says_which_rule_tore_it_and_what_it_measured() {
+        let config = PICKUP.get();
+        let lag = Vec3::new(config.break_distance_m + 0.1, 0.0, 0.0);
+        let falling_behind = StrainSample {
+            hand_velocity: lag.normalize() * 0.3,
+            ..sample(lag, Vec3::ZERO, true)
+        };
+        let mut strain = Strain::default();
+        let tear = (0..300)
+            .find_map(|_| strain.tear(&falling_behind, TICK, 1.0, config))
+            .unwrap();
+        assert_eq!(tear.rule, TearRule::Caught);
+        assert!((tear.lag_m - lag.length()).abs() < 1e-5, "{tear:?}");
+        assert!((tear.approach_mps + 0.3).abs() < 1e-5, "{tear:?}");
+        assert_eq!(tear.yield_mps, 0.0);
+        assert!(tear.stuck_s >= config.stuck_s, "{tear:?}");
+        assert_eq!(tear.pull_share, 1.0);
+        assert!(tear.liftable);
+        // Too far, across the ground for what the hands cannot lift.
+        let dragged = Vec3::new(config.tear_distance_m + 0.2, 0.5, 0.0);
+        let mut strain = Strain::default();
+        let far = strain
+            .tear(&sample(dragged, Vec3::ZERO, false), TICK, 1.0, config)
+            .unwrap();
+        assert_eq!(far.rule, TearRule::TooFar);
+        assert!((far.lag_m - dragged.x).abs() < 1e-5, "{far:?}");
+        assert!(!far.liftable);
     }
 
     #[test]

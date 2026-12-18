@@ -5,7 +5,7 @@ use jc3vr_body::controllers::grab::world_reach::TargetKind;
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::physical_hands::{
-    characters::tuning::CHARACTERS,
+    characters::{pull, tuning::CHARACTERS},
     hold::{HandHold, HoldTuning},
     pickup::{
         HandStrength, PickupTuning, diagnostics,
@@ -123,7 +123,13 @@ pub(super) fn assembly_mass_share(
     total_mass * body_count as f32 / assembly_count as f32
 }
 
+/// Whether `hands` hands lift `held` clear of the ground, with the hold's `tuning`. A limp character
+/// is lifted by the hands' pull on the whole body rather than their carry
+/// ([`pull::lifts`]): one hand drags a soldier and two carry one.
 pub(super) fn lifts_count(held: &Held, hands: usize, tuning: &HoldTuning) -> bool {
+    if held.kind == HeldKind::Ragdoll {
+        return pull::lifts(held.mass_kg, hands, &CHARACTERS.get().characters.pull);
+    }
     held.mass_kg.is_finite()
         && held.mass_kg * tuning.gravity.length() <= hands as f32 * tuning.hand_force_n
 }

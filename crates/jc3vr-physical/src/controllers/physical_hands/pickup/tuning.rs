@@ -55,10 +55,14 @@ pub struct PickupTuning {
     ///
     /// Further than the hand could reach for it.
     pub(crate) tear_distance_m: f32,
-    /// The slowest a lagging held object can come toward the hand and still count as following it,
-    /// metres per second of real time.
+    /// The slowest a lagging held object can come toward the hand, or move toward it at all, and
+    /// still count as following it, metres per second of real time.
     ///
-    /// Applies while the grab point is past [`break_distance_m`](Self::break_distance_m).
+    /// Applies while the grab point is past [`break_distance_m`](Self::break_distance_m). Coming
+    /// toward the hand is judged against the hand's own motion, and moving toward it against the
+    /// player's: a heavy object the hand outruns still moves toward it, yielding to the pull, and
+    /// stays held until it lags past [`tear_distance_m`](Self::tear_distance_m); a caught one does
+    /// not move toward the hand at all.
     pub(crate) stuck_speed_mps: f32,
     /// How long a lagging held object can fail to follow the hand before the hold is let go,
     /// seconds of real time.
