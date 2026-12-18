@@ -40,6 +40,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+use body_rig::math::angle::{direction, wrap, yaw_of};
 use detours_macro::detour;
 use glam::{Mat4, Vec3};
 use jc3gi::{
@@ -47,11 +48,12 @@ use jc3gi::{
     equipment::grappling_hook::{GrappleTuning, GrapplingHook},
     types::{math::Vector3, shared_ptr::SharedPtr},
 };
-use jc3vr_body::controllers::{facts, facts::airframe};
+use jc3vr_body::controllers::{facts, facts::airframe, physics::grapple_hook};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::grapple::{
+    held_heading,
     physical::lock::{
         engine, entering_helicopter, handback, hang_takes_over, held_direction, last_velocity,
         want_hang,
@@ -119,7 +121,12 @@ fn update_motion(
             if facts::lock::holds() {
                 held_direction().or_else(|| level_direction(c, target))
             } else {
-                target.and_then(|t| steep_reel_direction(c, t, instance as usize))
+                target.and_then(|t| {
+                    // SAFETY: the local character's hook, on the update that owns the reel.
+                    let viewed = unsafe { stunt_area_direction(c, t, instance as usize) };
+                    let target = viewed.unwrap_or(t);
+                    steep_reel_direction(c, target, instance as usize).or(viewed)
+                })
             }
         })
         .map(|d| Vector3 { data: d.to_array() });
@@ -157,6 +164,7 @@ pub(super) fn forget_motion() {
     *LAST_MOTION.lock() = None;
     *ARRIVAL_LOGGED.lock() = None;
     *PITCH_LIMITED_REEL.lock() = None;
+    *STUNT_AREA_REEL.lock() = None;
 }
 
 /// The direction a reel steeper than the tuning's pitch limit turns the character toward: the
@@ -201,6 +209,57 @@ fn elevation(direction: Vec3) -> f32 {
 
 /// The reel task's instance whose steep reel was last logged.
 static PITCH_LIMITED_REEL: Mutex<Option<usize>> = Mutex::new(None);
+
+/// The direction a reel onto a vehicle's stunt area turns the character toward: the reel's own
+/// direction `target` turned level onto the heading the view is held on through the reel
+/// ([`held_heading`]), at `target`'s elevation. `None` for a reel onto anything else, or with no
+/// held view, which the game's own turn keeps.
+///
+/// The game turns the character toward the reel's direction, which on a vehicle follows the entry
+/// the reel chooses on the stunt area and re-chooses behind a character that overshoots it on a
+/// moving vehicle, so the landing would face back along the vehicle and the view's release would
+/// hand that turn back to the view. On the held heading the landing faces where the view does, and
+/// the release has nothing to hand back. Logs the first such tick of the reel task's instance
+/// `instance`.
+///
+/// # Safety
+///
+/// The game thread, on the update of the reel that `character` owns.
+unsafe fn stunt_area_direction(
+    character: &Character,
+    target: Vec3,
+    instance: usize,
+) -> Option<Vec3> {
+    let held = held_heading()?;
+    let hook = unsafe { grapple_hook::of(character) }?;
+    if !unsafe { engine::reeling_to_stunt_area(hook) } {
+        return None;
+    }
+    let direction = toward_heading(held, target)?;
+    let mut logged = STUNT_AREA_REEL.lock();
+    if *logged != Some(instance) {
+        *logged = Some(instance);
+        tracing::info!(
+            target: "grapple",
+            turn_deg = yaw_of(target)
+                .map_or(f32::NAN, |reel| wrap(held - reel).to_degrees()),
+            "grapple: a reel onto a vehicle keeps Rico facing the view"
+        );
+    }
+    Some(direction)
+}
+
+/// `target` turned level onto the heading `yaw`, at `target`'s elevation, or `None` for a target
+/// with no direction.
+pub(super) fn toward_heading(yaw: f32, target: Vec3) -> Option<Vec3> {
+    let elevation = elevation(target);
+    elevation
+        .is_finite()
+        .then(|| direction(yaw) * elevation.cos() + Vec3::Y * elevation.sin())
+}
+
+/// The reel task's instance whose reel onto a stunt area was last logged.
+static STUNT_AREA_REEL: Mutex<Option<usize>> = Mutex::new(None);
 
 /// The direction a held line turns the character toward: the level part of `target` (the reel's
 /// own direction along the line), or, for a line too near vertical to have one, the character's

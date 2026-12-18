@@ -1,4 +1,7 @@
-use body_rig::math::constants::GRAVITY_MPS2;
+use body_rig::math::{
+    angle::{wrap, yaw_of},
+    constants::GRAVITY_MPS2,
+};
 use glam::{Quat, Vec3};
 use jc3vr_body::controllers::physics::rig::RigSample;
 
@@ -7,8 +10,12 @@ use crate::{
     grapple::{
         physical::{
             config::{LockSwingTuning, LockTuning},
-            lock::model::{
-                FreeHand, Held, Pump, PumpSample, RedirectEvent, SwingInput, TakeIn, armed, swing,
+            lock::{
+                hooks::toward_heading,
+                model::{
+                    FreeHand, Held, Pump, PumpSample, RedirectEvent, SwingInput, TakeIn, armed,
+                    swing,
+                },
             },
         },
         rope::RopeFault,
@@ -735,4 +742,15 @@ fn no_rush_onto_the_lock_breaks_the_line_in_the_swing_after_it() {
             "{start} at {rush}: the line holds"
         );
     }
+}
+
+#[test]
+fn a_stunt_area_reel_turns_onto_the_held_heading_at_its_elevation() {
+    let target = Vec3::new(1.0, 0.5, 0.0).normalize();
+    let turned = toward_heading(2.0, target).expect("a target with a direction");
+    assert!((turned.length() - 1.0).abs() < 1e-5);
+    assert!((turned.y - target.y).abs() < 1e-5, "the elevation is kept");
+    let yaw = yaw_of(turned).expect("a level part");
+    assert!(wrap(yaw - 2.0).abs() < 1e-5, "{yaw}");
+    assert!(toward_heading(0.0, Vec3::ZERO).is_none());
 }

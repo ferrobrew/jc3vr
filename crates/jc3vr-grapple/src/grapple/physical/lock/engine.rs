@@ -124,6 +124,27 @@ pub(super) unsafe fn reeling_to_helicopter_hang(hook: &GrapplingHook) -> bool {
         && unsafe { vehicle.IsCurrentEntryHangNode() }
 }
 
+/// Whether `hook` reels in along a line whose far end is attached to a vehicle other than a
+/// helicopter, where the reel lands on the vehicle's stunt area. The game turns the character
+/// toward the reel's own direction there, which follows the entry it chooses and re-chooses on the
+/// area, not the hook.
+///
+/// # Safety
+///
+/// The game thread, outside the physics step; `hook` must be live.
+pub(super) unsafe fn reeling_to_stunt_area(hook: &GrapplingHook) -> bool {
+    let Some(proxy) = (unsafe { reeling_far_end(hook) }) else {
+        return false;
+    };
+    if proxy.m_AttachmentObjectInfo != AttachmentObjectInfo::AOI_Vehicle {
+        return false;
+    }
+    // SAFETY: a vehicle attachment's proxy is a vehicle grapple point proxy.
+    let vehicle = unsafe { &*std::ptr::from_ref(proxy).cast::<VehicleGrapplePointProxy>() };
+    let kind = unsafe { vehicle.GetVehicleType() };
+    kind != VehicleGrappleType::Helicopter
+}
+
 /// The body of the helicopter `hook` reels in onto when the reel's chosen entry is the door side
 /// rather than the stunt hang.
 ///

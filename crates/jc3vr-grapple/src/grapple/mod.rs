@@ -166,6 +166,16 @@ pub fn advance(body: Quat, rooted: Option<Vec3>, on_foot: bool, config: &HeadPos
     advance_absorber(&mut s, rooted, reeling, dt);
 }
 
+/// The heading of the body frame the view is held on, while the hold is engaged in the headset with
+/// [`GrappleComfortMode::HoldView`]: where the view faces through a reel. `None` otherwise.
+pub(crate) fn held_heading() -> Option<f32> {
+    if headpose::source() != headpose::Source::Vr {
+        return None;
+    }
+    let s = FILTER.lock();
+    (s.was_hold && s.mode == GrappleComfortMode::HoldView).then(|| heading(s.held))
+}
+
 /// Apply the body-frame hold to a body rotation. At blend `0` the rotation passes through
 /// untouched; at `1` the head composes onto the fully filtered frame.
 pub(crate) fn filter_body_rotation(body: Quat) -> Quat {
