@@ -60,18 +60,22 @@ The time base, used everywhere in the docs:
   loading, before the player existed; only the video, `frames.jsonl`, and the log cover it.
 - The video's time is roughly `t` plus the printed offset (from `stream.json`'s
   `video_start_unix_ms`). Use it to find a stretch, never to decide which frame shows what.
-- **The reviewer's times are Rerun's.** Rerun places the video by the wall clock, which drifts
-  against the tracking clock by tens of ppm (57 ms over 24 minutes on 18 December), so late in a
-  take it shows tens of milliseconds past `t` plus the offset. And the image a stream frame
-  carries is the game frame `frame_map.jsonl` names, not the frame tracked at `t`: the
-  recorder's readback ring holds two frames, so Rerun's image depicts the game about 100 ms after
-  `t`, and through a stall (an F11 switch, a load) the stream repeats an image from before it.
-  Before reading anything into what the reviewer saw at a time, run
-  `python3 -I .agents/skills/session-analysis/scripts/locate.py <take> <t>...`: it prints the
-  video time and stream frame Rerun showed, and the game frame that image depicts. Decide the
-  state (a stereo mode, a menu) from that game frame. On 18 December a fixed offset put both
-  frames of each single-pass/multipass pair in one mode, and the harvest wrongly told the
-  reviewer that a difference they saw was not there.
+- **The reviewer's times are Rerun's.** An export made from 18 December's overnight work on
+  places each stream frame at the recording time of the game frame `frame_map.jsonl` names for it,
+  so Rerun's image at `t` depicts the game frame tracked at `t` (or the latest earlier one the
+  recorder captured: a stream frame that repeats the one before is not placed, so the viewer keeps
+  the older image through a stall). Its `rerun.log` has the line `the video's frames are placed at
+  the game frames they show`. An earlier export (the 15 and 18 December takes' `take.rrd`) placed
+  each frame by its index on the wall clock, which drifts against the tracking clock by tens of
+  ppm (57 ms over 24 minutes on 18 December) and shows an image from 80 to 110 ms after `t`, and
+  through a stall (an F11 switch, a load) an image from before it; the recorder's readback ring
+  holds two frames. Before reading anything into what the reviewer saw at a time, run
+  `python3 -I .agents/skills/session-analysis/scripts/locate.py [--wall-clock] <take> <t>...`:
+  it prints the stream frame and video time Rerun showed and the game frame that image depicts,
+  and `--wall-clock` reproduces the old placement for an old export. Decide the state (a stereo
+  mode, a menu) from that game frame. On 18 December a fixed offset put both frames of each
+  single-pass/multipass pair in one mode, and the harvest wrongly told the reviewer that a
+  difference they saw was not there.
 - The script's "frame-exact" offset is the video time of the frame that shows the game at `t`,
   for the opposite question: where in the video a moment of the tracking is.
 - A log line's `t` (UTC less t0) is off from the tracking's by the same drift.
@@ -91,9 +95,16 @@ Then check:
   well inside each mode's window; the A/B differences can be subtle (a few grey levels). Checklist lines (`checklist`) mean
   checks were marked deliberately; without them the checks table says what the take covered
   incidentally.
-- **The view scan.** Its frame count must match the stream's frames. A count near the video's
-  duration times 1000 means it decoded the variable-rate container at its nominal rate, and its
-  flash counts are meaningless.
+- **The view scan.** It decodes with `-fps_mode passthrough`, so its frame count is the video's:
+  `prepare_session.py` checks it against `frame_map.jsonl`, and the scan's count of frames skipped
+  as repeats against the map's. A count near the video's duration times 1000 means an old scan
+  decoded the variable-rate container at its nominal 1000 fps, one image 13 or 14 times, and its
+  flash counts are meaningless (every harvest from 15 December to the 18 December take's first
+  scan; the 15 December times were also halved by a fixed 60 fps). A report with no "skipped as
+  the repeat" clause is from the old scan: rerun `scripts/rerun_take.sh <take>` or `tracking-synth
+  scan-view` (about a minute). Flash times are the game frame's recording time through the map, so
+  a flash's recording time is Rerun's `t`. Look at the frames before believing a flash: a fast
+  tumble in the wingsuit scored 32 on 18 December without being one.
 
 ## The initial harvest
 
@@ -176,6 +187,8 @@ the new ones, keeping their original numbers in the text. End with `## Deferred 
   (`--json` over a short window gives the full records), `rig-eval --weights
   data/body/egoposer.safetensors --ik`, `estimate-body`, `scan-view`, and `export-rerun`
   (`docs/mod/testing/rerun.md`). `scripts/rerun_take.sh <take>` reruns the export and the scan.
+  To test a change to the export, export a short stretch (`--from`, `--to`) to a scratch `.rrd`
+  and read it with `rerun rrd print -vvv`, rather than re-exporting the whole take.
 - Grep the dump's `event diagnostic` lines too: they are finer-grained than the session log.
 - The video is H.264 at the display's rate in a variable-rate container. One frame:
   `ffmpeg -v error -ss <video s> -i video.mkv -frames:v 1 -q:v 3 out.jpg` (about 2 s a seek); a

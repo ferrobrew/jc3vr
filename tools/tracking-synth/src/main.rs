@@ -68,6 +68,7 @@ use tracking_synth::{
     },
     script::Script,
     scripts,
+    stream_map::StreamMap,
     synth::{DEFAULT_RATE_HZ, Options, SynthError},
     view_scan::{self, ScanError, ScanOptions},
 };
@@ -690,6 +691,20 @@ fn export_rerun(request: ExportRequest) -> Result<(), CliError> {
     })?;
     drop(bytes);
     let clock = video_clock(&path);
+    let map = video.is_some().then(|| stream_map(&path)).flatten();
+    if video.is_some() && clock.is_some() {
+        if map.is_some() {
+            tracing::info!(
+                "export-rerun: the video's frames are placed at the game frames they show \
+                 (frame_map.jsonl)"
+            );
+        } else {
+            tracing::warn!(
+                "export-rerun: the take has no frame map; the video's frames are placed by their \
+                 index, so each image sits ahead of the tracking it depicts"
+            );
+        }
+    }
     let estimate = weights
         .map(|weights| estimate_track(&weights, &recording))
         .transpose()?;
@@ -698,6 +713,7 @@ fn export_rerun(request: ExportRequest) -> Result<(), CliError> {
         video: video.map(|path| VideoSource {
             path,
             height: video_height.unwrap_or(DEFAULT_VIDEO_HEIGHT),
+            map,
         }),
         eval,
         source: path,
@@ -784,7 +800,6 @@ fn estimate_body(
     Ok(())
 }
 
-/// The video sidecar beside a take's recording, when there is one.
 /// Scan the take's video beside `path` (or `video`) and write the report beside it (or to `out`).
 fn scan_view(path: &Path, video: Option<PathBuf>, out: Option<PathBuf>) -> Result<(), CliError> {
     let take = path.parent().unwrap_or(Path::new("."));
@@ -799,15 +814,25 @@ fn scan_view(path: &Path, video: Option<PathBuf>, out: Option<PathBuf>) -> Resul
         error,
     })?;
     let clock = video_clock(path);
+    let map = stream_map(path);
     if clock.is_none() {
         tracing::warn!(
             "scan-view: the take has no video sidecar; the video's clock is taken as the \
              recording's"
         );
+    } else if map.is_none() {
+        tracing::warn!(
+            "scan-view: the take has no frame map; frames are timed by the stream's rate and the \
+             sidecar's wall clock, and the stream's repeats are scanned"
+        );
     }
     tracing::info!("scan-view: scanning {}", video.display());
-    let scan = view_scan::scan(&recording, clock.as_ref(), &ScanOptions::new(video))
-        .map_err(CliError::Scan)?;
+    let sidecar = view_scan::Sidecar {
+        clock: clock.as_ref(),
+        map: map.as_ref(),
+    };
+    let scan =
+        view_scan::scan(&recording, sidecar, &ScanOptions::new(video)).map_err(CliError::Scan)?;
     let file = std::fs::File::create(&out).map_err(|error| CliError::Write {
         path: out.clone(),
         error,
@@ -831,6 +856,7 @@ fn scan_view(path: &Path, video: Option<PathBuf>, out: Option<PathBuf>) -> Resul
         .count();
     tracing::info!(
         frames = scan.frames,
+        repeats = scan.repeats,
         flashes = scan.flashes.len(),
         behind_head = behind,
         "scan-view: wrote {}",
@@ -839,11 +865,21 @@ fn scan_view(path: &Path, video: Option<PathBuf>, out: Option<PathBuf>) -> Resul
     Ok(())
 }
 
+/// The video sidecar beside a take's recording, when there is one.
 fn video_clock(recording: &Path) -> Option<VideoClock> {
     let dir = recording.parent()?;
     let frames = std::fs::read_to_string(dir.join("frames.jsonl")).ok()?;
     let stream = std::fs::read_to_string(dir.join("stream.json")).ok()?;
     VideoClock::parse(&frames, &stream)
+}
+
+/// The take's stream map beside its recording, when it has `frame_map.jsonl` as well as the sidecar.
+fn stream_map(recording: &Path) -> Option<StreamMap> {
+    let dir = recording.parent()?;
+    let frame_map = std::fs::read_to_string(dir.join("frame_map.jsonl")).ok()?;
+    let frames = std::fs::read_to_string(dir.join("frames.jsonl")).ok()?;
+    let stream = std::fs::read_to_string(dir.join("stream.json")).ok()?;
+    StreamMap::parse(&frame_map, &frames, &stream)
 }
 
 /// Where the synthetic recordings go by default: `target/tracking-synth/` in the repository this tool

@@ -50,6 +50,7 @@ use crate::{
         registration::{Anchor, Correspondence, Fit, Placement},
     },
     rig_eval::{self, EstimateTrack, EvalOptions, EvalRow, VideoClock},
+    stream_map::StreamMap,
 };
 
 /// What [`export`] writes.
@@ -80,6 +81,9 @@ pub struct VideoSource {
     pub path: PathBuf,
     /// The cut's height in pixels, at most the video's own.
     pub height: u32,
+    /// The take's stream map, which places each frame at the game frame it shows. Without it the
+    /// frames are placed by their index in the video.
+    pub map: Option<StreamMap>,
 }
 
 /// The cut's height without `--video-height`, pixels: enough to read the game's HUD and the debug

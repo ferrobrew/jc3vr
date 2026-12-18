@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
-"""Find what Rerun showed at a recording time: the video's time, the stream frame, and the game
+"""Find what Rerun showed at a recording time: the stream frame, its video time, and the game
 frame that image depicts.
 
-The reviewer writes feedback in Rerun's `t`, and Rerun places the video by the wall clock: the
-tracked frame at `t` has a predicted display time, `frames.jsonl` stamps that display time with the
-wall clock, and the stream frame shown is the latest whose `video_start_unix_ms + n / rate` is at or
-before that wall clock (`tools/tracking-synth/src/rerun_export/video.rs`). That is not
-`t` plus a fixed offset: the wall clock drifts against the tracking clock by tens of ppm. And the
-image a stream frame carries is the game frame `frame_map.jsonl` names for it, which the recorder's
-readback ring makes a few frames older than the frame in flight; during a stall the stream repeats
-the last image it read back, from before the stall.
+The reviewer writes feedback in Rerun's `t`. Since the export placed each stream frame at the game
+frame it shows (`tools/tracking-synth/src/rerun_export/video.rs`), Rerun's image at `t` depicts the
+game frame tracked at `t`: the export puts a stream frame at the recording time of the game frame
+`frame_map.jsonl` names for it, and puts no frame for a stream frame that repeats the one before
+(the viewer keeps showing the earlier image). So at `t` Rerun shows the latest placed stream frame
+whose game frame is at or before the one tracked at `t`. That frame is older than the tracked one
+only where the recorder never captured the tracked frame (the game frames it skipped) or where it
+repeated an image through a stall; the "stale by" column counts how many game frames.
 
-So to see what the reviewer saw at `t`, extract the stream frame this prints (`-ss` at its video
-time), and to know which game frame (and so which stereo mode or state) it shows, read its game
-frame, not `t`.
+A take exported before that change (the 15 and 18 December takes' `take.rrd`) placed each stream
+frame by its index instead: `video_start_unix_ms + n / rate` on the wall clock, which drifts against
+the tracking clock by tens of parts per million and puts the image 80 to 110 ms ahead of the
+tracking it depicts. `--wall-clock` reproduces that placement for such an export.
+
+Either way, to know the state an image shows (a stereo mode, a menu), read its game frame, never `t`.
 
 Usage (from the repo root):
-    python3 -I .agents/skills/session-analysis/scripts/locate.py <take folder> <t> [<t>...]
+    python3 -I .agents/skills/session-analysis/scripts/locate.py [--wall-clock] <take folder> <t> [<t>...]
 """
 
 import bisect
@@ -28,6 +31,8 @@ TOOL = "target/x86_64-unknown-linux-gnu/release/tracking-synth"
 
 
 def main(argv):
+    wall_clock = "--wall-clock" in argv
+    argv = [a for a in argv if a != "--wall-clock"]
     if len(argv) < 2:
         sys.exit(__doc__)
     take, times = argv[0].rstrip("/"), [float(t) for t in argv[1:]]
@@ -35,7 +40,7 @@ def main(argv):
     rate = stream["stream"]["frame_rate"]
     start = stream["video_start_unix_ms"]
 
-    display, wall, by_frame = [], [], {}
+    games, display, wall, by_frame = [], [], [], {}
     with open(f"{take}/frames.jsonl") as frames:
         for line in frames:
             record = json.loads(line)
@@ -43,13 +48,16 @@ def main(argv):
                 continue
             by_frame[record["frame"]] = record["unix_ms"]
             if record.get("predicted_display_time_ns") is not None:
+                games.append(record["frame"])
                 display.append(record["predicted_display_time_ns"])
                 wall.append(record["unix_ms"])
     order = sorted(range(len(display)), key=display.__getitem__)
+    games = [games[i] for i in order]
     display = [display[i] for i in order]
     wall = [wall[i] for i in order]
 
     shown = {}
+    first_stream = {}
     with open(f"{take}/frame_map.jsonl") as frame_map:
         for line in frame_map:
             try:
@@ -57,23 +65,45 @@ def main(argv):
             except json.JSONDecodeError:
                 break
             shown[record["stream_frame"]] = (record["frame"], record["repeat"])
+            if not record["repeat"]:
+                first_stream.setdefault(record["frame"], record["stream_frame"])
+    placed_games = sorted(first_stream)
 
-    print("t | video s | stream frame | game frame shown | repeat | that frame's wall clock - t's")
+    if wall_clock:
+        print("t | video s | stream frame | game frame shown | repeat | that frame's wall clock - t's (the wall-clock placement)")
+    else:
+        print("t | game frame tracked | stream frame shown | video s | game frame it depicts | stale by (game frames)")
     for t in times:
         display_ns = display_time_at(take, t)
         if display_ns is None:
             print(f"{t} | no tracked frame near this time")
             continue
-        unix_ms = interpolate(display, wall, display_ns)
-        video_s = (unix_ms - start) / 1000
-        stream_frame = int(video_s * rate)
-        game, repeat = shown.get(stream_frame, (None, None))
-        lag = (
-            f"{by_frame[game] - unix_ms:+.0f} ms"
-            if game is not None and game in by_frame
-            else "-"
+        if wall_clock:
+            unix_ms = interpolate(display, wall, display_ns)
+            video_s = (unix_ms - start) / 1000
+            stream_frame = int(video_s * rate)
+            game, repeat = shown.get(stream_frame, (None, None))
+            lag = (
+                f"{by_frame[game] - unix_ms:+.0f} ms"
+                if game is not None and game in by_frame
+                else "-"
+            )
+            print(f"{t} | {video_s:.3f} | {stream_frame} | {game} | {repeat} | {lag}")
+            continue
+        index = bisect.bisect_right(display, display_ns) - 1
+        if index < 0:
+            print(f"{t} | before the first game frame with a display time")
+            continue
+        tracked = games[index]
+        at = bisect.bisect_right(placed_games, tracked) - 1
+        if at < 0:
+            print(f"{t} | {tracked} | no stream frame yet | - | - | -")
+            continue
+        depicted = placed_games[at]
+        stream_frame = first_stream[depicted]
+        print(
+            f"{t} | {tracked} | {stream_frame} | {stream_frame / rate:.3f} | {depicted} | {tracked - depicted}"
         )
-        print(f"{t} | {video_s:.3f} | {stream_frame} | {game} | {repeat} | {lag}")
 
 
 def display_time_at(take, t):

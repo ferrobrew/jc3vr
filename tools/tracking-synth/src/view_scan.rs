@@ -4,7 +4,15 @@
 //! `docs/mod/testing/rerun.md` ("Scanning for flashes").
 //!
 //! The video is decoded by `ffmpeg` to small thumbnails, one frame at a time, so a whole take scans
-//! in a few minutes without holding it in memory.
+//! in a few minutes without holding it in memory. It is decoded with `-fps_mode passthrough`: the
+//! take's container is variable-rate and names the nominal 1000 fps, which ffmpeg otherwise
+//! duplicates every frame up to (13 or 14 copies of each 75 fps frame), and a flash cannot score
+//! against a neighbour that is its own copy.
+//!
+//! Each decoded frame is stream frame `n`, and the take's `frame_map.jsonl` names the game frame it
+//! shows and whether it repeats the frame before it. A repeat is not scanned, so that the repeat of
+//! a flash does not hide it, and a flash is timed at the recording time of the game frame it
+//! shows, not at a rate.
 
 use std::{
     fmt,
@@ -19,14 +27,17 @@ use tracking_format::{
     event::{EventKind, PoseStage},
 };
 
-use crate::rig_eval::VideoClock;
+use crate::{
+    rig_eval::VideoClock,
+    stream_map::{GameClock, Image, StreamMap},
+};
 
 /// What [`scan`] is asked to do.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScanOptions {
     /// The take's video.
     pub video: PathBuf,
-    /// The video's frame rate, frames per second.
+    /// The video's frame rate when the take's `stream.json` names none, frames per second.
     pub fps: f64,
     /// The flash score an event must pass, the mean absolute RGB difference of the thumbnails,
     /// `0..=255`.
@@ -34,7 +45,7 @@ pub struct ScanOptions {
 }
 
 impl ScanOptions {
-    /// The defaults for `video`: the capture's 60 fps and a threshold that passes the camera
+    /// The defaults for `video`: 60 fps without a sidecar and a threshold that passes the camera
     /// dipping into the body and few ordinary cuts.
     pub fn new(video: PathBuf) -> Self {
         Self {
@@ -77,7 +88,10 @@ pub struct CameraNear {
 /// The scan's result.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scan {
+    /// The frames the video holds.
     pub frames: usize,
+    /// The frames the scan skipped because the stream repeated the frame before them.
+    pub repeats: usize,
     pub flashes: Vec<Flash>,
     pub threshold: f32,
 }
@@ -118,17 +132,27 @@ impl fmt::Display for ScanError {
 
 impl std::error::Error for ScanError {}
 
+/// What places the video's frames in time: the take's video clock (from `frames.jsonl` and
+/// `stream.json`) and its stream map (from `frame_map.jsonl`), each when the take has it.
+#[derive(Debug, Copy, Clone, Default)]
+pub struct Sidecar<'a> {
+    pub clock: Option<&'a VideoClock>,
+    pub map: Option<&'a StreamMap>,
+}
+
 /// Scan `options.video` for flashes and cross-check them against `recording`, placing the video
-/// on the recording's clock through `clock` (the take's video sidecar) when there is one.
+/// on the recording's clock through `sidecar` when there is one.
 pub fn scan(
     recording: &Recording,
-    clock: Option<&VideoClock>,
+    sidecar: Sidecar<'_>,
     options: &ScanOptions,
 ) -> Result<Scan, ScanError> {
     let mut child = Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
         .arg(&options.video)
         .args([
+            "-fps_mode",
+            "passthrough",
             "-vf",
             &format!("scale={THUMB_W}:{THUMB_H}:flags=area"),
             "-f",
@@ -142,12 +166,11 @@ pub fn scan(
         .spawn()
         .map_err(ScanError::Spawn)?;
     let mut stdout = child.stdout.take().expect("the child's stdout is piped");
-    let mut detector = FlashDetector::new();
-    let mut scores = Vec::new();
+    let mut scanner = Scanner::new(sidecar.map);
     let mut thumb = vec![0u8; THUMB_BYTES];
     loop {
         match stdout.read_exact(&mut thumb) {
-            Ok(()) => scores.extend(detector.push(&thumb)),
+            Ok(()) => scanner.push(&thumb),
             Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => break,
             Err(error) => return Err(ScanError::Read(error)),
         }
@@ -158,16 +181,16 @@ pub fn scan(
             String::from_utf8_lossy(&output.stderr).into_owned(),
         ));
     }
-    let frames = detector.frames();
-    let timeline = Timeline::new(recording, clock);
+    let times = FrameTimes::new(recording, sidecar, options.fps);
     let camera = CameraSeries::new(recording);
-    let flashes = events(&scores, options.threshold, MERGE_FRAMES)
+    let (frames, repeats) = (scanner.decoded, scanner.repeats);
+    let flashes = scanner
+        .flashes(options.threshold)
         .into_iter()
-        .map(|score| {
-            let video_s = score.frame as f64 / options.fps;
-            let recording_s = timeline.recording_s(video_s);
+        .map(|(stream_frame, score)| {
+            let recording_s = times.recording_s(stream_frame);
             Flash {
-                video_s,
+                video_s: times.video_s(stream_frame),
                 recording_s,
                 score: score.score,
                 frames: score.frames,
@@ -177,6 +200,7 @@ pub fn scan(
         .collect();
     Ok(Scan {
         frames,
+        repeats,
         flashes,
         threshold: options.threshold,
     })
@@ -193,9 +217,11 @@ pub fn write_report(scan: &Scan, source: &Path, out: &mut impl Write) -> io::Res
         .count();
     writeln!(
         out,
-        "{} frames scanned; {} flashes scored over {}; {} with the camera more than {:.2} m behind \
-         Rico's animated head along his motion.\n",
+        "{} frames scanned, {} of them skipped as the repeat of the frame before; {} flashes scored \
+         over {}; {} with the camera more than {:.2} m behind Rico's animated head along his \
+         motion.\n",
         scan.frames,
+        scan.repeats,
         scan.flashes.len(),
         scan.threshold,
         behind,
@@ -274,6 +300,98 @@ struct FrameScore {
     frames: u8,
 }
 
+/// The decoded frames fed to the detector, with the stream frame each detector frame is.
+struct Scanner<'a> {
+    map: Option<&'a StreamMap>,
+    detector: FlashDetector,
+    /// The stream frame of each frame the detector was given.
+    kept: Vec<usize>,
+    scores: Vec<FrameScore>,
+    /// The frames decoded.
+    decoded: usize,
+    /// The decoded frames the map marks as repeats, which the detector is not given.
+    repeats: usize,
+}
+
+impl<'a> Scanner<'a> {
+    fn new(map: Option<&'a StreamMap>) -> Self {
+        Self {
+            map,
+            detector: FlashDetector::new(),
+            kept: Vec::new(),
+            scores: Vec::new(),
+            decoded: 0,
+            repeats: 0,
+        }
+    }
+
+    /// Take the next decoded frame, which is the next stream frame.
+    fn push(&mut self, thumb: &[u8]) {
+        let stream_frame = self.decoded;
+        self.decoded += 1;
+        if self
+            .map
+            .and_then(|map| map.shown(stream_frame))
+            .is_some_and(|shown| shown.repeat)
+        {
+            self.repeats += 1;
+            return;
+        }
+        self.kept.push(stream_frame);
+        self.scores.extend(self.detector.push(thumb));
+    }
+
+    /// The flashes over `threshold`, each with the stream frame it starts at.
+    fn flashes(&self, threshold: f32) -> Vec<(usize, FrameScore)> {
+        events(&self.scores, threshold, MERGE_FRAMES)
+            .into_iter()
+            .filter_map(|score| Some((*self.kept.get(score.frame)?, score)))
+            .collect()
+    }
+}
+
+/// Where a stream frame sits in the video's time and the recording's.
+struct FrameTimes<'a> {
+    rate: f64,
+    map: Option<&'a StreamMap>,
+    game: GameClock,
+    timeline: Timeline,
+}
+
+impl<'a> FrameTimes<'a> {
+    /// The times of a take's stream frames. The rate is the sidecar's, or `fallback_rate` without
+    /// one.
+    fn new(recording: &Recording, sidecar: Sidecar<'a>, fallback_rate: f64) -> Self {
+        let rate = sidecar
+            .map
+            .map(StreamMap::rate)
+            .or_else(|| sidecar.clock.and_then(VideoClock::frame_rate))
+            .unwrap_or(fallback_rate);
+        Self {
+            rate,
+            map: sidecar.map,
+            game: GameClock::new(&recording.frames),
+            timeline: Timeline::new(recording, sidecar.clock),
+        }
+    }
+
+    /// Seconds into the video: the stream's pts are `n / rate`.
+    fn video_s(&self, stream_frame: usize) -> f64 {
+        stream_frame as f64 / self.rate
+    }
+
+    /// The recording time of the game frame the stream frame shows, through the stream map; else
+    /// the time the video's clock gives its place in the video.
+    fn recording_s(&self, stream_frame: usize) -> Option<f64> {
+        if let Some(map) = self.map
+            && let Image::Frame { recording_ns, .. } = map.image(stream_frame, &self.game)
+        {
+            return Some(recording_ns as f64 / 1.0e9);
+        }
+        self.timeline.recording_s(self.video_s(stream_frame))
+    }
+}
+
 /// The flash score of each frame, from the frames on either side: for a one-frame flash, how much
 /// less alike the frame is to its neighbours than they are to each other; for a two-frame flash,
 /// the same of the pair against the frames either side of it. The better of the two.
@@ -309,10 +427,6 @@ impl FlashDetector {
             score: one.max(two),
             frames: if one >= two { 1 } else { 2 },
         })
-    }
-
-    fn frames(&self) -> usize {
-        self.frames
     }
 }
 
@@ -504,6 +618,85 @@ mod tests {
         let flash = scores.iter().find(|s| s.frame == 2).unwrap();
         assert!(flash.score > 150.0);
         assert_eq!(flash.frames, 2);
+    }
+
+    fn map(lines: &[(u64, bool)]) -> StreamMap {
+        let frame_map: String = lines
+            .iter()
+            .enumerate()
+            .map(|(n, (frame, repeat))| {
+                format!("{{\"stream_frame\":{n},\"frame\":{frame},\"repeat\":{repeat}}}\n")
+            })
+            .collect();
+        let frames: String = lines
+            .iter()
+            .map(|(frame, _)| {
+                format!(
+                    "{{\"frame\":{frame},\"unix_ms\":0,\"predicted_display_time_ns\":{}}}\n",
+                    frame * 13_333_333
+                )
+            })
+            .collect();
+        StreamMap::parse(&frame_map, &frames, "{\"stream\":{\"frame_rate\":75}}").unwrap()
+    }
+
+    #[test]
+    fn a_repeat_beside_a_flash_does_not_hide_it() {
+        // The flash's image is repeated twice, which would read as a three-frame run, and the
+        // frames before it once.
+        let values = [10, 10, 10, 10, 200, 200, 200, 10, 10, 10];
+        let repeats = [
+            false, false, true, false, false, true, true, false, false, false,
+        ];
+        let lines: Vec<(u64, bool)> = (0..).zip(repeats).collect();
+        let map = map(&lines);
+        let mut scanner = Scanner::new(Some(&map));
+        for value in values {
+            scanner.push(&thumb(value));
+        }
+        assert_eq!((scanner.decoded, scanner.repeats), (10, 3));
+        let flashes = scanner.flashes(25.0);
+        assert_eq!(flashes.len(), 1);
+        let (stream_frame, score) = flashes[0];
+        assert_eq!(stream_frame, 4);
+        assert_eq!(score.frames, 1);
+        assert!(score.score > 150.0, "{score:?}");
+
+        // Without the map the same frames show a run of three, which no frame scores.
+        let mut unmapped = Scanner::new(None);
+        for value in values {
+            unmapped.push(&thumb(value));
+        }
+        assert!(unmapped.flashes(25.0).is_empty());
+    }
+
+    #[test]
+    fn a_flash_is_timed_at_the_game_frame_it_shows() {
+        let lines = [(100, false), (100, true), (103, false), (104, false)];
+        let map = map(&lines);
+        // The tracked frames are 5 s into the recording, at real time against the display clock.
+        let times = FrameTimes {
+            rate: map.rate(),
+            map: Some(&map),
+            game: GameClock::from_pairs(vec![
+                (100 * 13_333_333, 5_000_000_000),
+                (110 * 13_333_333, 5_000_000_000 + 10 * 13_333_333),
+            ]),
+            timeline: Timeline {
+                points: Vec::new(),
+                identity: true,
+            },
+        };
+        // Stream frame 2 shows game frame 103, not the frame in flight when it was written.
+        let shown = times.recording_s(2).unwrap();
+        assert!(
+            (shown - (5.0 + 3.0 * 13_333_333.0 / 1.0e9)).abs() < 1.0e-9,
+            "{shown}"
+        );
+        // Its place in the video is its index at the stream's rate, not at 60 fps.
+        assert!((times.video_s(2) - 2.0 / 75.0).abs() < 1.0e-12);
+        // A repeat has no game frame of its own, so the video's clock places it.
+        assert_eq!(times.recording_s(1), Some(1.0 / 75.0));
     }
 
     #[test]

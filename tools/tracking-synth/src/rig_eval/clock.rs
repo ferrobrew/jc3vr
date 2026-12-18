@@ -1,12 +1,16 @@
 //! The map from the runtime's predicted display time to the take's video, from the video sidecar's
 //! frame stamps.
 
+use crate::stream_map::frame_rate;
+
 /// A map from the runtime's predicted display time to seconds into the take's video.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct VideoClock {
     /// `(display_time_ns, unix_ms)`, in display-time order.
     points: Vec<(i64, f64)>,
     start_unix_ms: f64,
+    /// The stream's frame rate, frames per second, when `stream.json` names one.
+    frame_rate: Option<f64>,
 }
 
 impl VideoClock {
@@ -30,6 +34,7 @@ impl VideoClock {
         (!points.is_empty()).then_some(Self {
             points,
             start_unix_ms,
+            frame_rate: frame_rate(stream_json),
         })
     }
 
@@ -64,6 +69,11 @@ impl VideoClock {
     pub fn start_unix_ms(&self) -> f64 {
         self.start_unix_ms
     }
+
+    /// The stream's frame rate, frames per second, when `stream.json` names one.
+    pub fn frame_rate(&self) -> Option<f64> {
+        self.frame_rate
+    }
 }
 
 /// How far past the sidecar's first or last stamp a frame is still placed on the video, nanoseconds.
@@ -78,8 +88,19 @@ mod tests {
         let frames = "{\"frame\":0,\"unix_ms\":1000.0,\"predicted_display_time_ns\":0}\n\
                       {\"frame\":1,\"unix_ms\":1100.0,\"predicted_display_time_ns\":100000000}\n";
         let clock = VideoClock::parse(frames, "{\"video_start_unix_ms\": 900.0}").unwrap();
+        assert_eq!(clock.frame_rate(), None);
         assert!((clock.video_s(50_000_000).unwrap() - 0.15).abs() < 1e-9);
         assert!((clock.video_s(0).unwrap() - 0.1).abs() < 1e-9);
         assert_eq!(clock.video_s(10_000_000_000), None);
+    }
+
+    #[test]
+    fn the_video_clock_reads_the_streams_rate() {
+        let frames = "{\"frame\":0,\"unix_ms\":1000.0,\"predicted_display_time_ns\":0}\n";
+        let stream = "{\"video_start_unix_ms\": 900.0, \"stream\": {\"frame_rate\": 75}}";
+        assert_eq!(
+            VideoClock::parse(frames, stream).unwrap().frame_rate(),
+            Some(75.0)
+        );
     }
 }

@@ -3,9 +3,16 @@
 //!
 //! Rerun reads video only from MP4, and a take is recorded to MKV, so the stretch is cut with
 //! `ffmpeg` and encoded afresh as H.264 without B-frames, which every Rerun viewer decodes. Encoding
-//! afresh cuts at the exact frame, where a stream copy would start at the keyframe before it. The
-//! cut's frames are placed on the recording's clock through the sidecar: a video time is the
-//! video's start on the wall clock plus that time, and the wall clock maps to the recording's.
+//! afresh cuts at the exact frame, where a stream copy would start at the keyframe before it.
+//!
+//! The cut's frames are placed on the recording's clock at the game frames they show. A stream
+//! frame's image is the game frame `frame_map.jsonl` names for it, which the recorder read back a
+//! few frames after the game drew it, so placing the frame by its index (the video's start on the
+//! wall clock plus its time in the video) puts its image 80 to 110 ms ahead of the tracking it
+//! depicts. Each new image is placed at the recording time of its game frame
+//! ([`Placer`](crate::stream_map::Placer)), and a stream frame that repeats the one before it is
+//! not placed, so the viewer keeps the image until the next new one. A take without a frame map
+//! places the frames by index, through the sidecar's wall clock.
 //!
 //! A stretch from the take's first frame takes the video from the video's own start. The tracking
 //! recording begins only once there is a player to mark its start at, while the video begins as the
@@ -27,6 +34,7 @@ use rerun::{AssetVideo, TimeColumn, VideoFrameReference, components::VideoTimest
 use crate::{
     rerun_export::{Context, TIMELINE, VideoSource, WALL_TIMELINE, clock::WallClock},
     rig_eval::VideoClock,
+    stream_map::{Placer, StreamMap},
 };
 
 /// Why the video could not be logged.
@@ -105,7 +113,19 @@ pub(crate) fn log(
     if end_s <= start_s {
         return Err(VideoError::OutsideVideo);
     }
-    let placement = Placement {
+    // The cut's first frame is the first stream frame at or after the start, and its timestamps run
+    // from zero there, so the stretch starts on a frame for a frame's time to be its index.
+    let rate = source
+        .map
+        .as_ref()
+        .map(StreamMap::rate)
+        .or_else(|| clock.frame_rate());
+    let on_a_frame = |seconds: f64| match rate {
+        Some(rate) => (seconds * rate - FRAME_EPSILON).ceil() / rate,
+        None => seconds,
+    };
+    let start_s = on_a_frame(start_s);
+    let mut placement = Placement {
         video_start_unix_ms: clock.start_unix_ms(),
         wall,
         earliest_ns: if from_take_start {
@@ -113,40 +133,58 @@ pub(crate) fn log(
         } else {
             frames[0].time_ns as i64
         },
+        stream: source
+            .map
+            .as_ref()
+            .map(|map| Placer::new(map, &context.recording.frames, clock)),
+    };
+    // A frame's image is in the stream after the frame's own time, so the cut runs on past the
+    // stretch's last frame.
+    let end_s = if placement.stream.is_some() {
+        end_s + IMAGE_LAG_S
+    } else {
+        end_s
     };
     let cut = out.with_extension("cut.mp4");
     let mut placed = 0;
-    let mut segment_start_s = start_s;
-    while segment_start_s < end_s {
-        let segment_end_s = (segment_start_s + SEGMENT_S).min(end_s);
+    let mut segment_end_s = start_s;
+    while segment_end_s < end_s {
+        let segment_start_s = on_a_frame(segment_end_s);
+        segment_end_s = (segment_start_s + SEGMENT_S).min(end_s);
         tracing::info!(
             from_s = %format_args!("{segment_start_s:.2}"),
             to_s = %format_args!("{segment_end_s:.2}"),
             "export-rerun: cutting the video with ffmpeg to {}",
             cut.display()
         );
-        let result = encode(
-            source,
-            segment_start_s,
-            segment_end_s - segment_start_s,
-            &cut,
-        )
-        .and_then(|()| {
+        // The seek lands half a frame before the first frame to keep: the container's timestamps
+        // are whole milliseconds, so a seek to the frame's own time can land just after it.
+        let seek_s = rate.map_or(segment_start_s, |rate| {
+            (segment_start_s - 0.5 / rate).max(0.0)
+        });
+        let result = encode(source, seek_s, segment_end_s - seek_s, &cut).and_then(|()| {
             log_cut(
                 context,
                 &cut,
                 segment_start_s,
-                &placement,
+                &mut placement,
                 segment_start_s == start_s,
             )
         });
         // The cut is copied into the recording, so it goes either way.
         let _ = std::fs::remove_file(&cut);
         placed += result?;
-        segment_start_s = segment_end_s;
     }
     Ok(placed)
 }
+
+/// How far past a stretch's last frame the cut runs when frames are placed by the game frames they
+/// show, seconds: more than the recorder's readback delay and a stall's repeats.
+const IMAGE_LAG_S: f64 = 0.5;
+
+/// How far below a whole frame a time may fall and still be that frame, in frames: the stream's
+/// timestamps are exact, and the video's start comes from a wall clock.
+const FRAME_EPSILON: f64 = 1.0e-6;
 
 /// The longest stretch of video one asset holds: ten minutes of the 720p cut is a few hundred
 /// megabytes, well under the size at which the viewer stops showing an asset.
@@ -179,6 +217,8 @@ fn encode(
         .args([
             "-map",
             "0:v:0",
+            "-fps_mode",
+            "passthrough",
             "-an",
             "-c:v",
             "libx264",
@@ -215,13 +255,29 @@ struct Placement<'a> {
     /// The earliest recording time a frame is placed at: the stretch's first frame, or none when
     /// the stretch starts the take and the video before it is kept.
     earliest_ns: i64,
+    /// Places each frame at the game frame it shows, when the take has a frame map.
+    stream: Option<Placer<'a>>,
+}
+
+impl Placement<'_> {
+    /// Where the frame `video_s` seconds into the video goes: its recording time, nanoseconds, and
+    /// its wall-clock time, milliseconds since the Unix epoch. `None` when the frame is not placed.
+    fn place(&mut self, video_s: f64) -> Option<(i64, f64)> {
+        if let Some(stream) = &mut self.stream {
+            return stream
+                .place(video_s)
+                .map(|placed| (placed.recording_ns, placed.unix_ms));
+        }
+        let unix_ms = self.video_start_unix_ms + video_s * 1000.0;
+        Some((self.wall.recording_ns(unix_ms)?, unix_ms))
+    }
 }
 
 fn log_cut(
     context: &Context<'_>,
     cut: &Path,
     start_s: f64,
-    placement: &Placement<'_>,
+    placement: &mut Placement<'_>,
     first_segment: bool,
 ) -> Result<usize, VideoError> {
     let asset = AssetVideo::from_file_path(cut).map_err(|error| VideoError::Read {
@@ -239,8 +295,7 @@ fn log_cut(
     let mut times = Vec::new();
     let mut walls = Vec::new();
     for pts in pts {
-        let unix_ms = placement.video_start_unix_ms + (start_s + pts as f64 / 1.0e9) * 1000.0;
-        let Some(time_ns) = placement.wall.recording_ns(unix_ms) else {
+        let Some((time_ns, unix_ms)) = placement.place(start_s + pts as f64 / 1.0e9) else {
             continue;
         };
         if !(placement.earliest_ns..=last as i64).contains(&time_ns) {

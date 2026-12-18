@@ -16,6 +16,7 @@
 //! - [`estimate`] runs a learned body estimator (EgoPoser) over a recording.
 //! - [`rig_eval`] runs the grounded body rig over a recording.
 //! - [`rerun_export`] writes a recording as a Rerun recording, with the `rerun` feature.
+//! - [`stream_map`] places a take's stream frames on the recording's clock through `frame_map.jsonl`.
 //! - [`view_scan`] scans a take's video for flashes and checks the camera against Rico's head.
 
 pub mod dump;
@@ -29,6 +30,7 @@ pub mod schema;
 pub mod script;
 pub mod scripts;
 pub(crate) mod state_names;
+pub mod stream_map;
 pub mod synth;
 pub mod track;
 pub mod view_scan;

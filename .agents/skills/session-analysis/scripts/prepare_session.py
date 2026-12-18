@@ -18,7 +18,8 @@ Writes, for a session `sessions/<YYYY-MM-DD_HH-MM-SS_mmm>/` analysed as `<YYYY-M
 - `scratchpad/analysis/<name>/timebase.json`: the time base and the paths, for other scripts.
 
 Then prints a summary: the take, the build, the time base, the log's span, the crash, the take
-markers, and a sanity check of the view scan's frame count against the video's.
+markers, and a sanity check of the view scan against the stream's frame map (its frame count
+and the repeats it skipped).
 
 Usage (from the repo root):
     python3 -I .agents/skills/session-analysis/scripts/prepare_session.py [<session folder>]
@@ -265,17 +266,53 @@ def report_markers(annotated):
 
 
 def report_scan(take):
+    """Checks the take's view scan against its frame map: the scan must decode one image per stream
+    frame (`-fps_mode passthrough`) and skip the stream's repeats, or its flash counts and times
+    mean nothing. A scan that decoded the variable-rate container at its nominal 1000 fps reports
+    about 13 times the stream's frames."""
     scan = f"{take}/view-scan.md"
     frame_map = f"{take}/frame_map.jsonl"
     if not os.path.isfile(scan) or not os.path.isfile(frame_map):
         return
-    m = re.search(r"^(\d+) frames scanned", open(scan).read(), re.M)
+    m = re.search(
+        r"^(\d+) frames scanned(?:, (\d+) of them skipped as the repeat of the frame before)?; (\d+) flashes",
+        open(scan).read(),
+        re.M,
+    )
+    if not m:
+        print("view scan: view-scan.md has no frame count; it is not a report this script knows")
+        return
+    scanned, skipped, flashes = int(m.group(1)), m.group(2), int(m.group(3))
+    video_frames, repeats = 0, []
     with open(frame_map) as f:
-        video_frames = sum(1 for _ in f)
-    if m:
-        scanned = int(m.group(1))
-        verdict = "matches" if abs(scanned - video_frames) <= max(100, video_frames // 100) else "DOES NOT match; the scan's results are not trustworthy"
-        print(f"view scan: {scanned} frames scanned against {video_frames} stream frames in frame_map.jsonl: {verdict}")
+        for line in f:
+            try:
+                repeats.append(json.loads(line)["repeat"])
+            except (json.JSONDecodeError, KeyError):
+                break  # a line the crash cut short
+    video_frames = len(repeats)
+    counts = abs(scanned - video_frames) <= max(100, video_frames // 100)
+    if not counts:
+        print(
+            f"view scan: {scanned} frames scanned against {video_frames} stream frames in frame_map.jsonl: "
+            "DOES NOT match; the scan's results are not trustworthy (an old scan decodes the variable-rate "
+            "container at 1000 fps: rerun tracking-synth scan-view)"
+        )
+        return
+    if skipped is None:
+        print(
+            f"view scan: {scanned} frames scanned, which matches the stream, but the report has no repeats "
+            "clause: it predates the scan that skips repeats and times flashes through frame_map.jsonl; rerun "
+            "tracking-synth scan-view"
+        )
+        return
+    # The scan skips the map's repeats among the frames it decoded.
+    expected = sum(repeats[:scanned])
+    verdict = "matches" if int(skipped) == expected else f"DOES NOT match the map's {expected}"
+    print(
+        f"view scan: {scanned} frames scanned against {video_frames} stream frames in frame_map.jsonl: matches; "
+        f"{skipped} repeats skipped, {verdict}; {flashes} flashes"
+    )
 
 
 if __name__ == "__main__":
