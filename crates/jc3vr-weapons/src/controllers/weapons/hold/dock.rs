@@ -15,6 +15,13 @@
 //! With the grip held to hold a gun, [`ReleaseWatch`] reports the holding hand's grip opening
 //! after it took the gun by a grab; what the release does is the table's decision
 //! ([`crate::controllers::loadout::grab::release`]).
+//!
+//! A dock of the weapon the game wields ends only where the character's animation allows
+//! holstering ([`Inventory::GetAnimationAllowsHolstering`]). A dock whose slide arrives while it
+//! does not keeps the gun on the socket and waits there ([`arrival`], [`DockWait`]): a let-go
+//! while Rico starts or stops a run puts the gun away a moment later rather than dropping it.
+//!
+//! [`Inventory::GetAnimationAllowsHolstering`]: jc3gi::character::inventory::Inventory::GetAnimationAllowsHolstering
 
 use body_rig::math::smooth::smoothstep;
 use jc3vr_input::frame::{Hand, Pose};
@@ -37,15 +44,29 @@ impl ReleaseIntent {
         }
     }
 
+    /// Follow the release for one tick of `dt` seconds: `weapon` is the hand's weapon now,
+    /// `closed` whether its grip closed again, `near` whether the hand is still by the intended
+    /// socket, and `committed` whether a dock already carries the weapon onto that socket (its
+    /// slide there, or its wait there for the animation). Returns whether the release still
+    /// stands.
+    ///
+    /// A release that has not started a dock keeps its socket only while the hand stays near and
+    /// for [`release_intent_s`](crate::controllers::weapons::hold::tuning::HoldTuning::release_intent_s),
+    /// and then lets the weapon fall. A committed dock keeps its socket wherever the hand goes and
+    /// however long the dock takes: only a regrip or the weapon leaving the hand ends it.
     pub(crate) fn step(
         &mut self,
         weapon: Option<usize>,
         closed: bool,
         near: bool,
+        committed: bool,
         dt: f32,
     ) -> bool {
         if weapon != Some(self.weapon) || closed {
             return false;
+        }
+        if committed {
+            return true;
         }
         if dt.is_finite() && dt > 0.0 {
             self.remaining_s = (self.remaining_s - dt).max(0.0);
@@ -54,6 +75,80 @@ impl ReleaseIntent {
             self.socket = None;
         }
         true
+    }
+}
+
+/// Whether the character's animation lets the weapon a dock carries be holstered now, with the
+/// body's rule state (its name's hash) for the log.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(crate) enum HolsterGate {
+    /// Nothing holds the dock back: the animation allows holstering, or the game does not wield
+    /// the weapon.
+    Open { rule_state: Option<u32> },
+    /// The game wields the weapon and
+    /// [`Inventory::GetAnimationAllowsHolstering`](jc3gi::character::inventory::Inventory::GetAnimationAllowsHolstering)
+    /// is false.
+    Closed { rule_state: Option<u32> },
+}
+
+/// A dock whose gun has arrived on its socket and waits there, held from firing, for the
+/// character's animation to allow holstering.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct DockWait {
+    /// The body's rule state (its name's hash) when the wait began.
+    pub rule_state: Option<u32>,
+    waited_s: f32,
+}
+
+impl DockWait {
+    pub(crate) const fn new(rule_state: Option<u32>) -> Self {
+        Self {
+            rule_state,
+            waited_s: 0.0,
+        }
+    }
+
+    /// Count `dt` more seconds of the wait; a time that is not a positive number counts nothing.
+    pub(crate) fn advance(&mut self, dt: f32) {
+        if dt.is_finite() && dt > 0.0 {
+            self.waited_s += dt;
+        }
+    }
+
+    /// How long the gun has waited on the socket, seconds.
+    pub(crate) fn waited_s(&self) -> f32 {
+        self.waited_s
+    }
+}
+
+/// What a dock whose slide has arrived on its socket does this tick.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) enum Arrival {
+    /// The table takes the dock now; `waited` is the wait it ends, when the gun waited.
+    Dock { waited: Option<DockWait> },
+    /// The gun stays on the socket, held from firing; `began` on the tick the wait starts.
+    Wait { began: bool },
+}
+
+/// The tick of `dt` seconds of a dock whose slide has arrived, with `gate` the animation's say on
+/// holstering now and `wait` the wait under way, which this starts, counts, and ends. A dock the
+/// animation holds back never falls for it: the gun waits on the socket until the animation allows
+/// holstering, and only a regrip or the weapon leaving the hand ends the wait otherwise.
+pub(crate) fn arrival(wait: &mut Option<DockWait>, gate: HolsterGate, dt: f32) -> Arrival {
+    match gate {
+        HolsterGate::Open { .. } => Arrival::Dock {
+            waited: wait.take(),
+        },
+        HolsterGate::Closed { rule_state } => match wait {
+            Some(under_way) => {
+                under_way.advance(dt);
+                Arrival::Wait { began: false }
+            }
+            None => {
+                *wait = Some(DockWait::new(rule_state));
+                Arrival::Wait { began: true }
+            }
+        },
     }
 }
 
@@ -339,26 +434,27 @@ mod tests {
     #[test]
     fn pending_release_expires_to_drop_without_changing_weapons_or_sockets() {
         let socket = Socket::Hip(Hand::Left);
+        let step = HOLD.get().hold.release_intent_s * 0.6;
         let mut intent = ReleaseIntent::new(7, Some(socket));
-        assert!(intent.step(Some(7), false, true, 0.2));
+        assert!(intent.step(Some(7), false, true, false, step));
         assert_eq!(intent.socket, Some(socket));
-        assert!(intent.step(Some(7), false, true, 0.2));
+        assert!(intent.step(Some(7), false, true, false, step));
         assert_eq!(intent.socket, None);
         for _ in 0..10 {
-            assert!(intent.step(Some(7), false, true, 0.1));
+            assert!(intent.step(Some(7), false, true, false, step));
             assert_eq!(intent.socket, None);
         }
-        assert!(!intent.step(Some(8), false, true, 0.1));
-        assert!(!intent.step(None, false, true, 0.1));
+        assert!(!intent.step(Some(8), false, true, false, step));
+        assert!(!intent.step(None, false, true, false, step));
     }
 
     #[test]
     fn regripping_cancels_and_moving_away_ends_holster_retries() {
         let mut intent = ReleaseIntent::new(7, Some(Socket::Hip(Hand::Left)));
-        assert!(!intent.step(Some(7), true, true, 0.01));
-        assert!(intent.step(Some(7), false, false, 0.01));
+        assert!(!intent.step(Some(7), true, true, false, 0.01));
+        assert!(intent.step(Some(7), false, false, false, 0.01));
         assert_eq!(intent.socket, None);
-        assert!(intent.step(Some(7), false, true, 0.01));
+        assert!(intent.step(Some(7), false, true, false, 0.01));
         assert_eq!(intent.socket, None);
     }
 
@@ -366,11 +462,86 @@ mod tests {
     fn release_timeout_ignores_invalid_time() {
         let mut intent = ReleaseIntent::new(7, Some(Socket::Hip(Hand::Left)));
         for dt in [f32::NAN, f32::INFINITY, -1.0, 0.0] {
-            assert!(intent.step(Some(7), false, true, dt));
+            assert!(intent.step(Some(7), false, true, false, dt));
             assert_eq!(intent.socket, Some(Socket::Hip(Hand::Left)));
         }
-        assert!(intent.step(Some(7), false, true, HOLD.get().hold.release_intent_s));
+        assert!(intent.step(
+            Some(7),
+            false,
+            true,
+            false,
+            HOLD.get().hold.release_intent_s
+        ));
         assert_eq!(intent.socket, None);
+    }
+
+    #[test]
+    fn a_committed_dock_keeps_its_socket_wherever_the_hand_goes_and_however_long_it_takes() {
+        let socket = Socket::Shoulder(Hand::Right);
+        let mut intent = ReleaseIntent::new(7, Some(socket));
+        // Rico starts a run: the hand swings away from the shoulder for far longer than a
+        // release waits, while the gun waits on the socket.
+        for _ in 0..200 {
+            assert!(intent.step(Some(7), false, false, true, 0.0133));
+            assert_eq!(intent.socket, Some(socket));
+        }
+        // A regrip still takes the gun back, and a gun that left the hand ends the release.
+        let mut regripped = intent;
+        assert!(!regripped.step(Some(7), true, false, true, 0.0133));
+        assert!(!intent.step(Some(8), false, false, true, 0.0133));
+    }
+
+    #[test]
+    fn a_dock_the_animation_holds_back_waits_on_the_socket_then_docks() {
+        const RUN_START: u32 = 0x1234_5678;
+        const RUN: u32 = 0x9abc_def0;
+        let mut wait = None;
+        assert_eq!(
+            arrival(&mut wait, HolsterGate::Open { rule_state: None }, 0.0133),
+            Arrival::Dock { waited: None },
+            "an arrival the animation allows docks at once"
+        );
+        let closed = HolsterGate::Closed {
+            rule_state: Some(RUN_START),
+        };
+        assert_eq!(
+            arrival(&mut wait, closed, 0.0133),
+            Arrival::Wait { began: true }
+        );
+        // The wait is said once, however many ticks it lasts and whatever state follows.
+        for tick in 0..30 {
+            let gate = HolsterGate::Closed {
+                rule_state: Some(if tick < 20 { RUN_START } else { RUN }),
+            };
+            assert_eq!(
+                arrival(&mut wait, gate, 0.0133),
+                Arrival::Wait { began: false }
+            );
+        }
+        let Arrival::Dock {
+            waited: Some(waited),
+        } = arrival(&mut wait, HolsterGate::Open { rule_state: None }, 0.0133)
+        else {
+            panic!("the gun docks once the animation allows it");
+        };
+        assert_eq!(
+            waited.rule_state,
+            Some(RUN_START),
+            "the state that held it back"
+        );
+        assert!((waited.waited_s() - 30.0 * 0.0133).abs() < 1e-4);
+        assert_eq!(wait, None, "the wait ends with the dock");
+    }
+
+    #[test]
+    fn a_dock_wait_counts_no_bad_time() {
+        let mut wait = DockWait::new(None);
+        for dt in [f32::NAN, f32::INFINITY, -1.0, 0.0] {
+            wait.advance(dt);
+        }
+        assert_eq!(wait.waited_s(), 0.0);
+        wait.advance(0.25);
+        assert_eq!(wait.waited_s(), 0.25);
     }
 
     #[test]

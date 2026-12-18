@@ -6,10 +6,13 @@ use jc3gi::{
     character::character::Character,
     equipment::weapon::{WeaponBase, WeaponState},
 };
-use jc3vr_body::controllers::{
-    aim::gun,
-    hands::grip,
-    physics::{local_player::LocalPlayer, release, release::ReleaseMotion},
+use jc3vr_body::{
+    controllers::{
+        aim::gun,
+        hands::grip,
+        physics::{local_player::LocalPlayer, release, release::ReleaseMotion},
+    },
+    hooks::animation::active_state_type_id,
 };
 use jc3vr_core::game_tick::GameTick;
 use jc3vr_input::frame::{Hand, Pose};
@@ -24,7 +27,7 @@ use crate::controllers::{
         hold::{
             act::{STATE, Seat, dockable},
             armed,
-            dock::draw_blocked,
+            dock::{HolsterGate, draw_blocked},
             equip,
             equip::{DockRefusal, Thrown},
             release_diagnostics::{ReleaseRecord, ReleaseRoute, SampleStage},
@@ -163,14 +166,15 @@ fn shift_on_bone(on_bone: Pose, bone: Pose, character: Mat4, world: Vec3) -> Opt
     })
 }
 
-/// Check that `hand` can dock its weapon on `socket` now. Returns the weapon.
+/// Check that `hand` can start a dock of its weapon on `socket`: the socket takes it, and it is a
+/// weapon that docks. Returns the weapon. The animation's say on holstering is asked when the dock
+/// ends ([`holster_gate`]), so a dock it holds back slides onto the socket and waits there.
 pub(super) fn start_dock(
     game: &GameTick<'_>,
     hand: Hand,
     socket: Socket,
 ) -> Result<usize, DockRefusal> {
-    let mut local_player = LocalPlayer::get(game).ok_or(DockRefusal::NoCharacter)?;
-    let owner = local_player.character_mut();
+    LocalPlayer::get(game).ok_or(DockRefusal::NoCharacter)?;
     let snapshot = live::snapshot_now().ok_or(DockRefusal::NoTable)?;
     if !grab::fits(&snapshot, hand, socket) {
         return Err(DockRefusal::DoesNotFit);
@@ -180,10 +184,43 @@ pub(super) fn start_dock(
     if !unsafe { dockable(object) } {
         return Err(DockRefusal::Unsupported);
     }
-    if is_wielded(owner, object) && !unsafe { owner.m_Inventory.GetAnimationAllowsHolstering() } {
-        return Err(DockRefusal::AnimationForbids);
-    }
     Ok(object)
+}
+
+/// Whether the character's animation lets a dock of the weapon at `weapon` end now: it holds the
+/// dock back while the game wields the weapon and
+/// [`Inventory::GetAnimationAllowsHolstering`](jc3gi::character::inventory::Inventory::GetAnimationAllowsHolstering)
+/// is false, as it is while Rico starts or stops a run. Without a local player nothing holds it
+/// back, and the dock's own checks refuse it.
+pub(super) fn holster_gate(game: &GameTick<'_>, weapon: usize) -> HolsterGate {
+    let Some(local_player) = LocalPlayer::get(game) else {
+        return HolsterGate::Open { rule_state: None };
+    };
+    let owner = local_player.character();
+    // SAFETY: the game thread before the world update, on the live local player.
+    let rule_state = unsafe { active_state_type_id(owner) };
+    if is_wielded(owner, weapon) && !unsafe { owner.m_Inventory.GetAnimationAllowsHolstering() } {
+        HolsterGate::Closed { rule_state }
+    } else {
+        HolsterGate::Open { rule_state }
+    }
+}
+
+/// Where the gun of `weapon` waits on `socket` for the animation to allow holstering, when no draw
+/// off that socket measured where it sits there: its grip where the socket's marker puts a
+/// weapon's grip ([`docks::socket_world_pose`]), at the orientation it has now.
+///
+/// # Safety
+///
+/// As [`provisional_offset`].
+pub(super) unsafe fn waiting_offset(
+    game: &GameTick<'_>,
+    weapon: usize,
+    socket: Socket,
+) -> Option<Pose> {
+    let toward = docks::socket_world_pose(socket)?.w_axis.truncate();
+    // SAFETY: forwarded from the caller.
+    unsafe { provisional_offset(game, weapon, socket, toward) }
 }
 
 /// The table takes `hand`'s dock of `weapon` on `socket`, the game unequips it when it wields it,

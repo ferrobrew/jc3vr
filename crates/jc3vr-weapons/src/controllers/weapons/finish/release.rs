@@ -21,7 +21,10 @@ use crate::controllers::{
         engine,
         finish::{Finish, docked_at},
         foregrip, hold,
-        hold::tuning::{HOLD, HOLSTERS},
+        hold::{
+            equip::DockRefusal,
+            tuning::{HOLD, HOLSTERS},
+        },
         regions, reload,
         state::STATE,
         weighted_hands,
@@ -185,6 +188,20 @@ fn release(
                 Ok(()) if swapped => haptics::play(hand, Event::SocketSwap),
                 // A dock by opening the grip confirms as a dock by a grab does.
                 Ok(()) => haptics::play(hand, Event::VolumeGrab),
+                // The dock waits on the socket while the animation forbids holstering; only with no
+                // place there to wait at is it refused, and the weapon then stays in the hand
+                // rather than falling for it.
+                Err(DockRefusal::AnimationForbids) => {
+                    hold::act::keep_in_hand(hand);
+                    tracing::info!(
+                        target: "controllers",
+                        hand = hand.label(),
+                        socket = socket.label(),
+                        "hold: the animation forbids holstering and the {} has no place to hold the weapon until it allows it; the {} hand keeps it",
+                        socket.label(),
+                        hand.label()
+                    );
+                }
                 Err(refusal) => {
                     tracing::debug!(target: "controllers", %refusal, "hold: the weapon was not docked");
                 }

@@ -131,7 +131,12 @@ pub(super) fn grabs(game: &GameTick<'_>, f: &mut Finish<'_>) {
 /// empty hand, or dock the hand's weapon there. `None` for a grab that did nothing worth reporting:
 /// a free socket with nothing to put there, or no table to decide against.
 fn grab_socket(game: &GameTick<'_>, hand: Hand, socket: Socket) -> Option<GrabOutcome> {
-    if hold::act::docking()[hand.index()] || hold::act::pending_release(hand).is_some() {
+    // A press that took the gun back from a dock on this tick is not a grab of the socket too,
+    // which would dock it again at once.
+    if hold::act::docking()[hand.index()]
+        || hold::act::pending_release(hand).is_some()
+        || hold::act::recalled(hand)
+    {
         return None;
     }
     if let Some(moved) = grab_safe_grenade(hand, socket) {

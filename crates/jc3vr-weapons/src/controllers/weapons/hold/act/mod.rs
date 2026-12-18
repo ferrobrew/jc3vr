@@ -11,6 +11,13 @@
 //! - An attracted dock ([`attract`]) is a dock a release made from outside the socket's reach: the
 //!   gun travels onto the socket over a time set by the distance, toward where it sat at its last
 //!   draw, or with no draw, toward where its grip goes there.
+//! - A dock of the wielded weapon that arrives while the character's animation forbids holstering
+//!   (a run's start or stop) keeps the gun on the socket, held from firing, and the table takes the
+//!   dock once the animation allows it ([`dock::arrival`]). A gun never drawn off that socket
+//!   slides to where its grip goes there to wait. Only a fresh grip press, which takes the gun
+//!   back, or the gun leaving the hand ends the wait.
+//!
+//! [`dock::arrival`]: crate::controllers::weapons::hold::dock::arrival
 //! - A let-go ([`let_go`]) drops the weapon with the motion the body's one release gives what a
 //!   hand lets go of ([`release`]), and tells the table.
 //!
@@ -47,11 +54,16 @@ use crate::controllers::{
         hold::{
             act::{
                 moves::{
-                    draw_off, drop_from, finish_dock, gun_sound, provisional_offset, start_dock,
+                    draw_off, drop_from, finish_dock, gun_sound, holster_gate, provisional_offset,
+                    start_dock, waiting_offset,
                 },
                 watch::Watch,
             },
-            dock::{DrawRearm, ReleaseIntent, Snap, SnapFrom, SnapKind, draw_blocked},
+            dock,
+            dock::{
+                Arrival, DockWait, DrawRearm, HolsterGate, ReleaseIntent, Snap, SnapFrom, SnapKind,
+                draw_blocked,
+            },
             equip::{DockRefusal, Thrown},
             layout,
             release_diagnostics::{ReleaseRecord, ReleaseStatus},
@@ -139,7 +151,9 @@ pub(crate) fn dock(
     dock_started(game, hand, socket, object, snap_s)
 }
 
-/// [`dock`] the weapon at `object`, which [`start_dock`] found `hand` can dock on `socket`.
+/// [`dock`] the weapon at `object`, which [`start_dock`] found `hand` can dock on `socket`. A
+/// weapon never drawn off that socket docks at once, unless the animation forbids holstering it
+/// now: it then slides to where its grip goes on the socket and waits there ([`waiting_offset`]).
 fn dock_started(
     game: &GameTick<'_>,
     hand: Hand,
@@ -154,6 +168,16 @@ fn dock_started(
         return Ok(());
     }
     drop(state);
+    if matches!(holster_gate(game, object), HolsterGate::Closed { .. })
+        // SAFETY: the table holds the weapon in the hand, and a slot or the carry set keeps it
+        // alive.
+        && let Some(offset) = unsafe { waiting_offset(game, object, socket) }
+        && STATE
+            .lock()
+            .slide_onto(object, socket, hand, offset, snap_s)
+    {
+        return Ok(());
+    }
     finish_dock(game, hand, socket, object)
 }
 
@@ -254,10 +278,11 @@ pub(crate) fn slide_in(weapon: usize, hand: Hand, from: Pose, snap_s: f32) {
     if !(snap_s.is_finite() && snap_s > 0.0) {
         return;
     }
-    STATE.lock().snaps[hand.index()] = Some((
+    STATE.lock().start_snap(
+        hand,
         Snap::new(SnapKind::Draw, weapon, hand, SnapFrom::World(from), snap_s),
         Finish::Nothing,
-    ));
+    );
 }
 
 /// `hand` took the gun by a grab: with the grip holding guns, its grip holds this one once it is
@@ -279,14 +304,29 @@ pub(crate) fn intend_release(hand: Hand, weapon: usize, socket: Option<Socket>) 
     }
 }
 
+/// End the release of `hand`'s weapon with the weapon kept in the hand: a dock the animation holds
+/// back that has no place on the socket to wait at. The grip holds the weapon again once it closes
+/// on it ([`ReleaseWatch::latch_press`]), rather than the release letting it fall.
+///
+/// [`ReleaseWatch::latch_press`]: crate::controllers::weapons::hold::dock::ReleaseWatch::latch_press
+pub(crate) fn keep_in_hand(hand: Hand) {
+    STATE.lock().intents[hand.index()] = None;
+}
+
 pub(crate) fn retry_release(hand: Hand, closed: bool, near: bool, dt: f32) -> bool {
     let mut state = STATE.lock();
+    // A dock under way carries the weapon onto the intended socket whatever the hand does next.
+    let intended = state.intents[hand.index()].and_then(|intent| intent.socket);
+    let committed = state.snaps[hand.index()].is_some_and(|(snap, finish)| {
+        snap.kind == SnapKind::Holster
+            && intended.is_some_and(|socket| finish == Finish::Dock(socket))
+    });
     let Some(intent) = &mut state.intents[hand.index()] else {
         return false;
     };
-    if !intent.step(live::in_hand(hand), closed, near, dt) {
+    if !intent.step(live::in_hand(hand), closed, near, committed, dt) {
         if closed {
-            state.snaps[hand.index()] = None;
+            state.call_off(hand, "the grip closed on the gun again");
         }
         state.intents[hand.index()] = None;
         return false;
@@ -294,7 +334,7 @@ pub(crate) fn retry_release(hand: Hand, closed: bool, near: bool, dt: f32) -> bo
     if intent.socket.is_none()
         && state.snaps[hand.index()].is_some_and(|(snap, _)| snap.kind == SnapKind::Holster)
     {
-        state.snaps[hand.index()] = None;
+        state.call_off(hand, "the release no longer docks it");
     }
     state.snaps[hand.index()].is_none()
 }
@@ -438,9 +478,9 @@ fn stow_socket(remembered: Option<Socket>, fits: impl Fn(Socket) -> bool) -> Opt
 enum StowFallback {
     /// No socket of the body takes it: it falls.
     Fall,
-    /// A socket would take it but cannot now (the animation forbids holstering, on a motorcycle
-    /// for one), or there is nothing to stow: the hand keeps it, and the grip holds it again once
-    /// it closes on it ([`ReleaseWatch::latch_press`]).
+    /// A socket would take it but cannot now (the animation forbids holstering, and the socket has
+    /// no place to hold the gun until it allows it), or there is nothing to stow: the hand keeps
+    /// it, and the grip holds it again once it closes on it ([`ReleaseWatch::latch_press`]).
     Keep,
 }
 
@@ -495,48 +535,123 @@ pub(crate) fn draw_ready(hand: Hand) -> bool {
     !STATE.lock().draw_rearm.blocked(hand)
 }
 
-/// Advance each hand's snap by `dt` seconds: a finished dock's snap docks the weapon, and a snap
+/// Whether a grip press took `hand`'s gun back from a dock on this tick: the press is the hand's,
+/// not a grab of the socket the gun was on its way to, so it neither docks nor draws there again.
+pub(crate) fn recalled(hand: Hand) -> bool {
+    STATE.lock().recalled[hand.index()]
+}
+
+/// Advance each hand's snap by `dt` seconds: a dock whose slide has arrived docks the weapon, or
+/// keeps it on the socket while the animation forbids holstering ([`dock::arrival`]), and a snap
 /// whose weapon left its hand is dropped.
 pub(crate) fn tick(game: &GameTick<'_>, dt: f32) {
-    STATE.lock().docked_this_tick.clear();
+    {
+        let mut state = STATE.lock();
+        state.docked_this_tick.clear();
+        state.recalled = [false; 2];
+    }
     STATE.lock().draw_rearm.observe(physical_grips());
     let pressed = pressed_grips();
     for hand in Hand::BOTH {
-        let finished = {
+        let arrived = {
             let mut state = STATE.lock();
-            if state.intents[hand.index()].is_some_and(|intent| {
-                live::in_hand(hand) != Some(intent.weapon) || pressed[hand.index()] == Some(true)
-            }) {
-                state.intents[hand.index()] = None;
-                state.snaps[hand.index()] = None;
+            if let Some(intent) = state.intents[hand.index()] {
+                let pressed = pressed[hand.index()] == Some(true);
+                if live::in_hand(hand) != Some(intent.weapon) || pressed {
+                    state.intents[hand.index()] = None;
+                    if pressed && state.snaps[hand.index()].is_some() {
+                        state.recalled[hand.index()] = true;
+                        state.call_off(hand, "a grip press took the gun back");
+                    } else {
+                        state.call_off(hand, "the gun left the hand");
+                    }
+                }
             }
             let Some((snap, finish)) = &mut state.snaps[hand.index()] else {
                 continue;
             };
             if live::in_hand(hand) != Some(snap.weapon) {
-                state.snaps[hand.index()] = None;
+                state.call_off(hand, "the gun left the hand");
                 continue;
             }
             snap.advance(dt);
             if !snap.done() {
                 continue;
             }
-            let finished = (*snap, *finish);
-            state.snaps[hand.index()] = None;
-            finished
+            let arrived = (*snap, *finish);
+            if arrived.1 == Finish::Nothing {
+                state.snaps[hand.index()] = None;
+            }
+            arrived
         };
-        if let (snap, Finish::Dock(socket)) = finished {
-            let _ = finish_dock(game, hand, socket, snap.weapon);
+        if let (snap, Finish::Dock(socket)) = arrived {
+            arrive(game, hand, socket, snap.weapon, dt);
         }
     }
+}
+
+/// A dock's slide of `weapon` from `hand` onto `socket` has arrived: the table takes the dock, or,
+/// while the animation forbids holstering, the gun stays on the socket and waits. The wait is said
+/// once when it begins, with the body's state, and once when it ends, with how long it took.
+fn arrive(game: &GameTick<'_>, hand: Hand, socket: Socket, weapon: usize, dt: f32) {
+    let gate = holster_gate(game, weapon);
+    let arrival = dock::arrival(&mut STATE.lock().waits[hand.index()], gate, dt);
+    match arrival {
+        Arrival::Wait { began: false } => {}
+        Arrival::Wait { began: true } => {
+            let HolsterGate::Closed { rule_state } = gate else {
+                return;
+            };
+            tracing::info!(
+                target: "controllers",
+                hand = hand.label(),
+                socket = socket.label(),
+                rule_state = %state_label(rule_state),
+                "hold: the animation forbids holstering; the {} holds the weapon from the {} hand until it allows it",
+                socket.label(),
+                hand.label()
+            );
+        }
+        Arrival::Dock { waited } => {
+            STATE.lock().snaps[hand.index()] = None;
+            let docked = finish_dock(game, hand, socket, weapon);
+            if let Some(wait) = waited {
+                let HolsterGate::Open { rule_state } = gate else {
+                    return;
+                };
+                tracing::info!(
+                    target: "controllers",
+                    hand = hand.label(),
+                    socket = socket.label(),
+                    waited_s = wait.waited_s(),
+                    rule_state = %state_label(wait.rule_state),
+                    allowed_in = %state_label(rule_state),
+                    docked = docked.is_ok(),
+                    "hold: the {} waited {:.2} s for the animation to allow holstering the weapon from the {} hand",
+                    socket.label(),
+                    wait.waited_s(),
+                    hand.label()
+                );
+            }
+        }
+    }
+}
+
+/// A body rule state for the log: its name's hash, which the tracking recording's body-state events
+/// name.
+fn state_label(rule_state: Option<u32>) -> String {
+    rule_state.map_or_else(|| "none".to_owned(), |state| format!("{state:#010x}"))
 }
 
 /// Stop the snaps and the grip watches. The next [`release_tick`] reads each hand's grip afresh,
 /// as after [`cancel_releases`].
 pub(crate) fn clear() {
     let mut state = STATE.lock();
-    state.snaps = [None; 2];
+    for hand in Hand::BOTH {
+        state.call_off(hand, "the weapon handling stood down");
+    }
     state.intents = [None; 2];
+    state.recalled = [false; 2];
     state.draw_rearm = DrawRearm::new();
     state.watches.iter_mut().for_each(Watch::stand_down);
 }
@@ -565,6 +680,11 @@ struct Seat {
 struct State {
     /// Each hand's snap and what its end does, by [`Hand::index`].
     snaps: [Option<(Snap, Finish)>; 2],
+    /// Each hand's dock that has arrived on its socket and waits for the animation to allow
+    /// holstering, by [`Hand::index`]; its snap stays in [`Self::snaps`], arrived.
+    waits: [Option<DockWait>; 2],
+    /// Each hand whose dock a grip press called off on this tick, by [`Hand::index`] ([`recalled`]).
+    recalled: [bool; 2],
     /// Each weapon's gun pose on a socket's bone, from its last draw off it: weapon, socket, pose.
     offsets: Vec<(usize, Socket, Pose)>,
     watches: [Watch; 2],
@@ -575,6 +695,35 @@ struct State {
 }
 
 impl State {
+    /// Start `hand`'s snap, ending whatever snap it had.
+    fn start_snap(&mut self, hand: Hand, snap: Snap, finish: Finish) {
+        self.call_off(hand, "another move took the hand");
+        self.snaps[hand.index()] = Some((snap, finish));
+    }
+
+    /// End `hand`'s snap before its end, for `why`, saying so when it was a dock waiting for the
+    /// animation.
+    fn call_off(&mut self, hand: Hand, why: &str) {
+        let snap = self.snaps[hand.index()].take();
+        let Some(wait) = self.waits[hand.index()].take() else {
+            return;
+        };
+        let socket = match snap {
+            Some((_, Finish::Dock(socket))) => socket.label(),
+            _ => "socket",
+        };
+        tracing::info!(
+            target: "controllers",
+            hand = hand.label(),
+            socket,
+            waited_s = wait.waited_s(),
+            rule_state = %state_label(wait.rule_state),
+            why,
+            "hold: the {socket} stopped holding the weapon from the {} hand for the animation: {why}",
+            hand.label()
+        );
+    }
+
     /// Start a draw's snap of `seat`'s gun off its socket into `hand`, remembering how it sat there
     /// for its dock.
     fn slide_out(&mut self, seat: Seat, hand: Hand, snap_s: f32) {
@@ -583,7 +732,8 @@ impl State {
         };
         self.remember(seat.weapon, seat.socket, offset);
         if snap_s > 0.0 {
-            self.snaps[hand.index()] = Some((
+            self.start_snap(
+                hand,
                 Snap::new(
                     SnapKind::Draw,
                     seat.weapon,
@@ -595,7 +745,7 @@ impl State {
                     snap_s,
                 ),
                 Finish::Nothing,
-            ));
+            );
         }
     }
 
@@ -605,7 +755,8 @@ impl State {
         let Some(offset) = self.offset_of(weapon, socket).filter(|_| snap_s > 0.0) else {
             return false;
         };
-        self.snaps[hand.index()] = Some((
+        self.start_snap(
+            hand,
             Snap::new(
                 SnapKind::Holster,
                 weapon,
@@ -617,7 +768,7 @@ impl State {
                 snap_s,
             ),
             Finish::Dock(socket),
-        ));
+        );
         true
     }
 
@@ -635,7 +786,8 @@ impl State {
         if snap_s.is_nan() || snap_s <= 0.0 {
             return false;
         }
-        self.snaps[hand.index()] = Some((
+        self.start_snap(
+            hand,
             Snap::new(
                 SnapKind::Holster,
                 weapon,
@@ -647,7 +799,7 @@ impl State {
                 snap_s,
             ),
             Finish::Dock(socket),
-        ));
+        );
         true
     }
 
@@ -670,6 +822,8 @@ impl State {
 
 static STATE: Mutex<State> = Mutex::new(State {
     snaps: [None; 2],
+    waits: [None; 2],
+    recalled: [false; 2],
     offsets: Vec::new(),
     watches: [Watch::new(); 2],
     intents: [None; 2],
