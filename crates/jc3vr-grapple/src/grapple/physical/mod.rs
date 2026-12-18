@@ -9,7 +9,9 @@
 //! - [`swing`] is the hang swing's pump, which the hang task's detour applies
 //!   ([`jc3vr_body::controllers::hands::anchor`]);
 //! - [`lock`] holds the line's length during the reel while the grapple button is held, and the
-//!   character swings from it.
+//!   character swings from it, boosted by the turn stick with the boost wingsuit, and stiffens a
+//!   tether's first end into the same swing when the player jumps or falls holding it;
+//! - [`settings`] holds the player's switches for the boost and the tether swing.
 //!
 //! The yank that starts a reel along an attached line is the bindings' own gesture
 //! ([`crate::controllers::yank`]); the point-and-fire of a tether is the grapple's hand aim
@@ -26,9 +28,10 @@ pub mod config;
 pub mod lock;
 pub mod pull;
 pub mod reel;
+pub mod settings;
+mod stunt_entry;
 pub mod swing;
 pub mod tether;
-mod stunt_entry;
 
 pub use config::PhysicalGrappleTuning;
 use jc3gi::equipment::grappling_hook::GrapplingHookState;
@@ -98,6 +101,9 @@ pub struct TickOutput {
     pub lockable: bool,
     /// The yank fired this tick while the lock held the line: it resumes the reel.
     pub lock_yank: bool,
+    /// A tether's first end, still on the wrist, can stiffen into a swing: the character is in the
+    /// air off a jump or a fall with the tether swing on ([`lock::tether_ready`]).
+    pub tether_swing: bool,
 }
 
 /// Where the grapple is, as the readout names it.
@@ -394,6 +400,7 @@ pub fn input_tick(game: &GameTick<'_>, input: &TickInput) -> TickOutput {
         tethers,
         lockable: locked || lock::lockable(game),
         lock_yank,
+        tether_swing: lock::tether_ready(game, input.detection),
     }
 }
 

@@ -222,6 +222,9 @@ pub enum Event {
     LineRelease,
     /// The locked line breaking.
     LineSnap,
+    /// A burst of the boost wingsuit's thrusters pushing the swing on the locked line, on both
+    /// hands.
+    SwingBoost,
     /// A hand gripping the world to climb.
     ClimbGrip,
     /// A climbing hand letting go.
@@ -241,7 +244,7 @@ pub enum Event {
 
 impl Event {
     /// Every event, in declaration order, so an event's index in it is its discriminant.
-    pub const ALL: [Event; 70] = [
+    pub const ALL: [Event; 71] = [
         Event::PalmTouch,
         Event::HandStrike,
         Event::Take,
@@ -305,6 +308,7 @@ impl Event {
         Event::LineLock,
         Event::LineRelease,
         Event::LineSnap,
+        Event::SwingBoost,
         Event::ClimbGrip,
         Event::ClimbRelease,
         Event::ClimbFling,
@@ -382,6 +386,7 @@ impl Event {
             | Event::LineLock
             | Event::LineRelease
             | Event::LineSnap
+            | Event::SwingBoost
             | Event::ClimbGrip
             | Event::ClimbRelease
             | Event::ClimbFling
@@ -457,6 +462,7 @@ impl Event {
             Event::LineLock => "line lock",
             Event::LineRelease => "line release",
             Event::LineSnap => "line snap",
+            Event::SwingBoost => "swing boost",
             Event::ClimbGrip => "climb grip",
             Event::ClimbRelease => "climb release",
             Event::ClimbFling => "climb fling",

@@ -190,7 +190,10 @@ fn lock_line(status: &LockStatus) -> Line {
             SmolStr::default()
         },
         target,
-        held_length(status.length_m),
+        match status.clear_m {
+            Some(clear) => format_smolstr!("{} (clear {clear:.1} m)", held_length(status.length_m)),
+            None => held_length(status.length_m),
+        },
         status.stretch_m,
         line_tension(status.tension_n, status.max_tension_n),
         status.hook_speed_mps,
@@ -310,6 +313,17 @@ mod tests {
             lock_line(&hanging)
                 .text()
                 .starts_with("Ok, hanging, static, held 8.2 m")
+        );
+        let clearing = LockStatus {
+            clear_m: Some(6.1),
+            ..held
+        };
+        assert!(
+            lock_line(&clearing)
+                .text()
+                .contains("held 8.2 m (clear 6.1 m), stretch"),
+            "{}",
+            lock_line(&clearing).text()
         );
         let ended = LockStatus {
             locked: false,

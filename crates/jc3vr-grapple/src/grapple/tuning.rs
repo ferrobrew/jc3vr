@@ -308,9 +308,36 @@ impl LockTuning {
             swing.redirect_min_radius_m,
             100.0,
         )?;
+        positive(
+            "lock.swing.redirect_max_brake_g",
+            swing.redirect_max_brake_g,
+            1_000.0,
+        )?;
         nonnegative("lock.swing.damping_per_s", swing.damping_per_s, 10.0)?;
         range("lock.swing.pitch_share", swing.pitch_share, 0.0, 1.0)?;
-        range("lock.swing.pitch_max_deg", swing.pitch_max_deg, 0.0, 90.0)
+        range("lock.swing.pitch_max_deg", swing.pitch_max_deg, 0.0, 90.0)?;
+
+        let clearance = &self.clearance;
+        nonnegative("lock.clearance.clearance_m", clearance.clearance_m, 10.0)?;
+        range(
+            "lock.clearance.columns",
+            clearance.columns as f32,
+            2.0,
+            64.0,
+        )?;
+        range("lock.clearance.far_share", clearance.far_share, 0.0, 1.0)?;
+        nonnegative("lock.clearance.lift_m", clearance.lift_m, 10.0)?;
+        nonnegative("lock.clearance.take_in_mps", clearance.take_in_mps, 100.0)?;
+
+        let boost = &self.boost;
+        range("lock.boost.fire", boost.fire, 0.0, 1.0)?;
+        range("lock.boost.rest", boost.rest, 0.0, boost.fire)?;
+        nonnegative("lock.boost.accel_g", boost.accel_g, 20.0)?;
+        positive("lock.boost.burst_s", boost.burst_s, 5.0)?;
+        range("lock.boost.repeat_s", boost.repeat_s, boost.burst_s, 10.0)?;
+        nonnegative("lock.boost.effect_s", boost.effect_s, 5.0)?;
+
+        milliseconds("lock.tether.convert_ms", self.tether.convert_ms)
     }
 }
 

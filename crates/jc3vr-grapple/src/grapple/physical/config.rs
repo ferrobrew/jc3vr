@@ -114,6 +114,82 @@ pub struct LockTuning {
     pub pump: LockPumpTuning,
     /// How holding the line turns the rush toward the hook into a swing, and how the swing feels.
     pub swing: LockSwingTuning,
+    /// How the swing keeps clear of the ground under the hook.
+    pub clearance: LockClearanceTuning,
+    /// How the turn stick boosts a swing with the boost wingsuit's thrusters.
+    pub boost: LockBoostTuning,
+    /// How a tether's first end stiffens into a swing when the player jumps or falls holding it.
+    pub tether: LockTetherTuning,
+}
+
+/// How the turn stick boosts a swing with the boost wingsuit's thrusters.
+///
+/// The swing's boost (`lock::boost`): a push of the turn stick out of rest fires one burst, and
+/// holding it out fires another at each repeat. A burst pushes along the stick's direction
+/// relative to the view, with the part along the line taken out.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockBoostTuning {
+    /// How far the stick may lean and still count as at rest, from 0 to 1.
+    pub(crate) rest: f32,
+    /// How far the stick must be pushed to fire a burst, from 0 to 1.
+    pub(crate) fire: f32,
+    /// How hard a burst pushes, in multiples of gravity.
+    pub(crate) accel_g: f32,
+    /// How long a burst pushes, seconds.
+    pub(crate) burst_s: f32,
+    /// How often a held push fires another burst, seconds.
+    pub(crate) repeat_s: f32,
+    /// How long the thrusters' flame and sound play for a burst, seconds.
+    ///
+    /// After this long the burst's thruster usage is stopped softly: its flame stops emitting and
+    /// its sound plays its release.
+    pub(crate) effect_s: f32,
+}
+
+/// How a tether's first end stiffens into a swing when the player jumps or falls holding it.
+///
+/// The tether swing (`lock`): the grapple button stops reaching the game, which takes its release
+/// as a tap's and reels along the line, and the lock takes that reel at the line's length.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockTetherTuning {
+    /// How long the game may take to start reeling along the line after it is asked to,
+    /// milliseconds, before the swing gives up.
+    ///
+    /// From the button's release reaching the game to the hook reading as reeling in.
+    pub(crate) convert_ms: u64,
+}
+
+/// How the swing keeps clear of the ground under the hook.
+///
+/// The lock's ground probe at the take (`lock::clearance`): rays straight down in columns along
+/// the swing's heading, from the rider to past the bottom of the arc, find the longest line whose
+/// arc clears the ground. A fast approach closes in until its turn ends on that line; a slow one
+/// takes line in to it once its coast ends.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockClearanceTuning {
+    /// How far above the ground the player's feet should stay at the bottom of a swing, metres.
+    ///
+    /// The clearance of the character's root, which the held length is measured to, over the
+    /// ground the probe finds under the arc.
+    pub(crate) clearance_m: f32,
+    /// How many places along the swing the ground under it is checked.
+    ///
+    /// The columns probed, evenly spaced from the rider to past the bottom; the bottom under the
+    /// hook is always one of them.
+    pub(crate) columns: u32,
+    /// How far past the bottom of the swing the ground is checked, as a share of the player's
+    /// distance from the bottom.
+    ///
+    /// The climb after the bottom carries the rider toward what the hook is on, which no length of
+    /// line clears, so only its start is probed.
+    pub(crate) far_share: f32,
+    /// How far above the player or the hook, whichever is lower, the ground checks start, metres.
+    pub(crate) lift_m: f32,
+    /// How fast a slow swing's line is taken in to keep it off the ground, metres per second.
+    pub(crate) take_in_mps: f32,
 }
 
 /// How holding the line turns the rush toward the hook into a swing under it, how the swing dies
@@ -137,6 +213,12 @@ pub struct LockSwingTuning {
     /// The minimum planned swing radius after the redirect, in metres. Below this distance,
     /// the lock coasts in instead.
     pub(crate) redirect_min_radius_m: f32,
+    /// The hardest the turn into a swing may slow the player, in multiples of gravity. A lock that
+    /// would brake harder, too close to the hook for its speed, is refused and the reel carries on.
+    ///
+    /// The speed the turn loses over its length: a short line bears only a slow swing, and a turn
+    /// started close to the hook has little time to lose the rest.
+    pub(crate) redirect_max_brake_g: f32,
     /// How quickly the swing loses speed across the line, per second. Zero lets it swing freely.
     ///
     /// The rate of the exponential damping of the speed across the line, against the hook's own

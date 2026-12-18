@@ -30,6 +30,8 @@ use jc3vr_weapons::controllers::weapons::inventory::engine::weapon_of;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
+use crate::grapple::physical::lock;
+
 /// The hooks, aggregated by [`crate::controllers::snatch::hook_library`].
 pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new()
@@ -92,7 +94,9 @@ fn set_extend(
 }
 
 /// The hook's pre-simulation update, which ends the player's line to a weapon where the game would
-/// start its reel.
+/// start its reel, and, for the lock's tether swing, has the button's release on a tether's first
+/// end reel along the line ([`lock::tether_before_pre_sim`]). The detour is the snatch's, and the
+/// swing's step runs after the weapon's check, so a line to a weapon is still the snatch's.
 #[detour(address = jc3gi::equipment::grappling_hook::GrapplingHook::OnPreSimUpdate_ADDRESS)]
 fn on_pre_sim_update(hook: *mut GrapplingHook, dt: f32) {
     if should_reel_weapon(
@@ -102,6 +106,8 @@ fn on_pre_sim_update(hook: *mut GrapplingHook, dt: f32) {
         // SAFETY: the engine's own hook, in its update.
         unsafe { reel_in_weapon(hook) };
     }
+    // SAFETY: as above.
+    unsafe { lock::tether_before_pre_sim(hook) };
     ON_PRE_SIM_UPDATE.get().unwrap().call(hook, dt)
 }
 

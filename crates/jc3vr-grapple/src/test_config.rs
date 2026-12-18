@@ -29,6 +29,8 @@ use jc3vr_view::{
 };
 use jc3vr_weapons::controllers::weapons::config::WEAPONS_CONFIG;
 
+use crate::grapple::physical::settings::GRAPPLE_CONFIG;
+
 jc3vr_core::test_root!(
     STEREO_CONFIG,
     FOVEATION_CONFIG,
@@ -57,4 +59,5 @@ jc3vr_core::test_root!(
     WEAPONS_CONFIG,
     PHYSICAL_HANDS_CONFIG,
     GLASS_CONFIG,
+    GRAPPLE_CONFIG,
 );

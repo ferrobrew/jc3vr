@@ -17,9 +17,13 @@
 //! to it on the next input tick ([`lock_tick`]). A static target takes nothing, and a character is
 //! never locked onto.
 //!
-//! On take, the lock redirects a fast approach into the tangent of an arc under the hook
-//! ([`redirect`]). The held length follows the rider in until the redirect or coast ends. During
-//! the swing, damping across the line reduces the arc relative to the hook.
+//! On take ([`take`]), the lock probes the ground under the arc it would swing ([`clearance`]) and
+//! redirects a fast approach into the tangent of an arc under the hook ([`redirect`]), closing in
+//! first where the ground leaves room only for a shorter line. A swing no line clears, or one so
+//! close to the hook that the turn would brake too hard, is refused and the reel carries on. The
+//! held length follows the rider in until the redirect or coast ends, and a coast's line is taken in
+//! to the length that clears the ground. During the swing, damping across the line reduces the arc
+//! relative to the hook.
 //!
 //! The grapple button's gestures ([`crate::controllers::grapple_button`]) say what the
 //! player asks ([`LockButton`]), and [`lock_tick`] acts on them after the bindings' tables step:
@@ -36,23 +40,32 @@
 //! The lock also ends when the character lands (the line let go of), when the line overstretches
 //! or the hook's target is gone (the line breaks), and when the reel ends by itself.
 //!
+//! With the boost wingsuit, the turn stick boosts the swing in bursts of the suit's thrusters
+//! ([`boost`], [`thrusters`]). A tether's first end, still on the wrist, stiffens into a swing when
+//! the player jumps or falls holding the button on it ([`tether`]).
+//!
 //! The hang: a reel whose arrival would put the character in the game's upside-down ceiling
 //! attach, which holds the body inverted against the surface, takes the lock instead
 //! ([`hooks`]), with no press: the line pays out to a short length and the character hangs below
 //! the hook, upright and swinging, the grapple hand pumping the swing and the other hand free. Any
 //! release of the button, and a yank, let go of a hang, so the reel never resumes into the ceiling.
 
+mod boost;
+mod clearance;
 mod engine;
 mod handback;
 mod hooks;
 mod model;
 mod redirect;
+mod take;
 #[cfg(test)]
 mod tests;
+mod tether;
+mod thrusters;
 
 use std::{num::NonZeroUsize, time::Duration};
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use jc3gi::{
     character::character::Character,
     equipment::{grapple_point_proxy::AttachmentObjectInfo, grappling_hook::GrapplingHook},
@@ -61,9 +74,7 @@ use jc3gi::{
 use jc3vr_body::{
     controllers::{
         facts, haptics,
-        physics::{
-            bodies, characters::character_position, local_player::LocalPlayer, rig::RigSample,
-        },
+        physics::{bodies, local_player::LocalPlayer, rig::RigSample},
     },
     hooks::input::air,
 };
@@ -78,6 +89,8 @@ use jc3vr_input::{
 use jc3vr_view::{headpose::xr, vr::VR_CONFIG};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
+pub(crate) use tether::{before_pre_sim as tether_before_pre_sim, ready as tether_ready};
+pub use thrusters::owns_stick as boost_owns_stick;
 
 use crate::{
     controllers::{grapple_button::LockButton, yank::HandLine},
@@ -85,8 +98,10 @@ use crate::{
         physical::{
             config::SwingTuning,
             lock::{
+                boost::{BoostStick, Burst},
                 model::{FreeHand, Held, Pump, PumpSample, RedirectEvent, SwingInput, TakeIn},
                 redirect::swing_facing,
+                take::Hold,
             },
         },
         rope,
@@ -183,6 +198,9 @@ pub struct LockStatus {
     pub free_hand: bool,
     /// The held length, metres.
     pub length_m: f32,
+    /// The longest line whose arc clears the ground under the hook, metres, as the take found it,
+    /// or `None` where nothing limits it.
+    pub clear_m: Option<f32>,
     /// How far the character is past the held length, metres: negative while slack.
     pub stretch_m: f32,
     /// The line's tension and its strength, newtons.
@@ -196,6 +214,9 @@ pub struct LockStatus {
     /// Locks taken and lines broken since the payload loaded.
     pub locks: u64,
     pub breaks: u64,
+    /// The boost's bursts, and the tethers' lines stiffened into swings, since the payload loaded.
+    pub boosts: u64,
+    pub tether_swings: u64,
     pub last_end: Option<LockEnd>,
 }
 
@@ -267,6 +288,9 @@ pub struct LockTickInput {
     /// The tick's length, real seconds: the hand's take-in.
     pub real_dt: f32,
     pub hand: Hand,
+    /// The turn stick, the stick of the hand that does not hold the grapple, +X right and +Y
+    /// forward past its deadzone, or `None` while that hand is masked: the boost's.
+    pub boost_stick: Option<Vec2>,
 }
 
 /// Run the lock's part of the input tick, after the bindings' tables have stepped: apply the
@@ -294,11 +318,13 @@ pub fn lock_tick(game: &GameTick<'_>, input: &LockTickInput) {
         .as_mut()
         .and_then(LocalPlayer::character_and_hook)
     else {
-        end(None, LockEnd::ReelEnded, input.hand);
+        end(None, LockEnd::ReelEnded, "no local player", input.hand);
         return;
     };
     // SAFETY: the game thread before the world update, the local player's character and hook.
     unsafe { handback::tick(character, hook, input.deployed) };
+    // SAFETY: as above.
+    unsafe { thrusters::settle(character, false) };
     // A reel that ends with the character in the air carries its speed into the fall's and the
     // wingsuit's speed cap; the speed is the character's on the reel's last carrying tick.
     {
@@ -312,7 +338,15 @@ pub fn lock_tick(game: &GameTick<'_>, input: &LockTickInput) {
             air::carry_speed(speed);
         }
     }
+    // SAFETY: as above.
+    if unsafe { tether::tick(character, hook, input, pump_sample, pump_tuning) } {
+        return;
+    }
     if !facts::lock::holds() {
+        if input.button == Some(LockButton::Stiffen) {
+            tether::begin();
+            return;
+        }
         if !input.carries {
             hooks::forget_motion();
         }
@@ -333,7 +367,7 @@ pub fn lock_tick(game: &GameTick<'_>, input: &LockTickInput) {
         };
         if let Some(kind) = kind {
             SHARED.lock().armed = false;
-            unsafe { start(character, hook, input, kind, pump_sample, pump_tuning) };
+            unsafe { take::start(character, hook, input, kind, pump_sample, pump_tuning) };
         }
         return;
     }
@@ -350,7 +384,12 @@ pub fn lock_tick(game: &GameTick<'_>, input: &LockTickInput) {
                     "grapple lock: Y below a helicopter: the reel pulls up to the door"
                 );
             }
-            end(Some((character, hook)), why, input.hand)
+            end(
+                Some((character, hook)),
+                why,
+                ended_by(input, why),
+                input.hand,
+            )
         }
         None => {
             let lock = &GRAPPLE.get().lock;
@@ -394,6 +433,8 @@ pub fn lock_tick(game: &GameTick<'_>, input: &LockTickInput) {
             if free_held {
                 haptics::sustain(input.hand.other(), Sustain::GrappleTension, share);
             }
+            // SAFETY: the game thread before the world update, the local player's character.
+            unsafe { thrusters::tick(character, input) };
         }
     }
 }
@@ -402,6 +443,8 @@ pub fn lock_tick(game: &GameTick<'_>, input: &LockTickInput) {
 pub(crate) fn stand_down() {
     hooks::forget_motion();
     handback::cancel();
+    tether::cancel();
+    thrusters::release_stick();
     let mut shared = SHARED.lock();
     shared.armed = false;
     if shared.active.take().is_some() {
@@ -428,12 +471,13 @@ pub(crate) unsafe fn drive(
     dt: f32,
     is_simulating: bool,
 ) -> bool {
-    if !facts::lock::holds() {
-        return false;
-    }
     let Some(character) = (unsafe { character.as_ref() }).filter(|c| c.m_IsLocalCharacter) else {
         return false;
     };
+    if !facts::lock::holds() {
+        // SAFETY: the caller's contract.
+        return unsafe { tether::fall(velocity, dt, is_simulating) };
+    }
     if is_simulating {
         return true;
     }
@@ -467,14 +511,19 @@ pub(crate) unsafe fn drive(
         active.held.rope.length_m,
         &active.pump_tuning,
     );
+    let boost_velocity = active.burst.as_mut().map_or(Vec3::ZERO, |burst| {
+        burst.take(dt, rider - hook_point, &lock.boost)
+    });
+    active.burst = active.burst.filter(|burst| !burst.spent());
     if let Some(stored) = SHARED.lock().active.as_mut() {
         stored.pump = active.pump;
+        stored.burst = active.burst;
     }
     let swung = model::swing(
         &mut active.held,
         SwingInput {
             rider,
-            rider_velocity: Vec3::from_array(velocity_out.data) + pump_velocity,
+            rider_velocity: Vec3::from_array(velocity_out.data) + pump_velocity + boost_velocity,
             rider_mass_kg: active.rider_mass_kg,
             hook: hook_point,
             hook_velocity,
@@ -529,6 +578,15 @@ pub(crate) unsafe fn drive(
 
 fn log_redirect(event: RedirectEvent, rider: Vec3, hook: Vec3) {
     match event {
+        RedirectEvent::Approach { start_m, then } => tracing::info!(
+            target: "grapple",
+            distance_m = rider.distance(hook),
+            start_m,
+            radius_m = then.radius_m,
+            from_mps = then.from_mps,
+            to_mps = then.to_mps,
+            "grapple lock: the entry closes in before it swings, to clear the ground"
+        ),
         RedirectEvent::Planned(plan) => tracing::info!(
             target: "grapple",
             heading = ?plan.heading,
@@ -623,122 +681,6 @@ fn hang_takes_over() -> bool {
         && !Window::from_millis(lock.hang_refused_ms).holds(gate.refused, now)
 }
 
-/// How the lock took hold.
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-enum Hold {
-    /// The button took the line during the reel.
-    Swing,
-    /// The reel's arrival would have attached the character upside down to a ceiling.
-    Hang,
-}
-
-/// Take the lock on the reel under way, or refuse it.
-///
-/// # Safety
-///
-/// The game thread, before the world update.
-unsafe fn start(
-    character: &Character,
-    hook: &GrapplingHook,
-    input: &LockTickInput,
-    hold: Hold,
-    pump_sample: Option<PumpSample>,
-    pump_tuning: SwingTuning,
-) {
-    let refuse = |why: &str| {
-        if hold == Hold::Hang {
-            HANG_GATE.lock().refused = Some(Stamp::now());
-        }
-        tracing::info!(target: "grapple", why, "grapple lock: refused");
-    };
-    let Some(proxy) = (unsafe { engine::reeling_far_end(hook) }) else {
-        return refuse("the hook does not reel along an attached line");
-    };
-    let kind = proxy.m_AttachmentObjectInfo;
-    if !engine::lockable_kind(kind) {
-        return refuse("the line holds a character");
-    }
-    let Some((hook_point, _)) = (unsafe { engine::point(proxy) }) else {
-        return refuse("the hook's point is gone");
-    };
-    let Some(rider_mass_kg) = (unsafe { engine::rider_mass_kg(character) }) else {
-        return refuse("the character's mass could not be read");
-    };
-    let rider = character_position(character);
-    let lock = &GRAPPLE.get().lock;
-    let held = match hold {
-        Hold::Swing => Held::new(hook_point, rider, lock),
-        Hold::Hang => Held::hang(hook_point, rider, lock.hang_length_m, lock),
-    };
-    let Some(held) = held else {
-        return refuse("the line's length is not finite");
-    };
-    let target = unsafe { engine::far_body(proxy) }.and_then(|(body, owner, state)| {
-        let mass_kg = state.mass_kg?;
-        Some(TargetBody {
-            body,
-            owner,
-            inverse_mass: 1.0 / mass_kg,
-        })
-    });
-    let Some(proxy_id) = NonZeroUsize::new(std::ptr::from_ref(proxy) as usize) else {
-        return;
-    };
-    let mut pump = Pump::default();
-    pump.sample(pump_sample, input.real_dt, &pump_tuning);
-    let mut take_in = TakeIn::default();
-    take_in.step(input.real_dt, input.line, lock.reel_in_mps);
-    let lock_target = LockTarget {
-        kind: kind_label(kind),
-        mass_kg: target.map(|t| 1.0 / t.inverse_mass),
-    };
-    {
-        let mut shared = SHARED.lock();
-        shared.active = Some(Active {
-            held,
-            proxy: proxy_id,
-            rider_mass_kg,
-            target,
-            take_in,
-            free: FreeHand::default(),
-            pump,
-            pump_tuning,
-            pump_at: Stamp::now(),
-            airborne: false,
-            hang: hold == Hold::Hang,
-            under_helicopter: hold == Hold::Hang
-                && unsafe { engine::reeling_to_helicopter_hang(hook) },
-        });
-        shared.fault = None;
-        shared.pending = None;
-        shared.last_velocity = None;
-        let locks = shared.status.locks + 1;
-        shared.status = LockStatus {
-            locked: true,
-            braking: held.coasting(),
-            hanging: hold == Hold::Hang,
-            free_hand: false,
-            length_m: held.rope.length_m,
-            target: Some(lock_target),
-            hook: hook_point,
-            rider,
-            locks,
-            ..shared.status
-        };
-    }
-    facts::lock::publish(true);
-    tracing::info!(
-        target: "grapple",
-        length_m = held.rope.length_m,
-        kind = lock_target.kind,
-        target_mass_kg = ?lock_target.mass_kg,
-        rider_mass_kg,
-        hang = hold == Hold::Hang,
-        "grapple lock: the line locks"
-    );
-    haptics::play(input.hand, Event::LineLock);
-}
-
 /// Why the lock ends this tick, if it does.
 ///
 /// # Safety
@@ -783,8 +725,23 @@ unsafe fn ending(
     if supported && active.airborne && active.hang {
         return Some(LockEnd::Landed);
     }
-    if !supported && let Some(active) = SHARED.lock().active.as_mut() {
-        active.airborne = true;
+    let mut shared = SHARED.lock();
+    let last_mps = shared.last_velocity.map(Vec3::length);
+    let length_m = shared.status.length_m;
+    if let Some(active) = shared.active.as_mut() {
+        let touched = supported && !active.grounded && active.airborne;
+        active.grounded = supported;
+        active.airborne |= !supported;
+        if touched {
+            drop(shared);
+            tracing::info!(
+                target: "grapple",
+                speed_mps = ?last_mps,
+                measured_mps = Vec3::from(character.m_MeasuredWorldVelocity).length(),
+                length_m,
+                "grapple lock: the rider touched down"
+            );
+        }
     }
     None
 }
@@ -793,14 +750,24 @@ unsafe fn ending(
 /// break hands the character the swing's last velocity, before the retract and again through the
 /// reel's cancel after it ([`handback`]): the retract detaches the wire, and the cancel stops the
 /// character.
-fn end(local: Option<(&mut Character, &mut GrapplingHook)>, why: LockEnd, hand: Hand) {
+fn end(
+    mut local: Option<(&mut Character, &mut GrapplingHook)>,
+    why: LockEnd,
+    by: &'static str,
+    hand: Hand,
+) {
     hooks::forget_motion();
+    thrusters::release_stick();
+    if let Some((character, _)) = local.as_mut() {
+        // SAFETY: the game thread before the world update, the local player's live character.
+        unsafe { thrusters::settle(character, true) };
+    }
     if local.is_none() {
         // The character the captured velocity belonged to is gone; never hand it to a later one,
         // even when the lock already ended.
         handback::cancel();
     }
-    let (status, last_velocity, free_held) = {
+    let (status, last_velocity, free_held, boosts) = {
         let mut shared = SHARED.lock();
         let Some(active) = shared.active.take() else {
             return;
@@ -817,7 +784,12 @@ fn end(local: Option<(&mut Character, &mut GrapplingHook)>, why: LockEnd, hand: 
         if matches!(why, LockEnd::Broke(_)) {
             shared.status.breaks += 1;
         }
-        (shared.status, last_velocity, active.free.held())
+        (
+            shared.status,
+            last_velocity,
+            active.free.held(),
+            active.boosts,
+        )
     };
     facts::lock::publish(false);
     if why.lets_go()
@@ -846,8 +818,10 @@ fn end(local: Option<(&mut Character, &mut GrapplingHook)>, why: LockEnd, hand: 
     tracing::info!(
         target: "grapple",
         why = why.label(),
+        by,
         length_m = status.length_m,
         stretch_m = status.stretch_m,
+        boosts,
         "grapple lock: the lock ends"
     );
     haptics::sustain(hand, Sustain::GrappleTension, 0.0);
@@ -858,6 +832,23 @@ fn end(local: Option<(&mut Character, &mut GrapplingHook)>, why: LockEnd, hand: 
         LockEnd::Broke(_) => haptics::play(hand, Event::LineSnap),
         LockEnd::Released | LockEnd::Landed => haptics::play(hand, Event::LineRelease),
         LockEnd::Tapped | LockEnd::Yanked | LockEnd::ReelEnded | LockEnd::Entering => {}
+    }
+}
+
+/// What ended the lock this tick, for the log: the input that asked, in the order
+/// [`ending`] reads them, or the line's own ending.
+fn ended_by(input: &LockTickInput, why: LockEnd) -> &'static str {
+    match why {
+        LockEnd::Released | LockEnd::Tapped | LockEnd::Yanked => match input.button {
+            Some(LockButton::Tapped | LockButton::LetGo) => "the grapple button",
+            _ if input.yank => "a yank",
+            _ if input.jump => "the jump",
+            _ => "the line",
+        },
+        LockEnd::Entering => "the use button",
+        LockEnd::Landed => "the landing",
+        LockEnd::Broke(_) => "the line",
+        LockEnd::ReelEnded => "the reel",
     }
 }
 
@@ -886,8 +877,15 @@ struct Active {
     pump: Pump,
     pump_tuning: SwingTuning,
     pump_at: Stamp,
+    /// The turn stick, read for the boost's bursts, and the burst under way.
+    boost_stick: BoostStick,
+    burst: Option<Burst>,
+    /// The boost's bursts on this lock.
+    boosts: u32,
     /// Whether the character has left the ground since the lock took hold.
     airborne: bool,
+    /// Whether the character stood on the ground on the last tick.
+    grounded: bool,
     /// Whether the lock is a hang below a ceiling attach.
     hang: bool,
     /// Whether the hang is below a helicopter, whose hang entry the reel would have arrived at.
@@ -931,6 +929,7 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
         hanging: false,
         free_hand: false,
         length_m: 0.0,
+        clear_m: None,
         stretch_m: 0.0,
         tension_n: 0.0,
         max_tension_n: 0.0,
@@ -940,6 +939,8 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
         rider: Vec3::ZERO,
         locks: 0,
         breaks: 0,
+        boosts: 0,
+        tether_swings: 0,
         last_end: None,
     },
     pending: None,

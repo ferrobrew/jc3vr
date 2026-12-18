@@ -13,6 +13,9 @@
 //!   crosses the hook's height. Close to the hook, the turn has less time to close in.
 //! - The redirect sets the speed until the turn ends. It preserves the incoming speed where the
 //!   line can support it and blends to a lower speed on tighter arcs.
+//! - Where the ground under the arc leaves room only for a shorter line than the rider's distance
+//!   ([`crate::grapple::physical::lock::clearance`]), the rush closes in first, unturned, until the
+//!   turn would end on an arc that clears the ground ([`Planned::Approach`]), and only then turns.
 //!
 //! While the swing holds, the character faces its heading, leaning with a share of the line's
 //! tilt in the swing's plane ([`swing_facing`]): mostly upright, pitched a little with the swing.
@@ -40,6 +43,26 @@ pub(crate) struct Redirect {
     pub(crate) radius_m: f32,
 }
 
+/// What a planned redirect does first.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) enum Planned {
+    /// The turn starts now.
+    Turn(Redirect),
+    /// The rush closes in, unturned, until the rider is within `start_m` of the hook, and then
+    /// turns as `then` plans: a turn started further out would end on an arc longer than the ground
+    /// clears.
+    Approach { start_m: f32, then: Redirect },
+}
+
+impl Planned {
+    /// The turn the plan makes, now or after its approach.
+    pub(crate) fn redirect(&self) -> &Redirect {
+        match self {
+            Planned::Turn(redirect) | Planned::Approach { then: redirect, .. } => redirect,
+        }
+    }
+}
+
 /// What a redirect is planned from.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct RedirectInput {
@@ -56,6 +79,8 @@ pub(crate) struct RedirectInput {
     pub(crate) min_radius_m: f32,
     /// The acceleration across the line that it supports, in metres per second squared.
     pub(crate) bearable_mps2: f32,
+    /// The longest line whose arc clears the ground, metres, or `None` where nothing limits it.
+    pub(crate) max_radius_m: Option<f32>,
     /// The duration of the first tick of the redirect, in seconds.
     pub(crate) dt: f32,
 }
@@ -70,8 +95,79 @@ pub(crate) struct RedirectStep {
 }
 
 impl Redirect {
-    /// Plan the redirect of a rush, or `None` for one with no heading or no arc to turn onto.
-    pub(crate) fn plan(input: &RedirectInput) -> Option<Self> {
+    /// Plan the redirect of a rush, or `None` for one with no heading or no arc to turn onto, or
+    /// whose arc no line clear of the ground leaves room for.
+    pub(crate) fn plan(input: &RedirectInput) -> Option<Planned> {
+        let clear_m = match input.max_radius_m {
+            Some(max) if max.is_nan() || max < input.min_radius_m => return None,
+            Some(max) => max,
+            None => return Self::turn(input).map(Planned::Turn),
+        };
+        let distance = input.offset.length();
+        let direction = input.offset.try_normalize()?;
+        // The turn slows as it closes in, so it closes in less than a turn at its starting speed
+        // would: where a turn started ends is found by running it, and the start that ends it on
+        // the clear length by halving the span between them.
+        let ending = |start_m: f32| -> Option<(Self, f32)> {
+            let offset = direction * start_m;
+            let mut turn = Self::turn(&RedirectInput { offset, ..*input })?;
+            turn.to_mps = turn.to_mps.min(bearable_speed(input, direction, clear_m));
+            let end_m = turn.end_m(offset, input.velocity, input.dt);
+            turn.radius_m = end_m;
+            Some((turn, end_m))
+        };
+        if ending(distance).is_some_and(|(_, end_m)| end_m <= clear_m) {
+            // The ground does not limit a turn started now.
+            return Self::turn(input).map(Planned::Turn);
+        }
+        let (mut fits, mut over) = (clear_m, distance);
+        for _ in 0..START_SEARCH_STEPS {
+            let mid = 0.5 * (fits + over);
+            match ending(mid) {
+                Some((_, end_m)) if end_m > clear_m => over = mid,
+                _ => fits = mid,
+            }
+        }
+        let (then, _) = ending(fits)?;
+        Some(Planned::Approach {
+            start_m: fits,
+            then,
+        })
+    }
+
+    /// How far from a still hook a turn started now with the rider at `offset`, moving at
+    /// `velocity` against it, ends: the turn run over ticks of `dt` seconds, the rider carried
+    /// along each tick's velocity.
+    fn end_m(mut self, mut offset: Vec3, mut velocity: Vec3, dt: f32) -> f32 {
+        if !(dt.is_finite() && dt > 0.0) {
+            return offset.length();
+        }
+        let ticks = (self.duration_s / dt).ceil().min(MAX_TURN_TICKS) as usize + 1;
+        for _ in 0..ticks {
+            let Some(step) = self.step(offset, velocity, dt) else {
+                break;
+            };
+            velocity = step.velocity;
+            offset += velocity * dt;
+            if step.done {
+                break;
+            }
+        }
+        offset.length()
+    }
+
+    /// The deceleration the turn brakes the rush by, metres per second squared.
+    pub(crate) fn brake_mps2(&self) -> f32 {
+        let lost = (self.from_mps - self.to_mps).max(0.0);
+        if self.duration_s > 0.0 {
+            lost / self.duration_s
+        } else {
+            f32::INFINITY
+        }
+    }
+
+    /// Plan the turn of a rush that starts now.
+    fn turn(input: &RedirectInput) -> Option<Self> {
         let speed = input.velocity.length();
         let distance = input.offset.length();
         if !(speed.is_finite()
@@ -95,11 +191,7 @@ impl Redirect {
             return None;
         }
         let radius_m = distance - inward_mps * duration_s;
-        let to_mps = if input.bearable_mps2 > 0.0 {
-            speed.min((input.bearable_mps2 * radius_m).sqrt())
-        } else {
-            speed
-        };
+        let to_mps = speed.min(bearable_speed(input, input.offset / distance, radius_m));
         Some(Self {
             heading,
             normal,
@@ -165,9 +257,36 @@ pub(crate) fn bearable_mps2(max_accel_g: f32, share: f32) -> f32 {
     (max_accel_g * share - 1.0) * GRAVITY_MPS2
 }
 
+/// The fastest a turn may end on a line `radius_m` long, closing in along `direction` (the rider's
+/// unit direction from the hook): the swing gains speed falling to the arc's bottom, where the line
+/// turns it hardest, so the turn keeps no more than leaves the bottom's speed within what the line
+/// bears. Unlimited for a line with no strength to spare.
+fn bearable_speed(input: &RedirectInput, direction: Vec3, radius_m: f32) -> f32 {
+    if input.bearable_mps2 <= 0.0 {
+        return f32::INFINITY;
+    }
+    let drop_m = bottom_drop_m(direction, radius_m);
+    let bearable = input.bearable_mps2 * radius_m - 2.0 * GRAVITY_MPS2 * drop_m;
+    bearable.max(0.0).sqrt()
+}
+
+/// How far below the turn's end the arc's bottom lies, metres, for a turn that ends `radius_m` from
+/// the hook along `direction`, the rider's unit direction from it at the turn's start: the turn
+/// closes in along about that direction.
+fn bottom_drop_m(direction: Vec3, radius_m: f32) -> f32 {
+    (radius_m * (1.0 + direction.y)).clamp(0.0, 2.0 * radius_m.max(0.0))
+}
+
+/// How many times the search for an approach's start halves its span: a few centimetres on a long
+/// line.
+const START_SEARCH_STEPS: usize = 12;
+
+/// The most ticks a planned turn is run for, against a tick too short for its length.
+const MAX_TURN_TICKS: f32 = 600.0;
+
 /// The swing's level heading: the level part of `velocity` when at least `level_min` of the speed
 /// runs level, or else the level part of `facing`.
-fn swing_heading(velocity: Vec3, facing: Vec3, level_min: f32) -> Option<Vec3> {
+pub(crate) fn swing_heading(velocity: Vec3, facing: Vec3, level_min: f32) -> Option<Vec3> {
     let level = |v: Vec3| Vec3::new(v.x, 0.0, v.z);
     let speed = velocity.length();
     let travel = level(velocity);
@@ -212,15 +331,24 @@ mod tests {
             duration_s: 0.5,
             level_min: 0.25,
             min_radius_m: 3.0,
-            bearable_mps2: bearable_mps2(4.0, 0.8),
+            bearable_mps2: bearable_mps2(6.0, 0.8),
+            max_radius_m: None,
             dt: DT,
+        }
+    }
+
+    /// The turn planned for a rush with nothing limiting its line.
+    fn turn(input: &RedirectInput) -> Redirect {
+        match Redirect::plan(input).unwrap() {
+            Planned::Turn(redirect) => redirect,
+            planned => panic!("an approach with no ground: {planned:?}"),
         }
     }
 
     /// Run a redirect to its end against a still hook at the origin, returning the rider, its
     /// velocity, the ticks it took, and the largest change of velocity in a tick.
     fn run(offset: Vec3, velocity: Vec3) -> (Vec3, Vec3, usize, f32) {
-        let mut redirect = Redirect::plan(&input(offset, velocity)).unwrap();
+        let mut redirect = turn(&input(offset, velocity));
         let (mut rider, mut velocity) = (offset, velocity);
         let mut largest = 0.0_f32;
         for tick in 1..1000 {
@@ -240,7 +368,7 @@ mod tests {
         // Behind and below a hook 60 m off, rushing straight at it at 31 m/s along +X.
         let offset = Vec3::new(-48.0, -36.0, 0.0);
         let rush = -offset.normalize() * 31.0;
-        let plan = Redirect::plan(&input(offset, rush)).unwrap();
+        let plan = turn(&input(offset, rush));
         assert!(plan.heading.abs_diff_eq(Vec3::X, 1e-5), "{plan:?}");
         assert!((plan.turn_rad - std::f32::consts::FRAC_PI_2).abs() < 1e-3);
         assert!(
@@ -282,10 +410,13 @@ mod tests {
     fn a_short_line_keeps_the_speed_it_bears() {
         let offset = Vec3::new(-16.0, -12.0, 0.0);
         let rush = -offset.normalize() * 36.0;
-        let plan = Redirect::plan(&input(offset, rush)).unwrap();
-        let bearable = bearable_mps2(4.0, 0.8);
+        let plan = turn(&input(offset, rush));
+        let bearable = bearable_mps2(6.0, 0.8);
         assert!(plan.to_mps < 36.0);
-        assert!((plan.to_mps.powi(2) / plan.radius_m - bearable).abs() < 1e-2);
+        // At the arc's bottom, with what the fall there adds, the line bears the swing.
+        let drop = bottom_drop_m(offset.normalize(), plan.radius_m);
+        let bottom = plan.to_mps.powi(2) + 2.0 * GRAVITY_MPS2 * drop;
+        assert!((bottom / plan.radius_m - bearable).abs() < 1e-2, "{plan:?}");
         let (rider, velocity, _, _) = run(offset, rush);
         assert!(
             rider.length() >= 2.0 * 1.5 - 0.5,
@@ -297,7 +428,7 @@ mod tests {
     #[test]
     fn a_rush_straight_up_swings_out_along_the_facing() {
         let offset = Vec3::NEG_Y * 30.0;
-        let plan = Redirect::plan(&input(offset, Vec3::Y * 37.0)).unwrap();
+        let plan = turn(&input(offset, Vec3::Y * 37.0));
         assert!(plan.heading.abs_diff_eq(Vec3::X, 1e-5));
         let (rider, velocity, _, _) = run(offset, Vec3::Y * 37.0);
         assert!(
@@ -305,6 +436,69 @@ mod tests {
             "{velocity}"
         );
         assert!(rider.y < 0.0, "still under the hook: {rider}");
+    }
+
+    #[test]
+    fn a_rush_whose_arc_the_ground_cuts_short_closes_in_before_it_turns() {
+        // A rush almost level at a hook 31 m off, with room for only a 6 m line under it.
+        let offset = Vec3::new(-31.0, -2.4, 0.0);
+        let rush = -offset.normalize() * 31.0;
+        let limited = RedirectInput {
+            max_radius_m: Some(6.0),
+            ..input(offset, rush)
+        };
+        let Some(Planned::Approach { start_m, then }) = Redirect::plan(&limited) else {
+            panic!("the rush closes in first");
+        };
+        assert!(start_m < 31.0 && start_m > 6.0, "{start_m}");
+        assert!(then.radius_m <= 6.0 && then.radius_m > 5.5, "{then:?}");
+        assert!(then.duration_s > DT && then.duration_s <= 0.5, "{then:?}");
+        // Within the start, the turn begins and ends on the clear line.
+        let near = RedirectInput {
+            offset: offset.normalize() * (start_m - 0.1),
+            ..limited
+        };
+        let Some(Planned::Turn(now)) = Redirect::plan(&near) else {
+            panic!("the turn starts within the start");
+        };
+        assert!(now.radius_m <= 6.0 + 1e-3, "{now:?}");
+        // A clear length beyond the turn's end changes nothing.
+        let roomy = RedirectInput {
+            max_radius_m: Some(100.0),
+            ..input(offset, rush)
+        };
+        assert_eq!(
+            Redirect::plan(&roomy),
+            Some(Planned::Turn(turn(&input(offset, rush))))
+        );
+    }
+
+    #[test]
+    fn no_redirect_where_the_ground_leaves_less_than_the_least_radius() {
+        let offset = Vec3::new(-24.0, 0.5, 0.0);
+        let rush = -offset.normalize() * 40.0;
+        for max in [2.0, -1.0, f32::NAN] {
+            let limited = RedirectInput {
+                max_radius_m: Some(max),
+                ..input(offset, rush)
+            };
+            assert_eq!(Redirect::plan(&limited), None, "{max}");
+        }
+    }
+
+    #[test]
+    fn the_brake_is_the_speed_lost_over_the_turn() {
+        // A short line: the turn ends on the least radius and keeps only what it bears.
+        let offset = Vec3::new(-6.0, -4.5, 0.0);
+        let rush = -offset.normalize() * 31.0;
+        let plan = turn(&input(offset, rush));
+        let expected = (31.0 - plan.to_mps) / plan.duration_s;
+        assert!((plan.brake_mps2() - expected).abs() < 1e-3);
+        assert!(plan.brake_mps2() > 5.0 * GRAVITY_MPS2, "{plan:?}");
+        // A long line bears the whole speed and brakes nothing.
+        let offset = Vec3::new(-48.0, -36.0, 0.0);
+        let plan = turn(&input(offset, -offset.normalize() * 31.0));
+        assert!(plan.brake_mps2().abs() < 1e-3, "{plan:?}");
     }
 
     #[test]

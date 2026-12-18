@@ -34,6 +34,7 @@ use jc3vr_core::{
     config::{ConfigSlot, SlotOptions},
     slot_children,
 };
+use jc3vr_grapple::grapple::physical::settings::{GRAPPLE_CONFIG, GrappleConfig};
 use jc3vr_input::frame::Hand;
 use jc3vr_physical::controllers::{
     glass::{GlassConfig, config::GLASS_CONFIG},
@@ -68,6 +69,7 @@ pub static CONTROLLERS_CONFIG: ConfigSlot<ControllersConfig> = ConfigSlot::with(
             PHYSICAL_HANDS_CONFIG => physical_hands,
             HAPTICS_CONFIG => haptics,
             GLASS_CONFIG => glass,
+            GRAPPLE_CONFIG => grapple,
         }))
         .validated(validate::reset_invalid),
 );
@@ -111,6 +113,8 @@ pub struct ControllersConfig {
     pub haptics: HapticsConfig,
     /// Breaking window glass with a palm or a held gun.
     pub glass: GlassConfig,
+    /// The grapple's swing boost and tether swing.
+    pub grapple: GrappleConfig,
 }
 
 impl ControllersConfig {
@@ -141,6 +145,7 @@ impl ControllersConfig {
             physical_hands: PhysicalHandsConfig::new(),
             haptics: HapticsConfig::new(),
             glass: GlassConfig::new(),
+            grapple: GrappleConfig::new(),
         }
     }
 }

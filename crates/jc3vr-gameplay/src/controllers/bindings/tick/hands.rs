@@ -387,6 +387,7 @@ pub(super) fn grapple(
         seated: grapple::seat::stands_in_for_local(game),
     };
     controls.lock_yank = physical.lock_yank;
+    controls.tether_swing = physical.tether_swing && !snatch_button_owned;
     let lock_status = grapple::physical::lock::status();
     controls.grapple_retarget = lock_status.locked
         && body_frame::aim().grapple.is_some_and(|aim| {

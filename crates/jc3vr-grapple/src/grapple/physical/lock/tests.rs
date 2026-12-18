@@ -16,6 +16,7 @@ use crate::{
                     FreeHand, Held, Pump, PumpSample, RedirectEvent, SwingInput, TakeIn, armed,
                     swing,
                 },
+                take::{Refusal, assess},
             },
         },
         rope::RopeFault,
@@ -753,4 +754,150 @@ fn a_stunt_area_reel_turns_onto_the_held_heading_at_its_elevation() {
     let yaw = yaw_of(turned).expect("a level part");
     assert!(wrap(yaw - 2.0).abs() < 1e-5, "{yaw}");
     assert!(toward_heading(0.0, Vec3::ZERO).is_none());
+}
+
+/// Run a swing from a static hook at the origin for `ticks`, returning the lowest point the rider
+/// reaches and the take's events.
+fn lowest(
+    held: &mut Held,
+    mut rider: Vec3,
+    mut velocity: Vec3,
+    ticks: usize,
+) -> (f32, Vec<RedirectEvent>) {
+    let mut low = rider.y;
+    let mut events = Vec::new();
+    for _ in 0..ticks {
+        let out = swing(held, input(rider, velocity, Vec3::ZERO, Vec3::ZERO), lock()).unwrap();
+        events.extend(out.redirect);
+        velocity = out.velocity;
+        rider += velocity * DT;
+        low = low.min(rider.y);
+    }
+    (low, events)
+}
+
+#[test]
+fn a_low_level_hook_closes_in_and_swings_clear_of_the_ground() {
+    // The take of 894.92 in the 18 December session: a level hook 7.1 m over flat ground, the rider
+    // 31 m off and 2.4 m under it, rushing at it at 31 m/s.
+    let ground = -7.1;
+    let clear_m = -ground - lock().clearance.clearance_m;
+    let start = Vec3::new(-31.0, -2.4, 0.0);
+    let rush = -start.normalize() * 31.0;
+    let mut unclear = Held::new(Vec3::ZERO, start, lock()).unwrap();
+    let (low, _) = lowest(&mut unclear, start, rush, 90);
+    assert!(
+        low < ground,
+        "the whole line's arc reaches the ground: {low}"
+    );
+    let mut held = Held::new(Vec3::ZERO, start, lock())
+        .unwrap()
+        .clearing(Some(clear_m));
+    let (low, events) = lowest(&mut held, start, rush, 90);
+    assert!(
+        matches!(events.first(), Some(RedirectEvent::Approach { .. })),
+        "{events:?}"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, RedirectEvent::Planned(plan) if plan.radius_m <= clear_m + 0.5)),
+        "{events:?}"
+    );
+    assert!(low > ground + 0.5, "the swing stays off the ground: {low}");
+    assert!(
+        held.rope.length_m <= clear_m + 1e-3,
+        "{}",
+        held.rope.length_m
+    );
+}
+
+#[test]
+fn a_coast_takes_its_line_in_to_the_length_that_clears_the_ground() {
+    let start = Vec3::new(5.0, -20.0, 0.0);
+    let mut held = Held::new(Vec3::ZERO, start, lock())
+        .unwrap()
+        .clearing(Some(8.0));
+    let path = fly(&mut held, start, Vec3::ZERO, 200);
+    // The line stops at the clear length; the rider's own momentum in may carry it a little
+    // shorter, which the held length follows.
+    assert!(
+        held.rope.length_m <= 8.0 + 1e-3 && held.rope.length_m > 6.5,
+        "{}",
+        held.rope.length_m
+    );
+    // The take-in is no faster than its tuning, and the rider follows the line up.
+    let most = lock().clearance.take_in_mps * DT;
+    let mut previous = start.length();
+    for (rider, _) in path.iter().take(20) {
+        assert!(rider.length() > previous - most - 0.2, "{rider}");
+        previous = rider.length();
+    }
+    assert!(path.last().unwrap().0.length() < 8.0 + 0.3);
+}
+
+#[test]
+fn a_take_is_refused_without_room_under_the_hook_or_too_close_for_its_speed() {
+    let config = lock();
+    // The ground leaves less than the least swing.
+    let offset = Vec3::new(-24.0, 0.5, 0.0);
+    let rush = -offset.normalize() * 40.0;
+    assert!(matches!(
+        assess(offset, rush, Vec3::X, DT, Some(2.0), config),
+        Err(Refusal::NoRoom { .. })
+    ));
+    // The 7.5 m line of 910.08 at 31 m/s: the turn would brake far past what the swing bears.
+    let offset = Vec3::new(-6.0, -4.5, 0.0);
+    let rush = -offset.normalize() * 31.0;
+    let Err(Refusal::TooClose { brake_mps2 }) = assess(offset, rush, Vec3::X, DT, None, config)
+    else {
+        panic!("too close");
+    };
+    assert!(brake_mps2 > config.swing.redirect_max_brake_g * GRAVITY_MPS2);
+    // Closer still, with no room to turn at all: the coast would brake as hard.
+    let offset = Vec3::new(-2.5, -2.0, 0.0);
+    let rush = -offset.normalize() * 31.0;
+    assert!(matches!(
+        assess(offset, rush, Vec3::X, DT, None, config),
+        Err(Refusal::TooClose { .. })
+    ));
+    // A long line keeps the speed, and a slow approach coasts.
+    let offset = Vec3::new(-48.0, -36.0, 0.0);
+    let rush = -offset.normalize() * 31.0;
+    assert!(matches!(
+        assess(offset, rush, Vec3::X, DT, None, config),
+        Ok(Some(_))
+    ));
+    assert_eq!(
+        assess(offset, -offset.normalize() * 2.0, Vec3::X, DT, None, config),
+        Ok(None)
+    );
+}
+
+#[test]
+fn a_tethers_line_swings_at_once_from_the_riders_own_motion() {
+    // A jump off a ledge 10 m out from the hook and above it, out over the drop.
+    let start = Vec3::new(-10.0, 2.0, 0.0);
+    let jump = Vec3::new(4.0, 3.0, 2.0);
+    let mut held = Held::tether(Vec3::ZERO, start, lock()).unwrap();
+    assert!(!held.coasting(), "no take: the swing starts at once");
+    let out = swing(
+        &mut held,
+        input(start, jump, Vec3::ZERO, Vec3::ZERO),
+        lock(),
+    )
+    .unwrap();
+    assert_eq!(out.redirect, None);
+    assert!(
+        (out.velocity - (jump - Vec3::Y * GRAVITY_MPS2 * DT)).length() < 0.05,
+        "gravity and the swing's light damping act on a line not yet taut: {}",
+        out.velocity
+    );
+    let mut held = Held::tether(Vec3::ZERO, start, lock()).unwrap();
+    let path = fly(&mut held, start, jump, 120);
+    let low = path.iter().map(|(p, _)| p.y).fold(f32::INFINITY, f32::min);
+    assert!(low < -5.0, "the rider swings under the hook: {low}");
+    for (p, _) in &path {
+        assert!(p.length() < start.length() + 0.6, "the line holds: {p}");
+    }
 }

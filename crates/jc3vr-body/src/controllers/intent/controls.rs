@@ -107,6 +107,9 @@ pub struct Controls {
     /// Whether the grapple's aim is on a valid target away from the locked line's hook, so a tap
     /// that resumes the reel fires the hook again at it.
     pub grapple_retarget: bool,
+    /// Whether a tether's first end, still on the wrist, can stiffen into a swing: the character is
+    /// in the air off a jump or a fall holding the grapple button on it.
+    pub tether_swing: bool,
     /// What the grapple button's gestures need to know of the game.
     pub grapple: GrappleContext,
     /// Whether the sight tuning capture chord is armed: the tuning tool is on and its marker is
@@ -196,6 +199,7 @@ impl Controls {
             yank: false,
             lock_yank: false,
             grapple_retarget: false,
+            tether_swing: false,
             grapple: GrappleContext::default(),
             sight_chord: false,
             ragdolling: false,

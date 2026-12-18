@@ -32,6 +32,11 @@
 //! that reached the game just before the reel took the line (the hold of a tap and hold, landing as
 //! the hook attaches) becomes the lock's as soon as the reel does, while it is still held.
 //!
+//! Holding the button on a tether's first end, still on the wrist, a jump or a fall
+//! ([`GrappleTick::tether_swing`]) stiffens the line into the lock's swing: the game sees the
+//! button come up, which reels along the line, and the button is the lock's from there, held past
+//! a tap, so its release lets go of the line.
+//!
 //! In a vehicle seat ([`GrappleContext::seated`]), where the game takes no grapple fire, the
 //! button's fire is the seat grapple's (`grapple::seat`): a press with nothing attached, and a tap
 //! read as a fire with tethers attached, fire it ([`GrappleOutput::seat_fire`]), and the game sees
@@ -77,6 +82,9 @@ pub struct GrappleTick {
     /// The grapple's aim is on a valid target away from the locked line's hook: a tap that resumes
     /// the reel fires the hook again at it, which the game takes from the reel as a retarget.
     pub retarget: bool,
+    /// A tether's first end, still on the wrist, can stiffen into a swing: the character jumped or
+    /// fell holding the button on it, with the tether swing on.
+    pub tether_swing: bool,
     pub dt: f32,
 }
 
@@ -117,6 +125,9 @@ pub enum LockButton {
     Tapped,
     /// The button came up after a longer hold: let go of the line.
     LetGo,
+    /// The button's hold on a tether's first end stiffens it into a swing: the game sees the
+    /// button come up, and the lock takes the reel that starts in its place.
+    Stiffen,
 }
 
 /// The gesture under way.
@@ -267,6 +278,7 @@ impl GrappleButton {
             yank,
             lock_yank,
             retarget,
+            tether_swing,
             dt,
         } = tick;
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
@@ -341,6 +353,12 @@ impl GrappleButton {
                 } else {
                     Phase::TapWaiting { waited_s }
                 }
+            }
+            Phase::Passing if held && tether_swing => {
+                // The game's hold sees the button come up, with no fire written. The hold counts
+                // as past a tap, so a release lets go of the line rather than resuming the reel.
+                out.lock = Some(LockButton::Stiffen);
+                Phase::Locking { held_s: tap_s() }
             }
             Phase::Passing if held && context.reeling => {
                 // The press reached the game a tick before the reel took the line (the second
@@ -433,6 +451,7 @@ impl GrappleButton {
                     yank: false,
                     lock_yank: false,
                     retarget: false,
+                    tether_swing: false,
                     dt,
                 });
                 *out = step;

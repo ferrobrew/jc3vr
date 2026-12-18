@@ -11,6 +11,7 @@ mod fingers;
 mod frame;
 mod glass;
 mod grab_view;
+mod grapple;
 mod hand_bodies;
 mod hands;
 mod haptics;
@@ -86,7 +87,10 @@ pub(crate) fn controls(id: FeatureId) -> Option<FeatureBody> {
         FeatureId::Air => {
             |ui, _| vehicles::air_settings(ui, &mut CONTROLLERS_CONFIG.edit().vehicles)
         }
-        FeatureId::Grapple => |ui, _| camera::grapple_settings(ui),
+        FeatureId::Grapple => |ui, _| {
+            camera::grapple_settings(ui);
+            grapple::swing_settings(ui, &mut CONTROLLERS_CONFIG.edit().grapple);
+        },
         FeatureId::OnFoot => {
             |ui, _| locomotion::skips_settings(ui, &mut CONTROLLERS_CONFIG.edit().locomotion.skips)
         }
@@ -204,6 +208,7 @@ pub(crate) fn status(id: FeatureId) -> Option<FeatureBody> {
         },
         FeatureId::Grapple => |ui, id| {
             weapons::feature_readout(ui, &weapons::WeaponsReadout::read(), id);
+            grapple::swing_readout(ui);
             camera::grapple_comfort_readout(ui);
         },
         FeatureId::Inventory => {

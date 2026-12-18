@@ -559,6 +559,7 @@ impl Bindings {
                     yank: controls.yank,
                     lock_yank: controls.lock_yank,
                     retarget: controls.grapple_retarget,
+                    tether_swing: controls.tether_swing,
                     dt,
                 },
                 actions,
@@ -963,6 +964,7 @@ mod grapple_permission_tests {
                 yank: false,
                 lock_yank: false,
                 retarget: false,
+                tether_swing: false,
                 dt: 0.0,
             });
         }

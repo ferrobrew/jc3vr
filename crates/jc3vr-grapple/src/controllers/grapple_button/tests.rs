@@ -78,6 +78,7 @@ fn tick(button: ButtonControl, context: GrappleContext) -> GrappleTick {
         yank: false,
         lock_yank: false,
         retarget: false,
+        tether_swing: false,
         dt: DT,
     }
 }
@@ -792,4 +793,48 @@ fn the_lock_is_never_offered_in_a_seat() {
     };
     let g = GrappleButton::new();
     assert!(!g.current_permissions(seated).lock);
+}
+
+#[test]
+fn a_jump_holding_a_tethers_first_end_stiffens_it_and_hands_the_button_to_the_lock() {
+    let mut g = GrappleButton::new();
+    // The hold fires the hook and reaches the game.
+    let out = run(&mut g, GrappleContext::default(), &[PRESS, HELD, HELD]);
+    assert!(out.iter().all(|o| !o.gestures), "{out:?}");
+    // In the air with the first end on the wrist, the game sees the button come up and the lock
+    // stiffens the line.
+    let mut desired = vec![Desired {
+        target: Target {
+            map: MapKind::Player,
+            action: Action::FIRE_GRAPPLE,
+        },
+        want: Want::Hold(1.0),
+    }];
+    let out = g.apply(
+        GrappleTick {
+            tether_swing: true,
+            ..tick(HELD, GrappleContext::default())
+        },
+        ACTIONS,
+        &mut desired,
+    );
+    assert!(out.gestures);
+    assert_eq!(out.lock, Some(LockButton::Stiffen));
+    assert_eq!(out.fire, None);
+    assert!(desired.is_empty(), "the game's hold is lifted: {desired:?}");
+    // The reel the game starts is the lock's, and the hold counts as past a tap: its release lets
+    // go of the line rather than resuming the reel.
+    assert_eq!(g.step(tick(HELD, REELING)).lock, Some(LockButton::Held));
+    assert_eq!(g.step(tick(RELEASE, REELING)).lock, Some(LockButton::LetGo));
+}
+
+#[test]
+fn a_hold_in_the_air_with_the_swing_off_stays_the_games() {
+    let mut g = GrappleButton::new();
+    let out = run(
+        &mut g,
+        GrappleContext::default(),
+        &[PRESS, HELD, HELD, HELD],
+    );
+    assert!(out.iter().all(|o| !o.gestures && o.lock.is_none()));
 }

@@ -37,7 +37,11 @@ use jc3vr_view::{
     controllers::cockpit::CockpitTransform,
     vr::input::{flight_pose, sources},
 };
-use jc3vr_weapons::controllers::{loadout::contents, weapons, weapons::reload::BeltEligibility};
+use jc3vr_weapons::controllers::{
+    loadout::contents,
+    weapons,
+    weapons::{reload::BeltEligibility, wheel::select::WheelPress},
+};
 
 use crate::controllers::bindings::{
     buttons::reload_button,
@@ -103,8 +107,17 @@ pub(super) fn evaluate(live: &mut Live<'_, '_>, routed: &Routed, hands: &Hands) 
             ),
             real_dt: live.real_dt,
             hand: grapple_hand,
+            boost_stick: (!controls.masked_hands[grapple_hand.other().index()])
+                .then(|| controls.hands[grapple_hand.other().index()].stick),
         },
     );
+    // While the swing's boost owns the turn stick, the stick neither turns, opens the weapon wheel,
+    // nor toggles the seated crouch.
+    if grapple::physical::lock::boost_owns_stick() {
+        step.body_turn = 0.0;
+        step.wheel[grapple_hand.other().index()] = WheelPress::default();
+        step.crouch_toggle = false;
+    }
     // The helicopter's skid: standing on it, and the jump off it.
     vehicles::rail::input_tick(
         game,

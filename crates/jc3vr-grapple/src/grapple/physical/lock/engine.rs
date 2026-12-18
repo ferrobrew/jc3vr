@@ -1,24 +1,33 @@
 //! The lock's engine side: the far end of the local player's hook, its point, motion, and body,
-//! the character's mass and support, and the line let go of. The engine is described in "The
+//! the character's mass and support, the ground under the swing, the tether's first end on the
+//! wrist, the boost wingsuit's thrusters, and the line let go of. The engine is described in "The
 //! reel" in `docs/engine/gameplay/grapple-pipeline.md`.
 
-use std::num::NonZeroUsize;
+use std::{num::NonZeroUsize, ptr::NonNull};
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use jc3gi::{
     character::character::Character,
     equipment::{
+        attached_effects::{AttachedEffectUsage, EffectStopMode, SoundStopMode},
         grapple_point_proxy::{
             AttachmentObjectInfo, GrapplePointProxy, VehicleGrapplePointProxy, VehicleGrappleType,
         },
         grappling_hook::{GrapplingHook, GrapplingHookState},
     },
     interaction::INTERACTION_USE_TAG_REEL_IN_DOOR_SIDE,
-    physics::{PfxCharacterInstance, hknpCharacterSurfaceInfo},
+    physics::{GameMaterialId, PfxCharacterInstance, hknpCharacterSurfaceInfo},
+    profile_manager::{ProfileManager, get_hash_upgrade_wingsuit_boost_increase_power},
+    state::StateBitFlag,
     types::math::{Matrix4, Vector3},
     vehicle::vehicle::Helicopter,
 };
 use jc3vr_body::controllers::{
+    aim::{
+        ray::Ray,
+        raycast::{self, CastOptions},
+    },
+    mode::{self, AirborneVariant, Detection, Mode},
     physics,
     physics::{
         bodies::{BodyState, game_object_of},
@@ -27,6 +36,8 @@ use jc3vr_body::controllers::{
         wanted::Contributor,
     },
 };
+
+use crate::grapple::physical::lock::clearance::Column;
 
 /// The far end's proxy of `hook`'s active wire while the hook reels in along it, the far end is
 /// attached, and what it is attached to is live.
@@ -281,6 +292,42 @@ pub(super) unsafe fn pull_to_door_side(
 /// The vehicle grapple proxy's index for no chosen entry.
 const NO_ENTRY: i32 = -1;
 
+/// The ground under each of `columns` (the distance along the swing's heading and the level
+/// position, [`crate::grapple::physical::lock::clearance::ArcPlane::columns`]): the first surface a
+/// ray straight down from `from_y` meets within `depth_m`, passing through the local player and
+/// `ignore` (the hooked object, or zero). A column whose cast fails reads as no ground.
+///
+/// # Safety
+///
+/// The game thread outside the physics step; `ignore` is zero or a live game object.
+pub(super) unsafe fn ground_profile(
+    columns: &[(f32, Vec2)],
+    from_y: f32,
+    depth_m: f32,
+    ignore: usize,
+) -> Vec<Column> {
+    let options = unsafe { CastOptions::ignoring_player(ignore) };
+    columns
+        .iter()
+        .map(|&(along_m, point)| {
+            let ground_y = Ray::new(Vec3::new(point.x, from_y, point.y), Vec3::NEG_Y)
+                .and_then(|ray| unsafe { raycast::cast(&ray, depth_m, &options) }.ok()?)
+                .map(|hit| hit.position.y);
+            Column { along_m, ground_y }
+        })
+        .collect()
+}
+
+/// The game object the line's far end holds, for the ground probe to pass through, or zero for
+/// static geometry.
+///
+/// # Safety
+///
+/// The game thread, outside the physics step; `proxy` must be live.
+pub(super) unsafe fn far_object(proxy: &GrapplePointProxy) -> usize {
+    unsafe { far_body(proxy) }.map_or(0, |(_, owner, _)| owner.get())
+}
+
 /// The character's mass: its proxy body's.
 ///
 /// # Safety
@@ -331,4 +378,118 @@ pub(super) unsafe fn wanted_velocity(character: &Character) -> Option<Vec3> {
 /// The character update, or the game thread before the world update; `character` must be live.
 pub(super) unsafe fn set_wanted_velocity(character: &mut Character, velocity: Vec3) {
     unsafe { wanted::set(character, Contributor::GrappleLock, velocity) };
+}
+
+/// The far end's proxy of `hook`'s active wire while the hook holds a tether's first end: the hook
+/// inactive, its active wire's far end attached to a live thing the lock may hold, and the line
+/// still on the wrist with no second end on its way. Holding the grapple button there, the game
+/// fires the second end at the button's release, or reels along the line if the hold time has not
+/// passed ([`GrapplingHook::m_CachedDualTetherFire`]).
+///
+/// # Safety
+///
+/// The game thread; `hook` must be live.
+pub(super) unsafe fn tether_first_end(hook: &GrapplingHook) -> Option<&GrapplePointProxy> {
+    if hook.m_State != GrapplingHookState::GHS_INACTIVE || hook.m_WaitingForTetherFire {
+        return None;
+    }
+    let wire = unsafe { hook.m_ActiveWire.px.as_ref() }?;
+    let proxy = unsafe { hook::attached_hook_end(wire)?.m_PointProxy.as_ref() }?;
+    (unsafe { proxy.IsOk() } && lockable_kind(proxy.m_AttachmentObjectInfo)).then_some(proxy)
+}
+
+/// Whether the character is in the air off a jump or a fall: in a jump's or a fall's state, off
+/// its support.
+///
+/// # Safety
+///
+/// The game thread; `character` must be live.
+pub(super) unsafe fn jumped_or_fell(character: &Character, detection: &Detection) -> bool {
+    let jumping = mode::last_snapshot()
+        .and_then(|snapshot| snapshot.character)
+        .is_some_and(|c| c.has(StateBitFlag::SB_IS_JUMPING));
+    let falling = detection.mode == Mode::Airborne(AirborneVariant::Falling);
+    (jumping || falling) && unsafe { character.IsInAir() }
+}
+
+/// Have the game take the button's release on `hook`'s tether first end as a tap's: forget the dual
+/// tether fire the hold armed, so the release reels along the line instead of firing the second
+/// end. The hold re-arms it on every tick the game still reads the button held, so this runs
+/// before each of the hook's pre-simulation updates until the reel starts.
+///
+/// # Safety
+///
+/// `hook` must be live, in its pre-simulation update.
+pub(super) unsafe fn forget_dual_tether_fire(hook: &mut GrapplingHook) {
+    hook.m_CachedDualTetherFire = false;
+}
+
+/// A burst of the boost wingsuit's thrusters playing on a character.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(super) struct Thruster {
+    character: usize,
+    usage: NonNull<AttachedEffectUsage>,
+}
+
+// SAFETY: the usage is only touched on the game thread, through the character it belongs to,
+// whose address the burst keeps to check it is still the one playing it.
+unsafe impl Send for Thruster {}
+
+/// Start a burst of the boost wingsuit's thrusters on `character`: the suit's own boost usage, the
+/// boost-power gear mod's while it is purchased and enabled, as the game picks it. `None` when the
+/// character has no such usage.
+///
+/// The player's finalize pass deactivates the usage on every pass the suit does not boost, which
+/// does nothing while the usage's activation flag is clear
+/// ([`AttachedEffectUsage::m_WasActivated`]), so the flag is cleared after the start and the burst
+/// plays until [`stop_thruster`].
+///
+/// # Safety
+///
+/// The game thread, before the world update; `character` must be the live local player.
+pub(super) unsafe fn start_thruster(character: &mut Character) -> Option<Thruster> {
+    let upgraded = unsafe { ProfileManager::get() }
+        .and_then(|manager| unsafe {
+            manager
+                .GetUpgradeInfo(get_hash_upgrade_wingsuit_boost_increase_power())
+                .as_ref()
+        })
+        .is_some_and(|info| info.m_IsPurchased && info.m_IsEnabled);
+    let usage = NonNull::new(if upgraded {
+        character.m_WingsuitBoostUpgradeEffectUsage
+    } else {
+        character.m_WingsuitBoostEffectUsage
+    })?;
+    unsafe {
+        character.m_AttachedEffects.ActivateAttachedEffect(
+            usage.as_ptr(),
+            true,
+            GameMaterialId::EGameMaterialId_Default,
+        );
+        (*usage.as_ptr()).m_WasActivated = false;
+    }
+    Some(Thruster {
+        character: std::ptr::from_mut(character) as usize,
+        usage,
+    })
+}
+
+/// Stop `thruster` softly on `character`, if it is the character that plays it: the flame stops
+/// emitting and the sound plays its release.
+///
+/// # Safety
+///
+/// The game thread, before the world update; `character` must be the live local player.
+pub(super) unsafe fn stop_thruster(character: &mut Character, thruster: Thruster) {
+    if thruster.character != std::ptr::from_mut(character) as usize {
+        return;
+    }
+    unsafe {
+        (*thruster.usage.as_ptr()).m_WasActivated = true;
+        character.m_AttachedEffects.DeactivateAttachedEffect(
+            thruster.usage.as_ptr(),
+            EffectStopMode::E_STOP_SOFTLY,
+            SoundStopMode::EStopMode_Softly,
+        );
+    }
 }

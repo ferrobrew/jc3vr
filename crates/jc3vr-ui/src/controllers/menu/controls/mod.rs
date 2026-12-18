@@ -1,5 +1,5 @@
-//! The `VR: CONTROLS` page: the hand and movement, the few hand, weapon, haptic, and vehicle
-//! settings a player reaches for in the headset, the wingsuit's neutral calibration, and the saved
+//! The `VR: CONTROLS` page: the hand and movement, the few hand, grapple, weapon, haptic, and
+//! vehicle settings a player reaches for in the headset, the wingsuit's neutral calibration, and the saved
 //! settings (their state, and a reset to defaults behind a confirmation). Turning is on
 //! `VR: COMFORT` and the HUD placement on `VR: DISPLAY`; the subsystems' switches and the rest of
 //! [`ControllersConfig`] are in the debug UI.
@@ -44,6 +44,7 @@ fn settings_page() -> Page {
     let page = Page::new("VR: CONTROLS").keeping_focus();
     let page = sections::controllers_section(page);
     let page = sections::hands_and_aim_section(page);
+    let page = sections::grapple_section(page);
     let page = sections::weapons_section(page);
     let page = sections::haptics_section(page);
     let page = sections::vehicles_section(page);

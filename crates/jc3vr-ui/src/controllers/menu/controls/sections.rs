@@ -64,6 +64,16 @@ pub(super) fn hands_and_aim_section(page: Page) -> Page {
             .markers))
 }
 
+/// The `GRAPPLE` section: whether a jump or a fall holding a tether's first end swings from it,
+/// or the line stays the game's until the second end is fired.
+pub(super) fn grapple_section(page: Page) -> Page {
+    page.header("GRAPPLE")
+        .item(config_toggle!("TETHER SWING", CONTROLLERS_CONFIG, |c| c
+            .grapple
+            .tether_swing))
+        .text("JUMP HOLDING A TETHER TO SWING.")
+}
+
 /// The `WEAPONS` section.
 pub(super) fn weapons_section(page: Page) -> Page {
     page.header("WEAPONS")

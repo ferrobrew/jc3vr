@@ -345,6 +345,9 @@ line_release = { primitive = "Click", strength = 0.4, length = "Normal" }
 # The locked line breaking.
 line_snap = { primitive = "Buzz", strength = 0.8, length = "Normal" }
 
+# A burst of the boost wingsuit's thrusters pushing the swing on the locked line, on both hands.
+swing_boost = { primitive = "Thud", strength = 0.85, length = "Long" }
+
 # A hand gripping the world to climb.
 climb_grip = { primitive = "Bump", strength = 0.75, length = "Normal" }
 

@@ -184,6 +184,10 @@ redirect_min_mps = 4.0
 # coasts in instead.
 redirect_min_radius_m = 3.0
 
+# The hardest the turn into a swing may slow the player, in multiples of gravity. A lock that would
+# brake harder, too close to the hook for its speed, is refused and the reel carries on.
+redirect_max_brake_g = 5.0
+
 # How quickly the swing loses speed across the line, per second. Zero lets it swing freely.
 damping_per_s = 0.1
 
@@ -192,6 +196,50 @@ pitch_share = 0.5
 
 # The maximum body pitch during the swing, in degrees.
 pitch_max_deg = 30.0
+
+# How the swing keeps clear of the ground under the hook.
+[lock.clearance]
+# How far above the ground the player's feet should stay at the bottom of a swing, metres.
+clearance_m = 1.0
+
+# How many places along the swing the ground under it is checked.
+columns = 10
+
+# How far past the bottom of the swing the ground is checked, as a share of the player's distance
+# from the bottom.
+far_share = 0.5
+
+# How far above the player or the hook, whichever is lower, the ground checks start, metres.
+lift_m = 0.5
+
+# How fast a slow swing's line is taken in to keep it off the ground, metres per second.
+take_in_mps = 4.0
+
+# How the turn stick boosts a swing with the boost wingsuit's thrusters.
+[lock.boost]
+# How far the stick may lean and still count as at rest, from 0 to 1.
+rest = 0.3
+
+# How far the stick must be pushed to fire a burst, from 0 to 1.
+fire = 0.7
+
+# How hard a burst pushes, in multiples of gravity.
+accel_g = 2.5
+
+# How long a burst pushes, seconds.
+burst_s = 0.25
+
+# How often a held push fires another burst, seconds.
+repeat_s = 0.6
+
+# How long the thrusters' flame and sound play for a burst, seconds.
+effect_s = 0.4
+
+# How a tether's first end stiffens into a swing when the player jumps or falls holding it.
+[lock.tether]
+# How long the game may take to start reeling along the line after it is asked to, milliseconds,
+# before the swing gives up.
+convert_ms = 300
 
 # How pulling with the grapple hand reels, retracts tethers, and pumps a hang.
 [physical]
