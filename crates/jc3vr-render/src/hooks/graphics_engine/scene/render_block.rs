@@ -17,8 +17,9 @@
 //! real palette is never touched, so the shadow passes draw a full, headful character that
 //! follows the player-driven head pose. The same pass also collapses the near-field set (the neck,
 //! clavicles, upper chest, and harness) while the camera's eye is within a few centimetres of the
-//! torso (`jc3vr_view::hooks::graphics_engine::player_draw::near_field_bones`), leaving the arms
-//! and the hands drawn.
+//! torso (`jc3vr_view::hooks::graphics_engine::player_draw::near_field_bones`): wholly in the
+//! batches it reaches that hold no facial bone (the shirt, the harness, and the pack), and in the
+//! skin by bone, leaving the arms and the hands drawn.
 //!
 //! The same palette spoof carries the render-rate presentation of the player's body: while the
 //! player's body draws in any pass, shadows included, the upper body's entries (the spine, the head,
@@ -360,7 +361,14 @@ unsafe fn spoof(
     // non-facial anchor holds part of it mid-body and the connecting triangles stretch into a rod
     // (observed in-game). Mixed batches — the body skin carries the face and the hands together —
     // keep the selective collapse so the hands stay.
-    let collapse_whole_batch = collapse_hits > 0 && collapse_hits * 2 >= bones_counted;
+    //
+    // A batch the near-field set reaches that holds no facial bone (the shirt, the harness, and
+    // the pack) collapses whole too: the near-field hide is on only while the eye is within
+    // centimetres of the collapse point, so a vertex blended between a collapsed bone and a kept
+    // one (the waist, the sleeves) would stretch into a cone whose apex sits by the eye and
+    // spans the view (observed in-game as dark shards converging on a point).
+    let collapse_whole_batch = (collapse_hits > 0 && collapse_hits * 2 >= bones_counted)
+        || (near_field_hits > 0 && collapse_hits == 0);
 
     let source_len = hands
         .filter(|_| hand_hits > 0)

@@ -11,7 +11,9 @@
 //! The diagnostic fires when the eye comes within `near_field.diagnostic_m` of a torso joint, on
 //! entering that range, when the nearest joint or the body's state changes, and once per
 //! `near_field.repeat_s` while it stays there. It carries the hand-over table's case and the body's
-//! rule state. The hide has its own hysteresis at `near_field.hide_m` and `near_field.release_m`.
+//! rule state. The hide has its own hysteresis at `near_field.hide_m` and `near_field.release_m`,
+//! and the log and the recording note each time it goes on (with the joint that set it off and how
+//! many of the collapse bones the skeleton has) and off (with how long it lasted).
 
 use std::time::Instant;
 
@@ -138,11 +140,26 @@ pub(crate) struct Notice {
     pub rule_state: Option<u32>,
 }
 
+/// A change of the near-field hide this tick.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) enum Transition {
+    /// The hide went on: the eye came within `near_field.hide_m` of the hiding joint `joint`.
+    On { joint: Joint, distance_m: f32 },
+    /// The hide went off after `held_s` seconds, with the nearest hiding joint at `distance_m`
+    /// (`None` when no hiding joint could be measured).
+    Off {
+        held_s: f32,
+        distance_m: Option<f32>,
+    },
+}
+
 /// What one tick of the near-field state decided.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct Step {
     /// Whether the colour passes collapse the near-field bones this tick.
     pub hidden: bool,
+    /// The hide's change this tick, if it changed.
+    pub transition: Option<Transition>,
     /// A diagnostic to report this tick.
     pub notice: Option<Notice>,
 }
@@ -151,6 +168,8 @@ pub(crate) struct Step {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct NearField {
     hidden: bool,
+    /// When the hide last went on, while it is on.
+    hidden_since: Option<Instant>,
     reported: bool,
     joint: Option<Joint>,
     case: Option<Case>,
@@ -162,6 +181,7 @@ impl NearField {
     pub(crate) const fn new() -> Self {
         Self {
             hidden: false,
+            hidden_since: None,
             reported: false,
             joint: None,
             case: None,
@@ -170,22 +190,37 @@ impl NearField {
         }
     }
 
-    /// Fold in one tick: the nearest diagnostic joint and its distance, the nearest hiding joint's
-    /// distance, the hand-over case, the rule state, and the tick's time.
+    /// Fold in one tick: the nearest diagnostic joint and its distance, the nearest hiding joint
+    /// and its distance, the hand-over case, the rule state, and the tick's time.
     pub(crate) fn step(
         &mut self,
         nearest: Option<(Joint, f32)>,
-        hide_distance_m: Option<f32>,
+        hiding: Option<(Joint, f32)>,
         case: Option<Case>,
         rule_state: Option<u32>,
         now: Instant,
         tuning: &NearFieldTuning,
     ) -> Step {
-        let finite = |distance: Option<f32>| distance.filter(|d| d.is_finite());
-        self.hidden = if self.hidden {
-            finite(hide_distance_m).is_some_and(|d| d < tuning.release_m)
+        let hiding = hiding.filter(|(_, d)| d.is_finite());
+        let hide_distance_m = hiding.map(|(_, d)| d);
+        let was = self.hidden;
+        self.hidden = if was {
+            hide_distance_m.is_some_and(|d| d < tuning.release_m)
         } else {
-            finite(hide_distance_m).is_some_and(|d| d <= tuning.hide_m)
+            hide_distance_m.is_some_and(|d| d <= tuning.hide_m)
+        };
+        let transition = match (was, self.hidden, hiding) {
+            (false, true, Some((joint, distance_m))) => {
+                self.hidden_since = Some(now);
+                Some(Transition::On { joint, distance_m })
+            }
+            (true, false, _) => Some(Transition::Off {
+                held_s: self.hidden_since.take().map_or(0.0, |since| {
+                    now.saturating_duration_since(since).as_secs_f32()
+                }),
+                distance_m: hide_distance_m,
+            }),
+            _ => None,
         };
         let near = nearest.filter(|(_, d)| d.is_finite() && *d <= tuning.diagnostic_m);
         if near.is_none() {
@@ -217,6 +252,7 @@ impl NearField {
         });
         Step {
             hidden: self.hidden,
+            transition,
             notice,
         }
     }
@@ -233,20 +269,24 @@ pub(crate) fn update(
     eye: Vec3,
     rule_state: Option<u32>,
 ) {
-    let (nearest, hide_distance_m) = measure(pose, character_world, eye);
+    let nearest = measure(pose, character_world, eye);
     let case = published_status().case;
     let step = STATE.lock().step(
-        nearest,
-        hide_distance_m,
+        nearest.any,
+        nearest.hiding,
         Some(case),
         rule_state,
         Instant::now(),
         &LOCOMOTION.get().near_field,
     );
-    publish(pose, step.hidden);
-    if in_gameplay()
-        && let Some(notice) = step.notice
-    {
+    let collapsed = publish(pose, step.hidden);
+    if !in_gameplay() {
+        return;
+    }
+    if let Some(transition) = step.transition {
+        report_transition(transition, collapsed, case, rule_state);
+    }
+    if let Some(notice) = step.notice {
         report(
             "near field",
             None,
@@ -266,15 +306,53 @@ pub(crate) fn update(
     }
 }
 
+/// Note a change of the hide in the log and the recording: what set it off, or how long it lasted,
+/// with how many of the collapse bones the skeleton resolved, the case, and the rule state.
+fn report_transition(
+    transition: Transition,
+    collapsed: usize,
+    case: Case,
+    rule_state: Option<u32>,
+) {
+    let rule_state = rule_state.map_or_else(|| "none".to_owned(), |state| format!("{state:#010x}"));
+    match transition {
+        Transition::On { joint, distance_m } => {
+            report("near field", None, "the near-field hide is on", || {
+                Some(format!(
+                    "joint={} distance_m={distance_m:.3} bones={collapsed} of {} case={} \
+                     rule_state={rule_state}",
+                    joint.name(),
+                    COLLAPSE_BONES.len(),
+                    case.label(),
+                ))
+            });
+        }
+        Transition::Off { held_s, distance_m } => {
+            report("near field", None, "the near-field hide is off", || {
+                Some(format!(
+                    "held_s={held_s:.2} distance_m={} case={} rule_state={rule_state}",
+                    distance_m.map_or_else(|| "none".to_owned(), |d| format!("{d:.3}")),
+                    case.label(),
+                ))
+            });
+        }
+    }
+}
+
+/// The torso joints nearest the eye, with their distances, metres.
+#[derive(Debug, Copy, Clone, PartialEq, Default)]
+struct Nearest {
+    /// The nearest of every joint the diagnostic measures.
+    any: Option<(Joint, f32)>,
+    /// The nearest of the joints that hide the near-field bones.
+    hiding: Option<(Joint, f32)>,
+}
+
 /// The nearest diagnostic joint and the nearest hiding joint, both in world space, with their
 /// distances from `eye`. Joints missing from the skeleton are skipped.
-fn measure(
-    pose: &LivePose<'_>,
-    character_world: Mat4,
-    eye: Vec3,
-) -> (Option<(Joint, f32)>, Option<f32>) {
+fn measure(pose: &LivePose<'_>, character_world: Mat4, eye: Vec3) -> Nearest {
     let mut nearest: Option<(Joint, f32)> = None;
-    let mut hide: Option<f32> = None;
+    let mut hide: Option<(Joint, f32)> = None;
     for joint in Joint::ALL {
         let Some(index) = pose.named(joint.name().as_bytes()) else {
             continue;
@@ -290,25 +368,33 @@ fn measure(
         if nearest.is_none_or(|(_, best)| distance < best) {
             nearest = Some((joint, distance));
         }
-        if joint.hides_near_field() && hide.is_none_or(|best| distance < best) {
-            hide = Some(distance);
+        if joint.hides_near_field() && hide.is_none_or(|(_, best)| distance < best) {
+            hide = Some((joint, distance));
         }
     }
-    (nearest, hide)
+    Nearest {
+        any: nearest,
+        hiding: hide,
+    }
 }
 
-fn publish(pose: &LivePose<'_>, hidden: bool) {
+/// Publish this tick's near-field collapse bones: the ones the skeleton has while `hidden`, none
+/// otherwise. How many were published.
+fn publish(pose: &LivePose<'_>, hidden: bool) -> usize {
     if !hidden {
         player_draw::publish_near_field_bones(&[]);
-        return;
+        return 0;
     }
     let mut indices = [u32::MAX; COLLAPSE_BONES.len()];
+    let mut resolved = 0;
     for (slot, name) in indices.iter_mut().zip(COLLAPSE_BONES) {
         if let Some(index) = pose.named(name.as_bytes()) {
             *slot = index;
+            resolved += 1;
         }
     }
     player_draw::publish_near_field_bones(&indices);
+    resolved
 }
 
 #[cfg(test)]
@@ -331,8 +417,10 @@ mod tests {
         let mut state = NearField::new();
         let now = Instant::now();
         let tuning = tuning();
-        let mut step =
-            |distance: Option<f32>| state.step(None, distance, None, None, now, &tuning).hidden;
+        let mut step = |distance: Option<f32>| {
+            let hiding = distance.map(|d| (Joint::Neck, d));
+            state.step(None, hiding, None, None, now, &tuning).hidden
+        };
         assert!(!step(Some(0.13)));
         assert!(step(Some(0.12)));
         assert!(
@@ -368,7 +456,7 @@ mod tests {
         let mut step = |nearest, case, rule_state, elapsed_ms| {
             state.step(
                 nearest,
-                nearest.map(|(_, distance)| distance),
+                nearest,
                 case,
                 rule_state,
                 start + Duration::from_millis(elapsed_ms),
@@ -424,6 +512,53 @@ mod tests {
             1600,
         );
         assert!(back.notice.is_some(), "leaving resets the episode");
+    }
+
+    #[test]
+    fn the_hide_reports_going_on_and_off_once_each() {
+        let mut state = NearField::new();
+        let start = Instant::now();
+        let tuning = tuning();
+        let mut step = |hiding: Option<(Joint, f32)>, elapsed_ms| {
+            state
+                .step(
+                    None,
+                    hiding,
+                    Some(Case::Ragdoll),
+                    None,
+                    start + Duration::from_millis(elapsed_ms),
+                    &tuning,
+                )
+                .transition
+        };
+        assert_eq!(step(Some((Joint::Neck, 0.2)), 0), None);
+        assert_eq!(
+            step(Some((Joint::LeftShoulder, 0.05)), 100),
+            Some(Transition::On {
+                joint: Joint::LeftShoulder,
+                distance_m: 0.05
+            })
+        );
+        assert_eq!(step(Some((Joint::Neck, 0.13)), 200), None, "still on");
+        assert_eq!(
+            step(Some((Joint::Neck, 0.2)), 850),
+            Some(Transition::Off {
+                held_s: 0.75,
+                distance_m: Some(0.2)
+            })
+        );
+        assert_eq!(step(None, 900), None, "already off");
+        // A joint the skeleton lacks leaves the hide off, and a hide that loses its joints goes
+        // off.
+        assert!(step(Some((Joint::Neck, f32::NAN)), 950).is_none());
+        assert!(step(Some((Joint::Neck, 0.05)), 1000).is_some());
+        assert_eq!(
+            step(None, 1500),
+            Some(Transition::Off {
+                held_s: 0.5,
+                distance_m: None
+            })
+        );
     }
 
     #[test]
