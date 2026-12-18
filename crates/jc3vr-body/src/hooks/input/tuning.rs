@@ -1,5 +1,6 @@
 //! The input detours' tuning, read from the shipped `data/locomotion/input.toml` ([`INPUT_HOOKS`]):
-//! the carried air speed, the on-foot heading pin, and the swim heading and dive; and from
+//! the carried air speed, the on-foot heading pin, the swim heading and dive, and the wingsuit
+//! opening's dive; and from
 //! `data/parachute/alignment.toml` ([`PARACHUTE_ALIGNMENT`]), the parachute's yaw alignment.
 
 use jc3vr_core::{
@@ -29,6 +30,7 @@ pub struct InputHooksTuning {
     pub air: AirTuning,
     pub locomotion: LocomotionTuning,
     pub swim: SwimTuning,
+    pub wingsuit_opening: WingsuitOpeningTuning,
 }
 
 impl Data for InputHooksTuning {
@@ -47,7 +49,13 @@ impl Data for InputHooksTuning {
         positive("swim.turn_rate_deg_s", s.turn_rate_deg_s, 3_600.0)?;
         range("swim.pitch_deadzone_deg", s.pitch_deadzone_deg, 0.0, 90.0)?;
         range("swim.pitch_limit_deg", s.pitch_limit_deg, 0.0, 89.0)?;
-        positive("swim.pitch_rate_deg_s", s.pitch_rate_deg_s, 3_600.0)
+        positive("swim.pitch_rate_deg_s", s.pitch_rate_deg_s, 3_600.0)?;
+        range(
+            "wingsuit_opening.max_dive_below_fall_deg",
+            self.wingsuit_opening.max_dive_below_fall_deg,
+            0.0,
+            90.0,
+        )
     }
 }
 
@@ -84,6 +92,19 @@ pub struct AirTuning {
     /// How long the speed carried from a grapple reel takes to ease back to the game's usual top
     /// falling speed, seconds.
     pub(crate) carry_s: f32,
+}
+
+/// How far the wingsuit's opening may turn the fall toward where the view looks down.
+///
+/// The opening turns the flight onto the view's direction
+/// ([`crate::hooks::input::wingsuit_opening`]); a view looking down further than the fall points
+/// is kept to the fall's own pitch, less this allowance.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WingsuitOpeningTuning {
+    /// How far below the fall's own direction the opening may turn the flight, degrees. Zero keeps
+    /// the opening from steepening the fall at all.
+    pub(crate) max_dive_below_fall_deg: f32,
 }
 
 /// How Rico turns with the view on foot, and how small a stick push counts as none.

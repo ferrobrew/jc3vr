@@ -30,6 +30,8 @@ impl Default for StickConfig {
 /// The game's authored full-body motions that Rico skips while the player stands on their own
 /// feet (see [`crate::hooks::animation::landing`] and [`crate::hooks::animation::getup`]). Each carries the head far from where the
 /// player's is, under a view held upright over the root, and the player did not make the motion.
+/// With them, the wingsuit opening's turn of the fall into a dive where the view looks down
+/// ([`crate::hooks::input::wingsuit_opening`]).
 #[derive(Debug, Copy, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SkipsConfig {
@@ -40,6 +42,9 @@ pub struct SkipsConfig {
     /// once it settles Rico stands in one tick, facing where the body is steered, with the view on
     /// the root, instead of blending back and playing the get-up.
     pub getup: bool,
+    /// Keep the wingsuit's opening from turning the fall into a dive where the view looks down:
+    /// the opening turns the flight toward where the player looks, but no steeper than the fall.
+    pub wingsuit_opening_dive: bool,
 }
 
 impl SkipsConfig {
@@ -47,6 +52,7 @@ impl SkipsConfig {
         Self {
             fast_fall_landing: true,
             getup: true,
+            wingsuit_opening_dive: true,
         }
     }
 }

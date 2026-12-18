@@ -8,3 +8,4 @@ pub mod parachute;
 pub mod swim;
 pub mod tuning;
 pub mod wingsuit;
+pub mod wingsuit_opening;

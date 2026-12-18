@@ -14,6 +14,7 @@ use jc3vr_body::{
             parachute::{PARACHUTE_LINE_TURNS, PARACHUTE_LOOK_STEER_SUPPRESSIONS},
             swim::SWIM_COUNTS,
             wingsuit::{barrel_rolls_dropped, suppressed as stall_flip_suppressed},
+            wingsuit_opening::OPENINGS_LEVELLED,
         },
     },
 };
@@ -133,6 +134,10 @@ fn wingsuit_readout(ui: &mut egui::Ui) {
         "Stall flip: the game's"
     });
     ui.label(format!("Barrel rolls dropped: {}", barrel_rolls_dropped()));
+    ui.label(format!(
+        "Openings kept from diving: {}",
+        OPENINGS_LEVELLED.get()
+    ));
     ui.label(format!(
         "Air physics updates with a reel's speed carried: {}",
         carried_updates()

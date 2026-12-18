@@ -37,3 +37,9 @@ pitch_limit_deg = 55.0
 # How fast Rico's dive angle underwater follows the head, degrees per second. Keep it slower than
 # the turn: a dive as fast as a turn feels like the world tipping over.
 pitch_rate_deg_s = 60.0
+
+# How far the wingsuit's opening may turn the fall toward where the view looks down.
+[wingsuit_opening]
+# How far below the fall's own direction the opening may turn the flight, degrees. Zero keeps the
+# opening from steepening the fall at all.
+max_dive_below_fall_deg = 0.0

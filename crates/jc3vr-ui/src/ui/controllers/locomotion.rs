@@ -30,6 +30,14 @@ pub(super) fn skips_settings(ui: &mut Ui, skips: &mut SkipsConfig) {
             "Stand at once, facing where the body is steered, when the ragdoll has settled, \
              instead of blending back and playing the get-up clip.",
         );
+    ui.checkbox(
+        &mut skips.wingsuit_opening_dive,
+        "Keep the wingsuit's opening from diving",
+    )
+    .on_hover_text(
+        "Turn the opening's flight toward where you look, but no steeper than the fall, rather \
+             than diving at the ground you look down at.",
+    );
 }
 
 pub(super) fn locomotion_readout(ui: &mut Ui, stick: &LocomotionFrame, anchor: &AnchorStatus) {
