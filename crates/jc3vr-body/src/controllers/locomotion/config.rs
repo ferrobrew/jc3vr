@@ -36,8 +36,9 @@ pub struct SkipsConfig {
     /// Skip the kneel that follows a fast fall's landing: the fall's damage is still dealt, and
     /// Rico stands at once.
     pub fast_fall_landing: bool,
-    /// Skip the get-up after a ragdoll: the ragdoll's tumble and its hand-back to the character
-    /// still play, and Rico stands as the get-up would start.
+    /// Recover from a ragdoll at once: the ragdoll's tumble and its pose matching still play, and
+    /// once it settles Rico stands in one tick, facing where the body is steered, with the view on
+    /// the root, instead of blending back and playing the get-up.
     pub getup: bool,
 }
 

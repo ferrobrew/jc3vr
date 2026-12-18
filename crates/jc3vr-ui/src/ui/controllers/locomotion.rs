@@ -25,10 +25,10 @@ pub(super) fn skips_settings(ui: &mut Ui, skips: &mut SkipsConfig) {
         "Stand at once after a fast fall's landing instead of kneeling. The fall's damage is \
              still dealt.",
     );
-    ui.checkbox(&mut skips.getup, "Skip the get-up after a ragdoll")
+    ui.checkbox(&mut skips.getup, "Recover from a ragdoll at once")
         .on_hover_text(
-            "Stand at once when the ragdoll has settled and blended back, instead of playing the \
-             get-up clip.",
+            "Stand at once, facing where the body is steered, when the ragdoll has settled, \
+             instead of blending back and playing the get-up clip.",
         );
 }
 

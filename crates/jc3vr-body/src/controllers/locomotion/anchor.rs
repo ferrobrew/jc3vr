@@ -29,13 +29,13 @@ use crate::{
                 Eligibility, Handover, HeightFilter, Neutral, NeutralCapture, blend, face_clear,
                 face_offset, neck_model_anchors, stable_anchors,
             },
-            view_follow::{CameraHead, Escape, HeadFollower, escape_distance},
+            view_follow::{CameraHead, Escape, HeadFollower, Recovery, escape_distance},
         },
         mode::{AirborneVariant, Mode, OnFootVariant, current as current_mode},
         scheme,
         telemetry::report,
     },
-    hooks::animation::active_state_type_id,
+    hooks::animation::{active_state_type_id, getup::take_recovery},
     tuning::FRESHNESS,
 };
 
@@ -221,20 +221,30 @@ pub(crate) unsafe fn stabilize(
         // root hang the held view from the followed animated head rather than over the root.
         let away = stable_target.map_or(Vec3::ZERO, |stable| animated.head - stable.head);
         let distance = escape_distance(away);
-        let may_escape = case.is_some_and(Case::view_may_escape);
+        let follows = case.is_some_and(Case::view_follows_head);
+        // An instant recovery from a ragdoll stands Rico up while his pose still lies on the
+        // ground: the view cuts to the root with him, and stays there as the pose rises under it.
+        if take_recovery() {
+            state.recovery.begin();
+        }
+        let cut = state.recovery.step(follows, distance);
+        if cut {
+            state.follower.reset();
+            state.escape = Escape::new();
+        }
+        let may_escape = case.is_some_and(Case::view_may_escape) && !state.recovery.holds_root();
         // A handover from a case that held the view on the animated head (a wingsuit, a vehicle)
         // with that head far from the root's starts on it, and the view returns to the root once
         // Rico's head is over it, rather than cutting through the body as the weight comes in.
         // Likewise, a get-up or a death that ends with the head still away from the root (the case
         // reads as on foot again) keeps the view on the head until it comes back over the root,
         // rather than sliding the view back at once.
-        let left_follow =
-            state.held == Some(HeldSource::Head) && !case.is_some_and(Case::view_follows_head);
+        let left_follow = state.held == Some(HeldSource::Head) && !follows;
         if stable_target.is_some() && may_escape && (state.held.is_none() || left_follow) {
             state.escape.seed(away);
         }
         let escaped = state.escape.step(weight > 0.0 && may_escape, distance, dt);
-        let held = if case.is_some_and(Case::view_follows_head) || escaped {
+        let held = if follows || escaped {
             HeldSource::Head
         } else {
             HeldSource::Root
@@ -245,7 +255,7 @@ pub(crate) unsafe fn stabilize(
             report("view", None, "the camera's head changes", || {
                 Some(format!(
                     "head={} case={} weight={weight:.2} escaped={escaped} \
-                     escape_distance_m={distance:.3} torso_weight={:.2}",
+                     escape_distance_m={distance:.3} torso_weight={:.2} recovery_cut={cut}",
                     camera_head.label(),
                     case.map_or("none", Case::label),
                     torso_weight(),
@@ -345,6 +355,8 @@ struct State {
     follower: HeadFollower,
     /// Whether a landing or a one-off has carried the head away long enough to follow it.
     escape: Escape,
+    /// An instant recovery from a ragdoll the view cuts to the root for.
+    recovery: Recovery,
     /// The head the held view hung from last tick, while it was held.
     held: Option<HeldSource>,
     /// The head the camera hung from last tick, for the diagnostic of its changes.
@@ -363,6 +375,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     stable: false,
     follower: HeadFollower::new(),
     escape: Escape::new(),
+    recovery: Recovery::Idle,
     held: None,
     camera_head: None,
     status: AnchorStatus {

@@ -223,6 +223,54 @@ impl Escape {
     }
 }
 
+/// An instant recovery from a ragdoll ([`crate::hooks::animation::getup`]), which stands Rico up
+/// in one tick while his animated pose still lies on the ground and rises into the idle over the
+/// next few. The held view cuts to the root with him rather than following the head up through the
+/// body, and the escape stays off while the pose rises under it.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
+pub(crate) enum Recovery {
+    /// No recovery under way.
+    #[default]
+    Idle,
+    /// Rico has been stood up; the view cuts to the root once the case no longer follows the head.
+    Pending,
+    /// The view has cut to the root and holds it there until the animated head is back over it.
+    Rising,
+}
+
+impl Recovery {
+    /// Note that Rico was stood up at once.
+    pub(crate) fn begin(&mut self) {
+        *self = Self::Pending;
+    }
+
+    /// Fold in one tick: `follows` says the case has the view follow the head, and `distance` is
+    /// how far the animated head is from the neutral head over the root ([`escape_distance`]).
+    /// Returns whether the view cuts to the root on this tick.
+    pub(crate) fn step(&mut self, follows: bool, distance: f32) -> bool {
+        match *self {
+            Self::Pending if !follows => {
+                *self = Self::Rising;
+                true
+            }
+            Self::Rising
+                if follows
+                    || distance.is_nan()
+                    || distance < LOCOMOTION.get().follow.escape_return_m =>
+            {
+                *self = Self::Idle;
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the view is held over the root against the escape.
+    pub(crate) fn holds_root(self) -> bool {
+        self == Self::Rising
+    }
+}
+
 /// How far the animated head is from the neutral head over the root for the escape, given the
 /// difference `away` between them, metres: the horizontal distance, or the head's drop scaled so a
 /// drop of the locomotion tuning's `follow.escape_drop_m` counts as its `follow.escape_m`,
@@ -397,5 +445,70 @@ mod tests {
         for _ in 0..120 {
             assert!(!escape.step(false, 2.0, DT));
         }
+    }
+
+    #[test]
+    fn a_recovery_cuts_once_the_case_leaves_the_head() {
+        let mut recovery = Recovery::default();
+        assert!(
+            !recovery.step(false, 1.0),
+            "nothing to cut without a recovery"
+        );
+        recovery.begin();
+        assert!(!recovery.step(true, 1.0), "the case still follows the head");
+        assert!(recovery.step(false, 1.0), "the case left the head: cut");
+        assert!(recovery.holds_root());
+        assert!(!recovery.step(false, 1.0), "the cut happens once");
+    }
+
+    #[test]
+    fn a_recovery_holds_the_root_until_the_head_is_back() {
+        let return_m = LOCOMOTION.get().follow.escape_return_m;
+        let mut recovery = Recovery::default();
+        recovery.begin();
+        recovery.step(false, 1.0);
+        recovery.step(false, return_m + 0.1);
+        assert!(recovery.holds_root(), "the pose is still rising");
+        recovery.step(false, return_m * 0.5);
+        assert!(!recovery.holds_root(), "the head is back over the root");
+    }
+
+    #[test]
+    fn a_new_ragdoll_ends_a_rising_recovery() {
+        let mut recovery = Recovery::default();
+        recovery.begin();
+        recovery.step(false, 1.0);
+        recovery.step(true, 1.0);
+        assert!(!recovery.holds_root());
+        assert!(
+            !recovery.step(false, 1.0),
+            "the next leave from the head is not cut"
+        );
+    }
+
+    #[test]
+    fn a_recovery_with_no_distance_ends() {
+        let mut recovery = Recovery::default();
+        recovery.begin();
+        recovery.step(false, 1.0);
+        recovery.step(false, f32::NAN);
+        assert!(!recovery.holds_root());
+    }
+
+    #[test]
+    fn a_cut_follower_starts_on_the_root_with_no_jump_in_the_pair() {
+        let mut follow = HeadFollower::new();
+        let root = Vec3::new(0.0, 1.7, 0.0);
+        let head = Vec3::new(0.0, 0.4, 0.6);
+        for _ in 0..60 {
+            follow.step(HeldSource::Head, root, head, DT);
+        }
+        follow.reset();
+        let pair = follow.step(HeldSource::Root, root, head, DT);
+        assert_eq!(pair.current, root);
+        assert_eq!(
+            pair.previous, root,
+            "the tick's pair does not interpolate the cut"
+        );
     }
 }
