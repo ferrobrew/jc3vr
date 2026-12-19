@@ -291,17 +291,22 @@ def body_scan(take, docs):
 
 
 def report_body_scan(scan):
-    """Prints the body scan's episode count by kind and its most severe episodes, with the stream
-    frame the video shows at each one's worst sample."""
+    """Prints the body scan's episode count by signal and its most severe episodes, with the stream
+    frame the video shows at each one's worst sample. An episode's kind names every signal it
+    holds, joined by `+`: clip, obscure, detached, and head."""
     if scan is None:
         return
     episodes = scan.get("episodes", [])
-    kinds = {kind: sum(1 for e in episodes if e["kind"] == kind) for kind in ("clip", "obscure", "both")}
+    kinds = {
+        signal: sum(1 for e in episodes if signal in e["kind"].split("+"))
+        for signal in ("clip", "obscure", "detached", "head")
+    }
     measured, flagged = scan.get("measured", 0), scan.get("flagged", 0)
     share = 100 * flagged / measured if measured else 0.0
     print(
-        f"body scan: {len(episodes)} episodes ({kinds['clip']} clip, {kinds['obscure']} obscure, "
-        f"{kinds['both']} both); {flagged} of {measured} samples flagged ({share:.2f}%); body-scan.md lists them"
+        f"body scan: {len(episodes)} episodes ({kinds['clip']} with a clip, {kinds['obscure']} obscuring, "
+        f"{kinds['detached']} detached, {kinds['head']} through the head); {flagged} of {measured} "
+        f"samples flagged ({share:.2f}%); body-scan.md lists them"
     )
     for episode in episodes[:BODY_SCAN_WORST]:
         worst, context = episode["worst"], episode["worst"]["context"]

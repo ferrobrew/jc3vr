@@ -10,6 +10,11 @@ pub(crate) struct Flags {
     pub(crate) clip: bool,
     /// The obscured share is at least [`ScanConfig::obscure_share`].
     pub(crate) obscure: bool,
+    /// The eye is at least [`ScanConfig::detach_m`] from the drawn head's eyes.
+    pub(crate) detached: bool,
+    /// The eye sits at the collar, within [`ScanConfig::collar_m`] of the upper torso's joints,
+    /// with the camera facing at least [`ScanConfig::head_angle_deg`] away from the drawn head.
+    pub(crate) through_head: bool,
 }
 
 impl Flags {
@@ -20,6 +25,15 @@ impl Flags {
                 .is_some_and(|clearance| clearance < config.clip_m)
                 && measure.inside >= config.clip_view_share,
             obscure: measure.obscured >= config.obscure_share,
+            detached: measure
+                .head_eye_m
+                .is_some_and(|distance| distance >= config.detach_m),
+            through_head: measure
+                .upper_torso_m
+                .is_some_and(|distance| distance <= config.collar_m)
+                && measure
+                    .head_angle_deg
+                    .is_some_and(|angle| angle >= config.head_angle_deg),
         }
     }
 }
@@ -34,8 +48,22 @@ pub(crate) const OBSCURE_UNIT: f32 = 0.25;
 /// single flagged sample still ranks by its intensity.
 pub(crate) const MIN_DURATION_S: f64 = 1.0 / 60.0;
 
-/// A sample's intensity: one at a threshold, rising by one for each [`CLIP_UNIT_M`] deeper or
-/// [`OBSCURE_UNIT`] more of the view, the greater of the two flagged signals; zero unflagged.
+/// How much farther from the drawn head's eyes counts as one more unit of intensity, metres.
+pub(crate) const DETACH_UNIT_M: f32 = 0.25;
+
+/// How far from the drawn head's eyes the detached intensity stops growing, metres: a drawn body
+/// stretched past the recording's range puts the eye tens of metres from it, which says no more
+/// than two metres do and would bury every other episode.
+pub(crate) const DETACH_CAP_M: f32 = 2.0;
+
+/// How many more degrees of the camera's facing from the drawn head's count as one more unit of
+/// intensity.
+pub(crate) const HEAD_ANGLE_UNIT_DEG: f32 = 10.0;
+
+/// A sample's intensity: one at a threshold, rising by one for each [`CLIP_UNIT_M`] deeper,
+/// [`OBSCURE_UNIT`] more of the view, [`DETACH_UNIT_M`] farther from the drawn head's eyes, or
+/// [`HEAD_ANGLE_UNIT_DEG`] more away from the drawn head's facing, the greatest of the flagged
+/// signals; zero unflagged.
 pub(crate) fn intensity(measure: &Measure, flags: Flags, config: &ScanConfig) -> f32 {
     let clip = match (flags.clip, measure.clearance_m) {
         (true, Some(clearance)) => 1.0 + (config.clip_m - clearance) / CLIP_UNIT_M,
@@ -46,7 +74,17 @@ pub(crate) fn intensity(measure: &Measure, flags: Flags, config: &ScanConfig) ->
     } else {
         0.0
     };
-    clip.max(obscure)
+    let detached = match (flags.detached, measure.head_eye_m) {
+        (true, Some(distance)) => {
+            1.0 + (distance.min(DETACH_CAP_M) - config.detach_m) / DETACH_UNIT_M
+        }
+        _ => 0.0,
+    };
+    let through_head = match (flags.through_head, measure.head_angle_deg) {
+        (true, Some(angle)) => 1.0 + (angle - config.head_angle_deg) / HEAD_ANGLE_UNIT_DEG,
+        _ => 0.0,
+    };
+    clip.max(obscure).max(detached).max(through_head)
 }
 
 /// An episode's severity, to sort by: its peak intensity times the square root of its duration in
@@ -114,6 +152,9 @@ mod tests {
             in_neck: false,
             upper_torso_m: None,
             eye_from_head: None,
+            eye_in_head: None,
+            head_eye_m: None,
+            head_angle_deg: None,
         }
     }
 
@@ -132,6 +173,33 @@ mod tests {
         // Both: the greater.
         let both = at(config.clip_m - 0.5 * CLIP_UNIT_M - 1.0e-4, 1.0);
         assert!(both > 3.0, "{both}");
+    }
+
+    #[test]
+    fn the_detaching_and_head_signals_have_an_intensity_of_one_at_their_thresholds() {
+        let config = ScanConfig::default();
+        let at = |head_eye_m: f32, head_angle_deg: f32| {
+            let measure = Measure {
+                head_eye_m: Some(head_eye_m),
+                head_angle_deg: Some(head_angle_deg),
+                upper_torso_m: Some(config.collar_m),
+                ..measured(1.0, 0.0)
+            };
+            let flags = Flags::of(&measure, &config);
+            (flags, intensity(&measure, flags, &config))
+        };
+        let (flags, quiet) = at(config.detach_m - 0.01, config.head_angle_deg - 1.0);
+        assert_eq!((flags, quiet), (Flags::default(), 0.0));
+        let (flags, detached) = at(config.detach_m + DETACH_UNIT_M, 0.0);
+        assert!(flags.detached && !flags.through_head);
+        assert!((detached - 2.0).abs() < 1.0e-4, "{detached}");
+        // A drawn body stretched far away is no more detached than two metres of it.
+        let (_, far) = at(40.0, 0.0);
+        let (_, capped) = at(DETACH_CAP_M, 0.0);
+        assert_eq!(far, capped);
+        let (flags, head) = at(0.0, config.head_angle_deg);
+        assert!(flags.through_head && !flags.detached);
+        assert!((head - 1.0).abs() < 1.0e-4, "{head}");
     }
 
     #[test]

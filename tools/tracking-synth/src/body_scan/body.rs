@@ -318,6 +318,12 @@ pub(crate) fn head_position(bones: &[Option<Pose>]) -> Option<Vec3> {
     Some(bones.get(bone("Head"))?.as_ref()?.position)
 }
 
+/// The point `eye` (model space) less the drawn head bone, in the bone's own frame, metres.
+pub(crate) fn in_head_frame(bones: &[Option<Pose>], eye: Vec3) -> Option<Vec3> {
+    let head = bones.get(bone("Head"))?.as_ref()?;
+    Some(head.orientation.inverse() * (eye - head.position))
+}
+
 /// The elevation of a world direction over the horizon, degrees: positive up.
 pub(crate) fn elevation_deg(direction: Vec3) -> f32 {
     direction

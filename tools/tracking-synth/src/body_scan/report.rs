@@ -8,17 +8,17 @@ use std::{
 
 use serde::Serialize;
 
-use crate::body_scan::{BodyScan, Episode, SampleRow, measure::NEAR_PLANE_M};
+use crate::body_scan::{BodyScan, Episode, EpisodeKind, SampleRow, measure::NEAR_PLANE_M};
 
 /// Write `scan` of the recording at `source` as Markdown: the counts by mode and by rule state,
 /// then the episodes, the most severe first.
 pub fn write_markdown(scan: &BodyScan, source: &Path, out: &mut impl Write) -> io::Result<()> {
     let config = &scan.config;
     writeln!(out, "# Body scan of {}\n", source.display())?;
-    let kinds = |name: &str| {
+    let kinds = |held: fn(&EpisodeKind) -> bool| {
         scan.episodes
             .iter()
-            .filter(|episode| episode.kind.name() == name)
+            .filter(|episode| held(&episode.kind))
             .count()
     };
     writeln!(
@@ -26,8 +26,8 @@ pub fn write_markdown(scan: &BodyScan, source: &Path, out: &mut impl Write) -> i
         "{} camera samples measured, each the active camera's tick pose against the `Final` pose \
          pass of the same tick; skipped {} without a camera, {} in the loading view, {} in UI \
          mode, {} without a recent pose pass, and {} whose pass holds no torso (a drawn body \
-         stretched past the recording's range). {} flagged ({:.2}%), in {} episodes: {} clip, {} \
-         obscure, and {} both.\n",
+         stretched past the recording's range). {} flagged ({:.2}%), in {} episodes: {} with a clip, {} \
+         obscuring, {} detached, and {} through the head (an episode can hold several).\n",
         scan.measured,
         scan.skipped.no_camera,
         scan.skipped.loading_view,
@@ -37,9 +37,10 @@ pub fn write_markdown(scan: &BodyScan, source: &Path, out: &mut impl Write) -> i
         scan.flagged,
         percent(scan.flagged, scan.measured),
         scan.episodes.len(),
-        kinds("clip"),
-        kinds("obscure"),
-        kinds("both"),
+        kinds(|kind| kind.clip),
+        kinds(|kind| kind.obscure),
+        kinds(|kind| kind.detached),
+        kinds(|kind| kind.through_head),
     )?;
     writeln!(
         out,
@@ -51,8 +52,11 @@ pub fn write_markdown(scan: &BodyScan, source: &Path, out: &mut impl Write) -> i
          inside, points no more than {:.0} degrees below the horizon, meets it within {:.2} m of \
          the eye, or meets the torso's back (a surface facing within {:.0} degrees of straight \
          back): looking down at one's own chest and legs does none of these. The eye in the neck \
-         ignores the capsules that reach into it. Flagged samples up to {:.2} s apart are one \
-         episode.\n",
+         ignores the capsules that reach into it. It is detached when the eye is {:.2} m or more \
+         from the drawn head's eyes (the point {:.3} m up, {:.3} m forward, and {:.3} m across \
+         the head bone). It looks through the head when the eye sits at the collar, within \
+         {:.2} m of the upper torso's joints, and the camera faces {:.0} degrees or more away \
+         from the drawn head. Flagged samples up to {:.2} s apart are one episode.\n",
         config.clip_m,
         config.clip_view_share * 100.0,
         config.ray_columns,
@@ -66,6 +70,12 @@ pub fn write_markdown(scan: &BodyScan, source: &Path, out: &mut impl Write) -> i
         config.horizon_band_deg,
         config.near_hit_m,
         config.back_facing_deg,
+        config.detach_m,
+        config.head_eye_m[0],
+        -config.head_eye_m[1],
+        config.head_eye_m[2],
+        config.collar_m,
+        config.head_angle_deg,
         config.merge_gap_s,
     )?;
     writeln!(out, "## By mode\n")?;
@@ -85,15 +95,21 @@ pub fn write_markdown(scan: &BodyScan, source: &Path, out: &mut impl Write) -> i
     writeln!(out, "\n## By rule state\n")?;
     writeln!(
         out,
-        "The rule state at each episode's worst sample.\n\n| Rule state | Episodes | Clip | Obscure \
-         | Both | Seconds |"
+        "The rule state at each episode's worst sample, and how many of its episodes hold each \
+         signal.\n\n| Rule state | Episodes | Clip | Obscure | Detached | Through head | Seconds |"
     )?;
-    writeln!(out, "|---|---|---|---|---|---|")?;
+    writeln!(out, "|---|---|---|---|---|---|---|")?;
     for state in &scan.rule_states {
         writeln!(
             out,
-            "| {} | {} | {} | {} | {} | {:.2} |",
-            state.rule_state, state.episodes, state.clip, state.obscure, state.both, state.seconds
+            "| {} | {} | {} | {} | {} | {} | {:.2} |",
+            state.rule_state,
+            state.episodes,
+            state.clip,
+            state.obscure,
+            state.detached,
+            state.through_head,
+            state.seconds
         )?;
     }
     writeln!(out, "\n## Episodes, the most severe first\n")?;
@@ -104,18 +120,12 @@ pub fn write_markdown(scan: &BodyScan, source: &Path, out: &mut impl Write) -> i
          video. Pitches are degrees at the worst sample: the body's is positive face down, the \
          camera's positive up; \"cam over body\" is the camera's pitch from the chest's facing \
          (zero when it looks where the chest faces), and \"cam over head\" the camera's less the \
-         drawn head's.\n"
+         drawn head's. \"Head eye\" is the eye's distance from the drawn head's eyes at the \
+         worst sample, and \"Head angle\" the angle of the camera's facing from the drawn \
+         head's, both over the whole episode's peak where the signal flagged it.\n"
     )?;
-    writeln!(
-        out,
-        "| # | Start t | End t | Seconds | Kind | Severity | Worst t | Video s (frame) | Least \
-         clearance m | Segment | Peak obscured | By | Body pitch | Camera pitch | Cam over body | \
-         Cam over head | Mode | Traversal | Follow | Rule state | Case |"
-    )?;
-    writeln!(
-        out,
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
-    )?;
+    writeln!(out, "| {} |", EPISODE_COLUMNS.join(" | "))?;
+    writeln!(out, "|{}", "---|".repeat(EPISODE_COLUMNS.len()))?;
     for (index, episode) in scan.episodes.iter().enumerate() {
         write_episode(out, index + 1, episode)?;
     }
@@ -149,24 +159,28 @@ pub fn write_samples(scan: &BodyScan, out: &mut impl Write) -> io::Result<()> {
         "t_s,mode,traversal,follow,rule_state,case,clearance_m,segment,core_angle_deg,obscured,obscured_by,\
          inside_view,body_pitch_deg,camera_pitch_deg,camera_over_body_deg,head_pitch_deg,\
          camera_over_head_deg,clip,obscure,intensity,stream_frame,video_s,eye_x,eye_y,eye_z,\
-         in_neck,upper_torso_m,eye_from_head_x,eye_from_head_y,eye_from_head_z"
+         in_neck,upper_torso_m,eye_from_head_x,eye_from_head_y,eye_from_head_z,\
+         eye_in_head_x,eye_in_head_y,eye_in_head_z,head_eye_m,head_angle_deg,detached,through_head"
     )?;
     for SampleRow {
         sample,
         clip,
         obscure,
+        detached,
+        through_head,
         intensity,
         eye_model,
         in_neck,
         upper_torso_m,
         eye_from_head,
+        eye_in_head,
     } in &scan.samples
     {
         let context = &sample.context;
         writeln!(
             out,
             "{:.4},{},{},{},{},{},{},{},{},{:.4},{},{:.4},{},{:.2},{},{},{},{},{},{:.3},{},{},{:.4},{:.4},\
-             {:.4},{},{},{}",
+             {:.4},{},{},{},{},{},{},{},{}",
             sample.t_s,
             context.mode,
             context.traversal.as_deref().unwrap_or(""),
@@ -202,10 +216,45 @@ pub fn write_samples(scan: &BodyScan, out: &mut impl Write) -> io::Result<()> {
                 || ",,".to_owned(),
                 |offset| format!("{:.4},{:.4},{:.4}", offset.x, offset.y, offset.z)
             ),
+            eye_in_head.map_or_else(
+                || ",,".to_owned(),
+                |offset| format!("{:.4},{:.4},{:.4}", offset.x, offset.y, offset.z)
+            ),
+            optional(sample.head_eye_m, 4),
+            optional(sample.head_angle_deg, 1),
+            u8::from(*detached),
+            u8::from(*through_head),
         )?;
     }
     Ok(())
 }
+
+/// The episodes table's columns, in the order [`write_episode`] writes them.
+const EPISODE_COLUMNS: [&str; 23] = [
+    "#",
+    "Start t",
+    "End t",
+    "Seconds",
+    "Kind",
+    "Severity",
+    "Worst t",
+    "Video s (frame)",
+    "Least clearance m",
+    "Segment",
+    "Peak obscured",
+    "By",
+    "Peak head eye m",
+    "Peak head angle",
+    "Body pitch",
+    "Camera pitch",
+    "Cam over body",
+    "Cam over head",
+    "Mode",
+    "Traversal",
+    "Follow",
+    "Rule state",
+    "Case",
+];
 
 fn write_episode(out: &mut impl Write, number: usize, episode: &Episode) -> io::Result<()> {
     let worst = &episode.worst;
@@ -213,8 +262,8 @@ fn write_episode(out: &mut impl Write, number: usize, episode: &Episode) -> io::
     let degrees = |value: Option<f32>| value.map_or_else(|| "-".to_owned(), |v| format!("{v:+.0}"));
     writeln!(
         out,
-        "| {number} | {:.2} | {:.2} | {:.2} | {} | {:.2} | {:.2} | {} | {} | {} | {:.0}% | {} | {} \
-         | {:+.0} | {} | {} | {} | {} | {} | {} | {} |",
+        "| {number} | {:.2} | {:.2} | {:.2} | {} | {:.2} | {:.2} | {} | {} | {} | {:.0}% | {} | {} | {} \
+         | {} | {:+.0} | {} | {} | {} | {} | {} | {} | {} |",
         episode.start_s,
         episode.end_s,
         episode.duration_s(),
@@ -231,6 +280,12 @@ fn write_episode(out: &mut impl Write, number: usize, episode: &Episode) -> io::
         episode.min_clearance_segment.unwrap_or("-"),
         episode.peak_obscured * 100.0,
         worst.obscured_by.map_or("-", |obscurer| obscurer.name()),
+        episode
+            .peak_head_eye_m
+            .map_or_else(|| "-".to_owned(), |distance| format!("{distance:.2}")),
+        episode
+            .peak_head_angle_deg
+            .map_or_else(|| "-".to_owned(), |angle| format!("{angle:.0}")),
         degrees(worst.body_pitch_deg),
         worst.camera_pitch_deg,
         degrees(worst.camera_over_body_deg),
@@ -261,5 +316,96 @@ fn csv_text(value: Option<&str>) -> String {
         Some(text) if text.contains([',', '"']) => format!("\"{}\"", text.replace('"', "\"\"")),
         Some(text) => text.to_owned(),
         None => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::body_scan::{Sample, series::Context};
+
+    fn episode(head_eye_m: Option<f32>, head_angle_deg: Option<f32>) -> Episode {
+        let sample = Sample {
+            t_s: 12.5,
+            clearance_m: Some(0.05),
+            segment: Some("collar"),
+            core_angle_deg: Some(120.0),
+            obscured: 0.0,
+            obscured_by: None,
+            inside_view: 0.0,
+            body_pitch_deg: Some(30.0),
+            camera_pitch_deg: -5.0,
+            camera_over_body_deg: Some(25.0),
+            head_pitch_deg: Some(-40.0),
+            camera_over_head_deg: Some(35.0),
+            head_eye_m,
+            head_angle_deg,
+            context: Context {
+                mode: "wingsuit".to_owned(),
+                traversal: None,
+                follow: Some("riding".to_owned()),
+                rule_state: Some("S_JC_WINGSUIT_IDLE".to_owned()),
+                case: Some("wingsuit".to_owned()),
+            },
+            video: None,
+        };
+        Episode {
+            start_s: 12.0,
+            end_s: 13.0,
+            kind: EpisodeKind {
+                through_head: true,
+                ..EpisodeKind::default()
+            },
+            severity: 1.5,
+            flagged: 3,
+            min_clearance_m: Some(0.05),
+            min_clearance_segment: Some("collar"),
+            peak_obscured: 0.0,
+            peak_head_eye_m: head_eye_m,
+            peak_head_angle_deg: head_angle_deg,
+            worst: sample,
+        }
+    }
+
+    #[test]
+    fn an_episode_row_has_a_cell_for_each_column_with_and_without_its_head_peaks() {
+        for episode in [episode(Some(0.12), Some(57.0)), episode(None, None)] {
+            let mut out = Vec::new();
+            write_episode(&mut out, 7, &episode).unwrap();
+            let row = String::from_utf8(out).unwrap();
+            let cells: Vec<&str> = row.trim().trim_matches('|').split('|').collect();
+            assert_eq!(cells.len(), EPISODE_COLUMNS.len(), "{row}");
+            let cell = |name: &str| {
+                let column = EPISODE_COLUMNS.iter().position(|c| *c == name).unwrap();
+                cells[column].trim()
+            };
+            assert_eq!(cell("Kind"), "head");
+            assert_eq!(cell("Body pitch"), "+30");
+            assert_eq!(cell("Camera pitch"), "-5");
+            assert_eq!(cell("Rule state"), "S_JC_WINGSUIT_IDLE");
+            assert_eq!(
+                cell("Peak head angle"),
+                episode
+                    .peak_head_angle_deg
+                    .map_or("-".to_owned(), |a| format!("{a:.0}"))
+            );
+        }
+    }
+
+    #[test]
+    fn an_episode_kind_names_its_signals_in_order() {
+        let kind = |clip, obscure, detached, through_head| {
+            EpisodeKind {
+                clip,
+                obscure,
+                detached,
+                through_head,
+            }
+            .name()
+        };
+        assert_eq!(kind(true, false, false, false), "clip");
+        assert_eq!(kind(true, true, false, false), "clip+obscure");
+        assert_eq!(kind(false, false, true, true), "detached+head");
+        assert_eq!(kind(true, true, true, true), "clip+obscure+detached+head");
     }
 }

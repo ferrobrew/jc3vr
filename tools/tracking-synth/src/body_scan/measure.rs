@@ -42,6 +42,12 @@ pub(crate) struct Measure {
     pub(crate) upper_torso_m: Option<f32>,
     /// The eye less the drawn head bone, in model space, metres.
     pub(crate) eye_from_head: Option<Vec3>,
+    /// The eye less the drawn head bone, in the bone's own frame, metres.
+    pub(crate) eye_in_head: Option<Vec3>,
+    /// The eye's distance from the drawn head's eyes ([`ScanConfig::head_eye_m`]), metres.
+    pub(crate) head_eye_m: Option<f32>,
+    /// The angle between the camera's facing and the drawn head's, degrees.
+    pub(crate) head_angle_deg: Option<f32>,
 }
 
 /// The pitches around a camera sample, degrees.
@@ -143,6 +149,8 @@ pub(crate) fn measure(
     let rays = rays(&view, &capsules, grid, config);
     let camera_facing = eye.orientation * Vec3::NEG_Z;
     let rotation = frame.character.orientation;
+    let head_facing = body::head_facing(frame.bones, rotation);
+    let eye_in_head = body::in_head_frame(frame.bones, eye_model);
     Measure {
         clearance_m,
         nearest,
@@ -153,12 +161,16 @@ pub(crate) fn measure(
         pitch: Pitch {
             body_deg: body::body_pitch_deg(frame.bones, rotation),
             camera_deg: body::elevation_deg(camera_facing),
-            head_deg: body::head_facing(frame.bones, rotation).map(body::elevation_deg),
+            head_deg: head_facing.map(body::elevation_deg),
         },
         eye_model,
         in_neck,
         upper_torso_m: body::upper_torso_distance(frame.bones, eye_model),
         eye_from_head: body::head_position(frame.bones).map(|head| eye_model - head),
+        eye_in_head,
+        head_eye_m: eye_in_head.map(|eye| eye.distance(Vec3::from_array(config.head_eye_m))),
+        head_angle_deg: head_facing
+            .map(|head| camera_facing.dot(head).clamp(-1.0, 1.0).acos().to_degrees()),
     }
 }
 
@@ -433,6 +445,75 @@ mod tests {
         Flags::of(measure, &ScanConfig::default())
     }
 
+    /// The drawn head's eyes in the fixture's head frame: 10 cm forward (the bone's -Y) and 8 cm
+    /// up (its -Z, the fixture's bone being turned a quarter about X).
+    fn fixture_config() -> ScanConfig {
+        ScanConfig {
+            head_eye_m: [0.0, -0.10, -0.08],
+            ..ScanConfig::default()
+        }
+    }
+
+    fn measure_with(
+        config: &ScanConfig,
+        bones: &[Option<Pose>],
+        position: Vec3,
+        yaw_deg: f32,
+    ) -> Measure {
+        let frame = frame(bones);
+        let eye = Pose {
+            position,
+            orientation: Quat::from_rotation_y(yaw_deg.to_radians()),
+        };
+        measure(&world(&frame, eye), &frame, &RayGrid::new(config), config)
+    }
+
+    #[test]
+    fn an_eye_at_the_drawn_heads_eyes_is_not_detached_and_one_far_from_them_is() {
+        let config = fixture_config();
+        let bones = standing(0.0, 0.0);
+        let at = eye_over(&bones, 0.0).position;
+        let home = measure_with(&config, &bones, at, 0.0);
+        assert!(home.head_eye_m.unwrap() < 1.0e-4, "{home:?}");
+        assert!(!Flags::of(&home, &config).detached);
+        // Leaning a little, as a player does, is not detachment.
+        let leaning = measure_with(&config, &bones, at + Vec3::new(0.0, -0.1, -0.2), 0.0);
+        assert!(
+            (leaning.head_eye_m.unwrap() - 0.224).abs() < 1.0e-2,
+            "{leaning:?}"
+        );
+        assert!(!Flags::of(&leaning, &config).detached);
+        // A metre to the side, as at the canopy's opening, is.
+        let beside = measure_with(&config, &bones, at + Vec3::X, 0.0);
+        assert!(
+            (beside.head_eye_m.unwrap() - 1.0).abs() < 1.0e-3,
+            "{beside:?}"
+        );
+        assert!(Flags::of(&beside, &config).detached);
+    }
+
+    #[test]
+    fn the_collar_facing_away_from_the_head_looks_through_it_and_the_head_height_does_not() {
+        let config = fixture_config();
+        let bones = standing(0.0, 0.0);
+        let neck = bones[5].unwrap().position;
+        let collar = neck + Vec3::new(0.0, -0.05, -0.1);
+        // At the collar facing where the head does, and facing 60 degrees from it.
+        let ahead = measure_with(&config, &bones, collar, 0.0);
+        assert!(ahead.head_angle_deg.unwrap() < 1.0, "{ahead:?}");
+        assert!(!Flags::of(&ahead, &config).through_head);
+        let turned = measure_with(&config, &bones, collar, 60.0);
+        assert!(
+            (turned.head_angle_deg.unwrap() - 60.0).abs() < 0.1,
+            "{turned:?}"
+        );
+        assert!(Flags::of(&turned, &config).through_head);
+        // The same turn from the head's own height is a player looking around.
+        let high = measure_with(&config, &bones, eye_over(&bones, 0.0).position, 60.0);
+        assert!(high.upper_torso_m.unwrap() > config.collar_m, "{high:?}");
+        assert!(!Flags::of(&high, &config).through_head);
+    }
+
     #[test]
     fn looking_down_at_ones_own_chest_and_legs_is_not_obscured() {
         let bones = standing(0.0, 0.0);
@@ -478,7 +559,8 @@ mod tests {
             flags(&measure),
             Flags {
                 clip: true,
-                obscure: true
+                obscure: true,
+                ..Flags::default()
             }
         );
     }

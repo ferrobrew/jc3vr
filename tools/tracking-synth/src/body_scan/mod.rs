@@ -81,6 +81,17 @@ pub struct ScanConfig {
     /// How near straight back from the chest's facing the torso's surface must face for a hit on
     /// it to count whatever the ray's direction and range, degrees: the camera behind the torso.
     pub back_facing_deg: f32,
+    /// Where the drawn head's eyes are, in the head bone's own frame, metres: where the eye sits
+    /// in ordinary play on foot.
+    pub head_eye_m: [f32; 3],
+    /// How far the eye may be from the drawn head's eyes before it counts as detached from the
+    /// body, metres.
+    pub detach_m: f32,
+    /// How near the upper torso's joints the eye must be to sit at the collar, metres.
+    pub collar_m: f32,
+    /// How far from the drawn head's facing the camera's must be, with the eye at the collar, to
+    /// look through the head, degrees.
+    pub head_angle_deg: f32,
     /// The longest gap between flagged samples that one episode spans, seconds.
     pub merge_gap_s: f64,
 }
@@ -128,6 +139,30 @@ pub const NEAR_HIT_M: f32 = 0.1;
 /// so a ray that meets it means the camera is behind the body.
 pub const BACK_FACING_DEG: f32 = 45.0;
 
+/// [`ScanConfig::head_eye_m`]'s default: the median of the eye in the head bone's frame over the
+/// idle, walking, and running states on foot in the 18 and 15 December 2026 takes (up 12 and
+/// 10 cm, forward 6.4 and 6.6 cm, centred), where the 10th to 90th percentile spans 9 to 17 cm up
+/// and 4 to 8 cm forward on the 18 December take.
+pub const HEAD_EYE_M: [f32; 3] = [0.12, -0.065, 0.0];
+
+/// [`ScanConfig::detach_m`]'s default: half a metre, past the lean and the tilt of the head over
+/// a few steps (the 99th percentile of the distance in plain on-foot play is 0.4 m, with the
+/// grapple landings, the landing animations, and the get-ups in it). The canopy's opening on the
+/// 18 December take, where the reviewer saw the body off to one side, takes the eye to 1.2 m.
+pub const DETACH_M: f32 = 0.5;
+
+/// [`ScanConfig::collar_m`]'s default: 18 cm from the nearest of the upper torso's joints, where
+/// the near-field hide starts to take the body away. The head's eyes are 25 cm from the neck's
+/// base standing, so an eye this near has come down to the collar.
+pub const COLLAR_M: f32 = 0.18;
+
+/// [`ScanConfig::head_angle_deg`]'s default: just under the 55 degrees of the wingsuit climb at
+/// `t` 192.44 on the 18 December take, which the reviewer reported. In ordinary play on foot the
+/// camera is within 36 degrees of the drawn head's facing nine times in ten, and with the eye at
+/// the collar it is past this angle in under 0.1% of the plain on-foot samples of the 18 December
+/// take.
+pub const HEAD_ANGLE_DEG: f32 = 50.0;
+
 /// [`ScanConfig::merge_gap_s`]'s default: a few frames, so that one tumble or reel is one episode
 /// while the separate moments of a ragdoll and its get-up stay apart.
 pub const MERGE_GAP_S: f64 = 0.3;
@@ -147,6 +182,10 @@ impl Default for ScanConfig {
             horizon_band_deg: HORIZON_BAND_DEG,
             near_hit_m: NEAR_HIT_M,
             back_facing_deg: BACK_FACING_DEG,
+            head_eye_m: HEAD_EYE_M,
+            detach_m: DETACH_M,
+            collar_m: COLLAR_M,
+            head_angle_deg: HEAD_ANGLE_DEG,
             merge_gap_s: MERGE_GAP_S,
         }
     }
@@ -187,29 +226,47 @@ pub struct ModeCount {
 pub struct RuleStateCount {
     pub rule_state: String,
     pub episodes: usize,
+    /// How many of the episodes hold each signal; an episode can hold several.
     pub clip: usize,
     pub obscure: usize,
-    pub both: usize,
+    pub detached: usize,
+    pub through_head: usize,
     /// The episodes' total duration, seconds.
     pub seconds: f64,
 }
 
-/// What flagged an episode's samples.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EpisodeKind {
-    Clip,
-    Obscure,
-    Both,
+/// What flagged an episode's samples: each signal some sample of it was flagged by.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq)]
+pub struct EpisodeKind {
+    /// The eye in the body, with the view looking through its inside.
+    pub clip: bool,
+    /// The body filling the view.
+    pub obscure: bool,
+    /// The eye far from the drawn head's eyes.
+    pub detached: bool,
+    /// The eye at the collar with the camera facing far from the drawn head.
+    pub through_head: bool,
 }
 
 impl EpisodeKind {
-    pub fn name(self) -> &'static str {
-        match self {
-            EpisodeKind::Clip => "clip",
-            EpisodeKind::Obscure => "obscure",
-            EpisodeKind::Both => "both",
-        }
+    /// The signals' names, in order, joined by `+`: `clip`, `obscure`, `detached`, and `head`.
+    pub fn name(self) -> String {
+        let names: Vec<&str> = [
+            (self.clip, "clip"),
+            (self.obscure, "obscure"),
+            (self.detached, "detached"),
+            (self.through_head, "head"),
+        ]
+        .into_iter()
+        .filter_map(|(held, name)| held.then_some(name))
+        .collect();
+        names.join("+")
+    }
+}
+
+impl Serialize for EpisodeKind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.name())
     }
 }
 
@@ -231,6 +288,12 @@ pub struct Episode {
     pub min_clearance_segment: Option<&'static str>,
     /// The greatest obscured share over the episode's samples.
     pub peak_obscured: f32,
+    /// The greatest distance of the eye from the drawn head's eyes over the episode's samples,
+    /// metres.
+    pub peak_head_eye_m: Option<f32>,
+    /// The greatest angle of the camera's facing from the drawn head's over the episode's samples
+    /// with the eye at the collar, degrees.
+    pub peak_head_angle_deg: Option<f32>,
     /// The sample with the greatest intensity.
     pub worst: Sample,
 }
@@ -266,6 +329,10 @@ pub struct Sample {
     pub head_pitch_deg: Option<f32>,
     /// The camera's pitch less the drawn head's, degrees.
     pub camera_over_head_deg: Option<f32>,
+    /// The eye's distance from the drawn head's eyes, metres.
+    pub head_eye_m: Option<f32>,
+    /// The angle between the camera's facing and the drawn head's, degrees.
+    pub head_angle_deg: Option<f32>,
     pub context: Context,
     /// What the video shows at the sample, when the take has its frame map.
     pub video: Option<ShownAt>,
@@ -277,6 +344,8 @@ pub struct SampleRow {
     pub sample: Sample,
     pub clip: bool,
     pub obscure: bool,
+    pub detached: bool,
+    pub through_head: bool,
     pub intensity: f32,
     /// The eye in the character's model space (+Y up, Rico facing -Z), metres.
     pub eye_model: Vec3,
@@ -287,6 +356,15 @@ pub struct SampleRow {
     pub upper_torso_m: Option<f32>,
     /// The eye less the drawn head bone, in model space, metres.
     pub eye_from_head: Option<Vec3>,
+    /// The eye less the drawn head bone, in the bone's own frame, metres.
+    pub eye_in_head: Option<Vec3>,
+}
+
+impl SampleRow {
+    /// Whether any signal flags the sample.
+    pub fn flagged(&self) -> bool {
+        self.clip || self.obscure || self.detached || self.through_head
+    }
 }
 
 /// Scan `recording` with `config`; `map` is the take's stream map, when it has one, for the video's
@@ -315,15 +393,18 @@ pub fn scan(recording: &Recording, map: Option<&StreamMap>, config: &ScanConfig)
             sample: sample(camera.time_s, &measure, camera.context, images.as_ref()),
             clip: flags.clip,
             obscure: flags.obscure,
+            detached: flags.detached,
+            through_head: flags.through_head,
             intensity: episodes::intensity(&measure, flags, config),
             eye_model: measure.eye_model,
             in_neck: measure.in_neck,
             upper_torso_m: measure.upper_torso_m,
             eye_from_head: measure.eye_from_head,
+            eye_in_head: measure.eye_in_head,
         });
     }
     let times: Vec<f64> = rows.iter().map(|row| row.sample.t_s).collect();
-    let flagged: Vec<bool> = rows.iter().map(|row| row.clip || row.obscure).collect();
+    let flagged: Vec<bool> = rows.iter().map(SampleRow::flagged).collect();
     let mut found: Vec<Episode> = episodes::runs(&times, &flagged, config.merge_gap_s)
         .into_iter()
         .map(|(first, last)| episode(&rows[first..=last]))
@@ -355,6 +436,8 @@ fn sample(t_s: f64, measure: &Measure, context: Context, images: Option<&ImageTi
         camera_over_body_deg: measure.pitch.camera_over_body_deg(),
         head_pitch_deg: measure.pitch.head_deg,
         camera_over_head_deg: measure.pitch.camera_over_head_deg(),
+        head_eye_m: measure.head_eye_m,
+        head_angle_deg: measure.head_angle_deg,
         context,
         video: images.and_then(|images| images.shown_at((t_s * 1.0e9).round() as i64)),
     }
@@ -362,17 +445,15 @@ fn sample(t_s: f64, measure: &Measure, context: Context, images: Option<&ImageTi
 
 /// The episode of a run of samples, which starts and ends with a flagged one.
 fn episode(run: &[SampleRow]) -> Episode {
-    let flagged = run.iter().filter(|row| row.clip || row.obscure);
-    let (clip, obscure) = flagged
+    let flagged = run.iter().filter(|row| row.flagged());
+    let kind = flagged
         .clone()
-        .fold((false, false), |(clip, obscure), row| {
-            (clip || row.clip, obscure || row.obscure)
+        .fold(EpisodeKind::default(), |kind, row| EpisodeKind {
+            clip: kind.clip || row.clip,
+            obscure: kind.obscure || row.obscure,
+            detached: kind.detached || row.detached,
+            through_head: kind.through_head || row.through_head,
         });
-    let kind = match (clip, obscure) {
-        (true, true) => EpisodeKind::Both,
-        (true, false) => EpisodeKind::Clip,
-        _ => EpisodeKind::Obscure,
-    };
     let worst = flagged
         .clone()
         .max_by(|a, b| a.intensity.total_cmp(&b.intensity))
@@ -394,6 +475,15 @@ fn episode(run: &[SampleRow]) -> Episode {
             .iter()
             .map(|row| row.sample.obscured)
             .fold(0.0, f32::max),
+        peak_head_eye_m: run
+            .iter()
+            .filter_map(|row| row.sample.head_eye_m)
+            .max_by(f32::total_cmp),
+        peak_head_angle_deg: run
+            .iter()
+            .filter(|row| row.through_head)
+            .filter_map(|row| row.sample.head_angle_deg)
+            .max_by(f32::total_cmp),
         worst: worst.sample.clone(),
     }
 }
@@ -415,7 +505,7 @@ fn mode_counts(rows: &[SampleRow], episodes: &[Episode]) -> Vec<ModeCount> {
     for row in rows {
         let index = entry(&mut modes, &row.sample.context.mode);
         modes[index].samples += 1;
-        modes[index].flagged += usize::from(row.clip || row.obscure);
+        modes[index].flagged += usize::from(row.flagged());
     }
     for episode in episodes {
         let index = entry(&mut modes, &episode.worst.context.mode);
@@ -445,7 +535,8 @@ fn rule_state_counts(episodes: &[Episode]) -> Vec<RuleStateCount> {
                     episodes: 0,
                     clip: 0,
                     obscure: 0,
-                    both: 0,
+                    detached: 0,
+                    through_head: 0,
                     seconds: 0.0,
                 });
                 counts.len() - 1
@@ -453,11 +544,10 @@ fn rule_state_counts(episodes: &[Episode]) -> Vec<RuleStateCount> {
         };
         let count = &mut counts[index];
         count.episodes += 1;
-        match episode.kind {
-            EpisodeKind::Clip => count.clip += 1,
-            EpisodeKind::Obscure => count.obscure += 1,
-            EpisodeKind::Both => count.both += 1,
-        }
+        count.clip += usize::from(episode.kind.clip);
+        count.obscure += usize::from(episode.kind.obscure);
+        count.detached += usize::from(episode.kind.detached);
+        count.through_head += usize::from(episode.kind.through_head);
         count.seconds += episode.duration_s();
     }
     counts.sort_by(|a, b| {

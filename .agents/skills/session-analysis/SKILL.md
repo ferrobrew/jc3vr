@@ -106,7 +106,8 @@ Then check:
   a flash's recording time is Rerun's `t`. Look at the frames before believing a flash: a fast
   tumble in the wingsuit scored 32 on 18 December without being one.
 - **The body scan.** `body-scan.md` (and `body-scan.json`) lists the episodes where the camera
-  clipped into Rico's body or the body filled the view; see "The camera and the body" below. The
+  clipped into Rico's body, the body filled the view, the eye was detached from the drawn head, or
+  the camera looked through the head; see "The camera and the body" below. The
   prepare script copies it beside the view scan, running `tracking-synth scan-body` when the take
   has none, and prints the episode count and the worst few.
 
@@ -119,21 +120,41 @@ take, not only of the moments the reviewer names.
 **Detecting it.** `tracking-synth scan-body` (`docs/mod/testing/rerun.md`, "Scanning for the body
 in the view"; `scripts/rerun_take.sh` runs it after the view scan) builds Rico's drawn body as
 capsules along the recorded `Final` bones, leaves out the head and neck where the camera lives,
-and measures each input tick's camera against the pose pass of the same tick. It flags two kinds:
+and measures each input tick's camera against the pose pass of the same tick. It flags four
+signals; an episode names each one it holds in its kind, joined by `+` (`clip+obscure`,
+`detached+head`):
 
 - **Clip:** the eye inside the torso, a leg, or an upper arm while looking into it.
 - **Obscure:** the torso or the legs filling part of the central view where seeing one's own body
   is not ordinary: near or above the horizon, from the inside, within a hand's width, or the
   torso's back. Looking down at one's own chest and legs while standing does not count.
+- **Detached:** the eye 0.5 m or more from the drawn head's eyes (12 cm up and 6.5 cm forward of
+  the head bone, in the bone's frame). The body is somewhere else than the view: a canopy's opening
+  that pulls the body 1.2 m off the eye (18 December, `t` 1071.83), a landing slide after a reel, a
+  get-up, a drawn body stretched past the format's range. The reviewer describes it as the body or
+  legs off to one side of the frame, or "strange things about the placement of my head".
+- **Head:** the eye at the collar (within 18 cm of the upper torso's joints) with the camera 50
+  degrees or more from the drawn head's facing. The head is not drawn around an eye there, so the
+  camera looks through its inside or past its back: the wingsuit climb at 192.443 on 18 December
+  (55 degrees), the fast-fall landings of 15 December. The reviewer reports it as camera-body
+  clipping where the other signals see nothing in the view.
 
 Each episode carries its start and end `t`, kind, least clearance and segment, peak obscured
-share and what caused it, the body's, the camera's, and the drawn head's pitch at the worst sample,
-the mode, traversal, follow mode, rule state, and hand-over case, and the worst sample's video time
-and stream frame (the same frame `locate.py` gives). The report counts episodes by mode and by rule
-state first. Tuned on the 15 and 18 December takes, it catches the reported cases and flags about
-0.03 to 0.4 percent of ordinary on-foot samples, so look at the top episodes' frames before
-believing them. Passes whose bones fell outside the format's range (a stretched firm ragdoll) have
-no body and are skipped; the report counts them, and the scan cannot see those moments.
+share and what caused it, the peak eye distance from the drawn head's eyes and the peak head
+angle, the body's, the camera's, and the drawn head's pitch at the worst sample, the mode,
+traversal, follow mode, rule state, and hand-over case, and the worst sample's video time and
+stream frame (the same frame `locate.py` gives). The report counts episodes by mode and by rule
+state first. Tuned on the 15 and 18 December takes, it catches the reported cases and flags 0.03
+percent of the plain on-foot samples (the hand-over case `on foot`, no traversal) by clip or
+obscure, 0.3 by detached (the landing slide after a reel), and 0.06 by head on the 18 December
+take (1.2 and 0.9 on the 15 December take, in its fast-fall landings), so look at the top
+episodes' frames before believing them. The new signals rank low by severity (a reported
+detachment was the 23rd of 95 episodes and a reported head case the 58th): find the reviewer's
+`t` in the list, as the "Not in the feedback" pass does, rather than reading the top. Passes whose
+bones fell outside the format's range (a stretched firm ragdoll) have no body and are skipped; the
+report counts them, and the scan cannot see those moments. `scan-body --samples` writes every
+sample, with the eye in the head bone's frame and the head angle, for tuning a threshold against a
+take.
 
 **The usual cause.** The view keeps a level horizon (the head held over the root, or the followed
 head kept upright) while the body moves into it: the body pitches up in a reel, a swing, a

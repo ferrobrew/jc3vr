@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use tracking_synth::body_scan::{self, BodyScan, ScanConfig};
+use tracking_synth::body_scan::{self, BodyScan, EpisodeKind, ScanConfig};
 
 use crate::{CliError, Command, stream_map};
 
@@ -105,19 +105,20 @@ fn write_with(
 }
 
 fn log_summary(scan: &BodyScan, out: &Path) {
-    let count = |kind: &str| {
+    let count = |held: fn(&EpisodeKind) -> bool| {
         scan.episodes
             .iter()
-            .filter(|episode| episode.kind.name() == kind)
+            .filter(|episode| held(&episode.kind))
             .count()
     };
     tracing::info!(
         measured = scan.measured,
         flagged = scan.flagged,
         episodes = scan.episodes.len(),
-        clip = count("clip"),
-        obscure = count("obscure"),
-        both = count("both"),
+        clip = count(|kind| kind.clip),
+        obscure = count(|kind| kind.obscure),
+        detached = count(|kind| kind.detached),
+        through_head = count(|kind| kind.through_head),
         "scan-body: wrote {}",
         out.display()
     );
