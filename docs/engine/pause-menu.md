@@ -50,7 +50,7 @@ The document lays four clips over the scene it is drawn on, all authored for a f
 - `MCI_scrim`, a black rectangle at low opacity that darkens the scene behind the main lists. The document shows it when it shows a root menu, and hides it while it shows the front-end's new-game list.
 - `MCI_msgbox.MCI_scrim`, the message box's own scrim, a near-black rectangle at high opacity, sized to the game's view area. The box shows it with `Show` and hides it with `Hide`; the confirmation boxes that precede an exit or a restart are this box, and it darkens the lists behind it as well as the scene.
 
-The scrims' opacity is the product of their fill's and their clip's, the second set by a colour transform where the box's is placed. The movie writes only the scrims' visibility, so their opacity is free to hold at zero without the movie noticing. `MCI_back_letterbox` is the back button's holder, not a bar.
+The scrims' opacity is the product of their fill's and their clip's, the second set by a colour transform where the box's is placed. The movie writes only the scrims' visibility, so their opacity is free to hold at zero without the movie noticing. `OnActiveImpl`'s `SwitchToMenu` shows the lists' scrim, and since the activation runs inside the root movie's advance ([ui-rendering.md](rendering/ui-rendering.md#the-update-side)), the frame that advance captures shows it before the screen's first update. `MCI_back_letterbox` is the back button's holder, not a bar.
 
 ### The settings screen
 

@@ -86,6 +86,10 @@ fn on_active(this: *mut PauseUI) {
     ACTIVATING.store(this, Ordering::Relaxed);
     ON_ACTIVE.get().unwrap().call(this);
     ACTIVATING.store(std::ptr::null_mut(), Ordering::Relaxed);
+    // The activation runs inside the movie's advance, and the frame that advance captures is drawn
+    // before the screen's first update (H4): the bars and the scrims the activation just showed
+    // are held off the panel now, or that one frame shows them on it.
+    hold_backdrop(this);
 
     if SESSION.lock().state != MenuState::Closed {
         return;
@@ -235,15 +239,7 @@ fn update(this: *mut PauseUI, dt: f32, dtf: f32) {
     UPDATE.get().unwrap().call(this, dt, dtf);
     let _timing = frame_timing::scope(Slot::UiCapture);
 
-    // SAFETY: the detour's own `this`, the live pause screen.
-    if let Some(screen) = unsafe { pause_screen(this) }
-        && let Some(thread) = CaptureThread::current()
-    {
-        // SAFETY: as above; the field is read as its integer, so a value outside the enum cannot
-        // be observed as one.
-        let menu = unsafe { addr_of!((*this).m_CurrentMenuType).cast::<i32>().read() };
-        backdrop::tick(&thread, &screen, menu);
-    }
+    hold_backdrop(this);
 
     {
         let session = SESSION.lock();
@@ -653,6 +649,19 @@ fn run_on_close(page: Option<usize>) {
         .and_then(|def| def.on_close)
     {
         on_close();
+    }
+}
+
+/// Hold the movie's bars and dim off the floating panel ([`backdrop`]) on the capture thread.
+fn hold_backdrop(this: *mut PauseUI) {
+    // SAFETY: the detour's own `this`, the live pause screen.
+    if let Some(screen) = unsafe { pause_screen(this) }
+        && let Some(thread) = CaptureThread::current()
+    {
+        // SAFETY: as above; the field is read as its integer, so a value outside the enum cannot
+        // be observed as one.
+        let menu = unsafe { addr_of!((*this).m_CurrentMenuType).cast::<i32>().read() };
+        backdrop::tick(&thread, &screen, menu);
     }
 }
 
