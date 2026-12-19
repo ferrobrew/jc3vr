@@ -105,6 +105,55 @@ Then check:
   scan-view` (about a minute). Flash times are the game frame's recording time through the map, so
   a flash's recording time is Rerun's `t`. Look at the frames before believing a flash: a fast
   tumble in the wingsuit scored 32 on 18 December without being one.
+- **The body scan.** `body-scan.md` (and `body-scan.json`) lists the episodes where the camera
+  clipped into Rico's body or the body filled the view; see "The camera and the body" below. The
+  prepare script copies it beside the view scan, running `tracking-synth scan-body` when the take
+  has none, and prints the episode count and the worst few.
+
+## The camera and the body
+
+The reviewer has reported the camera inside Rico's body, or the body in the way of the view, in
+nearly every session (9, 10, and 14 November, 15 December). Treat it as a standing check of every
+take, not only of the moments the reviewer names.
+
+**Detecting it.** `tracking-synth scan-body` (`docs/mod/testing/rerun.md`, "Scanning for the body
+in the view"; `scripts/rerun_take.sh` runs it after the view scan) builds Rico's drawn body as
+capsules along the recorded `Final` bones, leaves out the head and neck where the camera lives,
+and measures each input tick's camera against the pose pass of the same tick. It flags two kinds:
+
+- **Clip:** the eye inside the torso, a leg, or an upper arm while looking into it.
+- **Obscure:** the torso or the legs filling part of the central view where seeing one's own body
+  is not ordinary: near or above the horizon, from the inside, within a hand's width, or the
+  torso's back. Looking down at one's own chest and legs while standing does not count.
+
+Each episode carries its start and end `t`, kind, least clearance and segment, peak obscured
+share and what caused it, the body's, the camera's, and the drawn head's pitch at the worst sample,
+the mode, traversal, follow mode, rule state, and hand-over case, and the worst sample's video time
+and stream frame (the same frame `locate.py` gives). The report counts episodes by mode and by rule
+state first. Tuned on the 15 and 18 December takes, it catches the reported cases and flags about
+0.03 to 0.4 percent of ordinary on-foot samples, so look at the top episodes' frames before
+believing them. Passes whose bones fell outside the format's range (a stretched firm ragdoll) have
+no body and are skipped; the report counts them, and the scan cannot see those moments.
+
+**The usual cause.** The view keeps a level horizon (the head held over the root, or the followed
+head kept upright) while the body moves into it: the body pitches up in a reel, a swing, a
+ragdoll, a get-up, or a wingsuit opening; the legs swing up in front; or the camera ends up inside
+or behind the torso as the body turns or rises under it. Group the episodes by rule state and case:
+a state that recurs is one cause.
+
+**Fixing it, case by case.** The default fix is to let the camera ride the body's motion: when a
+movement pitches the body violently, the head and the view pitch with it, so the body stays where
+the eyes expect it instead of swinging through a level view. Size it from the episode's body pitch
+against the camera's. Where the motion is neither the player's nor needed for what it does to the
+game, skipping the authored motion (as the fast-fall kneel and the get-up are skipped) or holding
+the view over the root are the alternatives; the near-field hide is a last resort for what remains
+within centimetres.
+
+**In the analysis.** The body area owns the scan in the harvest: each episode cluster is a
+finding with its cause, and the "Against earlier feedback" row for the camera inside the body uses
+the scan's counts by state. In the feedback analysis, match each report of clipping to the scan's
+episode at that time, and list the episodes the reviewer did not report under "Not in the
+feedback". A fix's headset check names the rule state and the scan's episode to compare against.
 
 ## The initial harvest
 
@@ -118,7 +167,7 @@ each prompt only adds its area. The areas that have worked:
 | timing | The take's facts, frame timing by phase and its hitches, the recorder, the view scan, the warnings and errors, and the log's volume. Single-pass against multipass frame time at the F11 toggles. |
 | timeline | `timeline.txt` in the previous one's format: phases from the controller mode, vehicles, the grapple, menus, and markers, each frame-checked on contact sheets (marked `*`). A medium model suffices. |
 | rendering | Single-pass stereo and its artifacts, post effects, shadows, the F11 comparisons' frames, and the frontend (loading, panels, menus, recentering). |
-| body | The IK body, the estimate, the legs, the camera against Rico's head, and the skipped authored motions. |
+| body | The IK body, the estimate, the legs, the camera against Rico's head and the body scan's episodes, and the skipped authored motions. |
 | flight | The grapple, the wingsuit, and the parachute. |
 | hands | Holds, weapons, reloads, grenades, C4, throws, glass, and their haptics and sounds. |
 | vehicles | Entries, exits, seats, the view's steps, the roof and stunt position, driving, mounted guns, and aircraft. |
@@ -136,8 +185,10 @@ Tell the subagents what earlier runs learned about the data:
 
 - The controller state's `root.position` is the rig's last root tick and stays frozen in the air;
   measure falls, jumps, and traversals against the `pose` event's character position.
-- The camera (`controller_state`) and the drawn pose (`pose`) come from different ticks, which
-  is about a metre of error at 30 m/s.
+- The camera and the drawn pose come from different events. Pair the controller state's camera
+  tick pose (`CameraState::current`) with the latest `Final` pose pass of the same tick, as
+  `scan-body` does; the view's `rendered_camera` trails the passes by about 40 ms, which puts the
+  eye 20 to 50 cm behind the head at speed.
 - The text dump has positions only for the head and the grips; anything about orientation needs
   `dump --json` over a short window.
 
@@ -185,8 +236,9 @@ the new ones, keeping their original numbers in the text. End with `## Deferred 
 
 - `target/x86_64-unknown-linux-gnu/release/tracking-synth`: `dump [--json] [--from s] [--to s]`
   (`--json` over a short window gives the full records), `rig-eval --weights
-  data/body/egoposer.safetensors --ik`, `estimate-body`, `scan-view`, and `export-rerun`
-  (`docs/mod/testing/rerun.md`). `scripts/rerun_take.sh <take>` reruns the export and the scan.
+  data/body/egoposer.safetensors --ik`, `estimate-body`, `scan-view`, `scan-body` (`--samples
+  <csv>` writes every sample's measures, for tuning), and `export-rerun`
+  (`docs/mod/testing/rerun.md`). `scripts/rerun_take.sh <take>` reruns the export and both scans.
   To test a change to the export, export a short stretch (`--from`, `--to`) to a scratch `.rrd`
   and read it with `rerun rrd print -vvv`, rather than re-exporting the whole take.
 - Grep the dump's `event diagnostic` lines too: they are finer-grained than the session log.

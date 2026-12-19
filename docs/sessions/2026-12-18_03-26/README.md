@@ -4,7 +4,8 @@ Written from the take and the code at b1341aee7. Times are the Rerun `recording`
 
 Take: `sessions/2026-12-18_03-26-24_490/recordings/2026-12-18_03-26-25_676/`. This is the initial harvest, the analysis a take gets before the reviewer's feedback is read. Its verdicts come from the tracking data, the video, and the code, not only from the log. The reviewer's feedback goes in [philpax_feedback.md](philpax_feedback.md), which is empty until the review. The rest of the session's material:
 
-- [view-scan.md](view-scan.md): 0 flashes, because the scan cannot see a flash in this take's video (see "The recorder").
+- [view-scan.md](view-scan.md): 4 flashes, from the view scan as fixed after the harvest (b3b1bd28e); the harvest's first scan saw none, because it could not see a flash in this take's video (see "The recorder").
+- [body-scan.md](body-scan.md): 45 episodes of the camera inside Rico's body or the body in the way of the view, from `tracking-synth scan-body`, added after the harvest; the grapple reels, ragdolls, the reel's fall, and the wingsuit's openings lead.
 - `timeline.txt` and `log_annot.txt` (not committed): what the reviewer did, phase by phase, and the session log with `t` and the video time on each line.
 
 The working notes behind each section, with the scripts and frames, are in `scratchpad/analysis/session1218/` by area (`timing`, `timeline`, `rendering`, `body`, `flight`, `hands`, and `vehicles`).
