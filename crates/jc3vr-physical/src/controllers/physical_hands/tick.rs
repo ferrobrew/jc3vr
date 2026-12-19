@@ -50,25 +50,30 @@ use jc3vr_view::{controllers::cockpit::CockpitTransform, headpose::teleport};
 use parking_lot::Mutex;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 
-use crate::controllers::physical_hands::{
-    climb,
-    config::PHYSICAL_HANDS_CONFIG,
-    contact::{HandContact, PointContact, PointProbe, Surface, SurfaceHit},
-    doors,
-    doors::{acquisition::PanelReach, tuning::DOORS},
-    engine, grab_view, grasp,
-    grasp::PalmMotion,
-    grip_sources, hold,
-    hold::{BodySpace, PlayerKeepOut},
-    impacts,
-    palm::{PROBE_POINTS, PalmBox},
-    physics, pickup,
-    pickup::PICKUP,
-    push, query, seated,
-    state::{STATE, stand_down},
-    status::{HandStatus, Idle},
-    touch::{ShoveInput, Touch, pressure_haptics},
-    tuning::PHYSICAL_HANDS,
+use crate::controllers::{
+    glass::config::GLASS_CONFIG,
+    physical_hands::{
+        climb,
+        config::PHYSICAL_HANDS_CONFIG,
+        contact::{HandContact, PointContact, PointProbe, Surface, SurfaceHit},
+        doors,
+        doors::{acquisition::PanelReach, tuning::DOORS},
+        engine,
+        glass_stop::{GlassBoundary, GlassContact},
+        grab_view, grasp,
+        grasp::PalmMotion,
+        grip_sources, hold,
+        hold::{BodySpace, PlayerKeepOut},
+        impacts,
+        palm::{PROBE_POINTS, PalmBox},
+        physics, pickup,
+        pickup::PICKUP,
+        push, query, seated,
+        state::{STATE, stand_down},
+        status::{HandStatus, Idle},
+        touch::{ShoveInput, Touch, impact_speed, pressure_haptics},
+        tuning::PHYSICAL_HANDS,
+    },
 };
 
 /// Note that a palms' tick is due, `dt` seconds of simulation after the last: called from the
@@ -279,12 +284,15 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
     let mut clamp = [Vec3::ZERO; 2];
     let mut palms = [None; 2];
     let mut wrists = [None; 2];
+    let mut panes = [None; 2];
+    let glass_stops = GLASS_CONFIG.query(|glass| glass.stops_hands);
     for hand in Hand::BOTH {
         let i = hand.index();
         let velocity = state.hand_velocity(hand);
         let speed = velocity.length();
         let Some(cockpit) = active.hands[i].filter(|_| free[i]) else {
             state.door_press[i].reset();
+            state.glass[i].reset();
             state.probes[i].iter_mut().for_each(PointProbe::reset);
             state.pressed[i] = false;
             state.gives[i].reset();
@@ -305,6 +313,7 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
         wrists[i] = Some(compose(cockpit.wrist));
         if state.pickup.holding(hand) {
             state.door_press[i].reset();
+            state.glass[i].reset();
             // A holding hand neither probes nor pushes: its palm is around the object.
             state.probes[i].iter_mut().for_each(PointProbe::reset);
             state.pressed[i] = false;
@@ -317,6 +326,28 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
             };
             continue;
         }
+        // Intact glass holds a free palm as a wall does; its casts step past the panes brought
+        // down, and only glass hits count.
+        let glass = if glass_stops {
+            state.glass[i].step(palm.probe_points(), shoulders[i], &mut |from, to| {
+                cast(from, to, false)
+            })
+        } else {
+            state.glass[i].reset();
+            GlassContact::default()
+        };
+        if glass.began
+            && let Some((hit, _)) = glass.press
+        {
+            let world_velocity = body_rotation * velocity;
+            note_glass_stop(hand, &hit, impact_speed(world_velocity, hit.normal));
+            touches.push(Touch {
+                hand,
+                hit,
+                velocity: world_velocity,
+            });
+        }
+        panes[i] = GlassBoundary::of(palm.centre, &glass);
         let pressure_hit =
             match unsafe { doors::pressure::probe(shoulders[i], &palm, &reach_options) } {
                 Ok(probe) => state.door_press[i].observe_probe(probe),
@@ -484,7 +515,7 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
         let hand_push = contact.press.map_or(Vec2::ZERO, |(hit, depth)| {
             push::hand_push(hit.normal, depth, palms_tuning) * resistance
         });
-        let offset = contact.clamp_offset();
+        let offset = deeper(contact.clamp_offset(), glass.clamp_offset());
         clamp[i] = xf.offset_to_cockpit(offset);
         let mut hit_vehicles = Vec::new();
         // SAFETY: the game tick, outside the physics step.
@@ -629,6 +660,7 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
     drop(state);
     physics::publish_holds(joined);
     physics::publish_pins(pins);
+    physics::publish_glass(panes);
     climb::observe(climb::Observed {
         palms: climb_palms,
         reaches: climb_reaches,
@@ -661,6 +693,30 @@ fn with_hit_vehicles(near: &[NonZeroUsize], hit: &[NonZeroUsize]) -> Vec<NonZero
         }
     }
     vehicles
+}
+
+/// Of two offsets that carry a palm back out of what it pressed into, the longer.
+fn deeper(a: Vec3, b: Vec3) -> Vec3 {
+    if b.length_squared() > a.length_squared() {
+        b
+    } else {
+        a
+    }
+}
+
+/// Log that intact glass stopped `hand`'s palm, meeting it at `impact_mps` into the pane.
+fn note_glass_stop(hand: Hand, hit: &SurfaceHit, impact_mps: f32) {
+    let object = match hit.surface {
+        Surface::Solid { object, .. } => object.map_or(0, NonZeroUsize::get),
+        Surface::Character { object, .. } => object.get(),
+    };
+    tracing::info!(
+        target: "controllers",
+        hand = hand.label(),
+        impact_mps,
+        object = format_args!("{object:#x}"),
+        "palms: intact glass stopped the palm"
+    );
 }
 
 /// Declare what each hand holds, for its finger pose, with the contact fit's curls for a held body

@@ -38,10 +38,10 @@ impl Data for GlassTuning {
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StrikeTuning {
-    /// The slowest strike that damages glass, metres per second. A hand resting against a window,
-    /// or pushed slowly through it, does nothing.
+    /// The slowest strike that damages glass, metres per second: a deliberate punch, faster than a
+    /// reach. Slower, a hand meets the window and stops at it.
     ///
-    /// Speeds are world metres per second.
+    /// Speeds are world metres per second, measured from the player's own swing.
     pub min_speed_mps: f32,
     /// The strike speed that does the most damage, metres per second; faster strikes do no more.
     ///

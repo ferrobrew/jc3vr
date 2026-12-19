@@ -1,9 +1,15 @@
-//! Breaking glass: the bullets' switch, and what its strikes did.
+//! Breaking glass: the hands' stop and the bullets' switches, and what its strikes did.
 
 use egui::Ui;
 use jc3vr_physical::controllers::glass::{GlassConfig, GlassStatus, bullets, strike::Outcome};
 
 pub(super) fn glass_settings(ui: &mut Ui, g: &mut GlassConfig) {
+    ui.checkbox(&mut g.stops_hands, "Intact glass stops the hands")
+        .on_hover_text(
+            "A free palm that reaches into a window is held at the glass, as a wall holds it, \
+             with a touch's buzz. Only a punch fast enough cracks or breaks the pane; off, the \
+             hand passes through the glass.",
+        );
     ui.checkbox(
         &mut g.bullets_pass,
         "Bullets pass through a pane brought down",
@@ -20,11 +26,12 @@ pub(super) fn glass_readout(ui: &mut Ui, status: &GlassStatus) {
         ui.label(format!("Glass: standing down ({}).", idle.label()));
     }
     ui.label(format!(
-        "Glass: {} sweeps, {} met glass ({} named no pane), {} strikes, {} panes down, {} \
-         refused (model draws more than glass).",
+        "Glass: {} sweeps, {} met glass ({} named no pane, {} too slow by the controller), {} \
+         strikes, {} panes down, {} refused (model draws more than glass).",
         status.sweeps,
         status.glass_hits,
         status.no_pane,
+        status.slow,
         status.strikes,
         status.shatters,
         status.shared_models

@@ -83,7 +83,7 @@ pub unsafe fn step() {
         published_step,
         world_scale,
         mut push,
-        (holds, pins),
+        (holds, pins, glass),
         rig_moves,
         park_now,
         follow_through,
@@ -97,7 +97,7 @@ pub unsafe fn step() {
             shared.published_step,
             shared.world_scale,
             shared.push,
-            (shared.holds, shared.pins),
+            (shared.holds, shared.pins, shared.glass),
             std::mem::take(&mut shared.rig_moves),
             shared
                 .park_now
@@ -114,6 +114,7 @@ pub unsafe fn step() {
     let detection = mode::current();
     let ordinary = mode_acts(detection);
     let pins = if fresh && ordinary { pins } else { [None; 2] };
+    let glass = if fresh && ordinary { glass } else { [None; 2] };
     // The hands on a gun act to hold it, with a holding hand's strength.
     let gun_holds = if fresh && guns::mode_allows_bodies(detection) {
         guns::holds_for_step(step_number)
@@ -254,6 +255,20 @@ pub unsafe fn step() {
                     position: palm.position + holding.map_or(Vec3::ZERO, |h| h.keep_out),
                     ..palm
                 });
+                // Window glass does not collide with the hand bodies, so a free hand's goal stays
+                // on the near side of the intact pane its palm pressed into, carried with the
+                // player since the palms' tick found it, as the palm is.
+                let pane =
+                    glass[i].filter(|_| grips[i].is_none() && holding.is_none() && !on_gun[i]);
+                let goal = match pane {
+                    Some(pane) => Goal {
+                        position: pane
+                            .carried(target.carrier * carrier_lead_s)
+                            .hold(goal.position),
+                        ..goal
+                    },
+                    None => goal,
+                };
                 let held = holds[i].map_or(0, |h| h.object.get());
                 let mut clear = |from: Vec3, to: Vec3| unsafe { path_clear(from, to, held) };
                 let joined_hold = holding.filter(|_| !on_gun[i]);

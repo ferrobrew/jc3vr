@@ -12,6 +12,7 @@ use jc3vr_input::frame::Hand;
 use crate::controllers::physical_hands::{
     contact::PointProbe,
     doors::pressure::Press,
+    glass_stop::GlassStop,
     grasp::{AngularTracker, VelocityTracker},
     palm::PROBE_POINTS,
     pickup::{HeldReport, PickupState, Request},
@@ -42,6 +43,7 @@ impl DoorProvider {
             state: State {
                 status: PhysicalHandsStatus::default(),
                 probes: [[PointProbe::new(); PROBE_POINTS]; 2],
+                glass: [GlassStop::new(); 2],
                 pressed: [false; 2],
                 last_sample: [None; 2],
                 clamp: [Vec3::ZERO; 2],

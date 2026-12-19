@@ -84,7 +84,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | [input/physical-hands.md](mod/input/physical-hands.md) | Velocity-driven Havok hand bodies, ray palm probes, vaulting/pushing off surfaces, momentum-calibrated melee blows, and two-handed object holding. |
 | [input/impacts.md](mod/input/impacts.md) | Material-matched melee impact sounds and using held physics props as improvised weapons. |
 | [input/character-grabs.md](mod/input/character-grabs.md) | Grabbing, knocking down, dragging, and throwing NPCs, and yanking drivers through open doors or broken windows. |
-| [input/breaking-glass.md](mod/input/breaking-glass.md) | Shattering vehicle and building window panes with hands or held weapons and hiding broken pane instances. |
+| [input/breaking-glass.md](mod/input/breaking-glass.md) | Intact window glass stopping the hands, and shattering vehicle and building window panes with deliberate strikes of the hands or held weapons, hiding broken pane instances. |
 | [input/hand-climbing.md](mod/input/hand-climbing.md) | Freehand climbing, vaulting, and mantling on static geometry and in the local frame of moving vehicles and helicopters. |
 | [input/stunt-positions.md](mod/input/stunt-positions.md) | Suppressing magnetic stunt-area snapping during physical climbs and handing over to the stunt stance after a roof mantle. |
 | [input/hand-views.md](mod/input/hand-views.md) | Overlay diagnostics for grab targets and hand colliders. |

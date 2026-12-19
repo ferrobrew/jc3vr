@@ -10,7 +10,12 @@
 //! bullet's own ray is cast: on the query layer, passing what bullets pass. The sweep is composed
 //! in the cockpit frame, so a hand inside a moving car sweeps against the car's own glass rather
 //! than the road behind it. A swing at [`StrikeTuning::min_speed_mps`] or faster whose sweep meets
-//! glass strikes it:
+//! glass strikes it. The swing's speed is the drawn striker's, but no faster than the player's own
+//! controller moved it ([`strike::strike_speed`]), so a hand the composition carries into a pane
+//! within a tick does not strike it, and a swing that starts from a palm intact glass holds
+//! ([`physical_hands::held_at_glass`]) is the hand coming back out, not a strike. Slower than that,
+//! the glass holds the palm as a wall does
+//! ([`glass_stop`](crate::controllers::physical_hands::glass_stop)).
 //!
 //! 1. The panes the hit names are looked up as the bullet looks them up, and each takes a damage
 //!    point where the sweep met it, in its own space, through the bullet's own damage call; the
@@ -55,7 +60,8 @@ use jc3vr_core::{
     thread_role::{self, ThreadRole},
 };
 use jc3vr_input::{
-    frame::{Hand, Pose},
+    frame,
+    frame::{ControllerFrame, Hand, Pose},
     haptics::cues::Event,
 };
 use jc3vr_view::controllers::cockpit::CockpitTransform;
@@ -117,6 +123,9 @@ pub struct GlassStatus {
     pub glass_hits: u64,
     /// Glass hits that named no window pane.
     pub no_pane: u64,
+    /// Glass hits whose drawn striker moved fast enough to strike, but the player's own swing did
+    /// not.
+    pub slow: u64,
     /// Damage points added.
     pub strikes: u64,
     /// Panes brought down.
@@ -159,14 +168,15 @@ pub unsafe fn main_thread_tick() {
     };
     let glass = GLASS.get();
     let tuning = &glass.strike;
-    let points = strikers(&hands, tuning);
+    let points = strikers(&hands, frame::latest().as_ref(), tuning);
     let frame = CockpitTransform::current(hands.head.position, hands.world_scale);
     let held = physical_hands::held_props();
+    let at_glass = physical_hands::held_at_glass();
     let swings = {
         let mut state = STATE.lock();
         state.status.idle = None;
         let now_s = state.now_s();
-        state.swings(points, now_s, hands.world_scale, tuning)
+        state.swings(points, at_glass, now_s, hands.world_scale, tuning)
     };
     for (striker, swing, now_s) in swings.into_iter().flatten() {
         let lead_m = match striker.kind {
@@ -181,7 +191,7 @@ pub unsafe fn main_thread_tick() {
         let velocity = frame
             .direction_to_world(swing.to - swing.from)
             .normalize_or_zero()
-            * swing.speed_mps;
+            * strike::strike_speed(swing.speed_mps, swing.own_mps);
         let ignore = held[striker.hand.index()].map_or(0, NonZeroUsize::get);
         // SAFETY: forwarded from the caller: the game thread outside the physics step; the ignored
         // object is a prop the hand holds this tick, or none.
@@ -202,17 +212,26 @@ pub unsafe fn main_thread_tick() {
             continue;
         }
         state.limiter.note(striker, now_s);
-        let Some(damage) = strike::hit_damage(swing.speed_mps, tuning) else {
+        let speed_mps = strike::strike_speed(swing.speed_mps, swing.own_mps);
+        let Some(damage) = strike::hit_damage(speed_mps, tuning) else {
+            state.status.slow += 1;
+            tracing::info!(
+                target: "controllers",
+                striker = striker.label(),
+                drawn_mps = swing.speed_mps,
+                own_mps = swing.own_mps,
+                "glass: a sweep met glass, but the player's own swing was too slow to strike it"
+            );
             continue;
         };
         let mut shattered = false;
         for pane in panes {
             // SAFETY: forwarded from the caller; the pane was found this tick.
-            let result = unsafe { state.strike(pane, at, swing.speed_mps, damage, glass) };
+            let result = unsafe { state.strike(pane, at, speed_mps, damage, glass) };
             shattered |= result.hidden;
             state.status.last = Some(LastStrike {
                 striker,
-                speed_mps: swing.speed_mps,
+                speed_mps,
                 damage: result.damage,
                 total: result.total,
                 outcome: result.outcome,
@@ -248,9 +267,23 @@ pub unsafe fn main_thread_tick() {
     }
 }
 
+/// A striker's point on a tick, in the cockpit frame.
+#[derive(Debug, Copy, Clone, PartialEq)]
+struct StrikerPoint {
+    at: Vec3,
+    /// How fast the player's own controller moves the point, world metres per second: `None` when
+    /// the runtime reported no velocity, and zero for a pose it only inferred.
+    own_mps: Option<f32>,
+}
+
 /// Each striker's point this tick, in the cockpit frame, by [`Striker::index`]: an empty hand's
-/// palm, and the muzzle end of the gun a hand holds.
-fn strikers(hands: &ActiveHands, tuning: &StrikeTuning) -> [Option<Vec3>; STRIKERS] {
+/// palm, and the muzzle end of the gun a hand holds, each with the speed the controller in `frame`
+/// moves it at.
+fn strikers(
+    hands: &ActiveHands,
+    frame: Option<&ControllerFrame>,
+    tuning: &StrikeTuning,
+) -> [Option<StrikerPoint>; STRIKERS] {
     let free = physical_hands::free_hands();
     let contents = held::contents();
     let mut points = [None; STRIKERS];
@@ -258,19 +291,38 @@ fn strikers(hands: &ActiveHands, tuning: &StrikeTuning) -> [Option<Vec3>; STRIKE
         let Some(pose) = hands.hands[hand.index()] else {
             continue;
         };
+        let point = |at: Vec3| StrikerPoint {
+            at,
+            own_mps: frame
+                .and_then(|frame| own_speed(frame, hand, at - pose.grip.position))
+                .map(|speed| speed * hands.world_scale),
+        };
         if free[hand.index()] {
             let palm = PalmBox::from_wrist(pose.wrist, 1.0, &PHYSICAL_HANDS.get().palms);
-            points[Striker::new(hand, StrikerKind::Palm).index()] = Some(palm.centre);
+            points[Striker::new(hand, StrikerKind::Palm).index()] = Some(point(palm.centre));
             continue;
         }
         let holding = contents[hand.index()];
         let holds_gun = holding.wielded || holding.item == Some(HeldItem::Weapon);
         if holds_gun {
             points[Striker::new(hand, StrikerKind::Weapon).index()] =
-                Some(muzzle(hand, pose, tuning.pistol_reach_m));
+                Some(point(muzzle(hand, pose, tuning.pistol_reach_m)));
         }
     }
     points
+}
+
+/// How fast `hand`'s controller moves a point `offset` from its grip, cockpit metres per second, as
+/// the runtime reports it: `None` without a reported velocity, and zero for a pose the runtime only
+/// inferred, which never strikes.
+fn own_speed(frame: &ControllerFrame, hand: Hand, offset: Vec3) -> Option<f32> {
+    let grip = frame.hand(hand).grip;
+    if !grip.is_tracked() {
+        return Some(0.0);
+    }
+    let linear = grip.linear_velocity?;
+    let angular = grip.angular_velocity.unwrap_or(Vec3::ZERO);
+    Some(strike::point_speed(linear, angular, offset))
 }
 
 /// The muzzle end of the gun in `hand`: its measured muzzle for a long gun, or `pistol_reach_m`
@@ -321,6 +373,19 @@ unsafe fn cast_for_glass(
     Ok(hit.and_then(|(point, panes)| panes.map(|panes| (point, panes))))
 }
 
+/// A striker's swing between two ticks, with how fast the player's own controller moved it.
+#[derive(Debug, Copy, Clone, PartialEq)]
+struct OwnSwing {
+    /// Where it was, cockpit metres.
+    from: Vec3,
+    /// Where it is, cockpit metres.
+    to: Vec3,
+    /// How fast the drawn striker moved, world metres per second.
+    speed_mps: f32,
+    /// How fast the controller moved it at the end, world metres per second, when known.
+    own_mps: Option<f32>,
+}
+
 /// What a strike did to one pane.
 struct PaneStrike {
     damage: f32,
@@ -341,6 +406,8 @@ struct State {
     /// The tick clock's start, set on the first tick.
     epoch: Option<Stamp>,
     samples: [Option<Sample>; STRIKERS],
+    /// Whether intact glass held each striker's palm when it was sampled.
+    held: [bool; STRIKERS],
     limiter: Limiter,
     panes: Vec<PaneRecord>,
     status: GlassStatus,
@@ -358,27 +425,48 @@ impl State {
 
     fn stand_down(&mut self, idle: Idle) {
         self.samples = [None; STRIKERS];
+        self.held = [false; STRIKERS];
         self.status.idle = Some(idle);
     }
 
-    /// Note this tick's striker `points` at `now_s`, and return the swings fast enough to strike
-    /// that the cooldown allows.
+    /// Note this tick's striker `points` at `now_s`, with which palms intact glass holds
+    /// (`at_glass`, by hand), and return the swings fast enough to strike that the cooldown allows.
+    /// A swing that starts from a palm the glass held is the hand coming back out of the pane.
     fn swings(
         &mut self,
-        points: [Option<Vec3>; STRIKERS],
+        points: [Option<StrikerPoint>; STRIKERS],
+        at_glass: [bool; 2],
         now_s: f64,
         world_scale: f32,
         tuning: &StrikeTuning,
-    ) -> [Option<(Striker, strike::Swing, f64)>; STRIKERS] {
+    ) -> [Option<(Striker, OwnSwing, f64)>; STRIKERS] {
         Striker::ALL.map(|striker| {
             let i = striker.index();
-            let cur = points[i].map(|at| Sample { at, time_s: now_s });
+            let point = points[i];
+            let cur = point.map(|p| Sample {
+                at: p.at,
+                time_s: now_s,
+            });
             let prev = std::mem::replace(&mut self.samples[i], cur);
+            let held = striker.kind == StrikerKind::Palm && at_glass[striker.hand.index()];
+            let was_held = std::mem::replace(&mut self.held[i], held);
+            if was_held {
+                return None;
+            }
             let swing = strike::swing(prev?, cur?, world_scale, tuning.max_gap_s)?;
             strike::hit_damage(swing.speed_mps, tuning)?;
             self.limiter
                 .ready(striker, now_s, tuning.cooldown_s)
-                .then_some((striker, swing, now_s))
+                .then_some((
+                    striker,
+                    OwnSwing {
+                        from: swing.from,
+                        to: swing.to,
+                        speed_mps: swing.speed_mps,
+                        own_mps: point.and_then(|p| p.own_mps),
+                    },
+                    now_s,
+                ))
         })
     }
 
@@ -489,6 +577,7 @@ impl State {
 static STATE: Mutex<State> = Mutex::new(State {
     epoch: None,
     samples: [None; STRIKERS],
+    held: [false; STRIKERS],
     limiter: Limiter::new(),
     panes: Vec::new(),
     status: GlassStatus {
@@ -496,6 +585,7 @@ static STATE: Mutex<State> = Mutex::new(State {
         sweeps: 0,
         glass_hits: 0,
         no_pane: 0,
+        slow: 0,
         strikes: 0,
         shatters: 0,
         shared_models: 0,

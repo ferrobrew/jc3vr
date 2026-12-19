@@ -2,9 +2,9 @@
 
 # How fast a swing must be to damage glass and how much damage it does.
 [strike]
-# The slowest strike that damages glass, metres per second. A hand resting against a window, or
-# pushed slowly through it, does nothing.
-min_speed_mps = 2.0
+# The slowest strike that damages glass, metres per second: a deliberate punch, faster than a
+# reach. Slower, a hand meets the window and stops at it.
+min_speed_mps = 3.5
 
 # The strike speed that does the most damage, metres per second; faster strikes do no more.
 full_speed_mps = 7.0

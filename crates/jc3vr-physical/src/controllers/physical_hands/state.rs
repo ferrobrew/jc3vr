@@ -13,6 +13,7 @@ use crate::controllers::physical_hands::{
     climb,
     contact::PointProbe,
     doors::pressure::Press,
+    glass_stop::GlassStop,
     grasp::{AngularTracker, VelocityTracker},
     palm::PROBE_POINTS,
     physics, pickup,
@@ -41,12 +42,15 @@ pub(super) fn stand_down(idle: Idle) {
     drop(state);
     physics::publish_holds([None; 2]);
     physics::publish_pins([None; 2]);
+    physics::publish_glass([None; 2]);
     climb::stand_down();
 }
 
 pub(super) struct State {
     pub(super) status: PhysicalHandsStatus,
     pub(super) probes: [[PointProbe; PROBE_POINTS]; 2],
+    /// Each palm's probes against intact glass.
+    pub(super) glass: [GlassStop; 2],
     /// Whether each palm pressed into a surface on the last tick.
     pub(super) pressed: [bool; 2],
     /// Each hand's latest motion sample time read.
@@ -76,6 +80,7 @@ impl State {
         for probes in &mut self.probes {
             probes.iter_mut().for_each(PointProbe::reset);
         }
+        self.glass = [GlassStop::new(); 2];
         self.pressed = [false; 2];
         self.door_press = [Press::new(); 2];
         self.gives = [Give::new(); 2];
@@ -186,6 +191,7 @@ pub(super) static STATE: Mutex<State> = Mutex::new(State {
         },
     },
     probes: [[PointProbe::new(); PROBE_POINTS]; 2],
+    glass: [GlassStop::new(); 2],
     pressed: [false; 2],
     last_sample: [None; 2],
     clamp: [Vec3::ZERO; 2],

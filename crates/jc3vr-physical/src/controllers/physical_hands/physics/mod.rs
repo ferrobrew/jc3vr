@@ -83,8 +83,8 @@ pub fn drawn_body_ids() -> [Option<u32>; 2] {
 pub use self::{
     observe::{apply, apply_at_render, frame_tick, observe, sample_render_offsets},
     state::{
-        body_pose, callback_status, drives, pressing, publish_holds, publish_pins, push, status,
-        take_joint_losses,
+        body_pose, callback_status, drives, pressing, publish_glass, publish_holds, publish_pins,
+        push, status, take_joint_losses,
     },
     step::{step, step_seconds},
     tuning::{HandHitsTuning, PHYSICS},

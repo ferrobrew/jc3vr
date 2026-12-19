@@ -98,6 +98,25 @@ pub fn swing(prev: Sample, cur: Sample, world_scale: f32, max_gap_s: f32) -> Opt
     })
 }
 
+/// The speed of a point `offset` metres from a controller moving at `linear` and turning at
+/// `angular` (radians per second about each axis), all in one frame: how fast the player's own hand
+/// moves the striker. Zero for a reading that is not finite.
+pub fn point_speed(linear: Vec3, angular: Vec3, offset: Vec3) -> f32 {
+    let speed = (linear + angular.cross(offset)).length();
+    if speed.is_finite() { speed } else { 0.0 }
+}
+
+/// The speed a swing strikes with: its measured speed `swing_mps`, but no faster than the player's
+/// own hand moved the striker (`own_mps`), when the runtime reported that. The striker's measured
+/// path follows the drawn hand's composition, which can carry it a long way in one tick while the
+/// controller barely moves; only the player's own swing strikes.
+pub fn strike_speed(swing_mps: f32, own_mps: Option<f32>) -> f32 {
+    match own_mps {
+        Some(own) if own.is_finite() => swing_mps.min(own.max(0.0)),
+        _ => swing_mps,
+    }
+}
+
 /// The segment a sweep is cast along, world space.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Sweep {
@@ -296,6 +315,40 @@ mod tests {
             swing(sample(Vec3::ZERO, prev), sample(Vec3::X, cur), 1.0, 0.1),
             None
         );
+    }
+
+    #[test]
+    fn a_point_on_a_turning_controller_moves_faster_the_further_out_it_is() {
+        let still = point_speed(Vec3::ZERO, Vec3::ZERO, Vec3::new(0.0, 0.0, -0.3));
+        assert_eq!(still, 0.0);
+        // Turning at 10 rad/s about +Y, a muzzle 0.3 m ahead moves at 3 m/s.
+        let muzzle = point_speed(Vec3::ZERO, Vec3::Y * 10.0, Vec3::new(0.0, 0.0, -0.3));
+        assert!((muzzle - 3.0).abs() < 1e-5, "{muzzle}");
+        let moving = point_speed(Vec3::new(2.0, 0.0, 0.0), Vec3::ZERO, Vec3::X);
+        assert!((moving - 2.0).abs() < 1e-6);
+        assert_eq!(point_speed(Vec3::NAN, Vec3::ZERO, Vec3::ZERO), 0.0);
+    }
+
+    #[test]
+    fn a_strike_lands_no_faster_than_the_players_own_swing() {
+        // A drawn hand carried 7.5 cm in a tick by its composition while the controller crept at
+        // 0.3 m/s: no strike.
+        let speed = strike_speed(5.77, Some(0.3));
+        assert_eq!(speed, 0.3);
+        assert_eq!(hit_damage(speed, tuning()), None);
+        // A real punch keeps its measured speed.
+        assert_eq!(strike_speed(6.0, Some(6.4)), 6.0);
+        // Without the runtime's velocity, the measured swing stands.
+        assert_eq!(strike_speed(6.0, None), 6.0);
+        assert_eq!(strike_speed(6.0, Some(f32::NAN)), 6.0);
+    }
+
+    #[test]
+    fn a_reach_does_not_crack_glass_and_a_punch_does() {
+        // A brisk reach toward a handle is well under the slowest strike.
+        assert_eq!(hit_damage(2.5, tuning()), None);
+        assert!(hit_damage(5.0, tuning()).is_some());
+        assert!(tuning().shatter_speed_mps > tuning().full_speed_mps);
     }
 
     #[test]

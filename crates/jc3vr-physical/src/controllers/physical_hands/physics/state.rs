@@ -13,6 +13,7 @@ use parking_lot::Mutex;
 
 use crate::controllers::physical_hands::{
     STATE, free_hands,
+    glass_stop::GlassBoundary,
     grasp::{AngularTracker, VelocityTracker},
     mode_acts,
     palm::PalmBox,
@@ -53,6 +54,13 @@ pub fn publish_holds(holds: [Option<HoldTarget>; 2]) {
 /// controller. Called from the player aim control's post-simulation update.
 pub fn publish_pins(pins: [Option<Vec3>; 2]) {
     SHARED.lock().pins = pins;
+}
+
+/// Publish the intact pane each free hand's palm pressed into, world space, as the palms' tick
+/// found it: the next step keeps the hand's goal on the pane's near side, since window glass does
+/// not collide with the hand bodies. Called from the palms' tick.
+pub fn publish_glass(glass: [Option<GlassBoundary>; 2]) {
+    SHARED.lock().glass = glass;
 }
 
 /// Take which hands lost the joint their grip held since the last call: the joint could not be
@@ -195,6 +203,8 @@ pub(super) struct Shared {
     pub(super) holds: [Option<HoldTarget>; 2],
     /// Where each hand that grips what it cannot move yet is held, as last published.
     pub(super) pins: [Option<Vec3>; 2],
+    /// The intact pane each free hand's palm pressed into, as last published.
+    pub(super) glass: [Option<GlassBoundary>; 2],
     /// Which hands lost their joint since the aim update last took it.
     pub(super) joint_lost: [bool; 2],
     /// Until when each hand follows through a hard blow with a softened drive.
@@ -235,6 +245,7 @@ pub(super) static SHARED: Mutex<Shared> = Mutex::new(Shared {
     push: Vec2::ZERO,
     holds: [None; 2],
     pins: [None; 2],
+    glass: [None; 2],
     joint_lost: [false; 2],
 
     follow_through: [None; 2],

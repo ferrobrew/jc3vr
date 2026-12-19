@@ -15,11 +15,19 @@ pub struct GlassConfig {
     /// Let bullets pass cleanly through a pane brought down, rather than meeting the glass's shapes
     /// that hiding it leaves ([`bullets`](crate::controllers::glass::bullets)).
     pub bullets_pass: bool,
+    /// Hold a free palm at an intact pane it reaches into, as a wall holds it, with a touch's buzz,
+    /// rather than letting it pass through the glass
+    /// ([`glass_stop`](crate::controllers::physical_hands::glass_stop)). Only a strike fast enough
+    /// cracks the pane either way.
+    pub stops_hands: bool,
 }
 
 impl GlassConfig {
     pub const fn new() -> Self {
-        Self { bullets_pass: true }
+        Self {
+            bullets_pass: true,
+            stops_hands: true,
+        }
     }
 }
 

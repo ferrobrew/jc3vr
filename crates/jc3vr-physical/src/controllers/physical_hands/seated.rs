@@ -281,6 +281,7 @@ pub(super) unsafe fn run(owner: &Character, dt: f32) {
     drop(state);
     physics::publish_holds([None; 2]);
     physics::publish_pins([None; 2]);
+    physics::publish_glass([None; 2]);
     for hand in Hand::BOTH {
         if let Some((at, why)) = &refused[hand.index()] {
             grab_view::refused(hand, Some(*at), why);

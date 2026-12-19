@@ -72,6 +72,7 @@ pub mod config;
 pub mod contact;
 pub mod doors;
 mod engine;
+pub mod glass_stop;
 pub mod grab_view;
 pub mod grasp;
 pub mod grip_sources;
@@ -127,6 +128,16 @@ use crate::controllers::physical_hands::state::STATE;
 #[inline]
 pub fn held_props() -> [Option<NonZeroUsize>; 2] {
     STATE.lock().pickup.props()
+}
+
+/// Which free palms intact glass held on the last palms' tick, by [`Hand::index`]: a swing that
+/// starts there is the hand coming back out of the pane, not a strike on it.
+pub fn held_at_glass() -> [bool; 2] {
+    let state = STATE.lock();
+    if !state.fresh(Stamp::now()) {
+        return [false; 2];
+    }
+    state.glass.map(|g| g.held())
 }
 
 /// What a hand holds through its grip: the object, its body, the kind of hold, and the hold's last
