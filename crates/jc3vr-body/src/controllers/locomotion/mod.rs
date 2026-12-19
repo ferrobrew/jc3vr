@@ -17,7 +17,8 @@
 //! - [`view_follow`] has that held view follow Rico's animated head through a ragdoll, a get-up, a
 //!   death, and a landing that carries the head well away from the root.
 //! - [`ride`] turns that held view with Rico's pitch where the game's animation or physics pitches
-//!   his body under it.
+//!   his body under it, and [`swing`] stands its head along the root's own up as the canopy swings
+//!   Rico.
 //! - [`near_field`] hides the torso from the colour passes and notes the log when the camera's eye
 //!   comes inside Rico's body, and [`eye_in_body`] blacks the view out while the eye stays deep
 //!   inside it.
@@ -37,6 +38,7 @@ pub(crate) mod near_field;
 pub mod ride;
 pub mod speeds;
 pub mod strokes;
+pub(crate) mod swing;
 pub mod tuning;
 pub mod view;
 pub(crate) mod view_follow;

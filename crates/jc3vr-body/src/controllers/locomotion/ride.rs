@@ -10,7 +10,9 @@
 //!
 //! - [`body_pitch`] measures the animated body's pitch from its spine and its hips' axis
 //!   ([`TorsoJoints`]), read at the anchor capture before the procedural torso poses the body.
-//! - [`RideGroup`] names the cases that ride and how much ([`ride_group`]).
+//! - [`RideGroup`] names the cases that ride and how much ([`ride_group`]), and [`is_lying`] the
+//!   states in which a thrown body lies with its head in its shoulders, where the view takes a
+//!   smaller share.
 //! - [`ride_angle`] turns the body's pitch into the view's, about the view's right axis.
 //! - [`PitchRide`] eases the view's pitch toward it.
 
@@ -62,7 +64,9 @@ pub(crate) fn body_pitch(spine: Vec3, right: Vec3) -> Option<BodyPitch> {
 pub enum RideGroup {
     /// The physics or a clip throws the body about and can turn it over: a ragdoll, its get-up, a
     /// death, and the boost wingsuit's recovery from a fall. The view rides the whole pitch both
-    /// ways, and the followed head is followed tightly, so the throw and the tumble are felt.
+    /// ways, and the followed head is followed tightly, so the throw and the tumble are felt. Once
+    /// the body lies in a crash's ragdoll or the get-up's pose matching ([`is_lying`]), the share
+    /// eases to the tuning's lying share.
     Tumble,
     /// A clip leans the body back from under the view: a grapple reel's fall, and the wingsuit's and
     /// the canopy's openings. The view rides the lean back, which brings the legs and the chest up
@@ -79,10 +83,18 @@ impl RideGroup {
         }
     }
 
-    /// The share of the body's pitch the view takes, by the pitch's sign.
-    fn share(self, pitch: f32, tuning: &RideTuning) -> f32 {
+    /// The share of the body's pitch the view takes, by the pitch's sign, with `lying` the weight,
+    /// from 0 to 1, of the lying share against the tumble's.
+    pub(crate) fn share(self, pitch: f32, lying: f32, tuning: &RideTuning) -> f32 {
         match self {
-            Self::Tumble => tuning.tumble_share,
+            Self::Tumble => {
+                let lying = if lying.is_finite() {
+                    lying.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                tuning.tumble_share + (tuning.lying_share - tuning.tumble_share) * lying
+            }
             Self::Lean if pitch < 0.0 => tuning.lean_back_share,
             Self::Lean => tuning.lean_forward_share,
         }
@@ -107,18 +119,19 @@ pub(crate) fn ride_group(case: Case, state: Option<u32>) -> Option<RideGroup> {
 
 /// The view's pitch for a body pitched `body` (see [`BodyPitch`]) in the `group`, radians about
 /// the view's level right axis `view_right`, positive turning the view down: the twist about the
-/// view's right axis of the body's pitch, scaled by the group's share. A body facing the view's
-/// way gives the view its pitch times the share, a body turned across the view gives none (its
-/// pitch would be a roll of the view), and a body facing the other way gives the opposite. Upside
-/// down the view turns over too, whatever the share, so the angle runs on continuously as the body
-/// turns past the vertical.
+/// view's right axis of the body's pitch, scaled by the group's share, with `lying` the weight of
+/// the lying share ([`RideGroup::share`]). A body facing the view's way gives the view its pitch
+/// times the share, a body turned across the view gives none (its pitch would be a roll of the
+/// view), and a body facing the other way gives the opposite. Upside down the view turns over too,
+/// whatever the share, so the angle runs on continuously as the body turns past the vertical.
 pub(crate) fn ride_angle(
     body: BodyPitch,
     view_right: Vec3,
     group: RideGroup,
+    lying: f32,
     tuning: &RideTuning,
 ) -> f32 {
-    let share = group.share(body.pitch, tuning);
+    let share = group.share(body.pitch, lying, tuning);
     let alignment = body.right.dot(view_right).clamp(-1.0, 1.0);
     let half = body.pitch * 0.5;
     let angle = 2.0 * (share * alignment * half.sin()).atan2(half.cos());
@@ -176,6 +189,16 @@ fn is_tumbling_recovery(state: u32) -> bool {
     RECOVERY.contains(state)
 }
 
+/// Whether `state` lays a thrown body down with its head pushed into its shoulders: the ragdoll a
+/// crash landing starts, which lands Rico face down, and the get-up's pose matching, in which the ragdoll lies still while the game matches it to a get-up.
+/// A view turned with the whole pitch of that body hangs the eyes in its collar, while in the
+/// other ragdolls the ride keeps them out of the chest.
+pub(crate) fn is_lying(state: u32) -> bool {
+    static LYING: LazyLock<StateSet> =
+        LazyLock::new(|| StateSet::new(["S_CRASH_LAND_RAGDOLL", "S_GETUP_POSEMATCHING"]));
+    LYING.contains(state)
+}
+
 /// Whether `state` is the canopy's opening out of the wingsuit: its clip swings Rico from the
 /// suit's prone pose onto his back and up into the harness, under a root that keeps the suit's
 /// bank until the swing settles.
@@ -215,6 +238,8 @@ mod tests {
             lean_forward_share: 0.0,
             smoothing_s: 0.08,
             max_rate_deg_s: 540.0,
+            lying_share: 0.5,
+            lying_ease_s: 0.2,
         }
     }
 
@@ -249,11 +274,11 @@ mod tests {
         let tuning = tuning();
         let (spine, right) = pitched(-0.5);
         let body = body_pitch(spine, right).unwrap();
-        let along = ride_angle(body, Vec3::X, RideGroup::Tumble, &tuning);
+        let along = ride_angle(body, Vec3::X, RideGroup::Tumble, 0.0, &tuning);
         assert!((along - -0.5).abs() < 1e-4, "{along}");
-        let against = ride_angle(body, Vec3::NEG_X, RideGroup::Tumble, &tuning);
+        let against = ride_angle(body, Vec3::NEG_X, RideGroup::Tumble, 0.0, &tuning);
         assert!((against + along).abs() < 1e-4);
-        let across = ride_angle(body, Vec3::Z, RideGroup::Tumble, &tuning);
+        let across = ride_angle(body, Vec3::Z, RideGroup::Tumble, 0.0, &tuning);
         assert!(
             across.abs() < 1e-4,
             "a pitch across the view is a roll it does not take"
@@ -270,6 +295,7 @@ mod tests {
                 body_pitch(spine, right).unwrap(),
                 Vec3::X,
                 RideGroup::Tumble,
+                0.0,
                 &tuning,
             )
         };
@@ -291,6 +317,7 @@ mod tests {
                 body_pitch(spine, right).unwrap(),
                 Vec3::X,
                 RideGroup::Lean,
+                1.0,
                 &tuning,
             )
         };
@@ -298,6 +325,51 @@ mod tests {
         assert!((back - (-40.0_f32).to_radians()).abs() < 1e-4, "{back}");
         let forward = lean(60.0);
         assert!(forward.abs() < 1e-6, "{forward}");
+    }
+
+    #[test]
+    fn a_lying_body_takes_the_lying_share_eased_in_by_its_weight() {
+        let tuning = tuning();
+        let (spine, right) = pitched(1.2);
+        let body = body_pitch(spine, right).unwrap();
+        let at = |lying: f32| ride_angle(body, Vec3::X, RideGroup::Tumble, lying, &tuning);
+        let thrown = at(0.0);
+        assert!((thrown - 1.2).abs() < 1e-4, "{thrown}");
+        let lying = at(1.0);
+        let expected = 2.0 * (0.5 * 0.6_f32.sin()).atan2(0.6_f32.cos());
+        assert!(
+            (lying - expected).abs() < 1e-4,
+            "{lying} against {expected}"
+        );
+        let halfway = at(0.5);
+        assert!(lying < halfway && halfway < thrown, "{halfway}");
+        assert_eq!(
+            at(f32::NAN),
+            thrown,
+            "a bad weight keeps the tumble's share"
+        );
+        assert_eq!(at(3.0), lying, "the weight is clamped");
+        // The weight is the tumble's alone: a lean keeps its own shares.
+        assert_eq!(
+            RideGroup::Lean.share(-0.4, 1.0, &tuning),
+            tuning.lean_back_share
+        );
+    }
+
+    #[test]
+    fn the_crash_landing_and_the_pose_matching_lie_and_the_other_ragdolls_do_not() {
+        for name in ["S_CRASH_LAND_RAGDOLL", "S_GETUP_POSEMATCHING"] {
+            assert!(state(name).is_some_and(is_lying), "{name}");
+        }
+        for name in [
+            "S_FULL_RAGDOLL",
+            "S_FLAILING_RAGDOLL",
+            "S_RAGDOLL_COVERING",
+            "S_GETUP_BLENDIN",
+            "S_DYING",
+        ] {
+            assert!(!state(name).is_some_and(is_lying), "{name}");
+        }
     }
 
     #[test]

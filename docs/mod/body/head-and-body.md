@@ -8,7 +8,7 @@ VR sickness comes mostly from the eyes reporting a rotation the inner ear never 
 
 - On foot the head is decoupled and one to one, never clamped. The body's yaw comes from the stick, smooth or snap, and the body also turns under the view to face the player without turning the view ([rig.md, "The yaw"](rig.md#the-yaw)). Movement is relative to the view, not the torso.
 - In vehicles the root is fixed and head-look is one to one and unclamped. Recentering is a manual button with no automatic snap-back, and steering stays on the stick, so looking out of a side window never turns the vehicle.
-- In the wingsuit and the parachute the body's yaw is locked to the flight direction, since steering is the body banking. The camera rolls with the wingsuit's bank, a known sickness source chosen for immersion.
+- In the wingsuit and the parachute the body's yaw is locked to the flight direction, since steering is the body banking. The camera rolls with the wingsuit's bank, a known sickness source chosen for immersion. Under the canopy the eyes ride the body's swing and bank, but the view does not turn with them ([locomotion.md](locomotion.md#swinging-with-the-canopy)).
 
 The control topology follows Boneworks: the head is ground truth, the body hangs from it as kinematic IK on the authored skeleton, and the body's facing derives only from the head and the hands, never from the travel direction. Four constraints follow:
 

@@ -151,6 +151,23 @@ smoothing_s = 0.08
 # The fastest the view's pitch turns with Rico's, degrees per second.
 max_rate_deg_s = 540.0
 
+# How much of Rico's pitch the view takes once he lies in a crash's ragdoll or its get-up's pose
+# matching, from 0 to 1, in place of the share while he is thrown about.
+lying_share = 0.5
+
+# How long the share takes to ease from the share while he is thrown about to the share while he
+# lies, and back, seconds.
+lying_ease_s = 0.2
+
+# How the view swings with Rico under the canopy, as the game tilts his body about his feet.
+[canopy_swing]
+# How much of the canopy's swing the view takes, from 0 to 1. At 1 the eyes stay at Rico's swinging
+# head; at 0 they stay straight above his feet while his body swings beneath them.
+share = 1.0
+
+# How long the swing takes to come in as the canopy opens and to go as it closes, seconds.
+ease_s = 0.25
+
 # When the camera's eye comes inside Rico's body: the near-field hide of the torso in the colour
 # passes, and the diagnostic that records it.
 [near_field]

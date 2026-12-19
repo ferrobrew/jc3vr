@@ -77,11 +77,18 @@ pub struct RideConfig {
     /// ragdoll, a death, a grapple reel's fall, and the wingsuit's and the canopy's openings), and
     /// follow his head tightly while he is thrown about.
     pub enabled: bool,
+    /// Under the canopy, hold the view's head along Rico's own up as the game swings his body
+    /// about his feet, so the eyes ride the swing, rather than straight above his feet (see
+    /// [`crate::controllers::locomotion::swing`]).
+    pub canopy_swing: bool,
 }
 
 impl RideConfig {
     pub const fn new() -> Self {
-        Self { enabled: true }
+        Self {
+            enabled: true,
+            canopy_swing: true,
+        }
     }
 }
 

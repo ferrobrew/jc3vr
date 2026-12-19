@@ -13,7 +13,7 @@
 //! - [`Handover`] eases the anchor between the animated head and the root over a short window, so
 //!   leaving the ground or entering a vehicle never jumps the view.
 //! - [`stable_anchors`] composes the anchors from the neutral pose and the root's two tick-spaced
-//!   transforms, [`neck_model_anchors`] hangs the headset's eyes from them by the tracked neck
+//!   transforms, straight above the root or swung toward its own up under the canopy, [`neck_model_anchors`] hangs the headset's eyes from them by the tracked neck
 //!   model, and [`blend`] mixes them with the animated ones.
 //! - [`LockHold`] reads the grapple line's lock through its release, and [`is_wingsuit_opening`]
 //!   names the wingsuit's openings, through which the view is held upright on the followed head.
@@ -28,7 +28,10 @@ use glam::{Mat4, Vec3};
 use jc3vr_core::hash::StateSet;
 use jc3vr_view::headpose::Anchors;
 
-use crate::controllers::{body::procedural::authority::Case, locomotion::tuning::LOCOMOTION};
+use crate::controllers::{
+    body::procedural::authority::Case,
+    locomotion::{swing::swung_up, tuning::LOCOMOTION},
+};
 
 /// The neutral standing head, neck, and eye midpoint, in Rico's model space.
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -302,8 +305,9 @@ pub(crate) fn is_wingsuit_opening(state: u32) -> bool {
 }
 
 /// The anchors of the neutral pose carried by the root: `world_t0` and `world_t1` are the
-/// character's previous- and current-tick world matrices, and `height` the smoothed root heights
-/// that replace theirs.
+/// character's previous- and current-tick world matrices, `height` the smoothed root heights that
+/// replace theirs, and `swing` how far the head stands along the root's own up rather than the
+/// world's, from 0 to 1 ([`swung_up`]).
 ///
 /// Only the neutral head's and neck's heights ride the root; they sit straight above it. Their
 /// small horizontal offset from the root would swing around it whenever the body turns under the
@@ -314,11 +318,14 @@ pub(crate) fn stable_anchors(
     world_t0: Mat4,
     world_t1: Mat4,
     height: HeightPair,
+    swing: f32,
 ) -> Anchors {
     // Straight up in the world, not along the root's own up: a ragdoll's root tilts with the
-    // physics body, and the view stays upright over it.
+    // physics body, and the view stays upright over it. Under the canopy the head swings toward
+    // the root's own up, which the game tilts about Rico's feet as the canopy swings.
     let above = |world: Mat4, smoothed: f32, point: Vec3| {
-        Vec3::new(world.w_axis.x, smoothed, world.w_axis.z) + Vec3::Y * point.y
+        let up = swung_up(world.y_axis.truncate(), swing);
+        Vec3::new(world.w_axis.x, smoothed, world.w_axis.z) + up * point.y
     };
     Anchors {
         head: above(world_t1, height.current, neutral.head),
@@ -547,20 +554,46 @@ mod tests {
             glam::Quat::from_rotation_x(1.4),
             Vec3::new(3.0, 10.0, -2.0),
         );
-        let anchors = stable_anchors(
-            &neutral,
-            world,
-            world,
-            HeightPair {
-                current: 10.0,
-                previous: 10.0,
-            },
-        );
+        let height = HeightPair {
+            current: 10.0,
+            previous: 10.0,
+        };
+        let anchors = stable_anchors(&neutral, world, world, height, 0.0);
         assert!(
             anchors
                 .head
                 .abs_diff_eq(Vec3::new(3.0, 10.0 + neutral.head.y, -2.0), 1.0e-5)
         );
+    }
+
+    #[test]
+    fn under_the_canopy_the_head_stands_along_the_tilted_roots_up() {
+        let neutral = neutral();
+        let tilt = glam::Quat::from_rotation_z(0.5);
+        let t1 = Mat4::from_rotation_translation(tilt, Vec3::new(3.0, 10.0, -2.0));
+        let t0 = Mat4::from_rotation_translation(tilt, Vec3::new(3.0, 10.5, -2.0));
+        let height = HeightPair {
+            current: 10.0,
+            previous: 10.5,
+        };
+        let swung = stable_anchors(&neutral, t0, t1, height, 1.0);
+        let root = Vec3::new(3.0, 10.0, -2.0);
+        assert!(
+            swung
+                .head
+                .abs_diff_eq(root + tilt * Vec3::Y * neutral.head.y, 1e-5)
+        );
+        assert!(
+            swung
+                .neck
+                .abs_diff_eq(root + tilt * Vec3::Y * neutral.neck.y, 1e-5)
+        );
+        assert!((swung.head - swung.head_prev).abs_diff_eq(Vec3::new(0.0, -0.5, 0.0), 1e-5));
+        // Half the share stands the head half way round.
+        let half = stable_anchors(&neutral, t0, t1, height, 0.5);
+        let angle = (half.head - root).angle_between(Vec3::Y);
+        assert!((angle - 0.25).abs() < 1e-4, "{angle}");
+        assert!(((half.head - root).length() - neutral.head.y).abs() < 1e-4);
     }
 
     #[test]
@@ -734,7 +767,7 @@ mod tests {
             previous: 10.0,
             current: 10.0,
         };
-        let anchors = stable_anchors(&neutral(), t0, t1, height);
+        let anchors = stable_anchors(&neutral(), t0, t1, height, 0.0);
         assert!(
             anchors
                 .head
@@ -743,7 +776,7 @@ mod tests {
         // Turning the body in place leaves the anchors where they were.
         let turned =
             Mat4::from_rotation_translation(Quat::from_rotation_y(1.9), Vec3::new(3.0, 10.0, -2.0));
-        let after = stable_anchors(&neutral(), t0, turned, height);
+        let after = stable_anchors(&neutral(), t0, turned, height, 0.0);
         assert!(after.head.abs_diff_eq(anchors.head, 1e-5));
         assert!(after.neck.abs_diff_eq(anchors.neck, 1e-5));
         assert!((anchors.head - anchors.head_prev).abs_diff_eq(Vec3::new(0.1, 0.0, 0.0), 1e-5));
@@ -751,7 +784,7 @@ mod tests {
             previous: 9.9,
             current: 9.95,
         };
-        let lowered = stable_anchors(&neutral(), t0, t1, smoothed);
+        let lowered = stable_anchors(&neutral(), t0, t1, smoothed, 0.0);
         assert!((anchors.head.y - lowered.head.y - 0.05).abs() < 1e-5);
         assert!((anchors.head_prev.y - lowered.head_prev.y - 0.1).abs() < 1e-5);
     }
@@ -818,7 +851,7 @@ mod tests {
             previous: 2.0,
             current: 2.0,
         };
-        let stable = stable_anchors(&neutral(), world_t0, world_t1, height);
+        let stable = stable_anchors(&neutral(), world_t0, world_t1, height, 0.0);
         for scale in [1.0, 1.6] {
             let model = neck_model_anchors(&stable, scale);
             assert_eq!(model.head, stable.head);

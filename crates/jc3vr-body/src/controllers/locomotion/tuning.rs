@@ -1,7 +1,7 @@
 //! The locomotion's tuning, read from the shipped `data/locomotion/movement.toml` ([`LOCOMOTION`]): the
 //! stick's integrator and its stillness thresholds, the act filter's watchdog, the stable view
-//! anchor, its height smoothing, the held view's head follow and pitch ride, the near-field hide,
-//! and the arm strokes.
+//! anchor, its height smoothing, the held view's head follow, pitch ride, and swing with the canopy,
+//! the near-field hide, the blackout of an eye inside the body, and the arm strokes.
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
@@ -34,6 +34,7 @@ pub struct LocomotionTuning {
     pub height: HeightTuning,
     pub follow: FollowTuning,
     pub(crate) ride: RideTuning,
+    pub(crate) canopy_swing: CanopySwingTuning,
     pub near_field: NearFieldTuning,
     pub(crate) eye_in_body: EyeInBodyTuning,
     pub strokes: StrokeTuning,
@@ -97,6 +98,12 @@ impl Data for LocomotionTuning {
         range("ride.lean_forward_share", r.lean_forward_share, 0.0, 1.0)?;
         nonnegative("ride.smoothing_s", r.smoothing_s, 10.0)?;
         positive("ride.max_rate_deg_s", r.max_rate_deg_s, 3600.0)?;
+        range("ride.lying_share", r.lying_share, 0.0, 1.0)?;
+        nonnegative("ride.lying_ease_s", r.lying_ease_s, 10.0)?;
+
+        let c = &self.canopy_swing;
+        range("canopy_swing.share", c.share, 0.0, 1.0)?;
+        nonnegative("canopy_swing.ease_s", c.ease_s, 10.0)?;
 
         let n = &self.near_field;
         positive("near_field.hide_m", n.hide_m, 1.0)?;
@@ -342,6 +349,36 @@ pub struct RideTuning {
     pub(crate) smoothing_s: f32,
     /// The fastest the view's pitch turns with Rico's, degrees per second.
     pub(crate) max_rate_deg_s: f32,
+    /// How much of Rico's pitch the view takes once he lies in a crash's ragdoll or its get-up's
+    /// pose matching, from 0 to 1, in place of the share while he is thrown about.
+    ///
+    /// There the game lays him face down with his head pushed into his shoulders, and a view
+    /// turned with the whole pitch hangs the eyes in his collar
+    /// ([`crate::controllers::locomotion::ride::is_lying`]).
+    pub(crate) lying_share: f32,
+    /// How long the share takes to ease from the share while he is thrown about to the share
+    /// while he lies, and back, seconds.
+    pub(crate) lying_ease_s: f32,
+}
+
+/// How the view swings with Rico under the canopy, as the game tilts his body about his feet.
+///
+/// The held head along the root's own up under the parachute
+/// ([`crate::controllers::locomotion::swing`]).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CanopySwingTuning {
+    /// How much of the canopy's swing the view takes, from 0 to 1. At 1 the eyes stay at Rico's
+    /// swinging head; at 0 they stay straight above his feet while his body swings beneath them.
+    ///
+    /// The share of the turn from the world's up to the root's own up that the held head stands
+    /// along. The view's frame keeps the player's own pitch, heading, and roll either way.
+    pub(crate) share: f32,
+    /// How long the swing takes to come in as the canopy opens and to go as it closes, seconds.
+    ///
+    /// It eases only while the view hangs from the head over the root: where the view follows
+    /// Rico's head (an opening, a ragdoll) the swing changes at once, unseen.
+    pub(crate) ease_s: f32,
 }
 
 /// When the camera's eye comes inside Rico's body: the near-field hide of the torso in the colour

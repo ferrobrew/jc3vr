@@ -201,12 +201,13 @@ impl Case {
     /// an authored one-off, a ragdoll and its get-up, and a death. The player stands on their own
     /// feet through all of it, so no clip turns their view. The grapple line's lock, a reel-in
     /// along the ground, and the parachute hold the root as well: the physics that swings the body
-    /// there moves the body and not the eyes, and the procedural torso of a ground reel and of the
-    /// lock cranes the neck up to the level view. Standing on a vehicle's roof is walking on a
-    /// moving floor: its clips are the on-foot ones, which bob the animated head as they step, and
-    /// the vehicle carries the root the view stands over. Vehicles' seats and traversals, the
-    /// helicopter's hang, the grapple's other traversals and hangs, the ledge climb, swimming, the
-    /// wingsuit, and scripted sequences keep the animated head.
+    /// there does not turn the view (under the parachute the held head swings with the body, along
+    /// the root's own up: [`crate::controllers::locomotion::swing`]), and the procedural torso of
+    /// a ground reel and of the lock cranes the neck up to the level view. Standing on a vehicle's
+    /// roof is walking on a moving floor: its clips are the on-foot ones, which bob the animated
+    /// head as they step, and the vehicle carries the root the view stands over. Vehicles' seats
+    /// and traversals, the helicopter's hang, the grapple's other traversals and hangs, the ledge
+    /// climb, swimming, the wingsuit, and scripted sequences keep the animated head.
     pub(crate) const fn view_holds_root(self) -> bool {
         matches!(
             self,
