@@ -330,6 +330,18 @@ Given later on 18 December, to the follow-up questions.
 - **Swinging from where Rico is.** Undecided. One idea: reuse the game's tether between two objects, where the line stays on the wrist until a second target is picked; jumping into the air in that state would stiffen the line into a swing. It would have a switch.
 - **Priorities.** None: all of the open items are to be worked on. The reviewer writes `philpax_feedback.md` before the area reports and the next checklist.
 
+Given on 19 December, with the feedback, to the design questions it raised.
+
+- **The camera and the body.** Where the game's animation drives the body (a reel's fall, the wingsuit and its openings, a ragdoll), the view rides the body's pitch, eased; yaw and roll stay as they are. In a ragdoll the view also follows the head's position tightly, so the throw and the tumble are felt.
+- **The main menu.** Rico stands in the idle with the IK body following the player rather than leaning in the front end's pose, and the menu's panel recentres in front of the view once loaded.
+- **Throwing.** Measure the releases against where the throws landed first, then add a mild assist.
+- **Glass.** Intact glass stops the hand, with a contact buzz; only a strike above a speed threshold cracks or breaks it.
+- **Doors.** A grip on a door's top edge or window frame climbs rather than swings the door, and walking into an open doorway, facing in, enters the vehicle, with the door-opening clip skipped when the door is already open.
+- **Long heavy props.** A long prop's moment limits one hand: held near one end, the far end drags or pivots down, and two hands spread along it lift it.
+- **The end of a load.** The follow panel's leftover loading movie is dropped the moment gameplay starts; no fade.
+- **Logs and recordings.** Per-frame and per-tick streams (presentation joints, animation keyframes, and the like) go to the tracking recording only; the session log keeps events, changes, warnings, and periodic summaries.
+- **Directional walking from the estimate.** An offline research spike first: replay takes with the estimate driving the legs while walking, and report feasibility before any runtime change.
+
 ## Logging gaps
 
 - **Frame timing.** The mirror's stalls show only in its slot: log the present's time when it exceeds a display period, with the window's state. Nothing records the graphics card's time per frame: write the frame marker's GPU period into `frames.jsonl`. The stereo mode is not on the frame: add it to each `frames.jsonl` line and `active=` to every shader reload line.

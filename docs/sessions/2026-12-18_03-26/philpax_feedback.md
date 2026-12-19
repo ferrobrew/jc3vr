@@ -2,4 +2,43 @@
 
 <!-- Times are the Rerun `recording` timeline's `t` (negative before the player existed); the video's time is `t` + 6.778 s. -->
 
-- 
+- 5s: we should suppress the Rico lean state and have him standing up by default, fully responsive to limb input, as to avoid body state mismatch. we should also recenter the main menu in front of the camera once fully loaded in to avoid it being at an angle, as it is here
+- 16s: my lower body doesn't seem to be IK'd here, but I see it being IK'd later; some kind of locked state?
+- 77.9s: can we avoid the camera-body clipping here? is this because my camera view isn't rotating to match my head rotating with my body? if so, it should. ditto 89.86s: I suspect my view should be inverting a little to match my bodoy also inverting?
+- 115.324s: the cars' shadows are quite detached from the cars themselves. we've seen this before (even in multipass) and have tried to fix it, with no luck. we might want to set up a harness test for this and hillcimb on it? 
+- 179.136s and 179.336s: the grapple count indicator moves location away from on top of the wrist, and flickers in and out of visibility afterwards; see 179.509s followed by 179.520s
+- 192.443s: camera-body clipping. what's going on here?
+- 239s: very cool that I can pick up this giant metal tube, but it's a little surprising that I can, given its size and presumed weight. do we know how heavy this was?
+- 286.44-286.8s: grenade seems to detach from the body a little here
+- 289.025-290.625s: this is all a bit weird. the torso seems to be arched forward, until at the very end, where it snaps back to where I'd expect it to be. the grenades and C4 are also hanging out in the air in front. frame sequencing issue?
+- 291.395s: camera-body clipping
+- 292.288s: camera-body clipping
+- 300.5s: reaching for the cockpit glass immediately broke the glass; should require a bit more force and/or pushback and/or haptics like that. breaking the glass should feel like an intentional action
+- the cockpit canopy did not stay open
+- 339.208s: for a brief moment, you can see the loading screen after you've respawned. this is probably the game itself holding the loading screen longer than it should, but it's still a bit disorienting. anything we can do about this?
+- 356-370s: struggling to mantle onto the roof with just my arms. I would expect that, if I'm pushing down onto the roof and then bringing my arms close to me (as if pulling my body forward), I would auto-mantle on. I did eventually get on there, but I think I had to mash forward and jump
+- 431.37s-433s: am I just really bad at throwing, or should we cheat a bit and make this behave as the user would expect it to?
+- 495.97s, 496.07s: dramatic change in the pose of the hand/gun, quite noticeable, happens a few times after that. some kind of solve singularity?
+- as already mentioned/resolved, body carries/drags don't really work
+- 661.988s: opening this door is a bit finicky. I assume it's colliding with some part of my body, which makes sense, but it's still not ideal. both the door and my hand also "twitch", presumably because they're fighting over where they can be; see 663.715s and 663.815s, where it violently snaps between two positions for the next few seconds
+- 669.44s: pushing (i.e moving forward) into an open door should auto-enter the vehicle. also, when entering the vehicle with the open door manually, we play an animation of opening the door to enter it; possibly worth suppressing the open-door animation when entering w/ the door already open?
+- 713.5s: no, really, am I just really bad at throwing? I was aiming for the barrels and ended up falling quite short of them. is it because I can't feel the weight of the object in my hand, so I'm mistiming it?
+- 736.595s: explosions/smoke are still not quite right in single-pass, or maybe it's the shadow underneath? hard to explain exactly what's wrong from this, but it might be worth figuring out a way to deterministically explode something in the harness so that we can compare single/multi-pass outputs cleanly
+- 758-761s: the movement while walking on the truck's walkways is not smooth/like our regular movement. stops/starts, inertia, camera bobbing up and down, etc. probably stuntposition controller taking priority over our onfoot overrides, but it feels terrible. can we harmonise this with our other overrides?
+- 766.7s: can't grab onto/climb the big wheels here
+- 820-822s (but noticeable at 821.477s): the body / movement direction seem misaligned? the legs are pointing forward-right, but I'm moving forward. think this is a body yaw issue; it sorts itself out briefly afterwards
+- 875-879s: when ragdolling, the camera isn't following the head properly, resulting in camera-body clipping. we want this to feel a bit violent.
+    - also, I'm not sure if I'm doing it here, but I'm trying to spread my arms to open the wingsuit and that doesn't work. I eventually press the button to do so, but the gesture should work
+    - 879.67s: my camera is nowhere near my head here: my body is almost entirely upside down: I assume this is from the ragdoll to wingsuit transition, but it's not great
+    - 880.47s: the consequence of this is that I am now in wingsuit mode and flying, but my camera seems to be facing backwards relative to my body and direction of movement
+- part of me wonders if it's worth using EgoPoser to handle the directional movement animations; right now, we play the forward walk animation no matter which direction you're travelling (as the game doesn't have directional movement clips in the non-combat stance), but maybe it's possible to synthesize ones on the fly? unsure. I just notice that moving in real-world space, EgoPoser seems to do a good job of synthesizing the required movement
+- as previously mentioned, transitioning into wingsuit mode from jumping causes you to go downwards for a bit. think this was already fixed in auto-analysis
+- the logs have a lot of information, which is good, but I'm not sure these logs are the best way to represent them? feels like they should be in jc3trk instead, and the logs should contain purely momentary events etc that aren't continuous streams like the presentation/animation keyframes/etc
+- 1071.64-1071.94s: some camera-body detachment, but it's hard to describe. my body and legs seem to be off to the left side of the frame, which implies strange things about the placement of my head
+- 1075.3-1084.45s: it is very difficult to grab at the parachute handles; they're not where I'd expect them to be. I'm wondering if they're being rotated/in some reference frame that is not strictly attached to my body? they're not fixed targets. maybe worth plotting where they are relative to my virtual head and virtual shoulders to determine where the discrepancy's coming from?
+- let's halve the distance of the ammo indicators from the weapons. can we also put a bit of work into making them look like the game's UI? I know this is underdefined, but they look quite out of place right now. a good start would be to use a font closer to the game's, and to make the current ammo count larger, perhaps with the total ammo count underneath and roughly sized (fixed, not dynamic) such that the current ammo count at larger font size's width matches the width of the total ammo count. the total ammo count could also use a slightly dimmer colour to indicate it's a different number. basically, we want to convey that this is part of the game, and not debug UI we've slapped in
+- 1124.097s, 1124.098s: same weapon placement twitchiness as at 495.97s. seems to affect other parts of the body: I can see the clip on the body also twitch between these two frames. as before, they flicker between the two (body-relative) positions for a second before settling
+- the weapon grab indicators (e.g. 1179.02s) are quite visually distracting, especially as your hands tend to rest near where the weapons are. I think we should experiment with pushing them to the corners of the field of view, matching their respective relative locations, so that you can see that they're showing up and look at them to identify what they are, but they're less obtrusive in regular gameplay. note that the in-headset FoV is much smaller than the rendered FoV, so exact placement will be a bit challenging, but it should be roughly where the current-area UI indicator is, just at the bottom of the FoV
+- 1406.90s: I was trying to climb this car but kept opening its door instead. might want to add a bit of a deadzone at the top of doors to avoid this? unsure
+- 1417.813s, 1417.816: held door twitchiness
+- 1438.169s: brief black background in floating UI while opening the main menu, probably part of the opening animation, that disappears shortly after. should be suppressed
