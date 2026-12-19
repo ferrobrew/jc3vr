@@ -595,6 +595,7 @@ unsafe fn judge(
             PanelReach {
                 box_m: DOORS.get().grip.box_reach_m * world_scale,
                 handle_m: DOORS.get().grip.handle_reach_m * world_scale,
+                climb_above_handle_m: Some(DOORS.get().grip.climb_above_handle_m * world_scale),
             },
             judged.scan,
         )

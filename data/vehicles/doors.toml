@@ -15,6 +15,10 @@ handle_share = 0.4
 # How far outside a door's box a ray hit still counts as on the door's panel, metres.
 panel_slack_m = 0.03
 
+# How far above a shut side door's handle a grip climbs the vehicle rather than takes the door,
+# metres: the window frame and the door's top edge, where a hand holds on to climb.
+climb_above_handle_m = 0.2
+
 # How far a hand gripping a closed door must pull it outward before the latch gives, metres. A palm
 # pressing a closed door from inside opens it after the same movement.
 unlatch_pull_m = 0.05

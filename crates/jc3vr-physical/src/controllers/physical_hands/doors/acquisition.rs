@@ -7,7 +7,7 @@ use glam::Vec3;
 use crate::controllers::physical_hands::{
     doors::{
         engine::DoorRead,
-        geometry::{DoorReach, door_handle},
+        geometry::{DoorKind, DoorReach, door_handle},
         scan::kind_of,
         table,
     },
@@ -37,14 +37,18 @@ pub(crate) struct PanelReach {
     /// How far from a closed door's handle the palm takes the door, metres. The door scan offers a
     /// handle at the same distance, so a closed door is taken alike whichever finds it.
     pub handle_m: f32,
+    /// How far above a shut side door's handle the palm climbs the vehicle rather than takes the
+    /// door, metres; `None` takes the door anywhere.
+    pub(crate) climb_above_handle_m: Option<f32>,
 }
 
 impl PanelReach {
-    /// One reach for both the box and the handle.
+    /// One reach for both the box and the handle, taking a door anywhere.
     pub(crate) const fn uniform(reach_m: f32) -> Self {
         Self {
             box_m: reach_m,
             handle_m: reach_m,
+            climb_above_handle_m: None,
         }
     }
 }
@@ -60,11 +64,16 @@ pub enum PanelRefusal {
     NoDoorOwns,
     /// The hit is on a door's glass, which is not taken.
     Glass,
+    /// The palm reaches a shut side door's window frame or top edge, well above its handle, where
+    /// a hand holds on to climb the vehicle.
+    ClimbingHold,
 }
 
 /// What a palm at `palm` takes of `door`: a latched door anywhere within the box reach, closing on
 /// its handle from the outer side within the handle reach, and an open door's own body within the
-/// box reach.
+/// box reach. A shut side door's window frame and top edge, more than
+/// [`PanelReach::climb_above_handle_m`] above its handle, are left to the climb: a hand there
+/// holds on to the vehicle rather than opening the door under it.
 pub(crate) fn panel(
     door: &DoorRead,
     palm: Vec3,
@@ -77,11 +86,16 @@ pub(crate) fn panel(
     let mut reach = door_box
         .reach(palm, radii.box_m.max(radii.handle_m))
         .ok_or(PanelRefusal::OutOfReach)?;
-    let handle = door_handle(
-        &door_box,
-        kind_of(door.slot),
-        door.part_hash.and_then(table::lookup),
-    );
+    let kind = kind_of(door.slot);
+    let handle = door_handle(&door_box, kind, door.part_hash.and_then(table::lookup));
+    if door.latched
+        && kind == DoorKind::Side
+        && !table::is_canopy(door.part_hash)
+        && let (Some(above), Some(handle)) = (radii.climb_above_handle_m, handle)
+        && door_box.height_above(reach.point, handle.point) > above.max(0.0)
+    {
+        return Err(PanelRefusal::ClimbingHold);
+    }
     // A closed door is taken wherever the palm reaches it, as an open one is: the force the hand
     // puts on it acts at that point, so a pull near the hinge barely swings it. Within the handle's
     // reach the hand closes on the handle itself.
@@ -172,6 +186,37 @@ mod tests {
         door_handle(&door.door_box.unwrap(), kind_of(door.slot), None)
             .unwrap()
             .point
+    }
+
+    #[test]
+    fn a_shut_side_doors_window_frame_is_left_to_the_climb() {
+        let reach = PanelReach {
+            climb_above_handle_m: Some(0.2),
+            ..PanelReach::uniform(0.1)
+        };
+        let closed = door(true);
+        let handle = handle_point(&closed);
+        // On the top rail, well above the handle: a hand there holds on to climb.
+        let rail = Vec3::new(0.1, 1.0, handle.z);
+        assert_eq!(
+            panel(&closed, rail, reach, 0.7, Vec3::ZERO),
+            Err(PanelRefusal::ClimbingHold)
+        );
+        // Just above the handle, the door is still taken.
+        let near = Vec3::new(0.1, handle.y + 0.1, handle.z);
+        assert!(panel(&closed, near, reach, 0.7, Vec3::ZERO).is_ok());
+        // An open door is taken anywhere, and so is a shut one where nothing asks for the climb.
+        assert!(panel(&door(false), rail, reach, 0.7, Vec3::ZERO).is_ok());
+        assert!(panel(&closed, rail, PanelReach::uniform(0.1), 0.7, Vec3::ZERO).is_ok());
+        // A hood's top is no climbing hold.
+        let hood = DoorRead {
+            slot: DoorSlot::HOOD,
+            ..door(true)
+        };
+        assert_ne!(
+            panel(&hood, rail, reach, 0.7, Vec3::ZERO),
+            Err(PanelRefusal::ClimbingHold)
+        );
     }
 
     #[test]
@@ -279,6 +324,7 @@ mod tests {
         let reach = PanelReach {
             box_m: 0.06,
             handle_m: 0.15,
+            climb_above_handle_m: Some(0.2),
         };
         let acquisition = panel(&closed, near_handle, reach, 0.4, Vec3::ZERO).unwrap();
         assert_eq!(acquisition.body, PanelBody::LatchedHandle);

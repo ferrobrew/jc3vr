@@ -187,6 +187,15 @@ impl DoorBox {
         })
     }
 
+    /// How far `point` lies above `reference`, both world space, along the vehicle's up axis,
+    /// metres; zero when the box's transforms give no up axis.
+    pub(crate) fn height_above(&self, point: Vec3, reference: Vec3) -> f32 {
+        let vehicle = self.to_world * self.to_vehicle.inverse();
+        let up = vehicle.transform_vector3(Vec3::Y).normalize_or_zero();
+        let height = (point - reference).dot(up);
+        if height.is_finite() { height } else { 0.0 }
+    }
+
     pub(crate) fn surface_point(&self, palm: Vec3) -> Option<Vec3> {
         let local = self.to_world.inverse().transform_point3(palm);
         if !local.is_finite() {

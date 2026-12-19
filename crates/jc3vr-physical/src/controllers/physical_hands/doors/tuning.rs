@@ -68,6 +68,12 @@ pub struct GripTuning {
     pub(crate) handle_share: f32,
     /// How far outside a door's box a ray hit still counts as on the door's panel, metres.
     pub(crate) panel_slack_m: f32,
+    /// How far above a shut side door's handle a grip climbs the vehicle rather than takes the
+    /// door, metres: the window frame and the door's top edge, where a hand holds on to climb.
+    ///
+    /// Measured along the vehicle's up axis from the handle to the point of the door's box the palm
+    /// reaches. An open door is taken anywhere, and a canopy, a hood, or a trunk is not affected.
+    pub(crate) climb_above_handle_m: f32,
     /// How far a hand gripping a closed door must pull it outward before the latch gives, metres.
     /// A palm pressing a closed door from inside opens it after the same movement.
     pub unlatch_pull_m: f32,
@@ -316,6 +322,11 @@ impl GripTuning {
         positive("grip.handle_reach_m", self.handle_reach_m, MAX_REACH_M)?;
         range("grip.handle_share", self.handle_share, 0.0, 1.0)?;
         nonnegative("grip.panel_slack_m", self.panel_slack_m, MAX_REACH_M)?;
+        nonnegative(
+            "grip.climb_above_handle_m",
+            self.climb_above_handle_m,
+            MAX_REACH_M,
+        )?;
         positive("grip.unlatch_pull_m", self.unlatch_pull_m, MAX_REACH_M)?;
         positive("grip.slip_distance_m", self.slip_distance_m, MAX_REACH_M)?;
         nonnegative("grip.body_wait_s", self.body_wait_s, MAX_TIME_S)
