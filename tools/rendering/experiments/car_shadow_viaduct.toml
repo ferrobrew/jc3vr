@@ -1,8 +1,9 @@
 # Parked cars' sun shadows seen from high above (the 18 December take, `t` 115.324: from the
 # railway viaduct, the shadows of the cars on the dirt road below sat well away from the cars).
-# Three cars stand on the road 61, 77, and 102 m below and ahead of a camera held off the viaduct's
+# Three cars stand on the road 60, 68, and 132 m below and ahead of a camera held off the viaduct's
 # side, pitched 45 degrees down, at midday in clear weather, so each falls into a coarse shadow
-# cascade as the take's did. Read with `car-shadow`, which reports each car's shadow offset from
+# cascade as the take's did. `car_shadow_viaduct_near.toml` views the first car from halfway along
+# the same line of sight. Read with `car-shadow`, which reports each car's shadow offset from
 # where the sun puts it. See docs/mod/testing/car-shadow.md.
 name = "car-shadow-viaduct"
 warmup_frames = 30
@@ -34,13 +35,13 @@ yaw_deg = 48.0
 
 [[scene.stage.spawn]]
 tags = "vehicle,ground,car,civilian,vintage,mugello,sports,unarmed,unarmored,ambient,liberated,highend"
-position = [8237.7, 1497.7, -4354.7]
+position = [8228.0, 1500.8, -4364.0]
 yaw_deg = 48.0
 
 [[scene.stage.spawn]]
 tags = "vehicle,ground,car,civilian,vintage,mugello,sports,unarmed,unarmored,ambient,liberated,highend"
-position = [8262.3, 1491.9, -4333.5]
-yaw_deg = 49.0
+position = [8253.5, 1485.2, -4293.1]
+yaw_deg = 90.0
 
 [[configurations]]
 mode = "multipass"

@@ -1,0 +1,47 @@
+# The first car of `car_shadow_viaduct.toml` seen from halfway along the same line of sight, 30 m
+# from it rather than 60: an error that grows with the distance along the view halves here, while
+# one fixed in the world stays the same. The stage and the cars are the viaduct scene's, so the two
+# scenes share a session's spawns. See docs/mod/testing/car-shadow.md.
+name = "car-shadow-viaduct-near"
+warmup_frames = 30
+samples = 3
+interval_seconds = 1.0
+
+[visual_overrides]
+headset = "index"
+
+[scene]
+position = [8218.15, 1530.65, -4386.1]
+orientation = [0.223312, 0.750267, 0.310771, -0.539122]
+
+[scene.environment]
+hour = 13.0
+weather = "sunny"
+
+[scene.stage]
+settle_seconds = 15.0
+
+[scene.stage.location]
+position = [8218.3, 1556.8, -4400.7]
+yaw_deg = 131.4
+
+[[scene.stage.spawn]]
+tags = "vehicle,ground,car,civilian,vintage,mugello,sports,unarmed,unarmored,ambient,liberated,highend"
+position = [8215.4, 1503.0, -4374.8]
+yaw_deg = 48.0
+
+[[scene.stage.spawn]]
+tags = "vehicle,ground,car,civilian,vintage,mugello,sports,unarmed,unarmored,ambient,liberated,highend"
+position = [8228.0, 1500.8, -4364.0]
+yaw_deg = 48.0
+
+[[scene.stage.spawn]]
+tags = "vehicle,ground,car,civilian,vintage,mugello,sports,unarmed,unarmored,ambient,liberated,highend"
+position = [8253.5, 1485.2, -4293.1]
+yaw_deg = 90.0
+
+[[configurations]]
+mode = "multipass"
+
+[[configurations]]
+mode = "single_pass"
