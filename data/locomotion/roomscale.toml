@@ -72,8 +72,8 @@ enter_drop_m = 0.45
 # Rico's scale. Keep it at most the crouch's drop.
 exit_drop_m = 0.30
 
-# How quickly the view fades to dark and back, when the head goes into a wall or a seat change is
-# hidden.
+# How quickly the view fades to dark and back, when the head goes into a wall, the eye goes inside
+# Rico's body, or a seat change is hidden.
 [fade]
 # How long a fade from clear to fully dark takes, seconds.
 out_s = 0.15

@@ -35,6 +35,7 @@ pub struct LocomotionTuning {
     pub follow: FollowTuning,
     pub(crate) ride: RideTuning,
     pub near_field: NearFieldTuning,
+    pub(crate) eye_in_body: EyeInBodyTuning,
     pub strokes: StrokeTuning,
     pub(crate) speed_log: SpeedLogTuning,
 }
@@ -102,6 +103,20 @@ impl Data for LocomotionTuning {
         range("near_field.release_m", n.release_m, n.hide_m, 5.0)?;
         positive("near_field.diagnostic_m", n.diagnostic_m, n.hide_m)?;
         positive("near_field.repeat_s", n.repeat_s, 60.0)?;
+
+        let e = &self.eye_in_body;
+        positive("eye_in_body.enter_depth_m", e.enter_depth_m, 0.5)?;
+        range(
+            "eye_in_body.release_depth_m",
+            e.release_depth_m,
+            -0.5,
+            e.enter_depth_m,
+        )?;
+        nonnegative("eye_in_body.dwell_s", e.dwell_s, 10.0)?;
+        positive("eye_in_body.collar_radius_m", e.collar_radius_m, 0.5)?;
+        positive("eye_in_body.clavicle_radius_m", e.clavicle_radius_m, 0.5)?;
+        positive("eye_in_body.pelvis_radius_m", e.pelvis_radius_m, 0.5)?;
+        positive("eye_in_body.stale_s", e.stale_s, 10.0)?;
 
         let l = &self.speed_log;
         range("speed_log.min_stick", l.min_stick, 0.0, 1.0)?;
@@ -354,6 +369,40 @@ pub struct NearFieldTuning {
     ///
     /// It also fires at once when the nearest joint, the hand-over case, or the rule state changes.
     pub(crate) repeat_s: f32,
+}
+
+/// When the view blacks out because the camera's eye is inside Rico's body.
+///
+/// The eye's depth inside the torso's capsules, the body scan's torso, and the comfort fade's
+/// source for it ([`crate::controllers::locomotion::eye_in_body::Blackout`]). The chest's and the
+/// abdomen's radii are the procedural body's torso keep-out (`data/body/procedural.toml`).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EyeInBodyTuning {
+    /// How deep inside Rico's torso the eye must be for the view to black out, metres.
+    ///
+    /// A graze of the surface stays clear; the near-field hide takes the eye that only nears it.
+    pub(crate) enter_depth_m: f32,
+    /// How far the eye must come back out before the view clears, metres inside the torso.
+    ///
+    /// Below [`enter_depth_m`](Self::enter_depth_m), so an eye resting at the threshold does not
+    /// flicker.
+    pub(crate) release_depth_m: f32,
+    /// How long the eye must stay that deep before the view blacks out, seconds.
+    ///
+    /// Short, so a graze does not flicker the view and a stay inside the body is dark at once.
+    pub(crate) dwell_s: f32,
+    /// The collar's radius, from the sternum to the base of the neck, metres.
+    pub(crate) collar_radius_m: f32,
+    /// The clavicles' and the shoulders' radius, metres.
+    pub(crate) clavicle_radius_m: f32,
+    /// The pelvis's radius out to each hip joint, metres.
+    pub(crate) pelvis_radius_m: f32,
+    /// How long a measurement of the eye inside the body stays current for the fade, seconds.
+    ///
+    /// Past it the fade's source clears, so a measure that stops (a cutscene, a loading screen)
+    /// never leaves the view dark.
+    pub(crate) stale_s: f32,
 }
 
 impl StrokeTuning {

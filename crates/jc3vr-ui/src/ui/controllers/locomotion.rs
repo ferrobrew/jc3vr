@@ -5,7 +5,8 @@ use egui::Ui;
 use jc3vr_body::controllers::locomotion::{
     LocomotionFrame,
     anchor::{AnchorStatus, HeldSource, remeasure},
-    config::{RideConfig, SkipsConfig},
+    config::{NearFieldConfig, RideConfig, SkipsConfig},
+    eye_in_body,
     ride::RideGroup,
     strokes::StrokeStatus,
 };
@@ -60,6 +61,18 @@ pub(super) fn ride_settings(ui: &mut Ui, ride: &mut RideConfig) {
     );
 }
 
+/// The switch of the blackout of an eye inside Rico's body.
+pub(super) fn near_field_settings(ui: &mut Ui, near_field: &mut NearFieldConfig) {
+    ui.checkbox(
+        &mut near_field.blackout,
+        "Black out the view inside Rico's body",
+    )
+    .on_hover_text(
+        "Fade the view to black while the camera's eye stays deep inside Rico's torso, as when \
+             the head goes into a wall.",
+    );
+}
+
 pub(super) fn locomotion_readout(ui: &mut Ui, stick: &LocomotionFrame, anchor: &AnchorStatus) {
     headlines(
         ui,
@@ -111,6 +124,18 @@ pub(super) fn locomotion_readout(ui: &mut Ui, stick: &LocomotionFrame, anchor: &
         anchor
             .body_pitch_deg
             .map_or_else(|| "unmeasured".to_owned(), |p| format!("{p:+.0}°")),
+    ));
+    let eye = eye_in_body::status();
+    ui.label(format!(
+        "Eye in the body: {} · {} · blackouts {}",
+        match (eye.depth_m, eye.joint, eye.region) {
+            (Some(depth), Some(joint), Some(region)) => {
+                format!("{:+.1} cm at the {region} ({joint})", depth * 100.0)
+            }
+            _ => "unmeasured".to_owned(),
+        },
+        if eye.dark { "blacked out" } else { "clear" },
+        eye.blackouts,
     ));
     if let Some(neutral) = anchor.neutral {
         ui.label(format!(

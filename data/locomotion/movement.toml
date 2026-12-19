@@ -167,6 +167,29 @@ diagnostic_m = 0.10
 # How often the near-field diagnostic repeats while the eye stays inside the body, seconds.
 repeat_s = 1.0
 
+# When the view blacks out because the camera's eye is inside Rico's body.
+[eye_in_body]
+# How deep inside Rico's torso the eye must be for the view to black out, metres.
+enter_depth_m = 0.03
+
+# How far the eye must come back out before the view clears, metres inside the torso.
+release_depth_m = 0.01
+
+# How long the eye must stay that deep before the view blacks out, seconds.
+dwell_s = 0.1
+
+# The collar's radius, from the sternum to the base of the neck, metres.
+collar_radius_m = 0.09
+
+# The clavicles' and the shoulders' radius, metres.
+clavicle_radius_m = 0.07
+
+# The pelvis's radius out to each hip joint, metres.
+pelvis_radius_m = 0.12
+
+# How long a measurement of the eye inside the body stays current for the fade, seconds.
+stale_s = 0.25
+
 # How swimming strokes with the hands move and turn Rico in the water.
 [strokes]
 # How much swim speed each metre of palm-first stroke back through the water adds, metres per second

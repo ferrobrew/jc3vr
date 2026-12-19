@@ -19,7 +19,8 @@
 //! - [`ride`] turns that held view with Rico's pitch where the game's animation or physics pitches
 //!   his body under it.
 //! - [`near_field`] hides the torso from the colour passes and notes the log when the camera's eye
-//!   comes inside Rico's body.
+//!   comes inside Rico's body, and [`eye_in_body`] blacks the view out while the eye stays deep
+//!   inside it.
 //!
 //! The legs still play the game's clips; only where the body goes, and where the view sits, do not
 //! come from them.
@@ -31,6 +32,7 @@ pub mod acts;
 pub mod anchor;
 pub mod axis_output;
 pub mod config;
+pub mod eye_in_body;
 pub(crate) mod near_field;
 pub mod ride;
 pub mod speeds;

@@ -1,6 +1,7 @@
 //! The stick locomotion's settings: the stick's direction frame, its velocity integrator's switch
-//! ([`StickConfig`]), the authored motions Rico skips ([`SkipsConfig`]), and the held view's ride
-//! of Rico's body ([`RideConfig`]), under `controllers.locomotion`.
+//! ([`StickConfig`]), the authored motions Rico skips ([`SkipsConfig`]), the held view's ride of
+//! Rico's body ([`RideConfig`]), and the blackout of an eye inside his body ([`NearFieldConfig`]),
+//! under `controllers.locomotion`.
 
 use jc3vr_core::config::ConfigSlot;
 use serde::{Deserialize, Serialize};
@@ -90,6 +91,28 @@ impl Default for RideConfig {
     }
 }
 
+/// The near field of the camera's eye against Rico's body (see
+/// [`crate::controllers::locomotion::near_field`]).
+#[derive(Debug, Copy, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NearFieldConfig {
+    /// Black the view out, through the comfort fade, while the camera's eye stays deep inside
+    /// Rico's torso.
+    pub blackout: bool,
+}
+
+impl NearFieldConfig {
+    pub const fn new() -> Self {
+        Self { blackout: true }
+    }
+}
+
+impl Default for NearFieldConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The stick locomotion settings, at `controllers.locomotion` in the settings file; the payload
 /// binds the slot at startup.
 pub static LOCOMOTION_CONFIG: ConfigSlot<LocomotionConfig> =
@@ -107,6 +130,8 @@ pub struct LocomotionConfig {
     pub skips: SkipsConfig,
     /// The held view's ride of Rico's body.
     pub ride: RideConfig,
+    /// The camera's eye against Rico's body.
+    pub near_field: NearFieldConfig,
 }
 
 impl LocomotionConfig {
@@ -116,6 +141,7 @@ impl LocomotionConfig {
             stick: StickConfig::new(),
             skips: SkipsConfig::new(),
             ride: RideConfig::new(),
+            near_field: NearFieldConfig::new(),
         }
     }
 }

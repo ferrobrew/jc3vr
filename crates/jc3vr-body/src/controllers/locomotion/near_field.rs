@@ -14,6 +14,9 @@
 //! rule state. The hide has its own hysteresis at `near_field.hide_m` and `near_field.release_m`,
 //! and the log and the recording note each time it goes on (with the joint that set it off and how
 //! many of the collapse bones the skeleton has) and off (with how long it lasted).
+//!
+//! The same tick measures how deep the eye is inside the torso, for the blackout
+//! ([`crate::controllers::locomotion::eye_in_body`]).
 
 use std::time::Instant;
 
@@ -24,7 +27,10 @@ use jc3vr_view::hooks::graphics_engine::player_draw;
 use crate::{
     controllers::{
         body::procedural::{authority::Case, published_status},
-        locomotion::tuning::{LOCOMOTION, NearFieldTuning},
+        locomotion::{
+            eye_in_body,
+            tuning::{LOCOMOTION, NearFieldTuning},
+        },
         telemetry::report,
     },
     hooks::character::pose::LivePose,
@@ -261,8 +267,8 @@ impl NearField {
 /// The state between ticks.
 static STATE: parking_lot::Mutex<NearField> = parking_lot::Mutex::new(NearField::new());
 
-/// Read the torso joints from `pose`, update the near-field hide and diagnostic, and publish this
-/// tick's near-field collapse bones.
+/// Read the torso joints from `pose`, update the near-field hide and diagnostic, publish this
+/// tick's near-field collapse bones, and update the blackout of an eye inside the body.
 pub(crate) fn update(
     pose: &LivePose<'_>,
     character_world: Mat4,
@@ -280,7 +286,9 @@ pub(crate) fn update(
         &LOCOMOTION.get().near_field,
     );
     let collapsed = publish(pose, step.hidden);
-    if !in_gameplay() {
+    let gameplay = in_gameplay();
+    eye_in_body::update(pose, character_world, eye, case, rule_state, gameplay);
+    if !gameplay {
         return;
     }
     if let Some(transition) = step.transition {

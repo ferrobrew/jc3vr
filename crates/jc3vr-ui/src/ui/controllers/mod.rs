@@ -98,6 +98,7 @@ pub(crate) fn controls(id: FeatureId) -> Option<FeatureBody> {
             let mut c = CONTROLLERS_CONFIG.edit();
             locomotion::skips_settings(ui, &mut c.locomotion.skips);
             locomotion::ride_settings(ui, &mut c.locomotion.ride);
+            locomotion::near_field_settings(ui, &mut c.locomotion.near_field);
         },
         FeatureId::BodyFit => |ui, _| {
             let mut c = CONTROLLERS_CONFIG.edit();

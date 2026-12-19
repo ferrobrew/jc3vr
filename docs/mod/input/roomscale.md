@@ -44,7 +44,9 @@ What a recenter re-bases is the rig's ([rig.md, "Recentering"](../body/rig.md#re
 
 The head fade (`controllers.roomscale.head_fade.enabled`) darkens the view as the head goes into geometry: the rig's head probe ([rig.md, "Walls"](../body/rig.md#walls)) casts from where the head last was in the open to where it is, with the player aim's filter so it skips Rico's own bodies, and the depth past the hit sets the darkness. Seated in a vehicle it is held clear, because the head leans into cockpit glass and trim.
 
-The head fade, the rig's push-back, and the seat transitions each set a darkness, and the VR blit darkens each eye by the darkest as it copies into the swapchain. The engine's own screen fade is not used, because the game drives it and a second writer would fight it.
+The eye-in-the-body fade (`controllers.locomotion.near_field.blackout`, in the On foot feature) darkens the view fully while the camera's eye stays deep inside Rico's torso, as a face-down crash ragdoll can put it, after a short dwell so a graze does not flicker it ([head-and-body.md](../body/head-and-body.md#the-eye-inside-the-body)). It applies seated too, since a seat never puts the eye in the body.
+
+The head fade, the rig's push-back, the seat transitions, and the eye in the body each set a darkness (`roomscale::fade::FadeSource`), and the VR blit darkens each eye by the darkest as it copies into the swapchain, easing toward it over `fade.out_s` and back over `fade.in_s` of the roomscale tuning. The engine's own screen fade is not used, because the game drives it and a second writer would fight it.
 
 ## Seat transitions
 

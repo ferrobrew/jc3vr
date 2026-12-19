@@ -1,5 +1,6 @@
 //! The comfort fade: a full-screen darkening of the headset's view, shared by the head-through-
-//! geometry probe, the push-back at walls, and the seat transitions. Each source sets a target
+//! geometry probe, the push-back at walls, the seat transitions, and the camera's eye inside Rico's
+//! body ([`crate::controllers::locomotion::eye_in_body`]). Each source sets a target
 //! level; the fade eases toward the darkest target at the tuned rates, and hands the level to the VR
 //! blit ([`jc3vr_view::vr::set_fade_level`]), which scales the image by `1 - level` as it copies
 //! each eye into the swapchain.
@@ -13,11 +14,11 @@ use jc3vr_view::vr::{fade_level, set_fade_level};
 use parking_lot::Mutex;
 use serde::Deserialize;
 
-/// How quickly the view fades to dark and back, when the head goes into a wall or a seat change
-/// is hidden.
+/// How quickly the view fades to dark and back, when the head goes into a wall, the eye goes
+/// inside Rico's body, or a seat change is hidden.
 ///
-/// The comfort fade's timing, shared by every source (the head in geometry, the seat transitions):
-/// the roomscale tuning's `fade`.
+/// The comfort fade's timing, shared by every source (the head in geometry, the push-back, the
+/// seat transitions, the eye inside the body): the roomscale tuning's `fade`.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FadeTuning {
@@ -37,16 +38,20 @@ pub(crate) enum FadeSource {
     /// The head has gone past a wall further than the push-back slides the view
     /// ([`crate::controllers::body::rig::root::pushback`]).
     PushBack,
+    /// The camera's eye has stayed deep inside Rico's body
+    /// ([`crate::controllers::locomotion::eye_in_body`]).
+    EyeInBody,
 }
 
 impl FadeSource {
-    const COUNT: usize = 3;
+    const COUNT: usize = 4;
 
     const fn index(self) -> usize {
         match self {
             FadeSource::HeadInGeometry => 0,
             FadeSource::Seat => 1,
             FadeSource::PushBack => 2,
+            FadeSource::EyeInBody => 3,
         }
     }
 }
@@ -64,6 +69,7 @@ pub struct FadeStatus {
     pub head: f32,
     pub seat: f32,
     pub pushback: f32,
+    pub eye_in_body: f32,
 }
 
 pub fn status() -> FadeStatus {
@@ -73,6 +79,7 @@ pub fn status() -> FadeStatus {
         head: targets[FadeSource::HeadInGeometry.index()],
         seat: targets[FadeSource::Seat.index()],
         pushback: targets[FadeSource::PushBack.index()],
+        eye_in_body: targets[FadeSource::EyeInBody.index()],
     }
 }
 

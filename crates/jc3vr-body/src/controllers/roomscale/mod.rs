@@ -64,6 +64,7 @@ use crate::{
         },
         body_frame,
         facts::driving,
+        locomotion::eye_in_body,
         mode::{Mode, current as current_mode},
         roomscale::{
             config::{DRIVING_VIEW_CONFIG, Posture, ROOMSCALE_CONFIG, RoomscaleConfig},
@@ -308,6 +309,14 @@ pub fn compose_cockpit(inputs: &FrameInputs) -> ComposedCockpit {
         _ => 0.0,
     };
     fade::set_target(FadeSource::HeadInGeometry, head_fade);
+    // The eye inside Rico's body blacks the view out wherever the game is in play, seated or not:
+    // the blackout's own measure says when, and goes stale if the measure stops.
+    let body_fade = if in_gameplay {
+        eye_in_body::fade_target(now)
+    } else {
+        0.0
+    };
+    fade::set_target(FadeSource::EyeInBody, body_fade);
     fade::advance(dt, &tuning.fade);
 
     let sim_stale = !probe::stale_after().holds(sim.at, now);
