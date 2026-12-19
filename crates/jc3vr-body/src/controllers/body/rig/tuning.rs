@@ -399,11 +399,40 @@ fn validate_core(core: &CoreTuning) -> Result<(), Invalid> {
 
 #[cfg(test)]
 mod tests {
+    use body_rig::yaw::{YawFollow, YawInput};
+
     use super::*;
 
     #[test]
     fn the_shipped_file_loads_and_validates() {
         assert_eq!(RIG.get().validate(), Ok(()));
+    }
+
+    /// The stick walks Rico along the head's heading, so a head held off the legs is the walk's
+    /// direction: on 18 December the legs walked 20 to 30 degrees off it for over a second, inside
+    /// the moving deadzone, and never turned.
+    #[test]
+    fn a_stick_walk_turns_the_legs_to_a_head_twenty_degrees_off() {
+        let yaw = RIG.get().yaw;
+        let dt = 1.0 / 90.0;
+        let input = |head_deg: f32, moving| YawInput {
+            head_yaw: head_deg.to_radians(),
+            head_pitch: 0.0,
+            hands: None,
+            moving,
+            dt,
+        };
+        let mut follow = YawFollow::new();
+        follow.update(&input(0.0, false), &yaw);
+        let mut legs = 0.0;
+        for _ in 0..(0.6 / dt) as usize {
+            legs = follow.update(&input(20.0, true), &yaw);
+        }
+        assert!(
+            (20.0 - legs.to_degrees()).abs() <= yaw.settle_deg,
+            "{}",
+            legs.to_degrees()
+        );
     }
 
     #[test]
