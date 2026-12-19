@@ -20,6 +20,10 @@ Every screen shares the root movie, [`UIManager::m_Movie`](https://ferrobrew.git
 
 Each capture therefore follows exactly one update of every screen, and [`MovieImpl::CaptureImpl`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::scaleform::MovieImpl##func-CaptureImpl) is the last point at which a display-tree write reaches this frame. `PreRender` runs once per render update: in gameplay, paused or not, `CUIManager::StartPrerender` queues it as a CPU fragment (`CUIManager_PrerenderProxy`) on the frame's fragment queue; the frontend and other states call it directly. Nothing in the frame's draw calls it.
 
+## The loading screen's close
+
+The loading screen is [`LoadUI`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::load_ui::LoadUI). Entering the load state activates it, and leaving it arms a timed close ([`DeactivateTimed`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::load_ui::LoadUI##func-DeactivateTimed) with [`GAME_LOAD_EXIT_DEACTIVATE_TIME`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::load_ui::LoadUI##const-GAME_LOAD_EXIT_DEACTIVATE_TIME)) unless the mission system holds the screen. The screen's [`UpdateImpl`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::load_ui::LoadUI##func-UpdateImpl) accumulates the UI's time toward the delay and deactivates the screen when it is reached; nothing in native code fades it. So for that delay, and then until the root movie unloads the clip, the loading movie is drawn in full over the first frames of play: on a flat screen it simply covers them. A held loading screen is closed at once when the mission system releases it, and a teleport that used the loading screen closes it at once at its end.
+
 ## The capture and the snapshot
 
 `Advance` runs ActionScript and mutates the tree; `Capture` publishes its changes as the pending snapshot. The render side takes the latest snapshot with [`RTHandle::NextCapture`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::scaleform::RTHandle##func-NextCapture) and never sees the live tree.

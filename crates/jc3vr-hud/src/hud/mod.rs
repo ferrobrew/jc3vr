@@ -335,6 +335,12 @@ pub fn draw_quad(context: &ID3D11DeviceContext, device: &Device, target: &Textur
         room::draw(&mut hud, context, device, target, eye, &room);
         return;
     }
+    // A load that has ended leaves the loading screen drawn into the UI for its timed close; the
+    // world is already back, so the panel shows nothing until the screen is gone.
+    if room::loading_screen_lingers() {
+        room::hold_off(&mut hud, context, eye);
+        return;
+    }
 
     // Compute world-space corners once per frame on the first UI eye and cache them. Both eyes then
     // project the same world-space quad through their own per-eye VP, producing correct stereo

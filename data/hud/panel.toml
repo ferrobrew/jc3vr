@@ -49,6 +49,20 @@ fade_s = 0.3
 # The width of the quad layer's image, pixels. The height follows from the panel's aspect.
 texture_width_px = 4096
 
+# How long the main menu's camera must go without a cut before the menu leaves the room, seconds.
+menu_settle_s = 0.3
+
+# The longest the main menu is held in the room waiting for its camera to settle, seconds.
+menu_settle_max_s = 2.0
+
+# A camera turn faster than this between frames is a cut, not a turn of the head, degrees per
+# second.
+menu_cut_deg_per_s = 720.0
+
+# A camera move faster than this between frames is a cut, not a step of the head, metres per
+# second.
+menu_cut_mps = 5.0
+
 # The darkening the pause menu lays over the scene.
 [screen_dim]
 # How long the scene stays dark after the pause menu last asked for it, milliseconds.

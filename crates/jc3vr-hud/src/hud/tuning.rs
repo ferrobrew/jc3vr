@@ -248,6 +248,21 @@ pub(crate) struct RoomPanelTuning {
     /// A layer sharper than the headset can show costs memory and is resampled with no gain, so
     /// this caps the HUD's own texture.
     pub(crate) texture_width_px: u32,
+    /// How long the main menu's camera must go without a cut before the menu leaves the room,
+    /// seconds.
+    ///
+    /// The main menu's first frames cut through other viewpoints before the camera settles on
+    /// Rico's head; the menu stays in the room until then, so it latches in front of the settled
+    /// view.
+    pub(crate) menu_settle_s: f32,
+    /// The longest the main menu is held in the room waiting for its camera to settle, seconds.
+    pub(crate) menu_settle_max_s: f32,
+    /// A camera turn faster than this between frames is a cut, not a turn of the head, degrees
+    /// per second.
+    pub(crate) menu_cut_deg_per_s: f32,
+    /// A camera move faster than this between frames is a cut, not a step of the head, metres
+    /// per second.
+    pub(crate) menu_cut_mps: f32,
 }
 
 impl RoomPanelTuning {
@@ -259,6 +274,14 @@ impl RoomPanelTuning {
         )?;
         positive("room_panel.replace_after_s", self.replace_after_s, 600.0)?;
         nonnegative("room_panel.fade_s", self.fade_s, 5.0)?;
+        positive("room_panel.menu_settle_s", self.menu_settle_s, 5.0)?;
+        positive("room_panel.menu_settle_max_s", self.menu_settle_max_s, 30.0)?;
+        positive(
+            "room_panel.menu_cut_deg_per_s",
+            self.menu_cut_deg_per_s,
+            100_000.0,
+        )?;
+        positive("room_panel.menu_cut_mps", self.menu_cut_mps, 1000.0)?;
         crate::hud::config::dimension("room_panel.texture_width_px", self.texture_width_px)
     }
 }
