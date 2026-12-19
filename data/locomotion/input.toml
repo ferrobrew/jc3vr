@@ -20,6 +20,15 @@ move_dir_idle_threshold = 0.1
 # How far the movement stick must be pushed, from 0 to 1, before it counts as any input.
 input_deadzone = 0.15
 
+# How Rico's walk on a vehicle's roof speeds up and slows down, as his movement on the ground does.
+[roof]
+# How fast Rico's walk on a roof speeds up from a stand, metres per second per second.
+accel_mps2 = 9.5
+
+# How fast Rico's walk on a roof slows down once the stick is released, metres per second per
+# second.
+decel_mps2 = 13.0
+
 # How the swimming Rico turns toward the stick and the view, and how looking up or down dives and
 # surfaces underwater.
 [swim]

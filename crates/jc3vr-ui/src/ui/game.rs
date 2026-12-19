@@ -59,13 +59,14 @@ fn locomotion_readout(ui: &mut egui::Ui) {
     let loco = LOCOMOTION_COUNTS.snapshot();
     ui.label(format!(
         "Loco task calls: move {}  aim-relative {}  face-camera {}  slide {}  \
-         starts-skipped {}  speed-floors {}",
+         starts-skipped {}  speed-floors {}  roof-ramps {}",
         loco.move_tasks,
         loco.aim_relative_tasks,
         loco.face_camera,
         loco.slides,
         loco.skipped_starts,
         loco.instant_speed_floors,
+        loco.roof_ramps,
     ));
     match hooks::input::locomotion::debug_blackboard_snapshot() {
         Some(snapshot) => {

@@ -18,6 +18,10 @@ A jump pressed while Rico stands on a vehicle's roof takes the game's non-invert
 
 The on-foot jump input is armed on a roof only after its button has read up while Rico stands there: a press that began in the seat or during the climb to the roof cannot jump on arrival. The log names the roof entry, the arming release, and a refused press. The seat's tap-to-roof binding is unchanged.
 
+## Walking on a roof
+
+Walking on a roof is meant to feel like walking on the ground. The game's stunting task moves Rico over the stunt area by the evaluated speed itself, with none of the proxy's easing ([stunt-positions.md, "Holding"](../../engine/gameplay/stunt-positions.md#holding)), so he started at full speed and stopped dead. While that task runs for the local player, the speed detour (`hooks::input::locomotion`) eases the speed at the input tuning's `roof.accel_mps2` while the stick is pushed and runs it down at `roof.decel_mps2` once it is released, until the stop clip clears the speed target and the task stands Rico still. The view holds the root there as it does on foot ([locomotion.md](../body/locomotion.md)), so the stepping clips no longer bob it. The debug UI's Game readout counts the eased ticks (`roof-ramps`).
+
 ## Release velocity
 
 The release is the inherited point velocity (with the body's spin at the gripped point) plus the capped difference between the smoothed total and inherited velocities, so the fling cap limits only hand-generated motion and turning the fling off keeps the vehicle's motion. A changed grip set resets both filters, and destruction, stale input, or a teleport drops the grip with no fling.

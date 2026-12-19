@@ -1,6 +1,7 @@
 //! The on-foot locomotion task detours: the task counters, the jump's aim-facing suppression, the
-//! idle fidget hold, the fall steering, and the orientation, displacement, start, and speed
-//! overrides that pin the body to the camera or the headpose's heading.
+//! idle fidget hold, the fall steering, the orientation, displacement, start, and speed overrides
+//! that pin the body to the camera or the headpose's heading, and the eased speed of the walk on a
+//! vehicle's roof.
 //!
 //! The on-foot locomotion tasks choose between run/steer (the body rotates toward the movement
 //! direction) and aim-relative strafe (the body faces the aim reference, the directional keys
@@ -8,7 +9,7 @@
 //! reticle, and auto-aim -- so the overrides here act on the orientation and displacement
 //! evaluators rather than on the flags.
 
-use std::ffi::c_void;
+use std::{cell::Cell, ffi::c_void};
 
 use detours_macro::detour;
 use jc3gi::{
@@ -31,7 +32,7 @@ use crate::{
         acts::{ActId, Guard, Owner, flush, submit},
         body_frame,
     },
-    hooks::input::tuning::INPUT_HOOKS,
+    hooks::input::tuning::{INPUT_HOOKS, RoofTuning},
 };
 
 pub fn hook_library() -> HookLibrary {
@@ -48,6 +49,39 @@ pub fn hook_library() -> HookLibrary {
         .with_static_binder(&QUEUE_STARTS_BINDER)
         .with_static_binder(&EVALUATE_CHARACTER_SPEED_BINDER)
         .with_static_binder(&GET_AIM_MOVE_ANGLE_BINDER)
+        .with_static_binder(&MOVEMENT_STUNTING_TASK_UPDATE_BINDER)
+}
+
+/// A speed eased toward a target at an acceleration and a deceleration, as the physics proxy eases
+/// Rico's movement on the ground. Pure.
+#[derive(Debug, Copy, Clone, PartialEq, Default)]
+pub(crate) struct SpeedRamp {
+    speed: f32,
+}
+
+impl SpeedRamp {
+    /// Move toward `target` over `dt` seconds by no more than `tuning.accel_mps2` up or
+    /// `tuning.decel_mps2` down, and return the speed. A target or time step that is not finite
+    /// counts as zero.
+    pub(crate) fn step(&mut self, target: f32, dt: f32, tuning: &RoofTuning) -> f32 {
+        let target = if target.is_finite() {
+            target.max(0.0)
+        } else {
+            0.0
+        };
+        let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+        self.speed = if target >= self.speed {
+            (self.speed + tuning.accel_mps2 * dt).min(target)
+        } else {
+            (self.speed - tuning.decel_mps2 * dt).max(target)
+        };
+        self.speed
+    }
+
+    /// Stand still: the next step starts from a stand.
+    pub(crate) fn stop(&mut self) {
+        self.speed = 0.0;
+    }
 }
 
 jc3vr_core::counters! {
@@ -66,6 +100,8 @@ jc3vr_core::counters! {
         skipped_starts,
         /// How often the instant speed was floored.
         instant_speed_floors,
+        /// How often the walk on a vehicle's roof had its speed eased.
+        roof_ramps,
     }
 }
 
@@ -529,6 +565,9 @@ fn get_aim_move_angle(character: *mut Character, move_dir: *const Vector3) -> f3
 /// character up from zero across the wind-up; flooring to the target makes the motion uniform
 /// from the first frame. The slide engagement drops as soon as the input is released, so stops
 /// keep the native decaying envelope.
+///
+/// On a vehicle's roof the speed is also eased ([`roof_speed`]): there the stunting task moves Rico
+/// by the speed itself, which the physics proxy does not ease as it does on the ground.
 #[detour(
     address = jc3gi::input::locomotion::NStateTask_LocoUtil::EvaluateCharacterSpeed_ADDRESS
 )]
@@ -537,6 +576,20 @@ fn evaluate_character_speed(character: *mut Character, use_blackboard_override: 
         .get()
         .unwrap()
         .call(character, use_blackboard_override);
+    let speed = floor_to_target(character, speed);
+    if let Some((roof, dt)) = ROOF_TICK.with(Cell::get)
+        && roof == character as usize
+    {
+        return roof_speed(character, speed, dt);
+    }
+    if (unsafe { character.as_ref() }).is_some_and(|c| c.m_IsLocalCharacter) {
+        ROOF_RAMP.lock().stop();
+    }
+    speed
+}
+
+/// `speed` floored to the blackboard's target speed while sliding.
+fn floor_to_target(character: *mut Character, speed: f32) -> f32 {
     if slide_move_dir(character).is_none() {
         return speed;
     }
@@ -553,6 +606,61 @@ fn evaluate_character_speed(character: *mut Character, use_blackboard_override: 
     } else {
         speed
     }
+}
+
+/// The local player's speed on a vehicle's roof, eased toward `speed` while the stick is pushed and
+/// toward a stand once it is released, at the input tuning's `roof` rates, over the task's time
+/// step `dt`. On the ground the physics proxy eases Rico's velocity toward the speed the movement
+/// task asks for, so his starts ramp up and his stops run down; on a roof the stunting task moves
+/// him by the speed itself, and the game's own speed is either its roof walk or nothing, so
+/// without the ramp he starts and stops dead, and keeps walking at full speed until the stop clip
+/// begins.
+///
+/// The stunting task stands Rico still whenever the speed target reads zero, whatever this returns
+/// ([`NStateTask_MovementStuntingTask::Update`](jc3gi::input::locomotion::NStateTask_MovementStuntingTask::Update)),
+/// so the ramp stops with it.
+fn roof_speed(character: *mut Character, speed: f32, dt: f32) -> f32 {
+    let Some(character) = (unsafe { character.as_mut() }) else {
+        return speed;
+    };
+    let tuning = INPUT_HOOKS.get();
+    let mut ramp = ROOF_RAMP.lock();
+    if read_float(character_blackboard(character), ObjectBlackboard::SPEED_ID) == Some(0.0) {
+        ramp.stop();
+        return speed;
+    }
+    let moving = move_input_magnitude()
+        .is_some_and(|magnitude| magnitude >= tuning.locomotion.input_deadzone);
+    LOCOMOTION_COUNTS.roof_ramps.bump();
+    ramp.step(if moving { speed } else { 0.0 }, dt, &tuning.roof)
+}
+
+/// The local player's eased speed on a vehicle's roof, stopped whenever his speed is evaluated
+/// anywhere else.
+static ROOF_RAMP: Mutex<SpeedRamp> = Mutex::new(SpeedRamp { speed: 0.0 });
+
+thread_local! {
+    /// The local player and the time step of the stunting task running on this thread, while it
+    /// runs ([`movement_stunting_task_update`]).
+    static ROOF_TICK: Cell<Option<(usize, f32)>> = const { Cell::new(None) };
+}
+
+/// The stunting task, which moves a character over a vehicle's stunt area. While it runs for the
+/// local player, the speed it evaluates is eased ([`roof_speed`]).
+#[detour(
+    address = jc3gi::input::locomotion::NStateTask_MovementStuntingTask::Update_ADDRESS
+)]
+fn movement_stunting_task_update(ctx: *mut StateContext, p1: *mut c_void, p2: *mut c_void) {
+    let local = unsafe { character_from_context(ctx) }
+        .filter(|c| c.m_IsLocalCharacter)
+        .map(|c| std::ptr::from_mut(c) as usize);
+    let dt = unsafe { ctx.as_ref() }.map_or(0.0, |ctx| ctx.m_Dt);
+    let previous = ROOF_TICK.with(|tick| tick.replace(local.map(|c| (c, dt))));
+    MOVEMENT_STUNTING_TASK_UPDATE
+        .get()
+        .unwrap()
+        .call(ctx, p1, p2);
+    ROOF_TICK.with(|tick| tick.set(previous));
 }
 
 // The parameter list is the game function's ABI, not a designable API, so the parameter-struct
@@ -672,4 +780,56 @@ fn capture_snapshot(character: &mut Character) {
         speed: read_float(blackboard, ObjectBlackboard::SPEED_ID),
         aux_float: read_float(blackboard, ObjectBlackboard::AUX_FLOAT_ID),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TUNING: RoofTuning = RoofTuning {
+        accel_mps2: 10.0,
+        decel_mps2: 20.0,
+    };
+    const DT: f32 = 1.0 / 30.0;
+
+    #[test]
+    fn a_roof_walk_ramps_up_to_its_speed_without_passing_it() {
+        let mut ramp = SpeedRamp::default();
+        let first = ramp.step(2.0, DT, &TUNING);
+        assert!((first - TUNING.accel_mps2 * DT).abs() < 1e-6, "{first}");
+        let mut speed = first;
+        for _ in 0..30 {
+            speed = ramp.step(2.0, DT, &TUNING);
+            assert!(speed <= 2.0, "{speed}");
+        }
+        assert_eq!(speed, 2.0);
+    }
+
+    #[test]
+    fn a_released_stick_runs_the_walk_down_to_a_stand() {
+        let mut ramp = SpeedRamp { speed: 2.0 };
+        let next = ramp.step(0.0, DT, &TUNING);
+        assert!(
+            (next - (2.0 - TUNING.decel_mps2 * DT)).abs() < 1e-6,
+            "{next}"
+        );
+        for _ in 0..30 {
+            ramp.step(0.0, DT, &TUNING);
+        }
+        assert_eq!(ramp.step(0.0, DT, &TUNING), 0.0);
+        // A slower target slows at the deceleration, not at once.
+        let mut ramp = SpeedRamp { speed: 2.0 };
+        assert!(ramp.step(1.0, DT, &TUNING) > 1.0);
+    }
+
+    #[test]
+    fn a_stop_or_a_bad_input_stands_the_ramp_still() {
+        let mut ramp = SpeedRamp { speed: 2.0 };
+        ramp.stop();
+        assert_eq!(ramp.step(0.0, DT, &TUNING), 0.0);
+        let mut ramp = SpeedRamp { speed: 1.0 };
+        assert!(ramp.step(f32::NAN, DT, &TUNING) < 1.0);
+        assert_eq!(ramp.step(2.0, f32::NAN, &TUNING), ramp.speed);
+        assert_eq!(ramp.step(-1.0, 10.0, &TUNING), 0.0);
+    }
 }

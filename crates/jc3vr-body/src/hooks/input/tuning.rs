@@ -29,6 +29,7 @@ jc3vr_core::data_file! {
 pub struct InputHooksTuning {
     pub air: AirTuning,
     pub locomotion: LocomotionTuning,
+    pub roof: RoofTuning,
     pub swim: SwimTuning,
     pub wingsuit_opening: WingsuitOpeningTuning,
 }
@@ -45,6 +46,8 @@ impl Data for InputHooksTuning {
             1.0,
         )?;
         range("locomotion.input_deadzone", l.input_deadzone, 0.0, 1.0)?;
+        positive("roof.accel_mps2", self.roof.accel_mps2, 100.0)?;
+        positive("roof.decel_mps2", self.roof.decel_mps2, 100.0)?;
         let s = &self.swim;
         positive("swim.turn_rate_deg_s", s.turn_rate_deg_s, 3_600.0)?;
         range("swim.pitch_deadzone_deg", s.pitch_deadzone_deg, 0.0, 90.0)?;
@@ -145,6 +148,21 @@ pub struct ParachuteTuning {
     /// How far from Rico's facing his movement may point before the parachute is kept from turning
     /// him, radians.
     pub(crate) align_reversed_rad: f32,
+}
+
+/// How Rico's walk on a vehicle's roof speeds up and slows down, as his movement on the ground does.
+///
+/// The stunting task moves Rico over a vehicle's stunt area at the speed it evaluates each tick,
+/// with none of the physics proxy's acceleration that eases his starts and stops on the ground, so
+/// the detour on the speed eases it at these rates instead.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoofTuning {
+    /// How fast Rico's walk on a roof speeds up from a stand, metres per second per second.
+    pub(crate) accel_mps2: f32,
+    /// How fast Rico's walk on a roof slows down once the stick is released, metres per second per
+    /// second.
+    pub(crate) decel_mps2: f32,
 }
 
 /// How the swimming Rico turns toward the stick and the view, and how looking up or down dives and

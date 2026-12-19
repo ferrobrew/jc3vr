@@ -202,12 +202,16 @@ impl Case {
     /// feet through all of it, so no clip turns their view. The grapple line's lock, a reel-in
     /// along the ground, and the parachute hold the root as well: the physics that swings the body
     /// there moves the body and not the eyes, and the procedural torso of a ground reel and of the
-    /// lock cranes the neck up to the level view. Vehicles and their stunt positions, the grapple's other traversals and hangs, the
-    /// ledge climb, swimming, the wingsuit, and scripted sequences keep the animated head.
+    /// lock cranes the neck up to the level view. Standing on a vehicle's roof is walking on a
+    /// moving floor: its clips are the on-foot ones, which bob the animated head as they step, and
+    /// the vehicle carries the root the view stands over. Vehicles' seats and traversals, the
+    /// helicopter's hang, the grapple's other traversals and hangs, the ledge climb, swimming, the
+    /// wingsuit, and scripted sequences keep the animated head.
     pub(crate) const fn view_holds_root(self) -> bool {
         matches!(
             self,
             Self::OnFoot
+                | Self::StuntStanding
                 | Self::Jump
                 | Self::HandClimb
                 | Self::Flight
@@ -250,12 +254,13 @@ impl Case {
 
     /// Whether the held view escapes to the animated head when a clip carries the head well away
     /// from the root for longer than a dip: a landing (which reads as on foot once grounded), a
-    /// fall, a stumble, an authored one-off, or the movement task stopping. A jump and a climb by
-    /// the hands stay over the root.
+    /// fall, a stumble, an authored one-off, or the movement task stopping, on the ground or on a
+    /// vehicle's roof. A jump and a climb by the hands stay over the root.
     pub(crate) const fn view_may_escape(self) -> bool {
         matches!(
             self,
             Self::OnFoot
+                | Self::StuntStanding
                 | Self::Flight
                 | Self::HitReaction
                 | Self::AuthoredMotion
@@ -876,7 +881,7 @@ mod tests {
     }
 
     #[test]
-    fn a_standing_stunt_takes_the_on_foot_body_but_not_the_on_foot_anchor() {
+    fn a_standing_stunt_takes_the_on_foot_body_and_the_on_foot_anchor() {
         let roof = CharacterState {
             vehicle: true,
             stunt_standing: true,
@@ -885,8 +890,11 @@ mod tests {
         // Its animation is the on-foot one, so its torso is procedural on the clip's hips.
         assert_eq!(classify(&roof), Case::StuntStanding);
         assert_eq!(Case::StuntStanding.target(), 1.0);
-        // The vehicle's interaction node carries it, so the view does not hang from the root.
-        assert!(!Case::StuntStanding.view_holds_root());
+        // Its clips step as the on-foot ones do, so the view stands over the root the vehicle
+        // carries rather than bobbing with the animated head, and a landing may still escape.
+        assert!(Case::StuntStanding.view_holds_root());
+        assert!(Case::StuntStanding.view_may_escape());
+        assert!(!Case::StuntStanding.view_follows_head());
         assert!(!relaxes_legs(Case::StuntStanding, &roof));
         // A traversal through the area is still the vehicle's animation.
         assert_eq!(
