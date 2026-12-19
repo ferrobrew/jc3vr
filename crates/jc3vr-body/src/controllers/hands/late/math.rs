@@ -9,16 +9,48 @@ use crate::controllers::hands::pose as hand_pose;
 
 /// Derive a bounded correction from the physical move between the reference and current wrist.
 ///
-/// The relative position and rotation are validated before the correction is weighted. This keeps
-/// a stationary wrist rotation valid even when the world origin is far away, and rejects
-/// discontinuities before they can be interpolated into a plausible-looking correction.
+/// The relative position and rotation are validated and bounded ([`bounded`]) before the
+/// correction is weighted. This keeps a stationary wrist rotation valid even when the world origin
+/// is far away, and rejects a jump in position before it can be interpolated into a
+/// plausible-looking correction.
 pub fn correction(now: Pose, reference: Pose, weight: f32) -> Option<Pose> {
-    (weight.is_finite() && plausible(now, reference))
-        .then(|| hand_pose::weighted_delta(now, reference, weight))
+    bounded(now, reference)
+        .filter(|_| weight.is_finite())
+        .map(|now| hand_pose::weighted_delta(now, reference, weight))
+}
+
+/// `now` with its turn from `reference` held to [`MAX_TURN_RAD`], or `None` for a non-finite pose
+/// or a wrist that moved further than [`MAX_SHIFT_M`]: a teleport, a recenter, or a respawn, which
+/// must not be smeared onto the rendered hand.
+///
+/// A turn past the bound is capped rather than refused. The reference is the ticks' targets, which
+/// trail the tracked wrist by up to two ticks, so a fast flick of the wrist turns past the bound in
+/// continuous motion. Refused, the hand was drawn on the tick's target while past it and on the
+/// tracked wrist otherwise, and the hand and its gun flipped between two poses a third of a turn
+/// apart.
+pub fn bounded(now: Pose, reference: Pose) -> Option<Pose> {
+    let (displacement, rotation) = relative_metrics(now, reference)?;
+    if displacement >= MAX_SHIFT_M {
+        return None;
+    }
+    let limit = MAX_TURN_RAD.to_degrees();
+    if rotation < limit {
+        return Some(now);
+    }
+    let turn = Quat::IDENTITY.slerp(
+        hand_pose::delta(now, reference).orientation,
+        limit / rotation,
+    );
+    let capped = Pose {
+        position: now.position,
+        orientation: (turn * reference.orientation).normalize(),
+    };
+    capped.orientation.is_finite().then_some(capped)
 }
 
 /// Whether the wrist moved by a tick or two rather than discontinuously (a teleport, a recenter, or
-/// a respawn), which must not be smeared onto the rendered hand.
+/// a respawn), within both of the late update's bounds. The presentation layer applies the head's
+/// motion since the ticks only within them.
 pub fn plausible(now: Pose, reference: Pose) -> bool {
     relative_metrics(now, reference).is_some_and(|(displacement, rotation)| {
         displacement < MAX_SHIFT_M && rotation < MAX_TURN_RAD.to_degrees()
@@ -121,18 +153,39 @@ mod tests {
             position: Vec3::new(0.3, 1.0, 0.0),
             orientation: Quat::IDENTITY,
         };
-        assert!(
-            correction(
-                Pose {
-                    orientation: Quat::from_rotation_y(std::f32::consts::PI),
-                    ..reference
-                },
-                reference,
-                1.0,
-            )
-            .is_none()
-        );
+        let jumped = Pose {
+            position: reference.position + Vec3::X * MAX_SHIFT_M,
+            ..reference
+        };
+        assert!(correction(jumped, reference, 1.0).is_none());
         assert!(correction(reference, reference, f32::NAN).is_none());
+    }
+
+    /// The 18 December take at 495.99 s: a flick of the wrist turned it 115 to 135 degrees from
+    /// the ticks' target for four frames. The turn past the bound is held at the bound, so the
+    /// drawn turn rises and falls with the wrist's and never drops back to the target.
+    #[test]
+    fn a_flick_past_the_bound_is_capped_not_refused() {
+        let reference = Pose {
+            position: Vec3::new(1000.0, 200.0, -300.0),
+            orientation: Quat::from_rotation_x(0.3),
+        };
+        let mut drawn = Vec::new();
+        for degrees in [60.0_f32, 85.0, 95.0, 135.0, 179.0, 95.0, 85.0, 60.0] {
+            let now = Pose {
+                orientation: Quat::from_rotation_z(degrees.to_radians()) * reference.orientation,
+                ..reference
+            };
+            let d = correction(now, reference, 1.0).unwrap();
+            let carried = d.compose(reference);
+            assert!(carried.position.distance(reference.position) < 1e-3);
+            drawn.push(angle(hand_pose::delta(carried, reference).orientation).to_degrees());
+        }
+        let limit = MAX_TURN_RAD.to_degrees();
+        let expected = [60.0, 85.0, limit, limit, limit, limit, 85.0, 60.0];
+        for (got, want) in drawn.iter().zip(expected) {
+            assert!((got - want).abs() < 0.05, "{drawn:?}");
+        }
     }
 
     #[test]

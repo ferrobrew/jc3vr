@@ -275,8 +275,9 @@ fn status_reasons_keep_the_guard_independent_of_weight() {
     );
     assert_eq!(
         excessive_turn.hand_status(Hand::Right, 1.0).reason,
-        LateReason::ExcessRotation
+        LateReason::CappedRotation
     );
+    assert!(excessive_turn.hand_delta(Hand::Right, 1.0).is_some());
     assert_eq!(
         frame(pose(0.3, 0.0), pose(0.3, 0.0), pose(0.3, 0.0), f32::NAN)
             .hand_status(Hand::Right, 1.0)

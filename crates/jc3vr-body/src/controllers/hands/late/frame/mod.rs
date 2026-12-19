@@ -19,8 +19,8 @@ use crate::{
             late::{
                 bones::{self, Solved},
                 math::{
-                    MAX_SHIFT_M, MAX_TURN_RAD, correction, interpolate_attached, keep_on_forearm,
-                    lerp_transform, pose_matrix, relative_metrics,
+                    MAX_SHIFT_M, MAX_TURN_RAD, bounded, correction, interpolate_attached,
+                    keep_on_forearm, lerp_transform, pose_matrix, relative_metrics,
                 },
             },
             pose as hand_pose,
@@ -131,7 +131,8 @@ pub enum LateReason {
     NoSimTarget,
     InvalidPoseOrWeight,
     ExcessTranslation,
-    ExcessRotation,
+    /// Applied, with the wrist's turn from the ticks' target held to the late update's bound.
+    CappedRotation,
     Applied,
 }
 
@@ -144,9 +145,14 @@ impl LateReason {
             Self::NoSimTarget => "no_sim_target",
             Self::InvalidPoseOrWeight => "invalid_pose_or_weight",
             Self::ExcessTranslation => "excess_translation",
-            Self::ExcessRotation => "excess_rotation",
+            Self::CappedRotation => "capped_rotation",
             Self::Applied => "applied",
         }
+    }
+
+    /// Whether the hand was corrected.
+    pub const fn applies(self) -> bool {
+        matches!(self, Self::Applied | Self::CappedRotation)
     }
 }
 
@@ -184,7 +190,7 @@ impl HandLateStatus {
             self.physical_displacement_m,
             self.relative_rotation_deg,
         ) {
-            (LateReason::Applied, Some(displacement), Some(rotation)) => {
+            (reason, Some(displacement), Some(rotation)) if reason.applies() => {
                 Some((displacement, rotation))
             }
             _ => None,
@@ -304,7 +310,7 @@ impl LateFrame {
             ik::TargetOwner::Wingsuit => reference,
             ik::TargetOwner::Controller => self.hands[hand.index()]
                 .map(|render| render.wrist.at(dtf))
-                .filter(|now| crate::controllers::hands::late::math::plausible(*now, reference))
+                .and_then(|now| bounded(now, reference))
                 .unwrap_or(reference),
         };
         Some((target, current.weight.clamp(0.0, 1.0)))
@@ -321,7 +327,7 @@ impl LateFrame {
             });
         }
         let status = self.hand_status(hand, dtf);
-        (status.reason == LateReason::Applied).then(|| {
+        status.reason.applies().then(|| {
             let now = self.hands[hand.index()].unwrap().wrist.at(dtf);
             let current = self.ticks.current[hand.index()].unwrap();
             let reference = self.reference(hand, dtf).unwrap();
@@ -473,7 +479,7 @@ impl LateFrame {
             None => LateReason::InvalidPoseOrWeight,
             Some((displacement, _)) if displacement >= MAX_SHIFT_M => LateReason::ExcessTranslation,
             Some((_, rotation)) if rotation >= MAX_TURN_RAD.to_degrees() => {
-                LateReason::ExcessRotation
+                LateReason::CappedRotation
             }
             Some(_) => LateReason::Applied,
         };
@@ -489,7 +495,7 @@ impl LateFrame {
             latest_wrist_position: Some(now.position),
             achieved_wrist_position_model: solved,
             solve_miss_m: self.miss(hand, dtf).map(Vec3::length),
-            detach_m: (reason == LateReason::Applied).then(|| self.detach(hand, dtf).length()),
+            detach_m: reason.applies().then(|| self.detach(hand, dtf).length()),
         }
     }
 }
