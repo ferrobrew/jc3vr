@@ -1,31 +1,36 @@
 //! The grab hint: while a hand is within reach of a slot on the body, what its grip would take,
-//! shown as the game's own icon in front of the player at the HUD's distance, so it reads while the
-//! hand reaches over the shoulder or to the hip, where neither the slot nor the hand is in view.
+//! shown as the game's own icon toward a lower corner of the view at the HUD's distance, so it reads
+//! while the hand reaches over the shoulder or to the hip, where neither the slot nor the hand is in
+//! view, and stays out of the way of the hands, which rest near the slots in front of the body.
 //!
 //! A take shows the item's icon: the weapon docked on a socket, the grenade or the C4 charge from
 //! its pouch, or the gun a magazine from the belt pouch is for. Letting a held weapon go over a
 //! taken socket on the back swaps it for the one docked there, which shows the weapon going in, an
 //! arrow, and the weapon coming out, dimmed (`paint`). Above the middle of either, a small label
 //! names the socket or pouch. The hint has no backing, only a soft dark halo. Each hand has its
-//! own hint; two at once (each hand armed its own) sit apart toward their own hands' sides, the
-//! left hand's on the left (`layout`).
+//! own hint, in the lower corner on the side of the body its slot is on (a pouch's on its hand's
+//! side), a share of the way to the edge of the field both eyes see as the runtime reports it
+//! (`field`, `layout`); two on one side stack.
 //!
 //! The weapon handling's input tick publishes each hand's hint
 //! ([`jc3vr_weapons::controllers::weapons::hud_feed::grab_hint`]), with the icons named by weapon
 //! id. The draw reads the icons from the archives ([`crate::hud::game_icons`]), paints a texture
-//! per hand when its hint changes, and draws it on the panel's plane after the panel, with a short
-//! fade. A hint whose icons are not all loaded is not drawn: it never falls back to text.
+//! per hand when its hint changes, and draws it at the panel's distance, turned with the panel,
+//! after the panel, with a short fade. A hint whose icons are not all loaded is not drawn: it never
+//! falls back to text.
 
+mod field;
 mod layout;
 mod paint;
 
 use std::{sync::Arc, time::Instant};
 
 use anyhow::Context as _;
-use glam::Vec4;
+use glam::{Vec3, Vec4};
 use jc3gi::graphics_engine::{device::Device, texture::Texture};
 use jc3vr_body::controllers::scheme;
 use jc3vr_input::frame::Hand;
+use jc3vr_view::vr::{MaskStatus, capture_views, render_params, visibility_mask_status};
 use jc3vr_weapons::controllers::weapons::hud_feed::{grab_hint as feed, grab_hint::Hint};
 pub(crate) use paint::{
     MARKER_TEXELS, TAG_TEXELS, marker as paint_marker, tag as paint_tag, tag_fits,
@@ -41,7 +46,8 @@ use crate::{
         game_icons::{Image, Lookup},
         gameplay_hints_active,
         grab_hint::{
-            layout::{hint_corners, panel_frame},
+            field::{EyeField, VisibleField},
+            layout::{Placing, View, hint_corners, panel_frame, side},
             paint::{SWAP_TEXELS, TAKE_TEXELS},
         },
         log_once::LogOnce,
@@ -52,8 +58,9 @@ use crate::{
     },
 };
 
-/// Draw the hints for `eye` over `target`, on the plane of the panel drawn this frame (`panel`, its
-/// corners). Called from the HUD's draw after the panel, with the engine context mutex held.
+/// Draw the hints for `eye` over `target`, at the distance of the panel drawn this frame and turned
+/// with it (`panel`, its corners). Called from the HUD's draw after the panel, with the engine
+/// context mutex held.
 pub(crate) fn draw(
     context: &ID3D11DeviceContext,
     device: &Device,
@@ -79,6 +86,8 @@ static STATE: Mutex<State> = Mutex::new(State::new());
 struct State {
     last_prepare: Option<Instant>,
     hands: [HandHint; 2],
+    /// The corners' directions last logged, in whole degrees, to log a placement once per change.
+    logged: Option<[i32; 4]>,
     gpu: Option<Gpu>,
 }
 
@@ -160,12 +169,14 @@ impl State {
         Self {
             last_prepare: None,
             hands: [HandHint::new(); 2],
+            logged: None,
             gpu: None,
         }
     }
 
-    /// Eye 0: advance each hand's hint and fade, repaint what changed, and place the quads on the
-    /// panel's plane (`panel`; `None` while the hints are not drawn).
+    /// Eye 0: advance each hand's hint and fade, repaint what changed, and place the quads toward
+    /// the view's lower corners at the panel's distance (`panel`; `None` while the hints are not
+    /// drawn).
     fn prepare(
         &mut self,
         context: &ID3D11DeviceContext,
@@ -226,16 +237,65 @@ impl State {
                 state.shown = None;
             }
         }
-        let sizes = self.hands.map(|state| {
-            state.shown.map(|hint| match hint {
-                Hint::Take { .. } => TAKE_TEXELS,
-                Hint::Swap { .. } => SWAP_TEXELS,
+        let placings = Hand::BOTH.map(|hand| {
+            self.hands[hand.index()].shown.map(|hint| Placing {
+                size: match hint {
+                    Hint::Take { .. } => TAKE_TEXELS,
+                    Hint::Swap { .. } => SWAP_TEXELS,
+                },
+                side: side(hint, hand),
             })
         });
-        let corners = hint_corners(&frame, sizes);
+        let head = jc3vr_view::hud::render_camera_pose().map(|(position, _)| position);
+        let (Some(head), Some(field)) = (head, visible_field()) else {
+            for state in &mut self.hands {
+                state.corners = None;
+            }
+            return;
+        };
+        self.log_placement(&field);
+        let view = View {
+            head,
+            panel: &frame,
+            field: &field,
+        };
+        let corners = hint_corners(&view, placings);
         for (state, corners) in self.hands.iter_mut().zip(corners) {
             state.corners = corners;
         }
+    }
+
+    /// Log where the corners are, in degrees from straight ahead, when they move by a degree or
+    /// more: the first hint of a session, or the runtime's field changing.
+    fn log_placement(&mut self, field: &VisibleField) {
+        let share = WORLD_MARKERS.get().grab_hint.field_share;
+        let degrees = |side: Hand| {
+            field.lower_corner(side, share).map_or([0, 0], |d: Vec3| {
+                [
+                    d.x.atan2(-d.z).to_degrees().round() as i32,
+                    d.y.clamp(-1.0, 1.0).asin().to_degrees().round() as i32,
+                ]
+            })
+        };
+        let ([left_azimuth, left_elevation], [right_azimuth, right_elevation]) =
+            (degrees(Hand::Left), degrees(Hand::Right));
+        let key = [left_azimuth, left_elevation, right_azimuth, right_elevation];
+        if self.logged == Some(key) {
+            return;
+        }
+        self.logged = Some(key);
+        tracing::info!(
+            target: "hud",
+            left_azimuth_deg = left_azimuth,
+            left_elevation_deg = left_elevation,
+            right_azimuth_deg = right_azimuth,
+            right_elevation_deg = right_elevation,
+            share_x = share.x,
+            share_y = share.y,
+            hidden_triangles = field.eyes.iter().map(|eye| eye.hidden.len()).sum::<usize>(),
+            "grab hint: the hints sit toward the lower corners of the view both eyes see, in \
+             degrees right of and above straight ahead",
+        );
     }
 
     fn draw(&self, context: &ID3D11DeviceContext, device: &Device, target: &Texture) {
@@ -258,6 +318,31 @@ impl State {
             }
         }
     }
+}
+
+/// The field both eyes see this frame: each eye's located field of view, its turn from the head,
+/// and the runtime's hidden-area mesh when it offers one. `None` without a VR frame.
+fn visible_field() -> Option<VisibleField> {
+    let views = capture_views()?;
+    let masks = match visibility_mask_status() {
+        MaskStatus::Fetched(masks) => Some(masks),
+        _ => None,
+    };
+    let eye = |index: usize| {
+        let turn = render_params(index)?.orientation_delta;
+        let (vertices, indices) = masks.as_ref().map_or((&[][..], &[][..]), |masks| {
+            (&masks[index].vertices[..], &masks[index].indices[..])
+        });
+        Some(EyeField::new(
+            views.eyes[index].fov,
+            turn,
+            vertices,
+            indices,
+        ))
+    };
+    Some(VisibleField {
+        eyes: [eye(0)?, eye(1)?],
+    })
 }
 
 static FAILURES: LogOnce = LogOnce::new("hud grab hint");

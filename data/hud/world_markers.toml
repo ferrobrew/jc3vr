@@ -86,20 +86,19 @@ raise_m = 0.3
 # How long the markers stay up without an update before they are hidden.
 stale_ms = 500
 
-# The hints below the view's centre that say what a grip does. Their lengths are shares of the
-# panel's height.
+# The hints toward the lower corners of the view that say what a grip does. Their lengths are shares
+# of the panel's height.
 [grab_hint]
 # The height of a hint's icons' row.
 height = 0.11
 
-# How far below the panel's centre the icons' row sits, clear of the reticle.
-drop = 0.2
+# Where a hint's icons' row is centred: how far toward the side edge and how far toward the bottom
+# edge of the view both eyes see, as shares of the way from straight ahead. The headset shows less
+# than the runtime reports, so these stay well short of one.
+field_share = [0.5, 0.5]
 
-# The least gap between two hints.
+# The gap between two hints stacked on one side.
 gap = 0.03
-
-# How far from the panel's middle each of two hints is centred.
-spread = 0.45
 
 # How long a hint stays up without an update before it is hidden.
 stale_ms = 250

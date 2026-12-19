@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range, vec3},
     data::Data,
@@ -72,8 +72,8 @@ pub struct WorldMarkersFile {
     pub(crate) mark_labels: MarkLabelsTuning,
     /// The markers over the weapons the player let go of.
     pub lost_weapons: LostWeaponsTuning,
-    /// The hints below the view's centre that say what a grip does. Their lengths are shares of
-    /// the panel's height.
+    /// The hints toward the lower corners of the view that say what a grip does. Their lengths are
+    /// shares of the panel's height.
     pub grab_hint: GrabHintTuning,
 }
 
@@ -830,23 +830,26 @@ impl LostWeaponsTuning {
     }
 }
 
-/// The hints below the view's centre that say what a grip does. Lengths are shares of the panel's
-/// height.
+/// The hints toward the lower corners of the view that say what a grip does. Lengths are shares of
+/// the panel's height.
 ///
-/// The grab hints in front of the player (see [`crate::hud::grab_hint`]).
+/// The grab hints at the edge of the view (see [`crate::hud::grab_hint`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrabHintTuning {
     /// The height of a hint's icons' row.
     pub height: f32,
-    /// How far below the panel's centre the icons' row sits, clear of the reticle.
-    pub drop: f32,
-    /// The least gap between two hints.
-    pub gap: f32,
-    /// How far from the panel's middle each of two hints is centred.
+    /// Where a hint's icons' row is centred: how far toward the side edge and how far toward the
+    /// bottom edge of the view both eyes see, as shares of the way from straight ahead. The
+    /// headset shows less than the runtime reports, so these stay well short of one.
     ///
-    /// About a quarter of a 16:9 panel's width.
-    pub spread: f32,
+    /// Angles along the head's level and upright axes, as shares of the angles to the edges of the
+    /// field the runtime reports for both eyes (see `crate::hud::grab_hint::field`). On the 18
+    /// December take's headset, a half of each puts a hint about 21 degrees to the side and 24
+    /// below straight ahead; the game's area name sits about 23 degrees to the left and 15 above.
+    pub(crate) field_share: Vec2,
+    /// The gap between two hints stacked on one side.
+    pub gap: f32,
     /// How long a hint stays up without an update before it is hidden.
     ///
     /// How long a published hint stays current without a newer one: the input tick stopped
@@ -874,9 +877,9 @@ impl GrabHintTuning {
 
     fn validate(&self) -> Result<(), Invalid> {
         positive("grab_hint.height", self.height, 1.0)?;
-        range("grab_hint.drop", self.drop, -1.0, 1.0)?;
+        range("grab_hint.field_share[0]", self.field_share.x, 0.0, 1.0)?;
+        range("grab_hint.field_share[1]", self.field_share.y, 0.0, 1.0)?;
         nonnegative("grab_hint.gap", self.gap, 1.0)?;
-        nonnegative("grab_hint.spread", self.spread, 2.0)?;
         millis("grab_hint.stale_ms", self.stale_ms)?;
         nonnegative("grab_hint.fade_s", self.fade_s, 10.0)?;
         positive("grab_hint.halo_gain", self.halo_gain, 20.0)?;
