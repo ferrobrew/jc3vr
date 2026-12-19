@@ -10,6 +10,9 @@ use windows::{
 /// The prefix of a bound constant-buffer range the water readbacks decode, in 16-byte constants.
 pub(crate) const WATER_READBACK_ROWS: u32 = 16;
 const MAX_READBACK_ROWS: u32 = 18;
+/// The rows of the vertex global constants a readback may take: the whole block the shaders
+/// declare.
+const GLOBAL_READBACK_ROWS: u32 = 49;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ShaderStage {
@@ -154,7 +157,8 @@ pub(crate) fn read_bound_constant_buffer(
 ) -> Result<Readback> {
     if max_rows == 0
         || (max_rows > MAX_READBACK_ROWS
-            && !(stage == ShaderStage::Vertex && slot == 3 && max_rows == 640))
+            && !(stage == ShaderStage::Vertex && slot == 3 && max_rows == 640)
+            && !(stage == ShaderStage::Vertex && slot == 0 && max_rows <= GLOBAL_READBACK_ROWS))
     {
         anyhow::bail!(
             "constant buffer readback: requested row limit is outside 1..={MAX_READBACK_ROWS}"
