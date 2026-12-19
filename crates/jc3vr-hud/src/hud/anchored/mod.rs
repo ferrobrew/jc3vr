@@ -4,9 +4,12 @@
 //! hand steering the weapon wheel was when it opened.
 //!
 //! The ammunition counters follow the rendered guns, including their rotation. The forearm readout
-//! stands upright and faces the eye. The readouts are drawn without a depth test, like every HUD
-//! quad, so they are placed clear of the hand and the gun rather than tested against them: a readout near the hand that the scene's depth could hide
-//! would vanish into the gun or a wall the gun is pushed against.
+//! stands upright above the grapple device as it is drawn this frame (or above the drawn forearm
+//! when the device is on the other arm or was not drawn), faces the eye, and eases after it in the
+//! head's frame, so it rides with the body however fast Rico travels. The readouts are drawn
+//! without a depth test, like every HUD quad, so they are placed clear of the hand and the gun
+//! rather than tested against them: a readout near the hand that the scene's depth could hide would
+//! vanish into the gun or a wall the gun is pushed against.
 //!
 //! The tether, heat, and grenade readouts are the game's own clips, moved into atlas cells for the
 //! capture ([`crate::hud::atlas`]) and drawn here from their cells' copies, so they keep the game's
@@ -25,7 +28,7 @@ pub(crate) mod hand_ammo;
 mod health;
 pub(crate) mod place;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use glam::{Vec2, Vec3, Vec4};
@@ -36,6 +39,7 @@ use jc3gi::{
 };
 use jc3vr_body::controllers::{hands::late, scheme};
 use jc3vr_gameplay::controllers::config::CONTROLLERS_CONFIG;
+use jc3vr_grapple::grapple::device::{self as grapple_device, DEVICE_FOREARM};
 use jc3vr_input::frame::{Hand, Pose};
 use jc3vr_weapons::controllers::weapons::{
     hud_feed::hand_ammo as ammo_sample, wheel, wheel::cross_linger,
@@ -51,9 +55,9 @@ use crate::{
             hand_ammo::{COUNT_TEXELS, CountKey},
             health::{BAR_TEXELS, BarKey, HealthTrail},
             place::{
-                Attention, facing_corners, fade_out, follow, forearm_anchor, gun_ammo_corners,
-                inner_wrist_pose, pull_toward, sighting, stacked_corners, upright_corners,
-                wants_attention,
+                Attention, above, facing_corners, fade_out, follow, forearm_point,
+                gun_ammo_corners, inner_wrist_pose, pull_toward, sighting, stacked_corners,
+                upright_corners, wants_attention,
             },
         },
         atlas,
@@ -126,6 +130,9 @@ pub struct AnchoredStatus {
     pub cross_alpha: Option<f32>,
     /// Whether the tether readout's quad was placed above the forearm.
     pub tether_drawn: bool,
+    /// Whether it was placed above the grapple device as drawn, rather than above the drawn
+    /// forearm.
+    pub tether_on_device: bool,
 }
 
 pub fn status() -> AnchoredStatus {
@@ -161,7 +168,10 @@ struct State {
     cross_open: bool,
     cross_corners: Option<[Vec4; 4]>,
     cross_alpha: f32,
-    tether_position: Option<Vec3>,
+    /// The tether readout's place relative to the head, eased after the forearm's.
+    tether_offset: Option<Vec3>,
+    /// When a jump of the tether readout was last logged.
+    tether_jump_logged: Option<Instant>,
     tether_corners: Option<[Vec4; 4]>,
     status: AnchoredStatus,
     gpu: Option<Gpu>,
@@ -208,7 +218,8 @@ impl State {
             cross_open: false,
             cross_corners: None,
             cross_alpha: 0.0,
-            tether_position: None,
+            tether_offset: None,
+            tether_jump_logged: None,
             tether_corners: None,
             status: AnchoredStatus {
                 counts: [false; 2],
@@ -221,6 +232,7 @@ impl State {
                 grenades_drawn: false,
                 cross_alpha: None,
                 tether_drawn: false,
+                tether_on_device: false,
             },
             gpu: None,
         }
@@ -254,7 +266,7 @@ impl State {
             self.counts = [HandCount::new(); 2];
             self.cross_offset = None;
             self.cross_open = false;
-            self.tether_position = None;
+            self.tether_offset = None;
             self.wrist_alpha = 0.0;
             self.status = AnchoredStatus::default();
             return;
@@ -315,29 +327,59 @@ impl State {
             self.status.counts[hand.index()] = count.corners.is_some();
         }
 
-        // The tether readout, above the off-hand's forearm, where the grapple fires from.
+        // The tether readout, above the off-hand's forearm, where the grapple fires from: above the
+        // grapple device as the engine draws it this frame, so it sits on the forearm as seen
+        // whatever pose the arm is drawn in, or above the drawn forearm when the device rides the
+        // other arm or was not drawn this frame. It eases in the head's frame: eased in the world,
+        // it trailed the forearm by the body's travel over the half-life, which at a reel's speed
+        // put it behind the eyes on the frames between the snaps, so it left the wrist and
+        // flickered.
         self.status.tether_drawn = false;
+        self.status.tether_on_device = false;
         let off = dominant.other();
+        let device = (off == DEVICE_FOREARM)
+            .then(grapple_device::drawn)
+            .flatten()
+            .filter(|device| (device.dtf - dtf).abs() <= SAME_FRAME_DTF)
+            .map(|device| device.matrix.w_axis.truncate());
+        let forearm = device
+            .or_else(|| hands[off.index()].map(|h| forearm_point(h.wrist, tuning.tether.back_m)));
         if let Some(head) = head
-            && let Some(wrist) = hands[off.index()].map(|h| h.wrist)
+            && let Some(forearm) = forearm
             && let Some(cell) = atlas::part_texture(Part::Tether, |part| part.cell)
         {
             let width = tuning.tether.width_m;
             let height = width * cell.rect.size.y / cell.rect.size.x.max(1.0);
-            let target = forearm_anchor(
-                wrist,
-                tuning.tether.back_m,
-                tuning.tether.clearance_m,
-                height,
-            );
-            let position = follow(
-                self.tether_position,
+            let target = above(forearm, tuning.tether.clearance_m, height) - head.position;
+            let offset = follow(
+                self.tether_offset,
                 target,
                 dt,
                 tuning.tether.follow_halflife_s,
                 tuning.snap_m,
             );
-            self.tether_position = Some(position);
+            if let Some(previous) = self.tether_offset
+                && previous.distance(target) > tuning.snap_m
+                && self
+                    .tether_jump_logged
+                    .is_none_or(|at| now.duration_since(at) >= JUMP_LOG_INTERVAL)
+            {
+                self.tether_jump_logged = Some(now);
+                let local = head.orientation.inverse() * target;
+                tracing::info!(
+                    target: "hud",
+                    jump_m = previous.distance(target),
+                    from_head_m = target.length(),
+                    right_m = local.x,
+                    up_m = local.y,
+                    back_m = local.z,
+                    on_device = device.is_some(),
+                    "tether readout: the forearm jumped against the head, so the readout snapped \
+                     to it rather than easing",
+                );
+            }
+            self.tether_offset = Some(offset);
+            let position = head.position + offset;
             self.tether_corners = upright_corners(
                 position,
                 head.position,
@@ -347,8 +389,9 @@ impl State {
             )
             .map(|corners| corners.map(|c| c.extend(1.0)));
             self.status.tether_drawn = self.tether_corners.is_some();
+            self.status.tether_on_device = device.is_some();
         } else {
-            self.tether_position = None;
+            self.tether_offset = None;
         }
 
         // The selection cross, where the steering hand was when the wheel opened, relative to the
@@ -561,3 +604,11 @@ impl Gpu {
 }
 
 static FAILURES: LogOnce = LogOnce::new("hud anchored readouts");
+
+/// The least time between two logs of the tether readout's jumps.
+const JUMP_LOG_INTERVAL: Duration = Duration::from_secs(1);
+
+/// How near the grapple device's interpolation fraction must be to this frame's for its drawn
+/// matrix to be this frame's: the device publishes the fraction it was drawn at, and a frame that
+/// did not draw it leaves an earlier frame's.
+const SAME_FRAME_DTF: f32 = 1e-4;

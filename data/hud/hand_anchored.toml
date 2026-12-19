@@ -3,7 +3,8 @@
 
 # The readouts anchored to the hands, the guns, and the forearm.
 [anchored]
-# How far the forearm may jump in a frame before the tether readout snaps instead of easing, metres.
+# How far the forearm may jump against the head in a frame before the tether readout snaps instead
+# of easing, metres.
 snap_m = 0.5
 
 # How long an ammunition counter takes to fade out as the gun is raised to the eye, and back in,

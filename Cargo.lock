@@ -2518,6 +2518,7 @@ dependencies = [
  "jc3vr-body",
  "jc3vr-core",
  "jc3vr-gameplay",
+ "jc3vr-grapple",
  "jc3vr-input",
  "jc3vr-render",
  "jc3vr-vehicles",

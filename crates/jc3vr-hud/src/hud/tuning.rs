@@ -468,8 +468,10 @@ impl MapTuning {
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnchoredTuning {
-    /// How far the forearm may jump in a frame before the tether readout snaps instead of easing,
-    /// metres.
+    /// How far the forearm may jump against the head in a frame before the tether readout snaps
+    /// instead of easing, metres.
+    ///
+    /// The readout eases in the head's frame, so the body's own travel, however fast, is no jump.
     pub snap_m: f32,
     /// How long an ammunition counter takes to fade out as the gun is raised to the eye, and back
     /// in, seconds.

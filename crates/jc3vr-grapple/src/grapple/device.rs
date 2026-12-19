@@ -6,7 +6,8 @@
 //! (`docs/mod/rendering/presentation-layer.md`), so the forearm and hand move on while the device
 //! stays where the tick left the forearm. A detour on the render update re-pushes the mesh's matrix
 //! with the drawn left forearm's edit ([`late::drawn_forearm_delta`]), as the held guns are
-//! re-pushed with their hand's.
+//! re-pushed with their hand's, and publishes the matrix it is drawn with ([`drawn`]) for what the
+//! HUD places on the forearm.
 //!
 //! [`GrapplingHook::OnPostPoseUpdate`]: jc3gi::equipment::grappling_hook::GrapplingHook
 //! [`RigidObject::UpdateRender`]: jc3gi::physics::RigidObject::UpdateRender
@@ -21,6 +22,7 @@ use jc3gi::{
     types::math::Matrix4,
 };
 use jc3vr_body::controllers::{hands::late, physics::grapple_hook as hook};
+use jc3vr_core::render_frame::RenderFrameSlot;
 use jc3vr_input::frame::Hand;
 use re_utilities::hook_library::HookLibrary;
 
@@ -28,6 +30,26 @@ use re_utilities::hook_library::HookLibrary;
 pub fn hook_library() -> HookLibrary {
     HookLibrary::new().with_static_binder(&RIGID_OBJECT_UPDATE_RENDER_BINDER)
 }
+
+/// The forearm the game's grapple device rides, whatever the player's handedness.
+pub const DEVICE_FOREARM: Hand = Hand::Left;
+
+/// The device as it was last drawn, at or before the frame the reader's thread reads.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct DrawnDevice {
+    /// The world matrix the mesh is drawn with.
+    pub matrix: Mat4,
+    /// The interpolation fraction of the frame it was drawn for, so a reader can tell this frame's
+    /// draw from an earlier one's.
+    pub dtf: f32,
+}
+
+/// The device as last drawn; `None` before it is first drawn.
+pub fn drawn() -> Option<DrawnDevice> {
+    DRAWN.get()
+}
+
+static DRAWN: RenderFrameSlot<DrawnDevice> = RenderFrameSlot::new();
 
 #[detour(address = jc3gi::physics::RigidObject::UpdateRender_ADDRESS)]
 fn rigid_object_update_render(game_object: *mut c_void, context: *const GameObjectRenderContext) {
@@ -64,9 +86,6 @@ unsafe fn place_device(game_object: *mut c_void, context: *const GameObjectRende
     if parent.cast_const() != std::ptr::from_ref(hook).cast::<c_void>() {
         return;
     }
-    let Some(delta) = late::drawn_forearm_delta(DEVICE_FOREARM, context.m_Dtf) else {
-        return;
-    };
     // The rigid object starts a pointer before its `CGameObject` subobject.
     let rigid = unsafe {
         game_object
@@ -79,14 +98,21 @@ unsafe fn place_device(game_object: *mut c_void, context: *const GameObjectRende
     };
     let mut drawn = Matrix4::default();
     unsafe { instance.GetMatrix(&mut drawn) };
-    let placed = delta * Mat4::from(drawn);
-    if placed.is_finite() {
-        unsafe { instance.UpdateMatrix(&Matrix4::from(placed)) };
+    let mut matrix = Mat4::from(drawn);
+    if let Some(delta) = late::drawn_forearm_delta(DEVICE_FOREARM, context.m_Dtf) {
+        let placed = delta * matrix;
+        if placed.is_finite() {
+            unsafe { instance.UpdateMatrix(&Matrix4::from(placed)) };
+            matrix = placed;
+        }
+    }
+    if matrix.is_finite() {
+        DRAWN.set(DrawnDevice {
+            matrix,
+            dtf: context.m_Dtf,
+        });
     }
 }
-
-/// The forearm the game's grapple device rides, whatever the player's handedness.
-const DEVICE_FOREARM: Hand = Hand::Left;
 
 /// Where a rigid object's `CGameObject` subobject sits in it, bytes: after the physics interface's
 /// vtable pointer.

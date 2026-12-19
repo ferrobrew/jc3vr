@@ -308,9 +308,9 @@ fn atlas_status_ui(ui: &mut egui::Ui) {
         ),
         None => "Selection cross not drawn at a hand".to_owned(),
     });
-    ui.label(if anchored.tether_drawn {
-        "Tether readout above the forearm"
-    } else {
-        "Tether readout not drawn"
+    ui.label(match (anchored.tether_drawn, anchored.tether_on_device) {
+        (true, true) => "Tether readout above the grapple device",
+        (true, false) => "Tether readout above the forearm",
+        (false, _) => "Tether readout not drawn",
     });
 }

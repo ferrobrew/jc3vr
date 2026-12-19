@@ -68,13 +68,15 @@ pub(crate) fn sighting(grip: Vec3, aim_forward: Vec3, eye: Vec3, gaze: Vec3) -> 
         && aim.dot(gaze) >= tuning.sight_cone_deg.to_radians().cos()
 }
 
-/// The tether readout's centre for a quad `height` metres tall: `back` metres along the forearm
-/// from the `wrist` (whose +Z points toward the elbow), then straight up in the world until the
-/// quad's lower edge is `clearance` metres above the forearm.
-pub(crate) fn forearm_anchor(wrist: Pose, back: f32, clearance: f32, height: f32) -> Vec3 {
-    wrist.position
-        + wrist.orientation * Vec3::new(0.0, 0.0, back)
-        + WORLD_UP * (clearance + height * 0.5)
+/// The point `back` metres along the forearm from the `wrist`, whose +Z points toward the elbow.
+pub(crate) fn forearm_point(wrist: Pose, back: f32) -> Vec3 {
+    wrist.position + wrist.orientation * Vec3::new(0.0, 0.0, back)
+}
+
+/// The centre of a quad `height` metres tall standing straight up in the world from `point`, its
+/// lower edge `clearance` metres above it.
+pub(crate) fn above(point: Vec3, clearance: f32, height: f32) -> Vec3 {
+    point + WORLD_UP * (clearance + height * 0.5)
 }
 
 /// Ease `current` toward `target` with a critically damped exponential of `halflife` seconds over
@@ -308,7 +310,7 @@ mod tests {
             position: Vec3::new(-0.2, 1.2, -0.3),
             orientation: Quat::from_rotation_z(FRAC_PI_2) * Quat::from_rotation_y(FRAC_PI_2),
         };
-        let placed = forearm_anchor(wrist, 0.12, 0.06, 0.04);
+        let placed = above(forearm_point(wrist, 0.12), 0.06, 0.04);
         let expected = wrist.position + wrist.orientation * Vec3::Z * 0.12 + Vec3::Y * 0.08;
         assert!(placed.abs_diff_eq(expected, 1e-6), "{placed} {expected}");
     }
@@ -348,6 +350,32 @@ mod tests {
             follow(Some(Vec3::ZERO), Vec3::X * 0.1, 0.01, 0.0, 0.5),
             Vec3::X * 0.1
         );
+    }
+
+    /// Eased in the head's frame, the tether readout keeps its place on a forearm that travels with
+    /// the head at a reel's speed. Eased in the world, it trailed the forearm by tens of
+    /// centimetres and snapped back every other frame.
+    #[test]
+    fn easing_against_the_head_rides_a_fast_body() {
+        let (dt, halflife, snap) = (1.0 / 78.0, 0.05, 0.5);
+        let velocity = Vec3::new(0.0, 23.0, 0.0);
+        let offset = Vec3::new(-0.15, -0.05, -0.3);
+        let (mut world, mut relative) = (None, None);
+        let mut trail = Vec::new();
+        for frame in 0..40 {
+            let head = velocity * dt * frame as f32;
+            let target = head + offset;
+            let eased = follow(world, target, dt, halflife, snap);
+            world = Some(eased);
+            trail.push(eased.distance(target));
+            let eased = follow(relative, offset, dt, halflife, snap);
+            relative = Some(eased);
+            assert!((head + eased).abs_diff_eq(target, 1e-5));
+        }
+        let worst = trail.iter().copied().fold(0.0_f32, f32::max);
+        let snapped = trail.iter().filter(|d| **d < 1e-6).count();
+        assert!(worst > 0.2, "{worst}");
+        assert!(snapped > 10, "{snapped}");
     }
 
     /// The quad faces the head and keeps its size.
