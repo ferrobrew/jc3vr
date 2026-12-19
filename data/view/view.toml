@@ -60,6 +60,12 @@ swing_log_deg = 90.0
 # The window the view's turn without the head is measured over, seconds.
 swing_log_window_s = 0.5
 
+# How far the view may roll beyond the player's own head before the roll is logged, degrees.
+roll_log_deg = 30.0
+
+# How far back within its own head the view must roll for the logged spell to end, degrees.
+roll_log_release_deg = 20.0
+
 # How the mouse looks around when playing without a headset.
 [flatscreen_look]
 # How far a mouse movement turns the simulated head, degrees per unit of mouse input.

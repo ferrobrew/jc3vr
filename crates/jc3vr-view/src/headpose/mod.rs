@@ -41,6 +41,7 @@ pub mod config;
 pub mod follow;
 pub(crate) mod participants;
 pub(crate) mod recovery;
+pub(crate) mod roll;
 pub mod sim;
 pub mod skeleton;
 pub(crate) mod swing;

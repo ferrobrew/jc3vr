@@ -137,7 +137,18 @@ fn note_swing(cur: HeadPose) {
     let Some(cockpit) = cockpit_pose() else {
         return;
     };
-    let frame = heading(cur.orientation * cockpit.orientation.inverse());
+    let rotation = cur.orientation * cockpit.orientation.inverse();
+    crate::headpose::roll::note(rotation, || {
+        let s = BODY_YAW.lock();
+        format!(
+            "follow={} thrown={} tipped={} body_tilt_deg={:.1}",
+            s.follow.mode().label(),
+            s.thrown,
+            s.tipped,
+            body_tilt(body_rotation_raw()).to_degrees()
+        )
+    });
+    let frame = heading(rotation);
     let tuning = &VIEW.get().follow;
     let now = SWING_EPOCH.elapsed().as_secs_f64();
     let Some(turn) = SWING.lock().sample(

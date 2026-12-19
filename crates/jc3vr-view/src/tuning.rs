@@ -180,6 +180,14 @@ pub struct FollowTuning {
     pub(crate) swing_log_deg: f32,
     /// The window the view's turn without the head is measured over, seconds.
     pub(crate) swing_log_window_s: f32,
+    /// How far the view may roll beyond the player's own head before the roll is logged, degrees.
+    ///
+    /// The view takes the root's roll where it hangs from Rico's animated head, as in the
+    /// wingsuit's bank; the log marks such a spell's start and its end with the largest roll
+    /// ([`crate::headpose::roll`]).
+    pub(crate) roll_log_deg: f32,
+    /// How far back within its own head the view must roll for the logged spell to end, degrees.
+    pub(crate) roll_log_release_deg: f32,
 }
 
 /// How the mouse looks around when playing without a headset.
@@ -642,6 +650,13 @@ impl Data for ViewTuning {
         )?;
         positive("follow.swing_log_deg", follow.swing_log_deg, 360.0)?;
         positive("follow.swing_log_window_s", follow.swing_log_window_s, 5.0)?;
+        positive("follow.roll_log_deg", follow.roll_log_deg, 180.0)?;
+        range(
+            "follow.roll_log_release_deg",
+            follow.roll_log_release_deg,
+            0.0,
+            follow.roll_log_deg,
+        )?;
 
         let look = &self.flatscreen_look;
         positive(
