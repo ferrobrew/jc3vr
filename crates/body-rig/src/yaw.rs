@@ -105,8 +105,8 @@ impl YawTuning {
             turn_deg: 60.0,
             sustain_deg: 40.0,
             sustain_s: 1.0,
-            moving_deadzone_deg: 25.0,
-            moving_sustain_s: 0.35,
+            moving_deadzone_deg: 10.0,
+            moving_sustain_s: 0.2,
             settle_deg: 5.0,
             slew_deg_s: 200.0,
             steady_deg: 6.0,
@@ -641,9 +641,11 @@ mod tests {
     fn moving_narrows_the_turn() {
         let mut follow = YawFollow::new();
         follow.update(&look(0.0), &TUNING);
-        let mut moving = look(TUNING.moving_deadzone_deg + 5.0);
+        let head_deg = TUNING.moving_deadzone_deg + 5.0;
+        let mut moving = look(head_deg);
         moving.moving = true;
-        assert!(run(&mut follow, moving, 1.0) > 0.2);
+        let legs_deg = run(&mut follow, moving, 1.0).to_degrees();
+        assert!(legs_deg >= head_deg - TUNING.settle_deg - 0.5, "{legs_deg}");
         assert!(!follow.turning());
     }
 
