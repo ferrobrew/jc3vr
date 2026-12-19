@@ -3,8 +3,9 @@
 //! target, a throw, and a snatch, marks in the 3D scene; and the frames' own moments (a recenter, a
 //! change of session state, of focus, or of action set) as log entries and lanes.
 //!
-//! The poses, the recorded rig, and the bodies have their own modules; their events are skipped
-//! here, but for a body's introduction and the rig's configuration, which are logged as text.
+//! The poses (with the drawn arms), the recorded rig, and the bodies have their own modules; their
+//! events are skipped here, but for a body's introduction and the rig's configuration, which are
+//! logged as text.
 
 use glam::Vec3;
 use rerun::{
@@ -20,7 +21,7 @@ use tracking_format::{
 
 use crate::{
     dump,
-    rerun_export::{Context, character::lane, path_part, scene::ARROW_S},
+    rerun_export::{Context, character::lane, path_part, pose, scene::ARROW_S},
     state_names,
 };
 
@@ -110,11 +111,17 @@ pub(crate) fn log(context: &Context<'_>, (from, to): (u64, u64)) -> RecordingStr
             EventKind::Injected(_) => {
                 log.text("events/injected", TextLogLevel::DEBUG, body(&event.kind))?
             }
-            EventKind::Diagnostic(diagnostic) => log.text(
-                &format!("events/refusals/{}", path_part(&diagnostic.source)),
-                TextLogLevel::WARN,
-                body(&event.kind),
-            )?,
+            EventKind::Diagnostic(diagnostic) => {
+                // A version 9 recording holds the drawn arms as diagnostic text, which `pose`
+                // draws as it draws the typed event.
+                if pose::drawn_arms_of(&event.kind).is_none() {
+                    log.text(
+                        &format!("events/refusals/{}", path_part(&diagnostic.source)),
+                        TextLogLevel::WARN,
+                        body(&event.kind),
+                    )?;
+                }
+            }
             EventKind::Haptic(_) => {
                 log.text("events/haptics", TextLogLevel::INFO, body(&event.kind))?
             }
@@ -138,6 +145,7 @@ pub(crate) fn log(context: &Context<'_>, (from, to): (u64, u64)) -> RecordingStr
                 log.text("events/mod_bodies", TextLogLevel::DEBUG, body(&event.kind))?
             }
             EventKind::Pose(_)
+            | EventKind::DrawnArms(_)
             | EventKind::Rig(_)
             | EventKind::Bodies(_)
             | EventKind::BodyIntro(_)

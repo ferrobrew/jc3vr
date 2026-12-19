@@ -1,19 +1,17 @@
-//! The arm joints of Rico's drawn body as recording events and debug log lines: the shoulders,
-//! elbows, and wrists where the presentation's edited bone palette draws them, in model space, so a
-//! recording can compare what rendered with the pose the solves left.
-
-use std::time::Duration;
+//! The arm joints of Rico's drawn body as recording events: the shoulders, elbows, and wrists where
+//! the presentation's edited bone palette draws them, in model space, so a recording can compare
+//! what rendered with the pose the solves left. A stream with one sample for every drawn frame, it
+//! goes to the recording only.
 
 use glam::Vec3;
 use jc3gi::graphics_engine::render_block::Matrix3x4;
-use jc3vr_core::published::Stamp;
 use jc3vr_view::{
     hooks::graphics_engine::palette_edit::PaletteLayout,
     recorder::{events, events::EventKind},
     stereo,
 };
 use parking_lot::Mutex;
-use tracking_format::event::{Diagnostic, Label};
+use tracking_format::event::DrawnArms;
 
 use crate::controllers::hands::palette::entry_to_matrix;
 
@@ -42,83 +40,33 @@ pub(crate) fn drawn_arm_joints(
 }
 
 /// Note the drawn arm joints of the palette sequence `sequence`, once per sequence, on the first
-/// eye's draw during gameplay.
+/// eye's draw during gameplay. They run every frame, so only the recording holds them.
 pub(crate) fn sample_drawn_arms(sequence: u64, dtf: f32, joints: [[Vec3; 3]; 2]) {
     if stereo::draw_index() != 0
         || !jc3vr_core::hooks::in_gameplay()
         || !dtf.is_finite()
         || !joints.iter().flatten().all(|point| point.is_finite())
+        || !events::collecting()
     {
         return;
     }
-    let collecting = events::collecting();
-    let trace_enabled = tracing::enabled!(target: "controllers", tracing::Level::DEBUG);
-    if !collecting && !trace_enabled {
-        return;
-    }
-    let now = Stamp::now();
-    let trace = {
-        let mut sampled = DRAWN.lock();
-        if sampled.sequence.is_some_and(|last| sequence <= last) {
+    {
+        let mut last = LAST_SEQUENCE.lock();
+        if last.is_some_and(|last| sequence <= last) {
             return;
         }
-        sampled.sequence = Some(sequence);
-        let trace = trace_enabled
-            && sampled
-                .traced_at
-                .is_none_or(|last| now.saturating_duration_since(last) >= DRAWN_TRACE_INTERVAL);
-        if trace {
-            sampled.traced_at = Some(now);
-        }
-        trace
-    };
-    let [
-        [left_shoulder, left_elbow, left_wrist],
-        [right_shoulder, right_elbow, right_wrist],
-    ] = joints.map(|arm| arm.map(|point| point.to_array()));
-    if trace {
-        tracing::debug!(
-            target: "controllers",
-            stage = "post_presentation_palette",
-            space = "model",
-            sequence,
-            dtf,
-            left_shoulder_m = ?left_shoulder,
-            left_elbow_m = ?left_elbow,
-            left_wrist_m = ?left_wrist,
-            right_shoulder_m = ?right_shoulder,
-            right_elbow_m = ?right_elbow,
-            right_wrist_m = ?right_wrist,
-            "drawn arm joints"
-        );
+        *last = Some(sequence);
     }
-    if collecting {
-        events::note_with(|| {
-            EventKind::Diagnostic(Box::new(Diagnostic {
-                source: Label::Borrowed("presentation"),
-                hand: None,
-                what: Label::Borrowed("drawn arm joints"),
-                detail: Some(Label::Owned(format!(
-                    "stage=post_presentation_palette space=model sequence={sequence} dtf={dtf:.6} \
-                     left_shoulder_m={left_shoulder:?} left_elbow_m={left_elbow:?} left_wrist_m={left_wrist:?} \
-                     right_shoulder_m={right_shoulder:?} right_elbow_m={right_elbow:?} right_wrist_m={right_wrist:?}"
-                ))),
-            }))
-        });
-    }
+    events::note(EventKind::DrawnArms(Box::new(DrawnArms {
+        sequence,
+        dtf,
+        joints,
+    })));
 }
 
-const DRAWN_TRACE_INTERVAL: Duration = Duration::from_millis(500);
-
-struct DrawnSample {
-    sequence: Option<u64>,
-    traced_at: Option<Stamp>,
-}
-
-static DRAWN: Mutex<DrawnSample> = Mutex::new(DrawnSample {
-    sequence: None,
-    traced_at: None,
-});
+/// The palette sequence last noted, so the second eye's draw and a repeated draw of one sequence
+/// note nothing.
+static LAST_SEQUENCE: Mutex<Option<u64>> = Mutex::new(None);
 
 #[cfg(test)]
 mod tests {

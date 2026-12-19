@@ -1,9 +1,13 @@
 //! Rico's recorded pose (from version 8): the body's bones before the HumanIK solves and as they
 //! rendered, each as a skeleton in the character's frame, the pre-IK sample's HumanIK position
-//! targets, and Rico's heading from the final pose's character transform.
+//! targets, and Rico's heading from the final pose's character transform. From version 10 the
+//! drawn arms' joints (the shoulders, elbows, and wrists where the presentation's palette draws
+//! them) are drawn over the final pose.
 //!
 //! Each stage is an entity under `world/pose` whose transform is the character's model-to-world
-//! transform, so its bones are logged in model space as the sample holds them.
+//! transform, so its bones are logged in model space as the sample holds them. The drawn arms are
+//! logged under the final stage's entity, in the same model space, so they ride its latest
+//! transform.
 
 use glam::Vec3;
 use rerun::{
@@ -11,7 +15,7 @@ use rerun::{
     TransformAxes3D,
 };
 use tracking_format::{
-    event::{EventKind, IkGoal, PoseSample, PoseStage},
+    event::{DrawnArms, EventKind, IkGoal, PoseSample, PoseStage},
     model::Pose,
 };
 
@@ -22,6 +26,11 @@ pub(crate) fn log(context: &Context<'_>, (from, to): (u64, u64)) -> RecordingStr
     let mut axes = false;
     for event in &context.recording.events {
         if !(from..=to).contains(&event.time_ns) {
+            continue;
+        }
+        if let Some(arms) = drawn_arms_of(&event.kind) {
+            context.set_time(event.time_ns);
+            log_drawn_arms(context, &arms)?;
             continue;
         }
         let EventKind::Pose(sample) = &event.kind else {
@@ -35,6 +44,64 @@ pub(crate) fn log(context: &Context<'_>, (from, to): (u64, u64)) -> RecordingStr
             axes = true;
         }
         log_sample(context, sample)?;
+    }
+    Ok(())
+}
+
+/// The drawn arms an event carries: the typed event, or a version 9 recording's diagnostic note of
+/// the same joints as text.
+pub(crate) fn drawn_arms_of(kind: &EventKind) -> Option<DrawnArms> {
+    match kind {
+        EventKind::DrawnArms(arms) => Some(arms.as_ref().clone()),
+        EventKind::Diagnostic(note)
+            if note.source == "presentation" && note.what == "drawn arm joints" =>
+        {
+            drawn_arms_from_text(note.detail.as_deref()?)
+        }
+        _ => None,
+    }
+}
+
+/// The drawn arms a version 9 diagnostic note's text holds: `sequence=N dtf=F`, then each joint as
+/// `<side>_<joint>_m=[x, y, z]`.
+fn drawn_arms_from_text(detail: &str) -> Option<DrawnArms> {
+    let number = |key: &str| -> Option<&str> {
+        let start = detail.find(&format!("{key}="))? + key.len() + 1;
+        detail[start..].split_whitespace().next()
+    };
+    let vector = |key: &str| -> Option<Vec3> {
+        let start = detail.find(&format!("{key}=["))? + key.len() + 2;
+        let end = start + detail[start..].find(']')?;
+        let mut parts = detail[start..end]
+            .split(',')
+            .map(|part| part.trim().parse::<f32>());
+        Some(Vec3::new(
+            parts.next()?.ok()?,
+            parts.next()?.ok()?,
+            parts.next()?.ok()?,
+        ))
+    };
+    let mut joints = [[Vec3::ZERO; 3]; 2];
+    for (side, arm) in ["left", "right"].into_iter().zip(&mut joints) {
+        for (joint, point) in ["shoulder", "elbow", "wrist"].into_iter().zip(arm) {
+            *point = vector(&format!("{side}_{joint}_m"))?;
+        }
+    }
+    Some(DrawnArms {
+        sequence: number("sequence")?.parse().ok()?,
+        dtf: number("dtf")?.parse().ok()?,
+        joints,
+    })
+}
+
+fn log_drawn_arms(context: &Context<'_>, arms: &DrawnArms) -> RecordingStreamResult<()> {
+    for (side, joints) in ["left", "right"].into_iter().zip(&arms.joints) {
+        context.rec.log(
+            format!("world/pose/final/drawn_arms/{side}"),
+            &LineStrips3D::new([joints.map(|joint| joint.to_array())])
+                .with_colors([DRAWN])
+                .with_radii([0.018]),
+        )?;
     }
     Ok(())
 }
@@ -57,6 +124,7 @@ const PRE_IK: Color = Color(Rgba32::from_rgb(150, 150, 150));
 const FINAL: Color = Color(Rgba32::from_rgb(255, 170, 60));
 const TARGET: Color = Color(Rgba32::from_rgb(255, 60, 200));
 const HEADING: Color = Color(Rgba32::from_rgb(255, 140, 0));
+const DRAWN: Color = Color(Rgba32::from_rgb(60, 200, 255));
 
 /// How long the heading arrow is, metres.
 const HEADING_M: f32 = 0.6;
@@ -145,7 +213,7 @@ fn log_sample(context: &Context<'_>, sample: &PoseSample) -> RecordingStreamResu
 #[cfg(test)]
 mod tests {
     use glam::Quat;
-    use tracking_format::event::{BODY_BONE_PARENTS, BODY_BONES};
+    use tracking_format::event::{BODY_BONE_PARENTS, BODY_BONES, Diagnostic};
 
     use super::*;
 
@@ -154,6 +222,35 @@ mod tests {
             position,
             orientation: Quat::IDENTITY,
         })
+    }
+
+    #[test]
+    fn a_version_9_note_of_the_drawn_arms_reads_as_the_typed_event() {
+        let detail = "stage=post_presentation_palette space=model sequence=812 dtf=0.250000 \
+            left_shoulder_m=[-0.2, 1.4, 0.0] left_elbow_m=[-0.4, 1.2, 0.1] left_wrist_m=[-0.5, 1.0, 0.3] \
+            right_shoulder_m=[0.2, 1.4, 0.0] right_elbow_m=[0.4, 1.2, 0.1] right_wrist_m=[0.5, 1.0, 0.3]";
+        let note = |source: &'static str, what: &'static str, detail: Option<String>| {
+            EventKind::Diagnostic(Box::new(Diagnostic {
+                source: source.into(),
+                hand: None,
+                what: what.into(),
+                detail: detail.map(Into::into),
+            }))
+        };
+        let arms = drawn_arms_of(&note(
+            "presentation",
+            "drawn arm joints",
+            Some(detail.to_owned()),
+        ))
+        .unwrap();
+        assert_eq!(arms.sequence, 812);
+        assert_eq!(arms.dtf, 0.25);
+        assert_eq!(arms.joints[0][1], Vec3::new(-0.4, 1.2, 0.1));
+        assert_eq!(arms.joints[1][2], Vec3::new(0.5, 1.0, 0.3));
+        // The typed event is the same arms, and another note is not.
+        let typed = EventKind::DrawnArms(Box::new(arms.clone()));
+        assert_eq!(drawn_arms_of(&typed), Some(arms));
+        assert_eq!(drawn_arms_of(&note("pouch", "not placed", None)), None);
     }
 
     #[test]

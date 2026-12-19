@@ -6,7 +6,7 @@
 //!
 //! The kinds a version 7 container adds are in [`moments`]; those a version 8 container adds are in
 //! [`body`], [`world`], and [`notes`], and version 9 adds the IK body's sample and the mod's
-//! keyframed bodies there. A field a later version appends to an earlier kind (the controller
+//! keyframed bodies there, and version 10 adds the drawn arms' joints in [`body`]. A field a later version appends to an earlier kind (the controller
 //! state's groups, the firm ragdoll and proxy support, a grip acquisition's target point, a throw's
 //! release pose, the pre-IK pose's solve step, the view's rendered camera and follow state, and the
 //! vehicle's condition and velocity) follows the kind's earlier fields, behind its own presence
@@ -79,6 +79,10 @@ pub(crate) fn encode(out: &mut Encoder, event: &Event) {
         EventKind::ModBodies(sample) => {
             out.u8(KIND_MOD_BODIES);
             world::mod_bodies(out, sample);
+        }
+        EventKind::DrawnArms(arms) => {
+            out.u8(KIND_DRAWN_ARMS);
+            body::drawn_arms(out, arms);
         }
         EventKind::Rig(rig) => {
             out.u8(KIND_RIG);
@@ -164,6 +168,9 @@ pub(crate) fn decode(input: &mut Decoder, version: u16) -> Result<Event, DecodeE
         KIND_MOD_BODIES if version >= TELEMETRY_VERSION => {
             EventKind::ModBodies(Box::new(world::read_mod_bodies(input)?))
         }
+        KIND_DRAWN_ARMS if version >= STREAMS_VERSION => {
+            EventKind::DrawnArms(Box::new(body::read_drawn_arms(input)?))
+        }
         KIND_RIG if version >= WORLD_VERSION => EventKind::Rig(Box::new(body::read_rig(input)?)),
         KIND_RIG_CONFIG if version >= WORLD_VERSION => {
             EventKind::RigConfig(Box::new(body::read_rig_config(input)?))
@@ -233,7 +240,8 @@ pub(crate) fn is_bounded(event: &Event) -> bool {
         | EventKind::Force(_)
         | EventKind::Diagnostic(_)
         | EventKind::Haptic(_)
-        | EventKind::Settings(_) => true,
+        | EventKind::Settings(_)
+        | EventKind::DrawnArms(_) => true,
     }
 }
 
@@ -260,6 +268,7 @@ const KIND_SETTINGS: u8 = 20;
 const KIND_FRAME_TIMING: u8 = 21;
 const KIND_IK_BODY: u8 = 22;
 const KIND_MOD_BODIES: u8 = 23;
+const KIND_DRAWN_ARMS: u8 = 24;
 
 /// The first version whose controller state carries the character's motion, and whose events
 /// include the [`moments`] kinds. An earlier container reads those kinds as unknown.
@@ -274,6 +283,10 @@ const WORLD_VERSION: u16 = 8;
 /// whose pre-IK pose carries its solve step, and whose controller state carries the firm ragdoll,
 /// proxy support, extended view, and extended vehicle records.
 pub(crate) const TELEMETRY_VERSION: u16 = 9;
+
+/// The first version whose events include the drawn arms' joints, the first of the continuous
+/// streams the recording holds as a kind of their own rather than as diagnostic text.
+const STREAMS_VERSION: u16 = 10;
 
 fn invalid(offset: usize, field: &'static str, value: u64) -> DecodeError {
     DecodeError {

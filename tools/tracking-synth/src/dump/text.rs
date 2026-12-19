@@ -4,7 +4,7 @@ use std::io::{self, Write};
 
 use glam::{EulerRot, Vec3};
 use tracking_format::event::{
-    BodiesSample, EventKind, ForceKind, IkBodySample, ModBodiesSample, PoseSample,
+    BodiesSample, DrawnArms, EventKind, ForceKind, IkBodySample, ModBodiesSample, PoseSample,
 };
 
 use crate::state_names;
@@ -287,7 +287,22 @@ pub(crate) fn write_event_body(kind: &EventKind, out: &mut impl Write) -> io::Re
         }
         EventKind::IkBody(sample) => ik_body_line(sample, out),
         EventKind::ModBodies(sample) => mod_bodies_line(sample, out),
+        EventKind::DrawnArms(arms) => drawn_arms_line(arms, out),
     }
+}
+
+fn drawn_arms_line(arms: &DrawnArms, out: &mut impl Write) -> io::Result<()> {
+    write!(out, "sequence {} dtf {:.3}", arms.sequence, arms.dtf)?;
+    for (side, joints) in ["left", "right"].into_iter().zip(&arms.joints) {
+        write!(
+            out,
+            " | {side} shoulder {} elbow {} wrist {}",
+            vec3(joints[0]),
+            vec3(joints[1]),
+            vec3(joints[2]),
+        )?;
+    }
+    writeln!(out)
 }
 
 fn mod_bodies_line(sample: &ModBodiesSample, out: &mut impl Write) -> io::Result<()> {
@@ -675,6 +690,25 @@ mod tests {
                     }],
                 })),
                 "step 7 around (+10.000, +2.000, -4.000): 1 mod keyframed bodies | #33 (+0.100, +1.100, -0.200) 0.00 m/s filter 0x00070011",
+            ),
+            (
+                EventKind::DrawnArms(Box::new(DrawnArms {
+                    sequence: 4096,
+                    dtf: 0.25,
+                    joints: [
+                        [
+                            Vec3::new(-0.2, 1.4, 0.0),
+                            Vec3::new(-0.4, 1.2, 0.1),
+                            Vec3::new(-0.5, 1.0, 0.3),
+                        ],
+                        [
+                            Vec3::new(0.2, 1.4, 0.0),
+                            Vec3::new(0.4, 1.2, 0.1),
+                            Vec3::new(0.5, 1.0, 0.3),
+                        ],
+                    ],
+                })),
+                "sequence 4096 dtf 0.250 | left shoulder (-0.200, +1.400, +0.000) elbow (-0.400, +1.200, +0.100) wrist (-0.500, +1.000, +0.300) | right shoulder (+0.200, +1.400, +0.000)",
             ),
             (
                 EventKind::RigConfig(Box::new(RigConfig {

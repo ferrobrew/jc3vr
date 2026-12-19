@@ -43,8 +43,11 @@
 //!    presence byte or at the group's end, and adds the IK body's per-gate sample with the
 //!    estimator's output it read and the mod's keyframed bodies ([`event`]). An earlier container
 //!    reads the earlier fields without the appended ones and reads the new kinds as unknown.
+//!    Version 10 keeps the version 9 layouts and adds the event kind for the drawn arms' joints
+//!    ([`event::DrawnArms`]), which were free-text diagnostics before it. An earlier container
+//!    reads the kind as unknown.
 //!
-//! Versions 1 and 2 skip unknown tags. Versions 3 through 9 reject unknown required tags; only
+//! Versions 1 and 2 skip unknown tags. Versions 3 through 10 reject unknown required tags; only
 //! unknown tags with [`OPTIONAL_TAG_BIT`] set are skippable. Chunks cannot contain chunks or
 //! required unknown records. A cut final outer record leaves all earlier records readable and marks
 //! [`Recording::truncated`]. A complete malformed chunk, unread inner bytes, a bad checksum, or a
@@ -97,14 +100,14 @@ use crate::{
 pub const EXTENSION: &str = "jc3trk";
 
 /// The newest supported format version. Legacy entry points retain versions 1 through 3.
-pub const VERSION: u16 = 9;
+pub const VERSION: u16 = 10;
 
 /// The joint-flag schema of a frame, independent of the input and decision schemas.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum FrameSchema {
     /// Versions 1 through 3 store only the conjunctions of the component flags.
     Legacy,
-    /// Versions 4 through 9 preserve each component flag and validate the aggregate bits.
+    /// Versions 4 through 10 preserve each component flag and validate the aggregate bits.
     V4,
 }
 
@@ -113,7 +116,7 @@ impl FrameSchema {
     pub fn for_version(version: u16) -> Result<Self, DecodeError> {
         match version {
             1..=3 => Ok(Self::Legacy),
-            4..=9 => Ok(Self::V4),
+            4..=10 => Ok(Self::V4),
             _ => Err(DecodeError {
                 offset: 0,
                 kind: DecodeErrorKind::UnsupportedVersion(version),

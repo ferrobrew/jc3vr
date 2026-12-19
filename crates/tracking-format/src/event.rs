@@ -13,7 +13,8 @@
 //! Version 8 adds the body's poses and rig ([`body`]), the world around Rico ([`world`]), and the
 //! diagnostic notes ([`notes`]). Version 9 adds the IK body's per-gate sample and the pre-IK pose's
 //! solve step ([`body`]), the mod's keyframed bodies ([`world`]), the firm ragdoll's state, the
-//! proxy's support, and the controller state's extended view and vehicle records.
+//! proxy's support, and the controller state's extended view and vehicle records. Version 10 adds
+//! the drawn arms' joints ([`body`]).
 
 mod body;
 mod notes;
@@ -25,9 +26,9 @@ use glam::{Quat, Vec2, Vec3};
 
 pub use crate::event::{
     body::{
-        BODY_BONE_PARENTS, BODY_BONES, BoneSet, EstimateSample, IkBodySample, IkFootSample, IkGoal,
-        IkTarget, IkWeightsSample, PoseSample, PoseStage, RigConfig, RigInput, RigResult,
-        RigSample,
+        BODY_BONE_PARENTS, BODY_BONES, BoneSet, DrawnArms, EstimateSample, IkBodySample,
+        IkFootSample, IkGoal, IkTarget, IkWeightsSample, PoseSample, PoseStage, RigConfig,
+        RigInput, RigResult, RigSample,
     },
     notes::{Diagnostic, FrameTiming, Haptic, Injected, InjectedWrite, Settings, SlotTiming},
     world::{
@@ -102,6 +103,8 @@ pub enum EventKind {
     IkBody(Box<IkBodySample>),
     /// The mod's own keyframed bodies near Rico after a physics step, from version 9.
     ModBodies(Box<ModBodiesSample>),
+    /// The joints of Rico's drawn arms for one palette sequence, from version 10.
+    DrawnArms(Box<DrawnArms>),
 }
 
 impl EventKind {
@@ -131,6 +134,7 @@ impl EventKind {
             EventKind::FrameTiming(_) => "frame_timing",
             EventKind::IkBody(_) => "ik_body",
             EventKind::ModBodies(_) => "mod_bodies",
+            EventKind::DrawnArms(_) => "drawn_arms",
         }
     }
 }

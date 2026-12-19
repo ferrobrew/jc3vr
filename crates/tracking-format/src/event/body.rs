@@ -1,7 +1,7 @@
 //! The body's version 8 events: Rico's pose before and after the solves with the HumanIK targets
 //! queued for them, and the grounded rig's inputs, outputs, calibration, and tuning. From version
 //! 9, the pre-IK pose also carries the step its solve ran at, and the IK body notes its per-gate
-//! state with the estimate it read.
+//! state with the estimate it read. Version 10 adds the drawn arms' joints.
 
 use glam::{Quat, Vec2, Vec3};
 
@@ -311,4 +311,18 @@ pub struct EstimateSample {
     /// Whether the estimate was older than the freshness window.
     pub stale: bool,
     pub posture: Label,
+}
+
+/// The joints of Rico's drawn arms for one palette sequence, from version 10: the shoulders,
+/// elbows, and wrists where the presentation's bone palette draws them, a stream with one sample
+/// for each sequence the first eye draws.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnArms {
+    /// The presentation's palette sequence.
+    pub sequence: u64,
+    /// The frame's interpolation fraction between the two ticks the presentation blends.
+    pub dtf: f32,
+    /// The left and the right arm's shoulder, elbow, and wrist, model space.
+    pub joints: [[Vec3; 3]; 2],
 }

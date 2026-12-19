@@ -67,7 +67,7 @@ fn events_round_trip_direct_and_chunked_beside_frames() {
         }
         let decoded = decode(&bytes).unwrap();
         assert_eq!(decoded.version, VERSION);
-        assert_eq!(decoded.version, 9);
+        assert_eq!(decoded.version, 10);
         assert!(!decoded.truncated);
         assert_eq!(decoded.events, events);
         assert_eq!(decoded.frames, vec![frame.clone()]);
@@ -528,5 +528,6 @@ fn take_marker(full: bool) -> TakeMarker {
 
 #[path = "event_tests/moments.rs"]
 mod moments;
+mod v10;
 mod v8;
 mod v9;

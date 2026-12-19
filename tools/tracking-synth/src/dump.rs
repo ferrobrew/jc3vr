@@ -208,6 +208,7 @@ fn json_event(event: &Event) -> serde_json::Result<Value> {
         EventKind::FrameTiming(timing) => serde_json::to_value(timing)?,
         EventKind::IkBody(sample) => serde_json::to_value(sample)?,
         EventKind::ModBodies(sample) => serde_json::to_value(sample)?,
+        EventKind::DrawnArms(arms) => serde_json::to_value(arms)?,
     };
     Ok(json!({
         "type": "event",

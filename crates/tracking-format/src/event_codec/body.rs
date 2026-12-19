@@ -1,16 +1,16 @@
-//! The encoding of the body's kinds: the version 8 pose samples and grounded rig, and the version
-//! 9 IK body sample and the pose's solve step.
+//! The encoding of the body's kinds: the version 8 pose samples and grounded rig, the version 9 IK
+//! body sample and the pose's solve step, and the version 10 drawn arms.
 //!
 //! A pose sample's bones are a `u32` mask of the bones present, then each present bone's
 //! model-space position as three `i16`s of a tenth of a millimetre and its rotation as its smallest
 //! three components ([`crate::quant`]).
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 
 use crate::{
     event::{
-        BoneSet, EstimateSample, IkBodySample, IkFootSample, IkGoal, IkTarget, IkWeightsSample,
-        PoseSample, PoseStage, RigConfig, RigInput, RigResult, RigSample,
+        BoneSet, DrawnArms, EstimateSample, IkBodySample, IkFootSample, IkGoal, IkTarget,
+        IkWeightsSample, PoseSample, PoseStage, RigConfig, RigInput, RigResult, RigSample,
     },
     event_codec::{
         TELEMETRY_VERSION, invalid, label, list, opt, opt_f32, opt_label, opt_vec3, read_label,
@@ -355,5 +355,27 @@ pub(super) fn read_ik_body(input: &mut Decoder) -> Result<IkBodySample, DecodeEr
         ankle_gap_m,
         estimate,
         on_moving_support,
+    })
+}
+
+pub(super) fn drawn_arms(out: &mut Encoder, arms: &DrawnArms) {
+    out.u64(arms.sequence);
+    out.f32(arms.dtf);
+    for joint in arms.joints.iter().flatten() {
+        out.vec3(*joint);
+    }
+}
+
+pub(super) fn read_drawn_arms(input: &mut Decoder) -> Result<DrawnArms, DecodeError> {
+    let sequence = input.u64()?;
+    let dtf = input.f32()?;
+    let mut joints = [[Vec3::ZERO; 3]; 2];
+    for joint in joints.iter_mut().flatten() {
+        *joint = input.vec3()?;
+    }
+    Ok(DrawnArms {
+        sequence,
+        dtf,
+        joints,
     })
 }
