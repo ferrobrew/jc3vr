@@ -1,5 +1,9 @@
 use std::sync::atomic::Ordering;
 
+use jc3gi::graphics_engine::{
+    graphics_engine::{GraphicsEngine, get_render_frame_counters},
+    light_manager::LightManager,
+};
 use jc3vr_core::config::Snapshot;
 use jc3vr_render::{
     image_writer,
@@ -21,6 +25,7 @@ use crate::{
         stages, sync_pending,
         types::{
             CameraInput, CaptureKind, CaptureState, CapturedFrame, ComparisonInputs, EyeInput,
+            SunInput,
         },
         wants_eyes,
     },
@@ -356,5 +361,31 @@ fn comparison_inputs(
         eye_width,
         eye_height,
         world_scale: VR_CONFIG.query(|config| config.world_scale),
+        sun: sun_input(),
     }
+}
+
+/// The sun's direction and the sun shadow's transform for the captured frame. A capture holds the
+/// game paused, so neither moves while it is read.
+fn sun_input() -> Option<SunInput> {
+    // SAFETY: the light manager is the live singleton or absent; the read is of three floats the
+    // paused game does not write.
+    let light = unsafe { LightManager::get() }?;
+    let direction = light.m_GlobalLightDirection.data;
+    // SAFETY: the render-frame counters live for the process, and the graphics engine and its
+    // shadow manager are live or absent; the paused game does not refit the cascades.
+    let shadow_transform = unsafe {
+        let parity = (get_render_frame_counters().m_FrameIndex & 1) as usize;
+        GraphicsEngine::get()
+            .and_then(|engine| engine.m_ShadowManager.as_ref())
+            .map(|manager| manager.m_ShadowCascades[parity].m_Transform.data)
+    };
+    let anchor = jc3vr_view::stereo::shadow_anchor();
+    Some(SunInput {
+        light_direction: direction,
+        shadow_transform,
+        anchor_eye_delta: anchor.eye_delta.to_array(),
+        anchor_center: anchor.center.map(|center| center.to_array()),
+        anchor_fit: anchor.fit.map(|fit| fit.to_array()),
+    })
 }

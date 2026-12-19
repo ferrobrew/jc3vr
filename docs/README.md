@@ -125,6 +125,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | [testing/rerun.md](mod/testing/rerun.md) | Exporting a `.jc3trk` take to Rerun (`.rrd`) alongside keyframe-aligned video, 3D skeletons, and automated camera-flash scanning. |
 | [testing/fast-comparison.md](mod/testing/fast-comparison.md) | Sub-minute GPU visual-diffing harness comparing single-pass stereo against isolated-eye ground truth on frozen scenes. |
 | [testing/benchmark.md](mod/testing/benchmark.md) | Automated frame-time, CPU thread, and GPU pass benchmark harness across render modes. |
+| [testing/car-shadow.md](mod/testing/car-shadow.md) | Harness scene and metric for parked cars' sun shadows against where the sun puts them, with what the measurements rule out. |
 
 ---
 

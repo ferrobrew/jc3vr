@@ -549,6 +549,7 @@ mod tests {
                 eye_width: 1,
                 eye_height: 1,
                 world_scale: 1.0,
+                sun: None,
             },
             effective_config: jc3vr_core::config::Snapshot::defaults(),
             water_reflection: None,

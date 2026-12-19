@@ -252,6 +252,25 @@ def single_pass_switches(value, context="single_pass") -> tuple[tuple[str, bool]
     return tuple(sorted(value.items()))
 
 
+# The sun-shadow switches a capture can force, by wire name. Mirrors `ShadowOverrides` in
+# `crates/jc3vr-capture/src/testing/visual/overrides.rs`.
+SHADOW_SWITCHES = ("anchor_to_fit", "fit_unpadded", "update_every_frame")
+
+
+def shadow_switches(value, context="shadows") -> tuple[tuple[str, bool], ...]:
+    """Validate a table of sun-shadow switch overrides into sorted (name, value) pairs."""
+    if not isinstance(value, dict) or not value:
+        raise ProtocolError(f"visual protocol: {context} must be a nonempty table of switches")
+    unknown = sorted(set(value) - set(SHADOW_SWITCHES))
+    if unknown:
+        raise ProtocolError(f"visual protocol: {context} names unknown shadow switches {unknown}; "
+                            f"expected some of {list(SHADOW_SWITCHES)}")
+    for name, item in value.items():
+        if type(item) is not bool:
+            raise ProtocolError(f"visual protocol: {context}.{name} must be a boolean")
+    return tuple(sorted(value.items()))
+
+
 # Sources left out in every mode, to attribute a difference to one.
 DISABLING_OVERRIDES = ("fsr_mv_correction", "fsr_hybrid_velocity", "fsr_jitter", "anti_aliasing",
                        "fsr_sharpen")
@@ -306,6 +325,8 @@ class VisualOverrides:
     # The stage images every capture writes: "geometry" keeps only the depth, the albedo and normal
     # G-buffers, and the velocity, for light captures at a large eye size.
     stages: str | None = None
+    # The sun-shadow switches forced in every mode (`stereo.shadow_*`), as (name, value) pairs.
+    shadows: tuple[tuple[str, bool], ...] = ()
 
     def __post_init__(self):
         for name in DISABLING_OVERRIDES:
@@ -339,9 +360,11 @@ class VisualOverrides:
                     raise ProtocolError(f"visual protocol: {name} must be within [0, 4]")
                 object.__setattr__(self, name, round(float(value), 3))
         object.__setattr__(self, "single_pass", single_pass_switches(dict(self.single_pass)))
+        if self.shadows:
+            object.__setattr__(self, "shadows", shadow_switches(dict(self.shadows)))
         if (all(getattr(self, name) is None for name in (*DISABLING_OVERRIDES, *SHIPPED_OVERRIDES)) and
                 self.headset is None and self.resolution_scale is None and self.stages is None
-                and self.fsr_sharpness is None and not self.single_pass
+                and self.fsr_sharpness is None and not self.single_pass and not self.shadows
                 and all(getattr(self, name) is None for name in TAA_TUNING_OVERRIDES)):
             raise ProtocolError("visual protocol: visual overrides must name at least one override")
 
@@ -368,6 +391,8 @@ class VisualOverrides:
             value["stages"] = self.stages
         if self.single_pass:
             value["single_pass"] = self.switches
+        if self.shadows:
+            value["shadows"] = dict(self.shadows)
         return value
 
     def to_toml(self):
@@ -389,18 +414,22 @@ class VisualOverrides:
         if self.single_pass:
             result += "\n[visual_overrides.single_pass]\n" + "".join(
                 f"{name} = {json.dumps(value)}\n" for name, value in self.single_pass)
+        if self.shadows:
+            result += "\n[visual_overrides.shadows]\n" + "".join(
+                f"{name} = {json.dumps(value)}\n" for name, value in self.shadows)
         return result
 
     @classmethod
     def from_wire(cls, value):
         if not isinstance(value, dict) or not value or set(value) - {
-                "single_pass", "headset", "resolution_scale",
+                "single_pass", "shadows", "headset", "resolution_scale",
                 "stages", "fsr_sharpness", *TAA_TUNING_OVERRIDES, *DISABLING_OVERRIDES,
                 *SHIPPED_OVERRIDES}:
             raise ProtocolError("visual protocol: invalid visual_overrides table")
         if "single_pass" in value and not value["single_pass"]:
             raise ProtocolError("visual protocol: the single_pass override table is empty")
         return cls(single_pass_switches(value.get("single_pass", {})),
+                   shadows=shadow_switches(value["shadows"]) if "shadows" in value else (),
                    **{name: value.get(name) for name in (*DISABLING_OVERRIDES, *SHIPPED_OVERRIDES)},
                    headset=value.get("headset"), resolution_scale=value.get("resolution_scale"),
                    stages=value.get("stages"), fsr_sharpness=value.get("fsr_sharpness"),

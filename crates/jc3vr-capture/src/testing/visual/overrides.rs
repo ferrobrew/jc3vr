@@ -133,6 +133,44 @@ impl Serialize for TaaTuningOverride {
     }
 }
 
+/// The sun-shadow switches (`stereo.shadow_*`) forced to a value in every mode, so one scene can be
+/// captured with each fix of the shadow fit and lookup on and off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShadowOverrides {
+    /// `stereo.shadow_anchor_to_fit`: anchor the lookup at the camera position the fit read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor_to_fit: Option<bool>,
+    /// `stereo.shadow_fit_unpadded`: fit the eyes' exact union rather than the padded cull
+    /// projection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fit_unpadded: Option<bool>,
+    /// `stereo.shadow_update_every_frame`: refresh every cascade every frame.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update_every_frame: Option<bool>,
+}
+
+impl ShadowOverrides {
+    pub fn is_empty(&self) -> bool {
+        self.anchor_to_fit.is_none()
+            && self.fit_unpadded.is_none()
+            && self.update_every_frame.is_none()
+    }
+
+    fn apply(&self, config: &mut impl Parts) {
+        let stereo = config.part_mut(&STEREO_CONFIG);
+        if let Some(value) = self.anchor_to_fit {
+            stereo.shadow_anchor_to_fit = value;
+        }
+        if let Some(value) = self.fit_unpadded {
+            stereo.shadow_fit_unpadded = value;
+        }
+        if let Some(value) = self.update_every_frame {
+            stereo.shadow_update_every_frame = value;
+        }
+    }
+}
+
 /// Restrict the stage images every capture writes, to keep captures at a large eye size small.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -206,6 +244,8 @@ pub struct VisualOverrides {
     pub stages: Option<StagesOverride>,
     #[serde(skip_serializing_if = "SinglePassOverrides::is_empty")]
     pub single_pass: SinglePassOverrides,
+    #[serde(skip_serializing_if = "ShadowOverrides::is_empty")]
+    pub shadows: ShadowOverrides,
 }
 
 /// The `[visual_overrides]` table of a request file, before validation.
@@ -232,6 +272,7 @@ pub struct VisualOverridesTable {
     resolution_scale: Option<ResolutionScaleOverride>,
     stages: Option<StagesOverride>,
     single_pass: Option<BTreeMap<String, bool>>,
+    shadows: Option<ShadowOverrides>,
 }
 
 /// Single-pass switches forced to a value, by [`SinglePassSwitch`]: a bit per switch for whether it
@@ -253,6 +294,8 @@ pub enum OverrideError {
     EmptySinglePass,
     /// A `single_pass` key is not a switch that can be overridden.
     UnknownSwitch(String),
+    /// The `shadows` table is present but names no switch.
+    EmptyShadows,
     /// Single-pass switches were requested for a mode that does not run single-pass.
     SinglePassOnMode(RenderMode),
     /// The game's anti-aliasing was disabled together with a temporal resolve, which replaces it.
@@ -265,6 +308,7 @@ impl std::fmt::Display for OverrideError {
         match self {
             Self::Empty => write!(f, "the table names no override"),
             Self::EmptySinglePass => write!(f, "the single_pass table names no switch"),
+            Self::EmptyShadows => write!(f, "the shadows table names no switch"),
             Self::UnknownSwitch(name) => write!(
                 f,
                 "single_pass.{name} is not an overridable switch (expected one of {})",
@@ -297,6 +341,11 @@ impl TryFrom<VisualOverridesTable> for VisualOverrides {
             None => SinglePassOverrides::default(),
             Some(entries) => SinglePassOverrides::from_names(entries)?,
         };
+        let shadows = match table.shadows {
+            Some(shadows) if shadows.is_empty() => return Err(OverrideError::EmptyShadows),
+            Some(shadows) => shadows,
+            None => ShadowOverrides::default(),
+        };
         let overrides = Self {
             fsr: table.fsr,
             taa: table.taa,
@@ -318,6 +367,7 @@ impl TryFrom<VisualOverridesTable> for VisualOverrides {
             resolution_scale: table.resolution_scale,
             stages: table.stages,
             single_pass,
+            shadows,
         };
         if overrides.shipped().all(|(_, value)| value.is_none())
             && overrides.fsr_mv_correction.is_none()
@@ -334,6 +384,7 @@ impl TryFrom<VisualOverridesTable> for VisualOverrides {
             && overrides.resolution_scale.is_none()
             && overrides.stages.is_none()
             && overrides.single_pass.is_empty()
+            && overrides.shadows.is_empty()
         {
             return Err(OverrideError::Empty);
         }
@@ -406,6 +457,7 @@ impl VisualOverrides {
         }
         self.single_pass
             .apply(&mut config.part_mut(&STEREO_CONFIG).single_pass);
+        self.shadows.apply(config);
     }
 
     /// The temporal resolve's weights with these overrides on top of `shipped`, or none when the
@@ -584,6 +636,27 @@ mod tests {
         }
         let jitter = parse("fsr_jitter = 'disabled'\n").unwrap();
         assert_eq!(jitter.validate_for(RenderMode::Multipass), Ok(()));
+    }
+
+    #[test]
+    fn shadow_switches_apply_in_every_mode_and_need_a_switch() {
+        crate::test_config::register();
+        let overrides =
+            parse("[shadows]\nanchor_to_fit = false\nupdate_every_frame = true\n").unwrap();
+        assert_eq!(overrides.validate_for(RenderMode::Multipass), Ok(()));
+        let mut config = Snapshot::defaults();
+        let fit_unpadded = config.part(&STEREO_CONFIG).shadow_fit_unpadded;
+        overrides.apply(&mut config);
+        let stereo = config.part(&STEREO_CONFIG);
+        assert!(!stereo.shadow_anchor_to_fit);
+        assert!(stereo.shadow_update_every_frame);
+        assert_eq!(stereo.shadow_fit_unpadded, fit_unpadded);
+        assert_eq!(
+            serde_json::to_value(overrides).unwrap(),
+            serde_json::json!({"shadows": {"anchor_to_fit": false, "update_every_frame": true}})
+        );
+        assert_eq!(parse("[shadows]\n"), Err(OverrideError::EmptyShadows));
+        assert!(toml::from_str::<VisualOverridesTable>("[shadows]\nbias = true\n").is_err());
     }
 
     #[test]

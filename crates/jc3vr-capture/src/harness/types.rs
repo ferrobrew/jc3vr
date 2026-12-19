@@ -120,6 +120,30 @@ pub(crate) struct ComparisonInputs {
     pub(crate) eye_width: u32,
     pub(crate) eye_height: u32,
     pub(crate) world_scale: f32,
+    /// The sun as the frame's lighting and shadows had it, for metrics that need where a shadow
+    /// should fall. `None` before the light or shadow manager exists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) sun: Option<SunInput>,
+}
+
+/// The sun's direction and the sun shadow's transform at capture.
+#[derive(Clone, Serialize)]
+pub(crate) struct SunInput {
+    /// The lighting's sun direction, world axes, before the backlight's elevation clamp.
+    pub(crate) light_direction: [f32; 3],
+    /// The sun-shadow cascades' shared transform for the frame's parity, as the engine lays it out
+    /// (row-major, row vectors, from a camera-relative world position), or `None` while the
+    /// shadow manager does not exist.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) shadow_transform: Option<[f32; 16]>,
+    /// The points the sun-shadow lookup is re-anchored between for the last dispatch: the eye's
+    /// offset from the render camera's centre, that centre, and the camera position the cascade fit
+    /// read, world metres.
+    pub(crate) anchor_eye_delta: [f32; 3],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) anchor_center: Option<[f32; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) anchor_fit: Option<[f32; 3]>,
 }
 
 #[derive(Clone, Serialize)]

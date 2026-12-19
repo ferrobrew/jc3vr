@@ -16,6 +16,7 @@ commands:
   stages     write native stage diagnostics for a suite manifest
   constants  write native constants diagnostics for a suite manifest
   census     print a capture's draw census with its shaders named
+  car-shadow measure parked cars' sun shadows against where the sun puts them
   fsr-motion check the motion vectors FSR is handed against the camera's motion
   fsr-jitter check the image FSR is handed moves by the jitter FSR is told
   fsr-quality
@@ -34,6 +35,7 @@ COMMANDS = {
     "stages": "tools.rendering.comparison.stages",
     "constants": "tools.rendering.comparison.constants",
     "census": "tools.rendering.comparison.draw_census",
+    "car-shadow": "tools.rendering.comparison.car_shadow",
     "fsr-motion": "tools.rendering.comparison.fsr_motion",
     "fsr-jitter": "tools.rendering.comparison.fsr_jitter",
     "fsr-quality": "tools.rendering.comparison.fsr_quality",

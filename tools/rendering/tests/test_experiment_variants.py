@@ -197,6 +197,17 @@ class VariantProtocolTests(unittest.TestCase):
                                                visual_overrides=only).to_toml())["visual_overrides"],
                          {"single_pass": {"ssr_per_eye": False}})
 
+    def test_shadow_overrides_round_trip_in_any_mode(self):
+        overrides = VisualOverrides(shadows=(("update_every_frame", True), ("anchor_to_fit", False)))
+        self.assertEqual(overrides.shadows, (("anchor_to_fit", False), ("update_every_frame", True)))
+        request = Request(Command.CONFIGURE, "cfg", Mode.MULTIPASS, 30, visual_overrides=overrides)
+        table = tomllib.loads(request.to_toml())["visual_overrides"]
+        self.assertEqual(table, {"shadows": {"anchor_to_fit": False, "update_every_frame": True}})
+        self.assertEqual(VisualOverrides.from_wire(table), overrides)
+        for value in ({"shadows": {}}, {"shadows": {"bias": True}}, {"shadows": {"fit_unpadded": 0}}):
+            with self.subTest(value=value), self.assertRaises(ProtocolError):
+                VisualOverrides.from_wire(value)
+
     def test_invalid_switch_overrides_are_rejected(self):
         for value in ({"single_pass": {}}, {"single_pass": {"unknown": False}},
                       {"single_pass": {"ssr_per_eye": 1}}, {"single_pass": []}):
