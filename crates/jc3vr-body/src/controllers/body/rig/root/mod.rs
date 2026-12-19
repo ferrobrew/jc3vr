@@ -71,7 +71,7 @@ use crate::{
     controllers::{
         aim::raycast::CastOptions,
         body::{
-            BodyDimensions, estimator, ik_body,
+            BodyDimensions, estimator, ik_body, live,
             procedural::state::animation_moves_body,
             rig::{
                 collision::probe,
@@ -573,7 +573,7 @@ unsafe fn after_locomotion(character: &mut Character, dt: f32) {
     let wrote_velocity = character.m_CurrentMotionState == Character::MOTION_STATE_TASK_DEFINED
         && !unsafe { character.IsAttachedToVehicle() };
     let driven = headpose::source() == headpose::Source::Vr
-        && jc3vr_core::hooks::in_gameplay()
+        && live()
         && shared.is_some_and(|f| f.fresh(now));
     let live = driven && wrote_velocity;
     let position = glam::Mat4::from(character.m_WorldMatrixT1)

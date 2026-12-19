@@ -38,6 +38,12 @@ pub(super) fn skips_settings(ui: &mut Ui, skips: &mut SkipsConfig) {
         "Turn the opening's flight toward where you look, but no steeper than the fall, rather \
              than diving at the ground you look down at.",
     );
+    ui.checkbox(&mut skips.frontend_pose, "Stand behind the main menu")
+        .on_hover_text(
+            "Stand Rico in the idle behind the main menu, with his body following yours, rather \
+             than in the menu scene's lean. Takes effect the next time the menu's scene is set \
+             up.",
+        );
 }
 
 pub(super) fn locomotion_readout(ui: &mut Ui, stick: &LocomotionFrame, anchor: &AnchorStatus) {

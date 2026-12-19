@@ -84,6 +84,31 @@ impl MissionManager {
             f(self as *mut Self as _, restart_point)
         }
     }
+    pub const SetupFrontendScene_ADDRESS: usize = 0x140AC93F0;
+    /// Sets up the main menu's scene around the restart point `restart_point`, a shared pointer
+    /// taken by value (the function releases it). Of the restart point's children, it activates
+    /// the scene's camera object and applies its day cycle, and it takes the restart point's
+    /// interaction context, or the first child that is one. It then runs the context's first
+    /// interaction ([`Interaction::DoInteraction`](crate::interaction::Interaction::DoInteraction)) on the
+    /// local player's character's interaction user, which puts the character into the scene's
+    /// looped context action, the pose the player stands in behind the menu, until the game starts.
+    /// The frontend's load wait calls it once the world has loaded
+    /// ([`GameStateFrontendSubState::LOAD_WAIT`](crate::game::GameStateFrontendSubState::LOAD_WAIT)),
+    /// unless a new game is starting.
+    pub unsafe fn SetupFrontendScene(
+        &mut self,
+        restart_point: *mut crate::types::shared_ptr::SharedPtr<crate::game::GameObject>,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                restart_point: *mut crate::types::shared_ptr::SharedPtr<
+                    crate::game::GameObject,
+                >,
+            ) = ::std::mem::transmute(Self::SetupFrontendScene_ADDRESS);
+            f(self as *mut Self as _, restart_point)
+        }
+    }
 }
 impl std::convert::AsRef<MissionManager> for MissionManager {
     fn as_ref(&self) -> &MissionManager {

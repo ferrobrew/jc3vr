@@ -33,7 +33,7 @@ use re_utilities::hook_library::HookLibrary;
 
 use crate::controllers::{
     body,
-    body::{BodyDimensions, config::BODY_REMAP_CONFIG, rig as body_rig},
+    body::{BodyDimensions, config::BODY_REMAP_CONFIG, live, rig as body_rig},
     body_frame,
     hands::{
         reach::{ArmRemap, ReachLimit, level_eyes},
@@ -214,7 +214,7 @@ pub(crate) fn ik_owned() -> [bool; 2] {
         || !scheme::is_controllers()
         || headpose::source() != headpose::Source::Vr
         || !headpose::is_active()
-        || !jc3vr_core::hooks::in_gameplay()
+        || !live()
         || headpose::cockpit_pose().is_none()
     {
         return [false; 2];

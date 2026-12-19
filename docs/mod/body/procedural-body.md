@@ -18,7 +18,7 @@ The torso has one weight against the animation; the arms are always the controll
 
 | Case | Torso |
 | --- | --- |
-| Not in the headset, not in gameplay, or in a scripted sequence ([`Character::m_InSequence`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::character::Character##field-m_InSequence)) | animation |
+| Not in the headset, not in gameplay (the main menu over the loaded world counts as gameplay; [head-and-body.md](head-and-body.md#gameplay-the-main-menu-and-loading)), or in a scripted sequence ([`Character::m_InSequence`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::character::Character##field-m_InSequence)) | animation |
 | Dead, or ragdoll ([`SB_IS_IN_DEAD_STATE`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/state::StateBitFlag##variant-SB_IS_IN_DEAD_STATE), [`SB_IN_RAGDOLL`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/state::StateBitFlag##variant-SB_IN_RAGDOLL)) | animation, at once |
 | Getting up from a ragdoll | animation |
 | Seated and riding in a vehicle; standing in a stunt area; hanging in a helicopter's stable stunt idle ([procedural-states.md](procedural-states.md)) | procedural |

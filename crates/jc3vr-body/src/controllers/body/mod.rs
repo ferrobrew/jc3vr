@@ -49,6 +49,9 @@
 //! ([`rig`]), the procedural body ([`procedural`]), the IK-first body ([`ik_body`]), the firm
 //! ragdoll ([`firm_ragdoll`]), the learned estimator ([`estimator`]), the weapon-agnostic body
 //! ([`unarmed`]), and the body mirror diagnostic ([`mirror`]).
+//!
+//! The body follows the player wherever the player's body is live ([`live`]): in play, and behind
+//! the main menu, where Rico stands in the loaded world.
 
 pub mod calibration;
 pub mod config;
@@ -64,6 +67,7 @@ pub mod unarmed;
 use body_rig::math::shoulders::{eyes_to_right_shoulder, shoulders};
 use glam::{Quat, Vec3};
 use jc3vr_core::config::{ConfigSlot, Invalid, SlotOptions, load::Reset};
+use jc3vr_view::hooks::camera::world_ticks;
 use serde::{Deserialize, Serialize};
 
 use crate::controllers::body::calibration::{
@@ -248,6 +252,13 @@ impl std::fmt::Display for InvalidDimension {
 }
 
 impl std::error::Error for InvalidDimension {}
+
+/// Whether the player's body drives Rico's: in gameplay, or at the main menu over the loaded world
+/// ([`world_ticks`]), where Rico stands in the idle behind the menu
+/// ([`crate::hooks::animation::frontend`]). The loads stay out: the engine places Rico there.
+pub fn live() -> bool {
+    jc3vr_core::hooks::in_gameplay() || world_ticks()
+}
 
 /// The player's body dimensions.
 pub fn player() -> BodyDimensions {

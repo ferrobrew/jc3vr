@@ -6,6 +6,40 @@ pub const INTERACTION_USE_TAG_REEL_IN_DOOR_SIDE: u32 = 3418744081;
 /// ([`InteractionGraphEntry::m_UseTagHash`](crate::interaction::InteractionGraphEntry::m_UseTagHash)): the hash of `reel_in_hang`.
 pub const INTERACTION_USE_TAG_REEL_IN_HANG: u32 = 1772512023;
 #[repr(C, align(8))]
+/// One interaction (`CInteraction`): conditions on its user and up to sixteen components that act
+/// on the user. Its layout is unmapped.
+pub struct Interaction {}
+impl Interaction {
+    pub const DoInteraction_ADDRESS: usize = 0x140A46030;
+    /// Runs the interaction on `user`: it activates the components, and when the conditions pass
+    /// for `user`, executes each component that allows the user, in order; then it deactivates the
+    /// components. Returns whether the conditions passed. The main menu's scene
+    /// ([`MissionManager::SetupFrontendScene`](crate::mission::MissionManager::SetupFrontendScene)), the
+    /// context action rules, the character rules, and the interaction triggers call it.
+    pub unsafe fn DoInteraction(
+        &mut self,
+        user: *mut crate::interaction::InteractionUserProxy,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                user: *mut crate::interaction::InteractionUserProxy,
+            ) -> bool = ::std::mem::transmute(Self::DoInteraction_ADDRESS);
+            f(self as *mut Self as _, user)
+        }
+    }
+}
+impl std::convert::AsRef<Interaction> for Interaction {
+    fn as_ref(&self) -> &Interaction {
+        self
+    }
+}
+impl std::convert::AsMut<Interaction> for Interaction {
+    fn as_mut(&mut self) -> &mut Interaction {
+        self
+    }
+}
+#[repr(C, align(8))]
 /// The game object that holds a set of interaction graphs (`CInteractionContext`). Only some
 /// members are mapped.
 pub struct InteractionContext {

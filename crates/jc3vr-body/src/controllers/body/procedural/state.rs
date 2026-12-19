@@ -12,17 +12,19 @@ use std::sync::{LazyLock, OnceLock};
 use jc3gi::{character::character::Character, state::StateBitFlag};
 use jc3vr_core::{
     hash::{StateSet, hashlittle},
-    hooks::in_gameplay,
     published::Stamp,
 };
 use jc3vr_view::headpose::{Source, source};
 
 use crate::{
     controllers::{
-        body::procedural::{
-            authority::{CharacterState, reeling_near_ground},
-            signals::{in_hit_reaction, in_ledge_climb},
-            tuning::PROCEDURAL,
+        body::{
+            live,
+            procedural::{
+                authority::{CharacterState, reeling_near_ground},
+                signals::{in_hit_reaction, in_ledge_climb},
+                tuning::PROCEDURAL,
+            },
         },
         body_frame,
         facts::climb,
@@ -124,7 +126,8 @@ impl StateTracker {
             .is_some_and(|at| now.saturating_duration_since(at).as_secs_f32() <= jump_grace_s);
         CharacterState {
             in_headset: source() == Source::Vr,
-            in_gameplay: in_gameplay(),
+            // The main menu over the loaded world counts: Rico stands there as in play.
+            in_gameplay: live(),
             sequence: character.m_InSequence,
             dead: unsafe { character.GetHealth() } <= 0 || has(StateBitFlag::SB_IS_IN_DEAD_STATE),
             ragdoll: is_ragdoll(motion, has(StateBitFlag::SB_IN_RAGDOLL), rule_state),

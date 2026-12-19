@@ -59,7 +59,10 @@ use smol_str::{SmolStr, ToSmolStr};
 pub use crate::controllers::presentation::edit::{BodyEdit, DrawEdit, PlayerBodyEdits};
 use crate::{
     controllers::{
-        body::procedural::{self, skeleton},
+        body::{
+            live,
+            procedural::{self, skeleton},
+        },
         hands::{ik, late, pose as hand_pose},
         mode::{self, Mode},
         presentation::{
@@ -251,39 +254,38 @@ pub fn begin_frame() {
             .window()
             .holds(t.at, start)
     });
-    let (idle, frame) =
-        if headpose::source() != headpose::Source::Vr || !jc3vr_core::hooks::in_gameplay() {
-            (Idle::NotInHeadset, None)
-        } else if rig_failed {
-            (Idle::NoRig, None)
-        } else if let Some(current) = fresh {
-            let (previous, current) = (ticks.previous.unwrap_or(current), current);
-            let scale = if world_scale.is_finite() && world_scale > 0.0 {
-                world_scale
-            } else {
-                1.0
-            };
-            let head = |pose: headpose::HeadPose| Pose {
-                position: pose.position,
-                orientation: pose.orientation,
-            };
-            let frame = Frame {
-                up: [headpose::body_rotation_prev(), headpose::body_rotation()]
-                    .map(|body| body * Vec3::Y),
-                poles: PoleContext {
-                    teleport: teleport::epoch(),
-                    mode: mode::current().mode,
-                },
-                at: start,
-                pivot_offset: EYES_TO_NECK * scale,
-                head: [head(headpose::query_prev()), head(headpose::query())],
-                ticks: [previous, current],
-                sequence: SEQUENCE.fetch_add(1, Ordering::Relaxed) + 1,
-            };
-            (Idle::Active, Some(frame))
+    let (idle, frame) = if headpose::source() != headpose::Source::Vr || !live() {
+        (Idle::NotInHeadset, None)
+    } else if rig_failed {
+        (Idle::NoRig, None)
+    } else if let Some(current) = fresh {
+        let (previous, current) = (ticks.previous.unwrap_or(current), current);
+        let scale = if world_scale.is_finite() && world_scale > 0.0 {
+            world_scale
         } else {
-            (Idle::NoTick, None)
+            1.0
         };
+        let head = |pose: headpose::HeadPose| Pose {
+            position: pose.position,
+            orientation: pose.orientation,
+        };
+        let frame = Frame {
+            up: [headpose::body_rotation_prev(), headpose::body_rotation()]
+                .map(|body| body * Vec3::Y),
+            poles: PoleContext {
+                teleport: teleport::epoch(),
+                mode: mode::current().mode,
+            },
+            at: start,
+            pivot_offset: EYES_TO_NECK * scale,
+            head: [head(headpose::query_prev()), head(headpose::query())],
+            ticks: [previous, current],
+            sequence: SEQUENCE.fetch_add(1, Ordering::Relaxed) + 1,
+        };
+        (Idle::Active, Some(frame))
+    } else {
+        (Idle::NoTick, None)
+    };
     IDLE.store(idle as u8, Ordering::Relaxed);
     FRAME.set(frame);
     add_cost(start);

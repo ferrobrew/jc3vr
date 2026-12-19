@@ -45,6 +45,9 @@ pub struct SkipsConfig {
     /// Keep the wingsuit's opening from turning the fall into a dive where the view looks down:
     /// the opening turns the flight toward where the player looks, but no steeper than the fall.
     pub wingsuit_opening_dive: bool,
+    /// Stand Rico in the idle behind the main menu rather than in the menu scene's lean, so that
+    /// his body follows the player's there as in play ([`crate::hooks::animation::frontend`]).
+    pub frontend_pose: bool,
 }
 
 impl SkipsConfig {
@@ -53,6 +56,7 @@ impl SkipsConfig {
             fast_fall_landing: true,
             getup: true,
             wingsuit_opening_dive: true,
+            frontend_pose: true,
         }
     }
 }

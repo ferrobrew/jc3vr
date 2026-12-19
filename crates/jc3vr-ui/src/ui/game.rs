@@ -5,8 +5,8 @@ use jc3vr_body::{
     hooks,
     hooks::{
         animation::{
-            canopy::REEL_OPENINGS_SKIPPED, getup::GET_UPS_SKIPPED,
-            landing::FAST_FALL_KNEELS_SKIPPED,
+            canopy::REEL_OPENINGS_SKIPPED, frontend::FRONTEND_POSES_SKIPPED,
+            getup::GET_UPS_SKIPPED, landing::FAST_FALL_KNEELS_SKIPPED,
         },
         input::{
             air::carried_updates,
@@ -39,9 +39,10 @@ pub(crate) fn status(id: FeatureId) -> Option<FeatureBody> {
 
 fn skips_readout(ui: &mut egui::Ui) {
     ui.label(format!(
-        "Authored motions skipped: fast-fall kneels {}, get-ups {}",
+        "Authored motions skipped: fast-fall kneels {}, get-ups {}, main menu poses {}",
         FAST_FALL_KNEELS_SKIPPED.get(),
         GET_UPS_SKIPPED.get(),
+        FRONTEND_POSES_SKIPPED.get(),
     ));
 }
 

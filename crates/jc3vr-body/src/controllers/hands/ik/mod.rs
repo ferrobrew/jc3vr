@@ -53,6 +53,7 @@ use parking_lot::Mutex;
 use crate::{
     controllers::{
         body::{
+            live,
             procedural::{ArmContext, arm_context, owns_body},
             unarmed,
         },
@@ -111,16 +112,15 @@ impl HandPlan {
 }
 
 /// Decide which hands the controllers drive this tick: hand IK on, the hands active
-/// ([`hands::active_hands`]), the hand tracked, its tier weight above zero, and the character in
-/// gameplay with the headpose driving it.
+/// ([`hands::active_hands`]), the hand tracked, its tier weight above zero, and the player's body
+/// live ([`live`]) with the headpose driving it.
 ///
 /// # Safety
 ///
 /// The local character and controller must be live on their serialized owning thread.
 pub(crate) unsafe fn plan(character: &Character) -> HandPlan {
     unsafe { rig::prepare(character) };
-    let active =
-        hands::active_hands().filter(|_| jc3vr_core::hooks::in_gameplay() && headpose::is_active());
+    let active = hands::active_hands().filter(|_| live() && headpose::is_active());
     let tier_weights = body_frame::tiers().weights;
     let tracked = Hand::BOTH.map(|hand| {
         active

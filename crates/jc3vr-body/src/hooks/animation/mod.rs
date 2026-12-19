@@ -1,5 +1,7 @@
 //! Animation hooks: the local player's animation updates, for the pose publication, and the pose
-//! producer's asynchronous dispatch, which cannot certify completed output.
+//! producer's asynchronous dispatch, which cannot certify completed output; and the authored
+//! motions Rico skips: the canopy's reel opening, the fast fall's kneel, the get-up, and the main
+//! menu scene's pose ([`frontend`]).
 
 use std::sync::LazyLock;
 
@@ -15,6 +17,7 @@ use re_utilities::hook_library::HookLibrary;
 use crate::hooks::input::locomotion::head_decoupled;
 
 pub mod canopy;
+pub mod frontend;
 pub mod getup;
 pub mod landing;
 pub(crate) mod publication;
@@ -24,6 +27,7 @@ pub fn hook_library() -> HookLibrary {
         .with_static_binder(&UPDATE_ANIMATIONS_BINDER)
         .with_static_binder(&KICK_UPDATE_JOB_BINDER)
         .with_hook_library(canopy::hook_library())
+        .with_hook_library(frontend::hook_library())
         .with_hook_library(getup::hook_library())
 }
 
