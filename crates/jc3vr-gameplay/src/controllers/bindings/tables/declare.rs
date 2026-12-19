@@ -406,7 +406,9 @@ fn falling<S: Sink>(s: &mut S, ctx: &TableCtx) {
     s.hold(&fire(ctx), &[FIRE_RIGHT, R2]);
     s.hold(&[p(F::Reload)], PAD_X_ON_FOOT);
     s.hold(&[p(F::Detonate)], DETONATE);
-    s.hold(&[p(F::Jump).gated(Gate::UnlessChordArmed)], PAD_A);
+    // A hand that grips the world in a fall climbs, and its jump goes to the climb, not to the
+    // parachute.
+    s.hold(&[p(F::Jump).gated(Gate::JumpReady)], PAD_A);
     s.hold(&grapple(), GRAPPLE);
     s.hold(&[p(F::Use)], PAD_Y_ON_FOOT);
     s.hold(&[p(F::Use).gated(Gate::Ragdolling)], KEEP_RAGDOLLING);

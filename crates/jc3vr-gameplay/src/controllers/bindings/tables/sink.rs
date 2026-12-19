@@ -141,10 +141,9 @@ pub(crate) fn pad_press_of(set: SemanticSet) -> Option<ActionId> {
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum Gate {
     Always,
-    /// Not while both grips arm the sight tuning chord.
-    UnlessChordArmed,
-    /// The on-foot jump: not while both grips arm the sight tuning chord, and on a vehicle's roof
-    /// only once the jump input has read up there ([`Latches::roof_armed`]).
+    /// The jump, on foot and falling: not while both grips arm the sight tuning chord, nor while
+    /// the hand climb holds the player or for a press it held back ([`Latches::climb_held`]), and on
+    /// a vehicle's roof only once the jump input has read up there ([`Latches::roof_armed`]).
     JumpReady,
     /// Not while the dominant grip is held with the sight tuning chord armed.
     UnlessChordGrip,
@@ -248,6 +247,12 @@ pub(crate) struct Latches {
     /// Each hand's jump input has read up while the local player stood on a vehicle's roof, by
     /// [`Hand::index`]: a press on a roof is refused until its button is released there.
     pub(crate) roof_armed: [bool; 2],
+    /// The hand climb holds the player: the jump goes to the climb, and the move action reads at
+    /// rest, so that neither starts the game's jump, walk, or run under the climb.
+    pub(crate) climbing: bool,
+    /// Each hand's jump the climb holds back, by [`Hand::index`]: held, or not observed, while the
+    /// climb held the player, until an observed reading has it up.
+    pub(crate) climb_held: [bool; 2],
 }
 
 /// The most semantic actions whose presses are told apart by length in one mode.
@@ -401,8 +406,12 @@ impl<'a> EvalSink<'a> {
     fn gate(&self, press: Press, hand: Hand) -> bool {
         match press.gate {
             Gate::Always => true,
-            Gate::UnlessChordArmed => !self.latches.chord_armed,
-            Gate::JumpReady => !self.latches.chord_armed && self.latches.roof_armed[hand.index()],
+            Gate::JumpReady => {
+                !self.latches.chord_armed
+                    && !self.latches.climbing
+                    && !self.latches.climb_held[hand.index()]
+                    && self.latches.roof_armed[hand.index()]
+            }
             Gate::UnlessChordGrip => !self.latches.chord_grip,
             Gate::Gripped => self.gripped(press.input, hand) == Some(true),
             Gate::Ungripped => self.gripped(press.input, hand) == Some(false),
@@ -446,6 +455,9 @@ impl<'a> EvalSink<'a> {
     }
 
     fn value(&self, axis: Axis) -> f32 {
+        if self.latches.climbing && axis.action() == OnFootAction::Move.id() {
+            return 0.0;
+        }
         let moved = |a| rotate_stick(self.intents.vector(a), self.move_rotation);
         match axis {
             Axis::MoveX(a) => moved(a).x,

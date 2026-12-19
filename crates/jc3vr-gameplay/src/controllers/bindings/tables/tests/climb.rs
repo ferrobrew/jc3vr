@@ -1,0 +1,118 @@
+//! The jump and the move stick while the hand climb holds the player: neither reaches the game, and
+//! the jump's press goes to the climb.
+
+use super::*;
+
+const FALLING: Mode = Mode::Airborne(AirborneVariant::Falling);
+
+/// Every game action the jump's virtual gamepad button drives.
+const JUMPS: [Action; 4] = [JUMP, STUNT_JUMP, OPEN_PARACHUTE, BTN_A];
+
+const MOVES: [Action; 5] = [MOVE_FORWARD, MOVE_BACKWARD, MOVE_LEFT, MOVE_RIGHT, MOVE_ALL];
+
+fn held() -> ButtonControl {
+    ButtonControl {
+        down: true,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_jump_under_the_climb_goes_to_the_climb_and_not_the_game() {
+    for mode in [ON_FOOT, FALLING] {
+        let mut b = Bindings::new();
+        b.set_climbing(true);
+        let step = b.sim_step(mode, &controls(Hand::Right, |dom, _| dom.a = down()), DT);
+        assert!(step.climb_jump, "{mode:?}: the press goes to the climb");
+        for action in JUMPS {
+            assert_eq!(player(&step, action), None, "{mode:?} {action:?}");
+        }
+        // Held on: the climb took the press once, and the game still sees nothing.
+        let step = b.sim_step(mode, &controls(Hand::Right, |dom, _| dom.a = held()), DT);
+        assert!(!step.climb_jump);
+        for action in JUMPS {
+            assert_eq!(player(&step, action), None, "{mode:?} {action:?}");
+        }
+    }
+}
+
+#[test]
+fn a_jump_held_from_the_climb_waits_for_its_release() {
+    let mut b = Bindings::new();
+    b.set_climbing(true);
+    let _ = b.sim_step(ON_FOOT, &controls(Hand::Right, |dom, _| dom.a = down()), DT);
+    // The mantle lands, or the hands let go, with the button still down: no jump.
+    b.set_climbing(false);
+    let step = b.sim_step(ON_FOOT, &controls(Hand::Right, |dom, _| dom.a = held()), DT);
+    assert!(!step.climb_jump);
+    assert_eq!(player(&step, JUMP), None);
+    let step = b.sim_step(FALLING, &controls(Hand::Right, |dom, _| dom.a = held()), DT);
+    assert_eq!(player(&step, OPEN_PARACHUTE), None);
+    // Released off the climb, a fresh press jumps.
+    let _ = b.sim_step(ON_FOOT, &controls(Hand::Right, |dom, _| dom.a = up()), DT);
+    let step = b.sim_step(ON_FOOT, &controls(Hand::Right, |dom, _| dom.a = down()), DT);
+    assert!(!step.climb_jump);
+    assert_eq!(player(&step, JUMP), Some(Want::Hold(1.0)));
+}
+
+#[test]
+fn a_jump_released_on_the_wall_jumps_at_once_off_it() {
+    let mut b = Bindings::new();
+    b.set_climbing(true);
+    let _ = b.sim_step(ON_FOOT, &controls(Hand::Right, |dom, _| dom.a = down()), DT);
+    let _ = b.sim_step(ON_FOOT, &controls(Hand::Right, |dom, _| dom.a = up()), DT);
+    b.set_climbing(false);
+    let step = b.sim_step(ON_FOOT, &controls(Hand::Right, |dom, _| dom.a = down()), DT);
+    assert_eq!(player(&step, JUMP), Some(Want::Hold(1.0)));
+}
+
+#[test]
+fn a_jump_masked_under_the_climb_waits_for_a_release_after_it() {
+    let mut b = Bindings::new();
+    b.set_climbing(true);
+    let mut c = controls(Hand::Right, |dom, _| dom.a = held());
+    c.masked_inputs[Hand::Right.index()] = PhysicalSet::of(Physical::LowerFace);
+    let step = b.sim_step(ON_FOOT, &c, DT);
+    assert!(!step.climb_jump);
+    // Unmasked off the climb while still held: the press began under it, so it must not jump.
+    b.set_climbing(false);
+    c.masked_inputs = [PhysicalSet::EMPTY; 2];
+    let step = b.sim_step(ON_FOOT, &c, DT);
+    assert_eq!(player(&step, JUMP), None);
+    c.hands[Hand::Right.index()].a = up();
+    let _ = b.sim_step(ON_FOOT, &c, DT);
+    c.hands[Hand::Right.index()].a = down();
+    let step = b.sim_step(ON_FOOT, &c, DT);
+    assert_eq!(player(&step, JUMP), Some(Want::Hold(1.0)));
+}
+
+#[test]
+fn the_move_stick_is_held_back_under_the_climb_and_the_turn_is_not() {
+    let c = controls(Hand::Right, |dom, off| {
+        off.stick = Vec2::new(0.3, 0.9);
+        dom.stick_raw = Vec2::new(0.8, 0.0);
+        dom.stick = Vec2::new(0.76, 0.0);
+    });
+    for mode in [ON_FOOT, FALLING] {
+        let mut b = Bindings::new();
+        let free = b.sim_step(mode, &c, DT);
+        assert!(
+            player(&free, MOVE_FORWARD).is_some(),
+            "{mode:?}: the stick walks off the climb"
+        );
+        b.set_climbing(true);
+        let climbing = b.sim_step(mode, &c, DT);
+        for action in MOVES {
+            assert_eq!(player(&climbing, action), None, "{mode:?} {action:?}");
+        }
+        assert_eq!(climbing.body_turn, free.body_turn, "{mode:?}");
+        // Off the climb the stick reaches the game at once.
+        b.set_climbing(false);
+        let after = b.sim_step(mode, &c, DT);
+        assert_eq!(
+            player(&after, MOVE_FORWARD),
+            player(&free, MOVE_FORWARD),
+            "{mode:?}"
+        );
+    }
+}

@@ -23,12 +23,14 @@
 //!    the player's body is, and pulses the hands for the grips the last step took or ended.
 //! 2. The input tick ([`finish_tick`]) asks for a grip where a hand's grip press found the climb's
 //!    surface ([`reach_hold`], offered to the grip as a fallback target), and for a release where
-//!    the grip lets go.
+//!    the grip lets go, and passes on a jump pressed while the climb holds the player
+//!    ([`climbing`]), which the bindings hold back from the game, as they hold back the move stick.
 //! 3. The hand bodies' pre-simulation step ([`step::step`]) takes and ends the grips, pins each
 //!    gripping hand's body where it took hold, and moves the player: the velocity that carries the
 //!    body to where the gripping hands would have it, and a support on the gripped surface, so
 //!    that the game keeps the player on foot instead of starting a fall. A release keeps the
-//!    climbing speed, and a mantle carries the body over a ledge and lets go once it stands there.
+//!    climbing speed, and a mantle, which the climb's rise, the hands' pull over a ledge's top, or
+//!    a jump starts, carries the body over the ledge and lets go once it stands there.
 //!
 //! The grips are taken and the player moved only in the pre-simulation step, on the thread that
 //! steps the world, outside the step. The other halves share a leaf lock of their own.

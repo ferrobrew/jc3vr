@@ -118,11 +118,12 @@ pub struct HandClimbTuning {
     pub(crate) mantle_arrived_m: f32,
     /// How far below the gripped top feet that stand count as on the ledge, metres.
     pub(crate) mantle_landed_below_m: f32,
-    /// How far below the gripped top the feet may be for the hands drawing back on it to pull the
-    /// body over, metres: about where the chest meets the edge.
+    /// How far below the gripped top the feet may be for the hands drawing back on it, or a jump,
+    /// to carry the body over, metres: about where the chest meets the edge.
     ///
-    /// The hands on a ledge's top that draw back toward the body start the mantle from this low;
-    /// a climb that only rises starts it from [`HandClimbTuning::mantle_start_m`].
+    /// The hands on a ledge's top that draw back toward the body, or a jump pressed while a hand
+    /// grips it, start the mantle from this low; a climb that only rises starts it from
+    /// [`HandClimbTuning::mantle_start_m`].
     pub(crate) mantle_pull_start_m: f32,
     /// How far the hands on a ledge's top must draw back toward the body to pull it over, metres.
     ///

@@ -243,7 +243,6 @@ impl DescribeSink<'_> {
             Gate::Gripped => Gesture::WithGrip,
             _ if long => Gesture::Hold,
             Gate::Always
-            | Gate::UnlessChordArmed
             | Gate::JumpReady
             | Gate::UnlessChordGrip
             | Gate::Ungripped

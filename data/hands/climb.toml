@@ -75,8 +75,8 @@ mantle_arrived_m = 0.05
 # How far below the gripped top feet that stand count as on the ledge, metres.
 mantle_landed_below_m = 0.15
 
-# How far below the gripped top the feet may be for the hands drawing back on it to pull the body
-# over, metres: about where the chest meets the edge.
+# How far below the gripped top the feet may be for the hands drawing back on it, or a jump, to carry
+# the body over, metres: about where the chest meets the edge.
 mantle_pull_start_m = 1.35
 
 # How far the hands on a ledge's top must draw back toward the body to pull it over, metres.

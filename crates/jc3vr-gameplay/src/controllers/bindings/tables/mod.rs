@@ -32,6 +32,11 @@
 //! While it is armed, the dominant grip withholds the grapple (squeeze the dominant grip first) and
 //! both grips withhold the jump, so the chord neither grapples nor jumps.
 //!
+//! While the hand climb holds the player ([`Bindings::set_climbing`]), the jump and the move stick
+//! do not reach the game, whose jump, walk, and run states would start under the climb: a jump's
+//! press goes to the climb instead ([`Step::climb_jump`]), which mantles with a ledge's top in hand,
+//! and the move action reads at rest. A jump held back stays so until its button is released.
+//!
 //! The tables themselves are declared once, in [`declare`](mod@declare), over the vocabulary of
 //! [`sink`]. [`Bindings::step`] evaluates them against the tick's intents, and [`describe`] reads
 //! the same declarations to list what each input does, for the controls summary
@@ -44,6 +49,7 @@ pub mod describe;
 pub mod menu;
 pub mod sink;
 
+use glam::Vec2;
 use jc3gi::input::input_action_map::Action;
 use jc3vr_body::controllers::{
     grab::{
@@ -117,6 +123,10 @@ pub struct Step {
     pub(crate) grapple_lock: Option<LockButton>,
     /// The grapple's button fired the seat grapple this tick ([`jc3vr_grapple::grapple::seat`]).
     pub(crate) grapple_seat_fire: Option<SeatRequest>,
+    /// The jump was pressed while the hand climb held the player: the tables held it back from the
+    /// game, and the climb takes it, to mantle if a hand grips a ledge's top
+    /// ([`jc3vr_physical::controllers::physical_hands::climb::finish_tick`]).
+    pub(crate) climb_jump: bool,
 }
 
 /// The tables and their cross-tick state.
@@ -149,6 +159,13 @@ pub struct Bindings {
     roof_latched: bool,
     /// Each hand's jump input has read up on the roof, by [`Hand::index`].
     roof_armed: [bool; 2],
+    /// Whether the hand climb holds the player this tick.
+    climbing: bool,
+    /// Each hand's jump the climb holds back from the game, by [`Hand::index`]: held, or not
+    /// observed, while the climb held the player, until an observed reading has it up.
+    climb_held: [bool; 2],
+    /// Whether this climb has logged holding a moved stick back.
+    climb_stick_logged: bool,
 }
 
 impl Bindings {
@@ -175,7 +192,76 @@ impl Bindings {
             on_roof: false,
             roof_latched: false,
             roof_armed: [true; 2],
+            climbing: false,
+            climb_held: [false; 2],
+            climb_stick_logged: false,
         }
+    }
+
+    /// Set whether the hand climb holds the player this tick
+    /// ([`jc3vr_physical::controllers::physical_hands::climb::climbing`]). The bindings tick calls
+    /// it before [`Self::step`], so the tables hold the jump and the move stick back under it.
+    pub(crate) fn set_climbing(&mut self, climbing: bool) {
+        if climbing != self.climbing {
+            if climbing {
+                tracing::info!(
+                    target: "controllers",
+                    "bindings: the hand climb holds the player; the jump goes to the climb and the move stick is held back"
+                );
+            } else {
+                tracing::info!(
+                    target: "controllers",
+                    "bindings: the hand climb let go; the move stick and a fresh jump reach the game"
+                );
+            }
+            self.climb_stick_logged = false;
+        }
+        self.climbing = climbing;
+    }
+
+    /// Update the climb's hold on the jump for this tick's intents, and return whether the jump was
+    /// pressed under the climb. While the hand climb holds the player, every jump is held back from
+    /// the game and a press goes to the climb, which mantles with a ledge's top in hand and
+    /// otherwise does nothing. A hand whose jump was held, or not observed, on the climb's last tick
+    /// stays held back until an observed reading has it up, so a press on the wall never jumps once
+    /// the climb lets go or the mantle lands.
+    fn step_climb(&mut self, intents: &Intents) -> bool {
+        let jump = OnFootAction::Jump.id();
+        let mut pressed = false;
+        for hand in Hand::BOTH {
+            let i = hand.index();
+            let intent = intents.hand(jump, hand);
+            let button = intent.button;
+            if self.climbing {
+                self.climb_held[i] = button.held() || !intent.observed;
+                if button.pressed {
+                    pressed = true;
+                    tracing::info!(
+                        target: "controllers",
+                        hand = ?hand,
+                        "bindings: a jump pressed under the hand climb goes to the climb"
+                    );
+                }
+            } else if self.climb_held[i] && intent.observed && !button.held() {
+                self.climb_held[i] = false;
+                tracing::info!(
+                    target: "controllers",
+                    hand = ?hand,
+                    "bindings: the jump the climb held back was released"
+                );
+            }
+        }
+        if self.climbing
+            && !self.climb_stick_logged
+            && intents.vector(OnFootAction::Move.id()) != Vec2::ZERO
+        {
+            self.climb_stick_logged = true;
+            tracing::info!(
+                target: "controllers",
+                "bindings: the move stick is held back from the game under the hand climb"
+            );
+        }
+        pressed
     }
 
     /// Set whether the local player stands on a vehicle's roof this tick. The bindings tick calls
@@ -444,6 +530,7 @@ impl Bindings {
             off_hand,
         );
         self.step_roof(&intents);
+        let climb_jump = self.step_climb(&intents);
         for hand in Hand::BOTH {
             let i = hand.index();
             menu::step(&mut self.menu[i], &intents, hand, menu_stick_push());
@@ -507,6 +594,8 @@ impl Bindings {
             menu: self.menu,
             pads: self.pads,
             roof_armed: self.roof_armed,
+            climbing: self.climbing,
+            climb_held: self.climb_held,
         };
         let map = match mode {
             Mode::Ui => MapKind::Ui,
@@ -620,6 +709,7 @@ impl Bindings {
             grapple_held,
             grapple_lock,
             grapple_seat_fire,
+            climb_jump,
         }
     }
 }

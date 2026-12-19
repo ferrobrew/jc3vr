@@ -83,10 +83,16 @@ pub(super) fn evaluate(live: &mut Live<'_, '_>, routed: &Routed, hands: &Hands) 
     let on_roof =
         LocalPlayer::get(game).is_some_and(|player| unsafe { player.character().IsInStuntArea() });
     live.state.bindings.set_on_roof(on_roof);
+    // While the hand climb holds the player, the game's jump, walk, and run states would start
+    // under it and stop the body following the hands: the tables hold the jump and the move stick
+    // back, and the jump's press goes to the climb alone.
+    let climbing = physical_hands::climb::climbing();
+    live.state.bindings.set_climbing(climbing);
     let mut step = live
         .state
         .bindings
         .step(detection.mode, controls, semantic_input, live.real_dt);
+    let jump = !climbing && jump_pressed(semantic_input);
     let enter_from_hang = live.state.heli_hang.step(&mut step.desired);
     grapple::physical::lock::lock_tick(
         game,
@@ -94,7 +100,7 @@ pub(super) fn evaluate(live: &mut Live<'_, '_>, routed: &Routed, hands: &Hands) 
             button: step.grapple_lock,
             carries: detection.traversal == Some(Traversal::ReelingIn),
             yank: hands.grapple.physical.lock_yank,
-            jump: jump_pressed(semantic_input),
+            jump,
             enter: enter_from_hang,
             line: hands.grapple.grapple_line,
             free_hand: grapple::line_grab::lock_hand(
@@ -121,7 +127,7 @@ pub(super) fn evaluate(live: &mut Live<'_, '_>, routed: &Routed, hands: &Hands) 
     // The helicopter's skid: standing on it, and the jump off it.
     vehicles::rail::input_tick(
         game,
-        jump_pressed(semantic_input),
+        jump,
         matches!(detection.mode, Mode::OnFoot(_))
             && detection.traversal != Some(Traversal::ReelingIn),
     );
@@ -469,6 +475,7 @@ impl Acts<'_, '_, '_> {
             Act::Climb => physical_hands::climb::finish_tick(
                 finish.grips.map(|g| g.held()),
                 grabs_for(step.grabs, Consumer::Climb),
+                step.climb_jump,
             ),
             Act::Stunt => physical_hands::stunt::finish_tick(
                 game,

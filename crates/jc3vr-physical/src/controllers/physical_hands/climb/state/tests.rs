@@ -217,6 +217,76 @@ fn hands_drawn_back_on_a_ledge_start_the_mantle_without_a_rise() {
     assert_eq!(state.status.mantles, 1);
 }
 
+#[test]
+fn a_jump_with_a_ledges_top_in_hand_starts_the_mantle_without_a_pull_or_a_rise() {
+    let mut state = State::new();
+    let a = grip(Hand::Left, 10, 1.0);
+    state.grips = [Some(a), None];
+    state.climbing = true;
+    // The feet still stand where the climb started, half a metre below the top and a metre back
+    // from it, the body still and the palm where it took hold.
+    let feet = Vec3::new(0.0, 0.5, 1.0);
+    state.start_feet_y = feet.y;
+    state.palms = [Some(a.palm), None];
+    let tuning = tuning();
+    let standing = || MantleTick {
+        supported: true,
+        stands: true,
+        ..tick(&tuning, feet)
+    };
+    let mut body = |_| (true, Some(frame(Affine3A::IDENTITY)));
+    assert!(matches!(
+        state.step_mantle(standing(), &mut body),
+        MantleStep::Inactive
+    ));
+    state.jump = true;
+    assert!(matches!(
+        state.step_mantle(standing(), &mut body),
+        MantleStep::Move(_)
+    ));
+    assert!(!state.jump, "the step spends the jump");
+    assert_eq!(state.status.mantles, 1);
+    assert_eq!(state.mantle_frame.unwrap().owner, a.hold);
+    // A second press while the mantle carries the body over is spent without another.
+    state.jump = true;
+    assert!(matches!(
+        state.step_mantle(tick(&tuning, feet), &mut body),
+        MantleStep::Move(_)
+    ));
+    assert!(!state.jump);
+    assert_eq!(state.status.mantles, 1);
+}
+
+#[test]
+fn a_jump_with_only_a_wall_in_hand_or_too_far_below_the_top_does_nothing() {
+    let mut body = |_| (true, Some(frame(Affine3A::IDENTITY)));
+    let mut wall = grip(Hand::Right, 10, 1.0);
+    wall.ledge = false;
+    wall.hold.normal = Vec3::Z;
+    let low = grip(Hand::Right, 10, 1.0);
+    for (held, feet_y) in [(wall, 0.5), (low, 0.2)] {
+        let mut state = State::new();
+        state.grips = [None, Some(held)];
+        state.climbing = true;
+        state.jump = true;
+        assert!(matches!(
+            state.step_mantle(tick(&tuning(), Vec3::new(0.0, feet_y, 1.0)), &mut body),
+            MantleStep::Inactive
+        ));
+        assert!(!state.jump, "the step spends the jump");
+        assert!(state.mantle.is_none());
+        assert_eq!(state.status.mantles, 0);
+    }
+}
+
+#[test]
+fn a_jump_the_climb_ended_before_is_dropped() {
+    let mut state = State::new();
+    state.jump = true;
+    state.finish_climb_with(Stamp::now(), |_| {});
+    assert!(!state.jump);
+}
+
 fn state_frame() -> Affine3A {
     Affine3A::from_rotation_translation(
         Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),

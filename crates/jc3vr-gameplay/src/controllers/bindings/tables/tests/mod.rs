@@ -72,6 +72,7 @@ fn player(step: &Step, action: Action) -> Option<Want> {
     wants(step, MapKind::Player, action)
 }
 
+mod climb;
 mod layout;
 mod menus;
 mod on_foot;

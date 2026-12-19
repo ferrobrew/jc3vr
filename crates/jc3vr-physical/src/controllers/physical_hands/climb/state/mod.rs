@@ -22,8 +22,8 @@ use crate::controllers::physical_hands::{
         engine,
         native::Context,
         solve::{
-            Mantle, MantleCheck, MantleMotion, MantleTuning, carried, carried_turn, mantle_starts,
-            pull_over,
+            JumpCheck, JumpRefusal, Mantle, MantleCheck, MantleMotion, MantleStart, MantleTuning,
+            carried, carried_turn, climb_jump, mantle_starts, pull_over,
         },
         tuning::CLIMB,
         types::{ClimbHandStatus, ClimbStatus, Hold, Landing},
@@ -37,8 +37,9 @@ pub fn status() -> ClimbStatus {
 }
 
 /// Whether a hand grips the world, as the last pre-simulation step left it: the procedural body
-/// hangs the legs while one does. A grip held while the game holds the player in a stunt position
-/// moves no body, so it is no climb.
+/// hangs the legs while one does, and the bindings hold the jump and the move stick back from the
+/// game. A grip held while the game holds the player in a stunt position moves no body, so it is
+/// no climb.
 pub fn climbing() -> bool {
     let state = STATE.lock();
     state.grips.iter().any(Option::is_some)
@@ -92,10 +93,14 @@ pub fn reach_hold(hand: Hand) -> Option<Hold> {
 
 /// Act on the input tick's grips: a grip pressed on the climb's grab volume asks the next step to
 /// grip the surface in reach, and a released grip asks it to let go. Called from the input tick
-/// after the tables, with each hand's held grip and the grab volume its press latched.
-pub fn finish_tick(held: [bool; 2], grabs: [Option<GrabVolume>; 2]) {
+/// after the tables, with each hand's held grip and the grab volume its press latched, and whether
+/// a jump was pressed while the climb held the player ([`climbing`]): the bindings held that jump
+/// back from the game, and the next step decides whether it starts the mantle
+/// ([`climb_jump`]).
+pub fn finish_tick(held: [bool; 2], grabs: [Option<GrabVolume>; 2], jump: bool) {
     crate::controllers::physical_hands::climb::native::observe(unsafe { engine::gate_context() });
     let mut state = STATE.lock();
+    state.jump |= jump;
     let now = Stamp::now();
     let fresh = state.fresh(now);
     let input_mode = mode::current().mode;
@@ -332,6 +337,9 @@ pub(super) struct State {
     pub(super) logged_at: Option<Stamp>,
     /// Whether the game held the player in a stunt position on the last step.
     pub(super) held_by_game: bool,
+    /// A jump pressed while the climb held the player, which the next step decides on
+    /// ([`climb_jump`]).
+    pub(super) jump: bool,
     pub(super) status: ClimbStatus,
 }
 
@@ -354,6 +362,7 @@ impl State {
         tick: MantleTick<'_>,
         mut body: impl FnMut(Hold) -> (bool, Option<BodyFrame>),
     ) -> MantleStep {
+        let mut jump = None;
         if self.mantle.is_none()
             && let Some(grip) = self.ledge_grip()
         {
@@ -376,9 +385,19 @@ impl State {
                 supported: tick.supported,
                 pull_over_m,
             };
-            if let Some(start) = mantle_starts(&check, tick.tuning)
-                && let Some(mantle) = Mantle::start(top, tick.feet)
-            {
+            jump = std::mem::take(&mut self.jump).then(|| {
+                let check = JumpCheck {
+                    mantling: false,
+                    top: Some(top),
+                    feet: tick.feet,
+                };
+                (climb_jump(&check, tick.tuning), top.y - tick.feet.y)
+            });
+            let started = match jump {
+                Some((Ok(mantle), _)) => Some((MantleStart::Jump, mantle)),
+                _ => mantle_starts(&check, tick.tuning).zip(Mantle::start(top, tick.feet)),
+            };
+            if let Some((start, mantle)) = started {
                 tracing::info!(
                     top = ?top,
                     feet = ?tick.feet,
@@ -396,6 +415,18 @@ impl State {
                 self.mantle_steps = 0;
                 self.status.mantles += 1;
             }
+        } else if std::mem::take(&mut self.jump) {
+            let check = JumpCheck {
+                mantling: self.mantle.is_some(),
+                top: None,
+                feet: tick.feet,
+            };
+            jump = Some((climb_jump(&check, tick.tuning), f32::NAN));
+        }
+        if let Some((Err(refusal), feet_below_top_m)) = jump
+            && (refusal == JumpRefusal::Mantling || self.mantle.is_none())
+        {
+            log_jump_refused(refusal, feet_below_top_m);
         }
         let mut carry = Vec3::ZERO;
         if let Some(captured) = self.mantle_frame {
@@ -537,6 +568,9 @@ impl State {
     }
 
     pub(super) fn finish_climb_with(&mut self, now: Stamp, finish_grips: impl FnOnce(Stamp)) {
+        if std::mem::take(&mut self.jump) {
+            log_jump_refused(JumpRefusal::Ended, f32::NAN);
+        }
         if self.climbing {
             tracing::info!("hand climbing: climbing ends");
         }
@@ -555,6 +589,17 @@ impl State {
             hand.grip = None;
         }
     }
+}
+
+/// Log a jump pressed under the climb that started no mantle: the bindings held it back from the
+/// game, so it did nothing. `feet_below_top_m` is how far the feet were below the gripped ledge's
+/// top, or NaN without one.
+fn log_jump_refused(refusal: JumpRefusal, feet_below_top_m: f32) {
+    tracing::info!(
+        why = refusal.label(),
+        feet_below_top_m,
+        "hand climbing: a jump under the climb did not mantle and is held back from the game"
+    );
 }
 
 #[cfg(test)]
@@ -592,6 +637,7 @@ impl State {
             warned_mode: false,
             logged_at: None,
             held_by_game: false,
+            jump: false,
             status: ClimbStatus {
                 climbing: false,
                 mantling: false,

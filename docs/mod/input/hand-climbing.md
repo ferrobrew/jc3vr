@@ -24,18 +24,28 @@ A vehicle grip stays at the actual handhold ([stunt-positions.md](stunt-position
 
 Hanging from a wall, the proxy has no support, so the game would start a fall. It decides from the proxy's support ([`PfxCharacterInstance::m_GroundInformation`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/physics::PfxCharacterInstance##field-m_GroundInformation)), found by the proxy update before the step and read on the next tick. So while a hand grips, the step writes the proxy as supported, level, on the gripped body ([`m_GroundBodyId`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/physics::PfxCharacterInstance##field-m_GroundBodyId)). Every reader until the next proxy update (the ground-contact condition, the fall bookkeeping, the ground raycasts) sees a standing character, so the hands keep acting, the root-fixed view stays anchored ([locomotion.md](../body/locomotion.md#the-steady-view)), and nothing lands when the climb ends; the write never outlives the grip by more than a tick. Which conditions Rico's state machine uses to start a fall is not established from the data, so the log warns if the game ever leaves on foot on the ground while a hand grips.
 
+## The jump and the move stick
+
+While the climb holds Rico (`climb::climbing`: a hand grips, and the game does not hold him in a stunt position), the bindings hold the jump and the move stick back from the game (`Bindings::set_climbing`, in `crates/jc3vr-gameplay/src/controllers/bindings/tables/`). The step already replaces the stick's walk in the proxy's velocity, but the game's state machine still read both: on the 18 December take, six jump presses with the stick held forward at a roof's edge started `S_JUMP_0`, `S_LAND_RUN_0`, and `S_MOVE_NON_COMBAT` under the climb, and the body stopped following the hands for 3.4 s.
+
+- **The jump** goes to the climb instead, on foot and in a fall alike, so it opens no parachute either. Its press starts the mantle when a hand grips a ledge's top (below), and otherwise does nothing: with only a wall's face in hand, too far below the top, or already going over, the press is spent and logged with the reason, and never starts the game's jump under the climb. A jump held back stays so until its button is released, so a press on the wall does not jump once the mantle lands or the hands let go; a fresh press after the climb jumps. The grapple line's lock and the helicopter's skid do not see a jump pressed under the climb either.
+- **The move stick** reads at rest, so neither the walk nor the run starts. The climb gives the stick no use of its own, and the rig does not step while a hand grips. It reaches the game again the tick the climb ends, so a player holding it forward walks on over a ledge the mantle carried him onto. The turn stick still turns.
+
+The bindings log when the climb starts and stops holding them back, each jump pressed under it, the first push of the stick in each climb, and the release of a jump held back past the climb's end.
+
 ## Letting go and mantling
 
 When the last grip opens, the proxy keeps the smoothed carried velocity plus a share of the relative one, capped; a grip that ends any other way does not fling. The game may take the velocity back before its air handling starts, so for a moment after release the step keeps applying the fling as a throw under gravity, until the proxy finds support or a hand grips again.
 
 A gripped surface facing up is a ledge's top, unless the player stood when gripping and it was near the feet (a floor or a table is never a ledge). Once a hand already grips, the support the proxy finds is the one the climb writes, so a top gripped during a climb is judged as if the player hung. The grip's log line says whether it counted as a ledge, and how far its top is above the feet.
 
-The mantle takes over from the highest ledge gripped in either of two ways:
+The mantle takes over from the highest ledge gripped in any of three ways:
 
 - **Pulling up.** The feet come within `climb.mantle_start_m` of the top (about Rico's hip, where a push-up on straight arms puts the edge) while the hands pull the body up steadily.
 - **Pulling over.** The feet are within `climb.mantle_pull_start_m` of the top (the chest at the edge), and the hands on the top draw back toward the body by `climb.mantle_pull_m`, measured in the rig along the way over the ledge (`solve::pull_over`). A climber on a roof's edge pushes down and brings the arms in to pull himself over; the climb alone cannot follow that, since the drawn-back palms ask for the body beyond the wall, which holds it back.
+- **Jumping.** The player presses jump while the feet are within `climb.mantle_pull_start_m` of the top (`solve::climb_jump`). It needs neither the pull nor the rise, and the feet may still stand where the climb started, since the press is deliberate and a floor or a low table gripped while standing is never a ledge; standing at a chest-high wall with a hand on its top, a jump vaults onto it. On the 18 December take's roof the feet hung 0.95 to 1.01 m below the top while the jump was pressed, within reach of this start.
 
-Either way the mantle lifts the feet clear of the grip, carries the body over, and lets it down, releasing every grip once the proxy stands on the ledge, still on foot, so no landing plays. Standing counts only once the feet are past the top along the way over by `climb.mantle_land_past_m` (`Mantle::landed`): beside the wall, the proxy's capsule can rest on the edge's corner level with the top, and a mantle let go there drops the body back down the wall, as one did on the 18 December take. The mantle's start line says which way it started, with the feet's depth below the top, the rise, and the pull, and its landing line how far past the edge the feet stood.
+Either way the mantle lifts the feet clear of the grip, carries the body over, and lets it down, releasing every grip once the proxy stands on the ledge, still on foot, so no landing plays. Standing counts only once the feet are past the top along the way over by `climb.mantle_land_past_m` (`Mantle::landed`): beside the wall, the proxy's capsule can rest on the edge's corner level with the top, and a mantle let go there drops the body back down the wall, as one did on the 18 December take. The mantle's start line says which way it started, with the feet's depth below the top, the rise, and the pull, and its landing line how far past the edge the feet stood. A jump that started no mantle logs why and how far below the top the feet were.
 
 ## The body
 
@@ -50,6 +60,7 @@ Every grip lets go on a teleport, when the palms' tick or the hand input goes st
 - That writing the support keeps Rico out of every falling state, and nothing reacts oddly to a character standing on a wall.
 - Whether the game keeps a fling's horizontal part without the carried throw.
 - Whether walls and ledges are static rather than keyframed, and whether the mantle clears real ledges.
-- Whether pulling over a roof's edge starts the mantle at the depth and pull players reach for, and whether the game's jump and run states, which a jump or the stick starts under a climb, still stop the body following the hands (on the 18 December take they held the body still for 3.4 s at a roof's edge).
+- Whether pulling over a roof's edge starts the mantle at the depth and pull players reach for, and whether a jump with a hand on the top mantles from where players press it.
+- That with the jump and the move stick held back, no jump, walk, or run state starts under a climb, and nothing else a player reaches for on the wall needs the stick.
 - Whether a vehicle's tyre is out of the reach's rays because it is drawn proud of its collision or because its collision is on a layer the rays do not see.
 - Whether the game accepts a fast-moving support, and whether the climb's pull shoves a light vehicle.
