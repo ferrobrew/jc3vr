@@ -20,10 +20,13 @@
 //! - [`view_scan`] scans a take's video for flashes and checks the camera against Rico's head.
 //! - [`body_scan`] scans a recording for the camera clipping into Rico's body and for his body
 //!   obscuring the view.
+//! - [`gait_eval`] replays the stick gait over a recording's stick windows and over synthetic
+//!   travel, against the forward clip.
 
 pub mod body_scan;
 pub mod dump;
 pub mod estimate;
+pub mod gait_eval;
 pub mod inputs;
 #[cfg(feature = "rerun")]
 pub mod rerun_export;

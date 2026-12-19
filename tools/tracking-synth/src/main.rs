@@ -15,6 +15,8 @@
 //! tracking-synth scan-view [--video <video>] [--out <report.md>] <recording>
 //! tracking-synth scan-body [--out <report.md>] [--json <report.json>] [--samples <samples.csv>]
 //!     <recording>
+//! tracking-synth gait-eval [--out <report.md>] [--samples <samples.csv>] [--tuning <json>]
+//!     [--rerun <out.rrd> --from <s> --to <s>] <recording>
 //! ```
 //!
 //! With no script named, every built-in script is written. The recordings go to
@@ -51,7 +53,11 @@
 //! recording's camera (`view_scan`), writing a Markdown report. `scan-body` scans the recording for
 //! the camera clipping into Rico's body and his body obscuring the view (`body_scan`), writing a
 //! Markdown report (`body-scan.md` beside the recording by default), the same as JSON beside it
-//! (or at `--json`), and, with `--samples`, a CSV of every measured sample.
+//! (or at `--json`), and, with `--samples`, a CSV of every measured sample. `gait-eval` replays the
+//! stick gait (`body_rig::stick_gait`) over the recording's stick windows and over synthetic
+//! travel against the forward clip (`gait_eval`), writing a Markdown report (`gait-eval.md` beside
+//! the recording by default), with `--samples` a CSV of every replayed frame, and with `--rerun` a
+//! Rerun recording of the replayed frames from `--from` to `--to` seconds.
 
 use std::{
     fmt,
@@ -60,6 +66,7 @@ use std::{
 };
 
 mod body_scan_cmd;
+mod gait_eval_cmd;
 mod rig_eval_cmd;
 
 use tracing_subscriber::EnvFilter;
@@ -79,7 +86,11 @@ use tracking_synth::{
     view_scan::{self, ScanError, ScanOptions},
 };
 
-use crate::{body_scan_cmd::ScanBodyRequest, rig_eval_cmd::RigEvalRequest};
+use crate::{
+    body_scan_cmd::ScanBodyRequest,
+    gait_eval_cmd::{GaitEvalError, GaitEvalRequest},
+    rig_eval_cmd::RigEvalRequest,
+};
 
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
@@ -115,6 +126,8 @@ const USAGE: &str = "usage: tracking-synth [--out <dir>] [--rate <hz>] [<script>
                      scan-view [--video <video>] [--out <report.md>] <recording> | \
                      scan-body [--out <report.md>] [--json <report.json>] [--samples \
                      <samples.csv>] <recording> | \
+                     gait-eval [--out <report.md>] [--samples <samples.csv>] [--tuning <json>] \
+                     [--rerun <out.rrd> --from <s> --to <s>] <recording> | \
                      export-rerun [--from <time>] [--to <time>] [--video <video>] [--video-height \
                      <px>] [--height <m>] [--eye-height <m>] [--tuning <json>] [--no-blueprint] [--recording-id <id>] [--weights <safetensors>] <recording> -o \
                      <out.rrd> | estimate-body --weights <safetensors> [--from <time>] [--to \
@@ -149,6 +162,7 @@ enum Command {
         out: Option<PathBuf>,
     },
     ScanBody(ScanBodyRequest),
+    GaitEval(GaitEvalRequest),
     EstimateBody {
         path: PathBuf,
         out: PathBuf,
@@ -230,6 +244,7 @@ enum CliError {
     Weights(body_estimator::WeightsError),
     /// A stretch that selects no frame.
     EmptyRange,
+    GaitEval(GaitEvalError),
 }
 
 impl fmt::Display for CliError {
@@ -299,6 +314,7 @@ impl fmt::Display for CliError {
             ),
             CliError::Weights(error) => write!(f, "the body estimator: {error}"),
             CliError::EmptyRange => write!(f, "estimate-body: the stretch selects no frame"),
+            CliError::GaitEval(error) => write!(f, "{error}"),
         }
     }
 }
@@ -326,6 +342,10 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, CliError> {
     if args.peek().map(String::as_str) == Some("scan-body") {
         args.next();
         return body_scan_cmd::parse(args);
+    }
+    if args.peek().map(String::as_str) == Some("gait-eval") {
+        args.next();
+        return gait_eval_cmd::parse(args);
     }
     if args.peek().map(String::as_str) == Some("export-rerun") {
         args.next();
@@ -595,6 +615,7 @@ fn run(command: Command) -> Result<(), CliError> {
         }
         Command::ScanView { path, video, out } => scan_view(&path, video, out),
         Command::ScanBody(request) => body_scan_cmd::run(request),
+        Command::GaitEval(request) => gait_eval_cmd::run(request),
         Command::EstimateBody {
             path,
             out,
