@@ -13,6 +13,8 @@
 //! tracking-synth estimate-body --weights <safetensors> [--from <time>] [--to <time>] [--lead <s>]
 //!     <recording> -o <out.csv>
 //! tracking-synth scan-view [--video <video>] [--out <report.md>] <recording>
+//! tracking-synth scan-body [--out <report.md>] [--json <report.json>] [--samples <samples.csv>]
+//!     <recording>
 //! ```
 //!
 //! With no script named, every built-in script is written. The recordings go to
@@ -46,7 +48,10 @@
 //! and grip poses and writes a CSV of its estimate at 60 Hz (`estimate`), resampling from `--lead`
 //! seconds (10 by default) before the stretch; the weights are a safetensors file named by
 //! `--weights`. `scan-view` scans a take's video for flashes and checks each against the
-//! recording's camera (`view_scan`), writing a Markdown report.
+//! recording's camera (`view_scan`), writing a Markdown report. `scan-body` scans the recording for
+//! the camera clipping into Rico's body and his body obscuring the view (`body_scan`), writing a
+//! Markdown report (`body-scan.md` beside the recording by default), the same as JSON beside it
+//! (or at `--json`), and, with `--samples`, a CSV of every measured sample.
 
 use std::{
     fmt,
@@ -54,6 +59,7 @@ use std::{
     process::ExitCode,
 };
 
+mod body_scan_cmd;
 mod rig_eval_cmd;
 
 use tracing_subscriber::EnvFilter;
@@ -73,7 +79,7 @@ use tracking_synth::{
     view_scan::{self, ScanError, ScanOptions},
 };
 
-use crate::rig_eval_cmd::RigEvalRequest;
+use crate::{body_scan_cmd::ScanBodyRequest, rig_eval_cmd::RigEvalRequest};
 
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
@@ -107,6 +113,8 @@ const USAGE: &str = "usage: tracking-synth [--out <dir>] [--rate <hz>] [<script>
                      [--tuning <json>] [--weights <safetensors>] [--ik [--contact <json>]...] \
                      <recording> <out.csv> | \
                      scan-view [--video <video>] [--out <report.md>] <recording> | \
+                     scan-body [--out <report.md>] [--json <report.json>] [--samples \
+                     <samples.csv>] <recording> | \
                      export-rerun [--from <time>] [--to <time>] [--video <video>] [--video-height \
                      <px>] [--height <m>] [--eye-height <m>] [--tuning <json>] [--no-blueprint] [--recording-id <id>] [--weights <safetensors>] <recording> -o \
                      <out.rrd> | estimate-body --weights <safetensors> [--from <time>] [--to \
@@ -140,6 +148,7 @@ enum Command {
         video: Option<PathBuf>,
         out: Option<PathBuf>,
     },
+    ScanBody(ScanBodyRequest),
     EstimateBody {
         path: PathBuf,
         out: PathBuf,
@@ -167,6 +176,8 @@ enum CliError {
     /// `scan-view` without a recording, or with more than one.
     ScanPath,
     Scan(ScanError),
+    /// `scan-body` without a recording, or with more than one.
+    ScanBodyPath,
     /// A `dump` range bound that is neither seconds nor `xr:<ns>`.
     BadTime(String),
     /// A script that is not built in.
@@ -230,6 +241,7 @@ impl fmt::Display for CliError {
             CliError::BadRate(value) => write!(f, "the frame rate `{value}` is not a number"),
             CliError::ScanPath => write!(f, "scan-view: name exactly one recording"),
             CliError::Scan(error) => write!(f, "{error}"),
+            CliError::ScanBodyPath => write!(f, "scan-body: name exactly one recording"),
             CliError::BadTime(value) => write!(
                 f,
                 "dump: the time `{value}` is neither seconds nor `xr:<display time ns>`"
@@ -310,6 +322,10 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, CliError> {
     if args.peek().map(String::as_str) == Some("scan-view") {
         args.next();
         return parse_scan_view(args);
+    }
+    if args.peek().map(String::as_str) == Some("scan-body") {
+        args.next();
+        return body_scan_cmd::parse(args);
     }
     if args.peek().map(String::as_str) == Some("export-rerun") {
         args.next();
@@ -578,6 +594,7 @@ fn run(command: Command) -> Result<(), CliError> {
             }
         }
         Command::ScanView { path, video, out } => scan_view(&path, video, out),
+        Command::ScanBody(request) => body_scan_cmd::run(request),
         Command::EstimateBody {
             path,
             out,

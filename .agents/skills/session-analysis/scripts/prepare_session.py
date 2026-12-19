@@ -12,14 +12,17 @@ Writes, for a session `sessions/<YYYY-MM-DD_HH-MM-SS_mmm>/` analysed as `<YYYY-M
 - `docs/sessions/<name>/log_annot.txt`: every `session.log` line prefixed with `t=` and `v=`
   (gitignored with the other `.txt` files there).
 - `docs/sessions/<name>/view-scan.md`: the take's view scan, copied when present.
+- `docs/sessions/<name>/body-scan.md`: the take's body scan (`tracking-synth scan-body`: the camera
+  clipping into Rico's body and his body obscuring the view), copied from the take, which is
+  scanned first when it has no `body-scan.md` and `body-scan.json`.
 - `docs/sessions/<name>/philpax_feedback.md`: the reviewer's empty feedback file, unless it exists.
 - `scratchpad/analysis/<name>/dump.txt`: the full `tracking-synth dump` of the take (about 450 KB
   per second of take), unless `--no-dump`.
 - `scratchpad/analysis/<name>/timebase.json`: the time base and the paths, for other scripts.
 
 Then prints a summary: the take, the build, the time base, the log's span, the crash, the take
-markers, and a sanity check of the view scan against the stream's frame map (its frame count
-and the repeats it skipped).
+markers, a sanity check of the view scan against the stream's frame map (its frame count and the
+repeats it skipped), and the body scan's episode count with its most severe episodes.
 
 Usage (from the repo root):
     python3 -I .agents/skills/session-analysis/scripts/prepare_session.py [<session folder>]
@@ -39,6 +42,8 @@ import sys
 TOOL = "target/x86_64-unknown-linux-gnu/release/tracking-synth"
 STAMP = re.compile(r"^(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-\d\d_\d{3}$")
 LOG_TIME = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+)Z")
+# How many of the body scan's most severe episodes the summary names.
+BODY_SCAN_WORST = 5
 
 
 def main(argv):
@@ -94,6 +99,7 @@ def main(argv):
     span = annotate(f"{session}/session.log", t0_unix_ms, offset or 0.0, f"{docs}/log_annot.txt")
     if os.path.isfile(f"{take}/view-scan.md"):
         shutil.copyfile(f"{take}/view-scan.md", f"{docs}/view-scan.md")
+    body = body_scan(take, docs)
     feedback = f"{docs}/philpax_feedback.md"
     if not os.path.exists(feedback):
         write_feedback(feedback, name, offset)
@@ -130,6 +136,7 @@ def main(argv):
     report_crash(session, t0_unix_ms)
     report_markers(f"{docs}/log_annot.txt")
     report_scan(take)
+    report_body_scan(body)
 
 
 def newest(root):
@@ -263,6 +270,48 @@ def report_markers(annotated):
     shown = marks if len(marks) <= 6 else marks[:3] + [None] + marks[-3:]
     for line in shown:
         print("  ..." if line is None else "  " + line.strip()[:140])
+
+
+def body_scan(take, docs):
+    """Copies the take's body scan into the docs session folder, scanning the take first when it
+    has no report, and returns the scan's JSON, or None when the scan failed."""
+    report, data = f"{take}/body-scan.md", f"{take}/body-scan.json"
+    if not (os.path.isfile(report) and os.path.isfile(data)):
+        print("prepare: scanning the take for the body in the view (tracking-synth scan-body)")
+        scan = subprocess.run(
+            [TOOL, "scan-body", "--out", report, "--json", data, f"{take}/tracking.jc3trk"],
+            capture_output=True,
+            text=True,
+        )
+        if scan.returncode != 0:
+            print(f"body scan: the scan failed: {scan.stderr.strip()[-400:]}")
+            return None
+    shutil.copyfile(report, f"{docs}/body-scan.md")
+    return json.load(open(data))
+
+
+def report_body_scan(scan):
+    """Prints the body scan's episode count by kind and its most severe episodes, with the stream
+    frame the video shows at each one's worst sample."""
+    if scan is None:
+        return
+    episodes = scan.get("episodes", [])
+    kinds = {kind: sum(1 for e in episodes if e["kind"] == kind) for kind in ("clip", "obscure", "both")}
+    measured, flagged = scan.get("measured", 0), scan.get("flagged", 0)
+    share = 100 * flagged / measured if measured else 0.0
+    print(
+        f"body scan: {len(episodes)} episodes ({kinds['clip']} clip, {kinds['obscure']} obscure, "
+        f"{kinds['both']} both); {flagged} of {measured} samples flagged ({share:.2f}%); body-scan.md lists them"
+    )
+    for episode in episodes[:BODY_SCAN_WORST]:
+        worst, context = episode["worst"], episode["worst"]["context"]
+        video = worst.get("video")
+        at = f", video {video['video_s']:.3f} s (stream frame {video['stream_frame']})" if video else ""
+        print(
+            f"  t {episode['start_s']:.2f} to {episode['end_s']:.2f} {episode['kind']}, severity "
+            f"{episode['severity']:.2f}: {context['mode']}, {context.get('rule_state') or 'no rule state'}, "
+            f"worst at t {worst['t_s']:.2f}{at}"
+        )
 
 
 def report_scan(take):

@@ -18,7 +18,10 @@
 //! - [`rerun_export`] writes a recording as a Rerun recording, with the `rerun` feature.
 //! - [`stream_map`] places a take's stream frames on the recording's clock through `frame_map.jsonl`.
 //! - [`view_scan`] scans a take's video for flashes and checks the camera against Rico's head.
+//! - [`body_scan`] scans a recording for the camera clipping into Rico's body and for his body
+//!   obscuring the view.
 
+pub mod body_scan;
 pub mod dump;
 pub mod estimate;
 pub mod inputs;

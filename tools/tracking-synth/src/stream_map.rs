@@ -6,7 +6,8 @@
 //! stream frame by its index (the video's start plus `n / rate`) puts its image tens of
 //! milliseconds ahead of the tracking it depicts. [`StreamMap`] names each stream frame's game
 //! frame and that game frame's predicted display time, and [`GameClock`] turns the display time
-//! into the recording's clock through the tracked frames, which carry both.
+//! into the recording's clock through the tracked frames, which carry both. [`ImageTimes`] goes the
+//! other way, from a recording time to the stream frame the video shows then.
 
 use serde::Deserialize;
 use tracking_format::Frame;
@@ -131,6 +132,63 @@ pub enum Image {
     Repeat,
     /// The map does not cover the stream frame, or the game frame has no display time.
     Unmapped,
+}
+
+/// The stream frame Rerun shows at a recording time: the latest frame placed at or before it.
+#[derive(Debug, Copy, Clone, PartialEq, serde::Serialize)]
+pub struct ShownAt {
+    pub stream_frame: usize,
+    /// The game frame its image depicts.
+    pub game_frame: u64,
+    /// The stream frame's place in the video, seconds: its index at the stream's rate.
+    pub video_s: f64,
+}
+
+/// The stream frames placed on the recording's clock as the export places them, for looking up
+/// what the video shows at a recording time: each frame that is not a repeat, at the recording
+/// time of the game frame it shows, kept only where that time advances.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageTimes {
+    rate: f64,
+    /// `(recording_ns, stream_frame, game_frame)`, in time order.
+    placed: Vec<(i64, usize, u64)>,
+}
+
+impl ImageTimes {
+    pub fn new(map: &StreamMap, clock: &GameClock) -> Self {
+        let mut placed: Vec<(i64, usize, u64)> = Vec::new();
+        for stream_frame in 0..map.len() {
+            let Image::Frame {
+                game_frame,
+                recording_ns,
+                ..
+            } = map.image(stream_frame, clock)
+            else {
+                continue;
+            };
+            if placed.last().is_none_or(|last| recording_ns > last.0) {
+                placed.push((recording_ns, stream_frame, game_frame));
+            }
+        }
+        Self {
+            rate: map.rate(),
+            placed,
+        }
+    }
+
+    /// What the video shows at `recording_ns`, when a frame is placed at or before it.
+    pub fn shown_at(&self, recording_ns: i64) -> Option<ShownAt> {
+        let index = self
+            .placed
+            .partition_point(|placed| placed.0 <= recording_ns)
+            .checked_sub(1)?;
+        let (_, stream_frame, game_frame) = self.placed[index];
+        Some(ShownAt {
+            stream_frame,
+            game_frame,
+            video_s: stream_frame as f64 / self.rate,
+        })
+    }
 }
 
 /// The map from the runtime's predicted display time to the recording's clock, through the tracked
@@ -394,6 +452,32 @@ mod tests {
         assert_eq!(placer.place(0.04), at(7_050_000_000, 6_050.0));
         // A frame that would not come after the one before it is dropped.
         assert_eq!(placer.place(0.04), None);
+    }
+
+    #[test]
+    fn a_recording_time_shows_the_latest_frame_placed_at_or_before_it() {
+        let map = "{\"stream_frame\":0,\"frame\":2,\"repeat\":false}\n\
+                   {\"stream_frame\":1,\"frame\":2,\"repeat\":true}\n\
+                   {\"stream_frame\":2,\"frame\":4,\"repeat\":false}\n\
+                   {\"stream_frame\":3,\"frame\":5,\"repeat\":false}\n";
+        let frames = "{\"frame\":2,\"unix_ms\":2,\"predicted_display_time_ns\":2000000}\n\
+                      {\"frame\":4,\"unix_ms\":3,\"predicted_display_time_ns\":4000000}\n\
+                      {\"frame\":5,\"unix_ms\":4,\"predicted_display_time_ns\":5000000}\n";
+        let stream = StreamMap::parse(map, frames, STREAM).unwrap();
+        let game = clock(&[(2_000_000, 10_000_000), (5_000_000, 13_000_000)]);
+        let times = ImageTimes::new(&stream, &game);
+        assert_eq!(times.shown_at(9_999_999), None);
+        let shown = |recording_ns| {
+            times
+                .shown_at(recording_ns)
+                .map(|at| (at.stream_frame, at.game_frame))
+        };
+        // Game frame 2's image, until game frame 4's is placed 2 ms later; the repeat is not.
+        assert_eq!(shown(10_000_000), Some((0, 2)));
+        assert_eq!(shown(11_999_999), Some((0, 2)));
+        assert_eq!(shown(12_000_000), Some((2, 4)));
+        assert_eq!(shown(20_000_000), Some((3, 5)));
+        assert_eq!(times.shown_at(12_000_000).unwrap().video_s, 2.0 / 75.0);
     }
 
     #[test]

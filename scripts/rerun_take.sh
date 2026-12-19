@@ -12,14 +12,19 @@
 #
 # After the export, when the take has its video, the script scans the video for flashes and checks
 # the camera against Rico's head (`tracking-synth scan-view`, docs/mod/testing/rerun.md, "Scanning
-# for flashes"), writing `view-scan.md` beside the export, unless JC3VR_CAPTURE_SCAN is 0.
+# for flashes"), writing `view-scan.md` beside the export, unless JC3VR_CAPTURE_SCAN is 0. Then it
+# scans the recording for the camera clipping into Rico's body and his body obscuring the view
+# (`tracking-synth scan-body`, docs/mod/testing/rerun.md, "Scanning for the body in the view"),
+# writing `body-scan.md` and `body-scan.json` beside the export, unless JC3VR_CAPTURE_BODY_SCAN is 0.
+# The body scan reads only the tracking recording, so it runs for a take without video too.
 #
 # Run this by hand on a finished take folder.
 #
 # Environment overrides:
-#   JC3VR_RERUN_SETTLE_S   how long the tracking file's size must hold (default 3).
-#   JC3VR_RERUN_WAIT_S     how long to wait for the file to appear and settle (default 120).
-#   JC3VR_CAPTURE_SCAN     0 to skip the view scan (default 1).
+#   JC3VR_RERUN_SETTLE_S        how long the tracking file's size must hold (default 3).
+#   JC3VR_RERUN_WAIT_S          how long to wait for the file to appear and settle (default 120).
+#   JC3VR_CAPTURE_SCAN          0 to skip the view scan (default 1).
+#   JC3VR_CAPTURE_BODY_SCAN     0 to skip the body scan (default 1).
 
 set -euo pipefail
 
@@ -88,5 +93,15 @@ if [ "${JC3VR_CAPTURE_SCAN:-1}" != 0 ] && [ ${#video[@]} -gt 0 ]; then
         echo "scan: $(date -Is): wrote $take/view-scan.md"
     else
         echo "scan: $(date -Is): the scan failed with status $?"
+    fi
+fi
+
+if [ "${JC3VR_CAPTURE_BODY_SCAN:-1}" != 0 ]; then
+    echo "body scan: $(date -Is): scanning for the body in the view"
+    if cargo run --quiet --release -p tracking-synth --target x86_64-unknown-linux-gnu -- \
+        scan-body --out "$take/body-scan.md" --json "$take/body-scan.json" "$tracking"; then
+        echo "body scan: $(date -Is): wrote $take/body-scan.md and $take/body-scan.json"
+    else
+        echo "body scan: $(date -Is): the scan failed with status $?"
     fi
 fi
