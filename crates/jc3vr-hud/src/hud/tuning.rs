@@ -517,6 +517,7 @@ impl AnchoredTuning {
         nonnegative("anchored.ammo.gun_clearance_m", ammo.gun_clearance_m, 1.0)?;
         nonnegative("anchored.ammo.clearance_m", ammo.clearance_m, 1.0)?;
         positive("anchored.ammo.width_m", ammo.width_m, 1.0)?;
+        positive("anchored.ammo.halo_gain", ammo.halo_gain, 20.0)?;
 
         let tether = &self.tether;
         range("anchored.tether.back_m", tether.back_m, -1.0, 1.0)?;
@@ -572,6 +573,12 @@ pub struct AmmoTuning {
     pub clearance_m: f32,
     /// The counter's width, metres; its height follows the texture's aspect.
     pub width_m: f32,
+    /// How dark and dense the halo behind the counter's figures is. Higher keeps it solid further
+    /// out from the figures.
+    ///
+    /// How much stronger than the blurred coverage the halo is, as for the grab hint's
+    /// (`grab_hint.halo_gain` in `hud/world_markers.toml`).
+    pub(crate) halo_gain: f32,
 }
 
 /// The tether readout above the off-hand's forearm.

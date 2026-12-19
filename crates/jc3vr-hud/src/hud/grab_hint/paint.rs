@@ -4,10 +4,12 @@
 //! of a take, the arrow of a swap) a small label names the socket or pouch involved.
 //!
 //! There is no backing or frame: the icons, the arrow, and the label stand on their own, with a
-//! soft dark halo around them so the game's white icons read against a bright sky or sand. The
-//! lost-weapon markers ([`crate::hud::lost_weapons`]) use the same icon, alone ([`marker`]).
+//! soft dark halo around them ([`Canvas::haloed`]) so the game's white icons read against a bright
+//! sky or sand. The lost-weapon markers ([`crate::hud::lost_weapons`]) use the same icon, alone
+//! ([`marker`]).
 
 use crate::hud::{
+    canvas::Canvas,
     game_icons::Image,
     label::{self, Coverage},
     palette::{self, premultiply_linear as premultiply},
@@ -41,7 +43,7 @@ pub(crate) fn marker(icon: &Image) -> Vec<u8> {
     let (width, height) = MARKER_TEXELS;
     let mut canvas = Canvas::clear(width, height);
     canvas.icon(icon, PAD, PAD, 1.0);
-    canvas.haloed().into_texels()
+    haloed(canvas)
 }
 
 /// Paint a take: `icon` with `label` above it, haloed. Premultiplied RGBA texels of
@@ -51,7 +53,7 @@ pub(crate) fn take(icon: &Image, label: &str) -> Vec<u8> {
     let mut canvas = Canvas::clear(width, height);
     canvas.label(label, width / 2);
     canvas.icon(icon, PAD, LABEL_ROW + PAD, 1.0);
-    canvas.haloed().into_texels()
+    haloed(canvas)
 }
 
 /// Paint a swap as the socket's old weapon becoming the new one: `outgoing` (the weapon that falls
@@ -74,7 +76,7 @@ pub(crate) fn swap(incoming: &Image, outgoing: &Image, label: &str) -> Vec<u8> {
         LABEL_ROW + PAD,
         1.0,
     );
-    canvas.haloed().into_texels()
+    haloed(canvas)
 }
 
 /// The tag texture's size, texels: one label and room for its halo.
@@ -86,12 +88,19 @@ pub(crate) fn tag(label: &str) -> Vec<u8> {
     let (width, height) = TAG_TEXELS;
     let mut canvas = Canvas::clear(width, height);
     canvas.label(label, width / 2);
-    canvas.haloed().into_texels()
+    haloed(canvas)
 }
 
 /// Whether `text` fits across a tag ([`tag`]) with room for its halo either side.
 pub(crate) fn tag_fits(text: &str) -> bool {
     label::rasterise(text, LABEL_PX).width + 2 * PAD <= TAG_TEXELS.0
+}
+
+/// The canvas over the grab hint's halo, as texels.
+fn haloed(canvas: Canvas) -> Vec<u8> {
+    canvas
+        .haloed(WORLD_MARKERS.get().grab_hint.halo_gain)
+        .into_texels()
 }
 
 /// The padding around the icons, texels: room for the halo.
@@ -109,10 +118,6 @@ const ARROW_W: u32 = 64;
 /// Straight RGBA colours in 0 to 1, premultiplied when painted.
 const ARROW: [f32; 4] = palette::linear(palette::TEXT);
 const LABEL: [f32; 4] = palette::linear(palette::TEXT);
-const HALO: [f32; 4] = palette::linear(palette::HALO);
-
-/// The halo's reach around what it surrounds, texels: the radius of each of its box blurs.
-const HALO_RADIUS: u32 = 4;
 
 /// The arrow's shape, texels: the shaft's half thickness, the head's length and half height, and
 /// the margin to the arrow cell's edges.
@@ -124,23 +129,8 @@ const ARROW_MARGIN: f32 = 8.0;
 /// The arrow's supersampling per axis, for smooth edges.
 const SUPERSAMPLE: u32 = 4;
 
-/// Premultiplied RGBA texels being painted, in linear 0 to 1.
-struct Canvas {
-    width: u32,
-    height: u32,
-    texels: Vec<[f32; 4]>,
-}
-
+/// The grab hint's own marks on the shared canvas.
 impl Canvas {
-    /// A transparent canvas.
-    fn clear(width: u32, height: u32) -> Self {
-        Self {
-            width,
-            height,
-            texels: vec![[0.0; 4]; (width * height) as usize],
-        }
-    }
-
     /// Draw `text` in the label's row, centred on `centre_x`, clipped to the canvas.
     fn label(&mut self, text: &str, centre_x: u32) {
         if text.is_empty() {
@@ -149,38 +139,7 @@ impl Canvas {
         let mask: Coverage = label::rasterise(text, LABEL_PX);
         let left = i64::from(centre_x) - i64::from(mask.width / 2);
         let top = i64::from(LABEL_ROW.saturating_sub(mask.height) / 2 + PAD / 2);
-        let colour = premultiply(LABEL);
-        for y in 0..mask.height {
-            for x in 0..mask.width {
-                let coverage = mask.at(x, y);
-                let (cx, cy) = (left + i64::from(x), top + i64::from(y));
-                if coverage <= 0.0 || cx < 0 || cy < 0 {
-                    continue;
-                }
-                self.over(cx as u32, cy as u32, colour.map(|c| c * coverage));
-            }
-        }
-    }
-
-    /// The canvas over a soft dark halo of its own coverage: the alpha blurred by two box blurs,
-    /// strengthened, and composited under every texel.
-    fn haloed(self) -> Self {
-        let alpha = self.texels.iter().map(|t| t[3]).collect::<Vec<_>>();
-        let mut blurred = box_blur(&alpha, self.width, self.height, HALO_RADIUS);
-        blurred = box_blur(&blurred, self.width, self.height, HALO_RADIUS);
-        let halo = premultiply(HALO);
-        let gain = WORLD_MARKERS.get().grab_hint.halo_gain;
-        let texels = self
-            .texels
-            .iter()
-            .zip(blurred)
-            .map(|(texel, strength)| {
-                let under = halo.map(|c| c * (strength * gain).min(1.0));
-                let keep = 1.0 - texel[3];
-                std::array::from_fn(|i| texel[i] + under[i] * keep)
-            })
-            .collect();
-        Self { texels, ..self }
+        self.coverage(&mask, left, top, LABEL);
     }
 
     /// Draw `image` fitted into the icon cell at (`left`, `top`), centred and keeping its aspect,
@@ -249,62 +208,6 @@ impl Canvas {
             }
         }
     }
-
-    /// Composite the premultiplied `colour` over the texel at (`x`, `y`).
-    fn over(&mut self, x: u32, y: u32, colour: [f32; 4]) {
-        if x >= self.width || y >= self.height {
-            return;
-        }
-        let texel = &mut self.texels[(y * self.width + x) as usize];
-        let keep = 1.0 - colour[3];
-        for (dst, src) in texel.iter_mut().zip(colour) {
-            *dst = src + *dst * keep;
-        }
-    }
-
-    fn into_texels(self) -> Vec<u8> {
-        self.texels
-            .into_iter()
-            .flat_map(|texel| texel.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8))
-            .collect()
-    }
-}
-
-/// `values` (a `width` by `height` grid, row by row) averaged over a square `2 * radius + 1` texels
-/// across, horizontally then vertically, with zero outside the grid.
-fn box_blur(values: &[f32], width: u32, height: u32, radius: u32) -> Vec<f32> {
-    let (w, h, r) = (width as usize, height as usize, radius as usize);
-    let span = (2 * r + 1) as f32;
-    let pass = |source: &[f32], along_rows: bool| {
-        let (lines, length) = if along_rows { (h, w) } else { (w, h) };
-        let index = |line: usize, i: usize| {
-            if along_rows {
-                line * w + i
-            } else {
-                i * w + line
-            }
-        };
-        let mut out = vec![0.0; source.len()];
-        for line in 0..lines {
-            let mut sum = (0..=r.min(length - 1))
-                .map(|i| source[index(line, i)])
-                .sum::<f32>();
-            for i in 0..length {
-                out[index(line, i)] = sum / span;
-                if i + r + 1 < length {
-                    sum += source[index(line, i + r + 1)];
-                }
-                if i >= r {
-                    sum -= source[index(line, i - r)];
-                }
-            }
-        }
-        out
-    };
-    if w == 0 || h == 0 {
-        return values.to_vec();
-    }
-    pass(&pass(values, true), false)
 }
 
 /// The premultiplied colour of `image` at texel coordinates (`u`, `v`), bilinearly filtered with
@@ -450,18 +353,6 @@ mod tests {
         assert!(lit > 50, "{lit}");
         assert_eq!(texel(&texels, width, 0, height - 1), [0; 4]);
         assert!(tag("").iter().all(|&c| c == 0));
-    }
-
-    #[test]
-    fn the_box_blur_spreads_and_keeps_the_mass_inside() {
-        let mut values = vec![0.0; 9 * 9];
-        values[4 * 9 + 4] = 1.0;
-        let blurred = box_blur(&values, 9, 9, 1);
-        assert!((blurred[4 * 9 + 4] - 1.0 / 9.0).abs() < 1e-6);
-        assert!((blurred[3 * 9 + 3] - 1.0 / 9.0).abs() < 1e-6);
-        assert_eq!(blurred[2 * 9 + 2], 0.0);
-        assert!((blurred.iter().sum::<f32>() - 1.0).abs() < 1e-5);
-        assert!(box_blur(&[], 0, 0, 2).is_empty());
     }
 
     #[test]

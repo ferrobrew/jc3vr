@@ -21,6 +21,10 @@ pub(crate) const HALO: Rgba8 = [0, 0, 0, 200];
 /// A readout's text, fill, and marks.
 pub(crate) const TEXT: Rgba8 = [240, 240, 240, 255];
 
+/// A readout's secondary number, a step dimmer than its main one: the ammunition counter's reserve
+/// under the magazine.
+pub(crate) const TEXT_DIM: Rgba8 = [176, 176, 176, 255];
+
 /// A readout that wants attention: an empty magazine, or low health.
 pub(crate) const ALERT: Rgba8 = [225, 45, 35, 255];
 
@@ -74,7 +78,14 @@ mod tests {
         assert_eq!(premultiply([255, 255, 255, 255]), [255, 255, 255, 255]);
         assert_eq!(premultiply([255, 128, 0, 0]), [0, 0, 0, 0]);
         assert_eq!(premultiply([200, 100, 50, 128]), [100, 50, 25, 128]);
-        for colour in [FRAME, BACKING, TEXT, ALERT, with_alpha(ACCENT, 200)] {
+        for colour in [
+            FRAME,
+            BACKING,
+            TEXT,
+            TEXT_DIM,
+            ALERT,
+            with_alpha(ACCENT, 200),
+        ] {
             let [r, g, b, a] = premultiply(colour);
             assert!(r <= a && g <= a && b <= a, "{colour:?}");
         }

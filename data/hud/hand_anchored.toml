@@ -23,13 +23,17 @@ upright_blend = [0.95, 0.995]
 # The ammunition counter above each gun.
 [anchored.ammo]
 # The gap between the top of the gun and the counter, metres.
-gun_clearance_m = 0.04
+gun_clearance_m = 0.02
 
 # The gap above the gun's middle when the gun's size is unknown, metres.
-clearance_m = 0.10
+clearance_m = 0.05
 
 # The counter's width, metres; its height follows the texture's aspect.
-width_m = 0.08
+width_m = 0.075
+
+# How dark and dense the halo behind the counter's figures is. Higher keeps it solid further out
+# from the figures.
+halo_gain = 2.5
 
 # The tether readout above the off-hand's forearm.
 [anchored.tether]

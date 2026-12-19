@@ -47,6 +47,7 @@ pub mod aim;
 pub mod anchored;
 pub mod atlas;
 mod binding;
+mod canvas;
 pub mod config;
 pub mod cursor;
 pub mod depth;

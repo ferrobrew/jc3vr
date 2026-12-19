@@ -1,8 +1,10 @@
 //! Short labels rasterised on the CPU, for the HUD textures the mod paints texel by texel (the grab
-//! hint's socket name, a cockpit button's name). The text is set in Libre Franklin SemiBold (SIL
-//! OFL, `crates/jc3vr-hud/assets/fonts/libre-franklin`), the face the controls summary uses for its
-//! headings, laid out and rasterised by egui's own text engine without a renderer: the glyphs it
-//! packs into its font atlas are copied out of the atlas into a coverage mask.
+//! hint's socket name, a cockpit button's name, the ammunition counter's digits). The text is set
+//! in Libre Franklin SemiBold (SIL OFL, `crates/jc3vr-hud/assets/fonts/libre-franklin`), the face
+//! the controls summary uses for its headings and an open revival of the Franklin Gothic the game's
+//! HUD is set in, laid out and rasterised by egui's own text engine without a renderer: the glyphs
+//! it packs into its font atlas are copied out of the atlas into a coverage mask. A faux bold
+//! ([`Coverage::emboldened`]) stands in for the bold the game's numerals take.
 
 use std::sync::Arc;
 
@@ -27,6 +29,35 @@ impl Coverage {
             return 0.0;
         }
         self.alpha[(y * self.width + x) as usize]
+    }
+
+    /// The mask with every stroke widened `texels` to the right, as a faux bold sets a face's
+    /// bold weight: each texel takes the strongest coverage of the `texels + 1` texels ending at
+    /// it, and the mask grows `texels` wider.
+    pub fn emboldened(&self, texels: u32) -> Coverage {
+        let width = self.width + texels;
+        let alpha = (0..self.height)
+            .flat_map(|y| {
+                (0..width).map(move |x| {
+                    (x.saturating_sub(texels)..=x)
+                        .map(|from| self.at(from, y))
+                        .fold(0.0_f32, f32::max)
+                })
+            })
+            .collect();
+        Coverage {
+            width,
+            height: self.height,
+            alpha,
+        }
+    }
+
+    /// The first and one past the last row with any coverage, or `None` for an empty mask.
+    pub fn ink_rows(&self) -> Option<(u32, u32)> {
+        let lit = |y: &u32| (0..self.width).any(|x| self.at(x, *y) > 0.0);
+        let top = (0..self.height).find(lit)?;
+        let bottom = (0..self.height).rev().find(lit)?;
+        Some((top, bottom + 1))
     }
 }
 
@@ -113,6 +144,37 @@ mod tests {
             .any(|x| (0..label.height).all(|y| label.at(x, y) == 0.0));
         assert!(clear_column);
         assert_eq!(label.at(label.width, 0), 0.0);
+    }
+
+    /// A faux bold widens each stroke to the right and keeps the coverage within 0 and 1.
+    #[test]
+    fn emboldening_widens_the_strokes() {
+        let stroke = Coverage {
+            width: 4,
+            height: 1,
+            alpha: vec![0.0, 1.0, 0.25, 0.0],
+        };
+        let bold = stroke.emboldened(1);
+        assert_eq!(bold.width, 5);
+        assert_eq!(bold.alpha, vec![0.0, 1.0, 1.0, 0.25, 0.0]);
+        assert_eq!(stroke.emboldened(0), stroke);
+        let digits = rasterise("30", 40.0);
+        let lit = |mask: &Coverage| mask.alpha.iter().filter(|a| **a > 0.5).count();
+        assert!(lit(&digits.emboldened(2)) > lit(&digits));
+    }
+
+    #[test]
+    fn the_ink_rows_bound_the_lit_rows() {
+        let mask = Coverage {
+            width: 2,
+            height: 5,
+            alpha: vec![0.0, 0.0, 0.0, 0.3, 1.0, 0.0, 0.0, 0.2, 0.0, 0.0],
+        };
+        assert_eq!(mask.ink_rows(), Some((1, 4)));
+        assert_eq!(rasterise("", 24.0).ink_rows(), None);
+        let digits = rasterise("0123456789", 40.0);
+        let (top, bottom) = digits.ink_rows().unwrap();
+        assert!(top > 0 && bottom < digits.height, "{top} {bottom}");
     }
 
     #[test]
