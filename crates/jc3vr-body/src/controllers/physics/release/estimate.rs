@@ -217,10 +217,48 @@ impl ReleaseMotion {
         }
     }
 
-    /// The motion a release requests, with the hand's share held to the tuning's
-    /// `release.max_hand_mps` ([`Self::capped`]).
+    /// The motion a release requests: the hand's share helped along as a deliberate throw
+    /// ([`ThrowAssist`](crate::controllers::physics::tuning::ThrowAssist)), then held to the
+    /// tuning's `release.max_hand_mps` ([`Self::capped`]).
     pub fn thrown(self) -> WorldMotion {
-        self.capped(PHYSICS.get().release.max_hand_mps)
+        let release = &PHYSICS.get().release;
+        let hand_mps = self.hand_speed_mps();
+        let factor = release.assist.factor(hand_mps);
+        let thrown = self.assisted(factor).capped(release.max_hand_mps);
+        if factor > 1.0 {
+            let thrown_mps =
+                (thrown.linear - self.inherited.linear).length() * self.time_scale.get();
+            tracing::info!(
+                target: "controllers",
+                hand_mps,
+                factor,
+                thrown_mps,
+                "release: a throw was helped along"
+            );
+        }
+        thrown
+    }
+
+    /// The speed of the hand's own share of this release, per real second.
+    pub fn hand_speed_mps(&self) -> f32 {
+        let share = (self.world.linear - self.inherited.linear).length() * self.time_scale.get();
+        if share.is_finite() { share } else { 0.0 }
+    }
+
+    /// This release with the hand's own share of the linear motion scaled by `factor`; the
+    /// player's movement and the spin are kept.
+    fn assisted(self, factor: f32) -> Self {
+        if !(factor.is_finite() && factor > 0.0) || factor == 1.0 {
+            return self;
+        }
+        let share = self.world.linear - self.inherited.linear;
+        Self {
+            world: WorldMotion {
+                linear: self.inherited.linear + share * factor,
+                ..self.world
+            },
+            ..self
+        }
     }
 
     /// The motion a release requests: non-finite parts are zero, and the hand's own part of the
@@ -400,7 +438,13 @@ pub fn estimate(input: ReleaseInput<'_>) -> ReleaseMotion {
     }
     let point_cockpit =
         rig.frame.rig.rotation.inverse() * (input.point_world - rig.frame.origin) / rig.frame.scale;
-    let offset = latest.orientation.inverse() * (point_cockpit - latest.position);
+    let reference = lever_reference(
+        &samples,
+        point_cockpit,
+        latest.time_s - f64::from(PHYSICS.get().release.lever_window_s.max(0.0)),
+    )
+    .unwrap_or(*latest);
+    let offset = reference.orientation.inverse() * (point_cockpit - reference.position);
     let Some(linear) = motion::release_velocity(&samples, release_s, offset, RELEASE_ESTIMATE)
     else {
         return fallback;
@@ -421,4 +465,23 @@ pub fn estimate(input: ReleaseInput<'_>) -> ReleaseMotion {
         history_age_s: Some(age_s),
         time_scale: TimeScale::REAL,
     }
+}
+
+/// The reading of the hand, at or after `from_s`, that held `point` (cockpit metres): the one
+/// nearest it. The point is read from the grip a few frames before the newest reading, so measured
+/// from the newest the lever would take in the hand's travel since, an arm trailing the hand by
+/// 0.2 to 0.35 m in a swing at 5 m/s, and the wrist's turn on it would tilt a forward throw into a
+/// lob. `None` without a reading in the span.
+fn lever_reference(samples: &[MotionSample], point: Vec3, from_s: f64) -> Option<MotionSample> {
+    // Newest first, so that of readings alike the newest is taken.
+    samples
+        .iter()
+        .rev()
+        .filter(|sample| sample.time_s >= from_s && sample.position.is_finite())
+        .min_by(|a, b| {
+            a.position
+                .distance_squared(point)
+                .total_cmp(&b.position.distance_squared(point))
+        })
+        .copied()
 }

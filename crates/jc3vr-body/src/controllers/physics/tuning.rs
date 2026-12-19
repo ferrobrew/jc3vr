@@ -3,7 +3,7 @@
 use std::f32::consts::PI;
 
 use jc3vr_core::{
-    config::{Invalid, positive, range},
+    config::{Invalid, nonnegative, positive, range},
     data::Data,
 };
 use serde::Deserialize;
@@ -38,7 +38,14 @@ impl Data for PhysicsTuning {
             self.release.max_carried_mps,
             1_000.0,
         )?;
-        range("release.max_age_s", self.release.max_age_s, 0.001, 1.0)
+        range("release.max_age_s", self.release.max_age_s, 0.001, 1.0)?;
+        range(
+            "release.lever_window_s",
+            self.release.lever_window_s,
+            0.0,
+            1.0,
+        )?;
+        self.release.assist.validate()
     }
 }
 
@@ -76,6 +83,62 @@ pub struct ReleaseTuning {
     /// The oldest the rig's motion, the controller's publication, and the hand's latest sample may
     /// be for a release to use them.
     pub(crate) max_age_s: f32,
+    /// How far back the hand's history is searched for where the hand held the released point,
+    /// seconds. The point is read a few frames before the newest reading of the hand, and the hand
+    /// moves on meanwhile.
+    ///
+    /// The grip the released point's lever is measured from is the history's reading nearest the
+    /// point within this long of the newest. Taken from the newest reading instead, a swing at
+    /// 5 m/s reads 0.2 to 0.35 m of travel as the lever, and the wrist's turn on it tilts the throw
+    /// by tens of degrees.
+    pub(crate) lever_window_s: f32,
+    /// How much a deliberate throw is helped along.
+    pub assist: ThrowAssist,
+}
+
+/// How much a deliberate throw is helped along: a hand in VR feels no weight to throw against and
+/// swings slower than an arm throwing a real object, so a throw at the hand's own speed falls short
+/// of where the player aimed. A toss, a hand-over, or a drop is left as it is.
+///
+/// The factor on the hand's share of a release, from one at [`from_mps`](Self::from_mps) to
+/// [`gain`](Self::gain) at [`full_mps`](Self::full_mps), per real second, before the cap on the
+/// hand's share.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThrowAssist {
+    /// How much faster a full throw leaves the hand than the hand moved.
+    pub gain: f32,
+    /// The hand's speed below which a release is not helped, metres per second: a toss or a drop.
+    pub from_mps: f32,
+    /// The hand's speed from which a release is helped in full, metres per second.
+    pub full_mps: f32,
+}
+
+impl ThrowAssist {
+    /// The factor on a hand's share moving at `speed_mps`, per real second.
+    pub fn factor(&self, speed_mps: f32) -> f32 {
+        if !speed_mps.is_finite() || speed_mps <= self.from_mps {
+            return 1.0;
+        }
+        let span = self.full_mps - self.from_mps;
+        let t = if span > f32::EPSILON {
+            ((speed_mps - self.from_mps) / span).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        1.0 + (self.gain - 1.0) * t
+    }
+
+    fn validate(&self) -> Result<(), Invalid> {
+        range("release.assist.gain", self.gain, 1.0, 3.0)?;
+        nonnegative("release.assist.from_mps", self.from_mps, 100.0)?;
+        range(
+            "release.assist.full_mps",
+            self.full_mps,
+            self.from_mps,
+            100.0,
+        )
+    }
 }
 
 #[cfg(test)]
@@ -85,5 +148,20 @@ mod tests {
     #[test]
     fn the_shipped_file_loads_and_validates() {
         assert_eq!(PHYSICS.get().validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_toss_is_left_alone_and_a_throw_is_helped_up_to_the_gain() {
+        let assist = ThrowAssist {
+            gain: 1.4,
+            from_mps: 2.0,
+            full_mps: 4.0,
+        };
+        assert_eq!(assist.factor(1.0), 1.0);
+        assert_eq!(assist.factor(2.0), 1.0);
+        assert!((assist.factor(3.0) - 1.2).abs() < 1e-6);
+        assert!((assist.factor(4.0) - 1.4).abs() < 1e-6);
+        assert!((assist.factor(9.0) - 1.4).abs() < 1e-6);
+        assert_eq!(assist.factor(f32::NAN), 1.0);
     }
 }

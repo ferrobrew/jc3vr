@@ -637,7 +637,81 @@ fn a_heavy_objects_centre_of_mass_leaves_with_the_hands_lever_and_spin() {
         point_world: rig.frame.origin + centre,
     });
     let lever = (Vec3::Y * 4.0).cross(centre);
-    assert_motion(release.thrown(), Vec3::NEG_Z * 2.0 + lever, Vec3::Y * 4.0);
+    assert_motion(
+        release.capped(100.0),
+        Vec3::NEG_Z * 2.0 + lever,
+        Vec3::Y * 4.0,
+    );
+}
+
+#[test]
+fn the_lever_is_measured_from_where_the_hand_held_the_point_not_from_its_newest_reading() {
+    let context = controller(Hand::Right);
+    let rig = RigMotion {
+        frame: release_frame(),
+        motion: WorldMotion::ZERO,
+    };
+    // A forward swing at 5 m/s with the wrist flicking at 20 rad/s, read every 12.5 ms.
+    let speed = 5.0;
+    let samples: Vec<MotionSample> = (0..=8)
+        .map(|k| {
+            let time_s = 0.9 + 0.0125 * f64::from(k);
+            MotionSample {
+                position: Vec3::NEG_Z * (speed * (time_s - 0.9) as f32),
+                ..release_sample(time_s, Vec3::NEG_Z * speed, Vec3::X * 20.0)
+            }
+        })
+        .collect();
+    // The charge sits in the fist, 7.5 cm above the grip, read when the grip was 50 ms behind its
+    // newest reading.
+    let held = samples[4].position + Vec3::Y * 0.075;
+    let release = estimate(ReleaseInput {
+        rig: Some(rig),
+        controller: Some(&context),
+        samples: &samples,
+        since_s: 0.85,
+        history_after_s: None,
+        point_world: rig.frame.origin + held,
+    });
+    let linear = release.capped(100.0).linear;
+    let expected = Vec3::NEG_Z * speed + (Vec3::X * 20.0).cross(Vec3::Y * 0.075);
+    assert!(
+        linear.distance(expected) < 1e-3,
+        "{linear} against {expected}"
+    );
+    // Measured from the newest reading, the 0.25 m the hand travelled since would be the lever,
+    // and the flick on it would throw the charge 55 degrees down.
+    let tilt = linear.angle_between(Vec3::NEG_Z).to_degrees();
+    assert!(tilt < 1.0, "{tilt}");
+}
+
+#[test]
+fn a_throw_is_helped_along_and_a_toss_or_the_players_movement_is_not() {
+    let assist = PHYSICS.get().release.assist;
+    let at = |hand: Vec3, carried: Vec3| ReleaseMotion {
+        world: WorldMotion {
+            linear: hand + carried,
+            angular: Vec3::Y,
+        },
+        inherited: WorldMotion {
+            linear: carried,
+            angular: Vec3::ZERO,
+        },
+        source: ReleaseSource::TimestampedHandHistory,
+        history_age_s: Some(0.0),
+        time_scale: TimeScale::REAL,
+    };
+    let carried = Vec3::X * 10.0;
+    let throw = Vec3::NEG_Z * (assist.full_mps + 1.0);
+    let thrown = at(throw, carried).thrown();
+    assert_motion(thrown, carried + throw * assist.gain, Vec3::Y);
+    let toss = Vec3::NEG_Z * (assist.from_mps * 0.5);
+    assert_motion(at(toss, carried).thrown(), carried + toss, Vec3::Y);
+    assert!(
+        assist.gain > 1.0 && assist.gain < 1.6,
+        "a mild assist: {}",
+        assist.gain
+    );
 }
 
 #[test]
@@ -671,7 +745,7 @@ fn a_snap_turn_leaves_the_rig_at_rest_for_its_tick_and_keeps_the_hands_history()
         point_world: rig.frame.origin + Vec3::NEG_Z * 0.5,
     });
     assert_motion(
-        release.thrown(),
+        release.capped(100.0),
         rig.frame.rig.rotation * (Vec3::NEG_Z * 5.0),
         Vec3::ZERO,
     );

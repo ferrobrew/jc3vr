@@ -19,3 +19,19 @@ max_carried_mps = 150.0
 
 # The oldest the body's and the hand's motion may be for a throw to use it, seconds.
 max_age_s = 0.15
+
+# How far back the hand's history is searched for where the hand held the released point, seconds.
+# The point is read a few frames before the newest reading of the hand, and the hand moves on
+# meanwhile.
+lever_window_s = 0.1
+
+# How much a deliberate throw is helped along.
+[release.assist]
+# How much faster a full throw leaves the hand than the hand moved.
+gain = 1.35
+
+# The hand's speed below which a release is not helped, metres per second: a toss or a drop.
+from_mps = 2.5
+
+# The hand's speed from which a release is helped in full, metres per second.
+full_mps = 5.0

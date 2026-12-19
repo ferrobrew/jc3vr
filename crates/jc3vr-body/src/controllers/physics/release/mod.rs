@@ -2,12 +2,15 @@
 //! charges leave the hand the same way for the same swing.
 //!
 //! The hand's share is the controller's timestamped history in the cockpit frame, read at its
-//! fastest moment, at the released point carried rigidly with the grip, so the hand's turn adds its
-//! lever; the spin is the hand's. The player's own movement is the rig's: the character's measured
-//! velocity, with the rig's turn at the point, sampled on each input tick ([`sample`]) and added
-//! once. Only the hand's share is capped, per real second, and in slow motion it becomes the same
-//! motion per game second ([`ReleaseMotion::in_game_time`]); the carried share passes through, cut
-//! only past any real speed.
+//! fastest moment, at the released point carried rigidly with the grip from the reading that held
+//! it, so the hand's turn adds its lever; the spin is the hand's. The player's own movement is the
+//! rig's: the character's measured velocity, with the rig's turn at the point, sampled on each
+//! input tick ([`sample`]) and added once. A deliberate throw's share is helped along, since a hand
+//! that feels no weight swings slower than a real throw
+//! ([`ThrowAssist`](crate::controllers::physics::tuning::ThrowAssist)). Only the hand's share is
+//! capped, per real second, and in slow motion it becomes the same motion per game second
+//! ([`ReleaseMotion::in_game_time`]); the carried share passes through, cut only past any real
+//! speed.
 //!
 //! A snap turn, a recenter, and the game's own sudden turns are the rig's jumps
 //! ([`crate::controllers::physics::rig`]): a re-base or a game's turn cuts the history, and a turn

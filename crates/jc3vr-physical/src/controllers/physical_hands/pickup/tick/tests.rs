@@ -788,9 +788,14 @@ fn a_joined_ragdoll_release_unjoins_and_throws_with_the_hand() {
     assert_eq!(state.held[0], None);
     assert!(outcome.released[0]);
     assert_eq!(fake.calls, ["read", "release", "unjoin", "drive"]);
-    assert_eq!(outcome.throw, Some(6.0));
+    // The hand's 6 m/s swing, helped along as any deliberate throw is.
+    let expected = released(Vec3::new(0.0, 0.0, -6.0), Vec3::ZERO, Vec3::ZERO)
+        .thrown()
+        .linear;
+    assert!(expected.length() > 6.0, "{expected}");
+    assert_eq!(outcome.throw, Some(expected.length()));
     let thrown = outcome.thrown[0].unwrap();
-    assert!((thrown.linear - Vec3::new(0.0, 0.0, -6.0)).length() < 1e-4);
+    assert!((thrown.linear - expected).length() < 1e-4);
 }
 
 #[test]
