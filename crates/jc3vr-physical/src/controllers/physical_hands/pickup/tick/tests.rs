@@ -449,6 +449,7 @@ fn a_carried_object_the_hands_can_lift_takes_on_the_characters_jump() {
                 strength: HandStrength {
                     force_n: 350.0,
                     torque_nm: 30.0,
+                    lever_force_n: 100.0,
                 },
                 ..inputs(false)
             };

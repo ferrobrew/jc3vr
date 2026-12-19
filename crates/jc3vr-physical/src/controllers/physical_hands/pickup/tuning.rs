@@ -171,6 +171,9 @@ pub struct HandStrength {
     /// The strongest twist of one hand, newton metres: a long object held at one end droops when
     /// its weight's lever is longer.
     pub(crate) torque_nm: f32,
+    /// The strongest push or pull one hand gives across a held object against the other hand,
+    /// newtons: two hands turn an object, or hold a long one level, with this times their spread.
+    pub(crate) lever_force_n: f32,
 }
 
 impl HandStrength {
@@ -180,6 +183,7 @@ impl HandStrength {
         Self {
             force_n: bodies.max_force_n,
             torque_nm: bodies.max_torque_nm,
+            lever_force_n: bodies.max_lever_force_n,
         }
     }
 }

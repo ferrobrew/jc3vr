@@ -75,6 +75,16 @@ pub struct HandBodyTuning {
     /// The strongest twist of one hand, newton metres. A long object held at one end droops when
     /// its weight's lever is longer.
     pub(crate) max_torque_nm: f32,
+    /// The strongest push or pull one hand gives across a held object against the other hand, to
+    /// turn it, newtons. Two hands hold a long object's lever with this times how far apart they
+    /// are, so hands close together near one end let the far end drop, and hands spread along it
+    /// lift it.
+    ///
+    /// The cap on the two hands' opposed impulses across the line between their grab points
+    /// ([`hold::solve_in_frame`]); far below [`max_force_n`](Self::max_force_n), which lifts.
+    ///
+    /// [`hold::solve_in_frame`]: crate::controllers::physical_hands::hold::solve_in_frame
+    pub(crate) max_lever_force_n: f32,
     /// The share of a hand's position error the drive closes in one step, `0..=1`.
     pub(crate) linear_gain: f32,
     /// The share of a hand's rotation error the drive closes in one step, `0..=1`.
@@ -132,6 +142,11 @@ impl HandBodyTuning {
         positive("hand_bodies.mass_kg", self.mass_kg, 1000.0)?;
         nonnegative("hand_bodies.max_force_n", self.max_force_n, 1.0e6)?;
         nonnegative("hand_bodies.max_torque_nm", self.max_torque_nm, 1.0e5)?;
+        nonnegative(
+            "hand_bodies.max_lever_force_n",
+            self.max_lever_force_n,
+            1.0e6,
+        )?;
         range("hand_bodies.linear_gain", self.linear_gain, 0.0, 1.0)?;
         range("hand_bodies.angular_gain", self.angular_gain, 0.0, 1.0)?;
         range("hand_bodies.contact_gain", self.contact_gain, 0.0, 1.0)?;

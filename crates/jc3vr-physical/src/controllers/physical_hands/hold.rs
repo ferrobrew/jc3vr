@@ -17,6 +17,11 @@
 //! slowly. Two hands on one body each pull their own grab point, so the body hangs between them
 //! and turns as the hands move apart; their turning drives are weakened by
 //! [`HoldTuning::two_hand_angular_share`], so the two points, not the two wrists, set its line.
+//! What the two hands push across the line between their grab points against each other, the
+//! couple that turns the body or holds a long one level, is capped by
+//! [`HoldTuning::hand_lever_force_n`], far below what a hand lifts with ([`cap_couple`]): two
+//! hands close together near one end of a long, heavy prop let its far end drop, and hands spread
+//! along it lift it.
 //!
 //! The body stays dynamic: the velocities are set before the step, which then integrates them,
 //! resolves the body's contacts, and resolves any constraint it hangs from, such as a hinge.
@@ -48,6 +53,9 @@ pub struct HoldTuning {
     pub hand_force_n: f32,
     /// The strongest twist of one hand, newton metres.
     pub hand_torque_nm: f32,
+    /// The strongest push or pull one hand gives across a held body against the other hand,
+    /// newtons ([`cap_couple`]).
+    pub hand_lever_force_n: f32,
     /// The share of each hand's turning drive while both hands hold the body, `0..=1`.
     pub two_hand_angular_share: f32,
     /// Gravity's acceleration, world space.
@@ -64,6 +72,7 @@ impl HoldTuning {
             max_angular_speed_rps: config.max_angular_speed_rps.max(0.0),
             hand_force_n: strength.force_n.max(0.0),
             hand_torque_nm: strength.torque_nm.max(0.0),
+            hand_lever_force_n: strength.lever_force_n.max(0.0),
             two_hand_angular_share: config.two_hand_angular_share.clamp(0.0, 1.0),
             gravity: Vec3::new(0.0, -GRAVITY_MPS2, 0.0),
         }
@@ -88,6 +97,7 @@ impl HoldTuning {
             max_angular_speed_rps: self.max_angular_speed_rps * rate,
             hand_force_n: self.hand_force_n * rate * rate,
             hand_torque_nm: self.hand_torque_nm * rate * rate,
+            hand_lever_force_n: self.hand_lever_force_n * rate * rate,
             ..self
         }
     }
@@ -187,6 +197,8 @@ pub fn solve_in_frame(
     let inertia = solved.inertia_world();
     let mut impulses = [Vec3::ZERO; 2];
     let mut twists = [Vec3::ZERO; 2];
+    let lever_cap = tuning.hand_lever_force_n.max(0.0) * dt;
+    let mut couple_load = 0.0;
     for _ in 0..solver.iterations {
         for (i, hold) in holds.iter().enumerate() {
             let (Some(hold), Some((linear, angular))) = (hold, wanted[i]) else {
@@ -203,6 +215,17 @@ pub fn solve_in_frame(
                 let impulse = solved.point_mass(hold.anchor) * lacking;
                 let total = (impulses[i] + impulse).clamp_length_max(force_cap);
                 solved.apply_impulse(total - impulses[i], hold.anchor);
+                impulses[i] = total;
+            }
+        }
+        // The hands' opposed push across their line is held to their lever's strength each pass,
+        // so the wrists' twists on the next pass take up what it leaves.
+        if let (Some(first), Some(second)) = (holds[0], holds[1]) {
+            let capped = cap_couple(impulses, [first.anchor, second.anchor], lever_cap);
+            couple_load = capped.load;
+            for (i, anchor) in [first.anchor, second.anchor].into_iter().enumerate() {
+                let total = capped.impulses[i].clamp_length_max(force_cap);
+                solved.apply_impulse(total - impulses[i], anchor);
                 impulses[i] = total;
             }
         }
@@ -230,11 +253,60 @@ pub fn solve_in_frame(
         }),
         torque_loads: [0, 1].map(|i| {
             if holds[i].is_some() {
-                share(twists[i], torque_cap)
+                share(twists[i], torque_cap).max(couple_load)
             } else {
                 0.0
             }
         }),
+    }
+}
+
+/// Two hands' impulses on one body with their couple held to what they can push against each other.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct CappedCouple {
+    /// The impulses, indexed by hand.
+    pub(crate) impulses: [Vec3; 2],
+    /// The share of the cap the hands' opposed push across their line asked for, `0..=1`.
+    pub(crate) load: f32,
+}
+
+/// `impulses`, at the grab points `anchors`, with the part each pushes across the line between the
+/// grab points against the other held to `cap` (an impulse). That opposed push is the couple that
+/// turns the body about the hands' midpoint, its moment that push times the hands' spread, so hands
+/// close together hold a long body's lever weakly and hands spread along it strongly. What the
+/// hands push together, and what they pull apart or together along their line, are kept. Hands on
+/// one point make no couple and are left as they are.
+pub(crate) fn cap_couple(impulses: [Vec3; 2], anchors: [Vec3; 2], cap: f32) -> CappedCouple {
+    let Some(line) = (anchors[0] - anchors[1]).try_normalize() else {
+        return CappedCouple {
+            impulses,
+            load: 0.0,
+        };
+    };
+    let common = (impulses[0] + impulses[1]) * 0.5;
+    let opposed = (impulses[0] - impulses[1]) * 0.5;
+    let along = line * opposed.dot(line);
+    let across = opposed - along;
+    let cap = cap.max(0.0);
+    let load = if cap > 0.0 {
+        (across.length() / cap).clamp(0.0, 1.0)
+    } else if across.length() > 0.0 {
+        1.0
+    } else {
+        0.0
+    };
+    let across = across.clamp_length_max(cap);
+    let capped = [common + along + across, common - along - across];
+    if capped.iter().all(|impulse| impulse.is_finite()) {
+        CappedCouple {
+            impulses: capped,
+            load,
+        }
+    } else {
+        CappedCouple {
+            impulses,
+            load: 0.0,
+        }
     }
 }
 
@@ -649,6 +721,57 @@ mod tests {
         let weight = mass * GRAVITY_MPS2 / HandStrength::current().force_n;
         assert!(last.loads.iter().all(|&l| l > 0.3), "{last:?}");
         assert!(last.loads[0] + last.loads[1] >= weight * 0.95, "{last:?}");
+    }
+
+    /// Hold a 50 kg, 4 m pole level by two grab points along it, the hands still, for two seconds,
+    /// and return how far its far end (the end away from the hands) dropped.
+    fn far_end_drop(grabs: [f32; 2]) -> f32 {
+        let tuning = tuning();
+        let mut pole = crate_body(50.0, Vec3::new(4.0, 0.1, 0.1), Vec3::ZERO, Quat::IDENTITY);
+        let ends = grabs.map(|x| Vec3::new(x, 0.0, 0.0));
+        let points = ends;
+        let far = Vec3::new(-2.0, 0.0, 0.0);
+        for _ in 0..120 {
+            let holds =
+                [0, 1].map(|i| Some(hold(pole.pose.point(ends[i]), points[i], Quat::IDENTITY)));
+            let solution = solve(&pole, holds, DT, &tuning);
+            step(&mut pole, solution.velocities, &tuning);
+        }
+        -pole.pose.point(far).y
+    }
+
+    #[test]
+    fn two_hands_close_together_at_one_end_of_a_long_prop_let_the_far_end_drop() {
+        let drop = far_end_drop([1.9, 1.6]);
+        assert!(drop > 1.0, "the far end held up: {drop}");
+    }
+
+    #[test]
+    fn two_hands_spread_along_a_long_prop_lift_it_level() {
+        let drop = far_end_drop([1.9, 0.2]);
+        assert!(drop.abs() < 0.15, "the far end dropped: {drop}");
+    }
+
+    #[test]
+    fn only_the_hands_opposed_push_across_their_line_is_capped() {
+        let anchors = [Vec3::new(1.0, 0.0, 0.0), Vec3::new(-1.0, 0.0, 0.0)];
+        // Both lift alike, pull apart along their line, and push against each other across it.
+        let lift = Vec3::Y * 10.0;
+        let apart = Vec3::X * 3.0;
+        let across = Vec3::Z * 8.0;
+        let capped = cap_couple([lift + apart + across, lift - apart - across], anchors, 2.0);
+        assert!(capped.impulses[0].abs_diff_eq(lift + apart + Vec3::Z * 2.0, 1e-5));
+        assert!(capped.impulses[1].abs_diff_eq(lift - apart - Vec3::Z * 2.0, 1e-5));
+        assert_eq!(capped.load, 1.0);
+        // Within the cap, nothing changes.
+        let light = cap_couple([lift + Vec3::Z, lift - Vec3::Z], anchors, 2.0);
+        assert_eq!(light.impulses, [lift + Vec3::Z, lift - Vec3::Z]);
+        assert!((light.load - 0.5).abs() < 1e-6);
+        // Hands on one point make no couple.
+        let same = [Vec3::ZERO; 2];
+        let together = cap_couple([across, -across], same, 2.0);
+        assert_eq!(together.impulses, [across, -across]);
+        assert_eq!(together.load, 0.0);
     }
 
     #[test]

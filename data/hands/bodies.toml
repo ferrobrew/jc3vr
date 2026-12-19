@@ -13,6 +13,11 @@ max_force_n = 3333.0
 # weight's lever is longer.
 max_torque_nm = 267.0
 
+# The strongest push or pull one hand gives across a held object against the other hand, to turn it,
+# newtons. Two hands hold a long object's lever with this times how far apart they are, so hands
+# close together near one end let the far end drop, and hands spread along it lift it.
+max_lever_force_n = 600.0
+
 # The share of a hand's position error the drive closes in one step, `0..=1`.
 linear_gain = 1.0
 

@@ -488,6 +488,7 @@ pub(super) fn pull(
         max_angular_speed_rps: SNATCH.get().max_spin_rps.max(0.0),
         hand_force_n: mass * SNATCH.get().line_accel_mps2.max(0.0),
         hand_torque_nm: 0.0,
+        hand_lever_force_n: 0.0,
         two_hand_angular_share: 1.0,
         gravity: Vec3::new(0.0, -GRAVITY_MPS2, 0.0),
     };
