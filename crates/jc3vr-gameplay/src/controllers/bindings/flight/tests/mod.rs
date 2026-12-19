@@ -643,7 +643,7 @@ fn spread_arms_in_a_tumble_send_the_suit_opening() {
         pose: Some(pose),
         claims: [HandClaims::default(); 2],
     };
-    // The flailing arms arm the tumble, and the spread then deploys after its dwell.
+    // The arms lowered arm the tumble, and the spread then deploys after its dwell.
     let mut sequence = 0;
     for _ in 0..4 {
         sequence += 1;

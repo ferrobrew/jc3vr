@@ -5,9 +5,9 @@
 //!
 //! The recognizer runs while falling, under a canopy, in the suit, in a tumble through the air, and
 //! on a grapple line that can yield to deployment. A fall's start is a fresh start; a fall out of
-//! the suit needs the neutral first, and a canopy the player opened or a tumble needs another pose
-//! before the spread, so the arms that opened the canopy, or were spread as Rico was thrown, do not
-//! open the suit.
+//! the suit and a tumble need the neutral first, and a canopy the player opened needs another pose
+//! before the spread, so the arms that closed the suit, opened the canopy, or were spread as Rico
+//! was thrown do not open the suit. Out of a tumble, the recovery is the arms drawn in, then spread.
 //!
 //! The arms are measured against the way the player's body faces, which a player in flight shows
 //! with the line between their hands rather than with their head: a flier looks around, down, and
@@ -673,13 +673,14 @@ impl WingsuitGestures {
         };
         // A canopy's own pose (anything but the flight pose) arms it: the player who opened the
         // canopy with the arms spread must move them before the spread opens the suit, while a
-        // player already holding the canopy's toggles only has to spread them. A tumble is armed
-        // by any pose but the spread, so arms still spread from the flight Rico was thrown out of
-        // do not reopen the suit, while arms flung about need only spread.
-        let neutral_pose = match stage {
-            Stage::Parachute => !flight,
-            Stage::Tumble => !pose.spread(config),
-            Stage::Fall | Stage::Suit | Stage::Other => withdrawn,
+        // player already holding the canopy's toggles only has to spread them. Elsewhere, a tumble
+        // included, the arms drawn in or lowered arm it, so recovering from a tumble is the
+        // physical act of closing the arms and spreading them again, whatever they did as Rico
+        // was thrown.
+        let neutral_pose = if stage == Stage::Parachute {
+            !flight
+        } else {
+            withdrawn
         };
         if !self.ready
             && self

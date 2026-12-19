@@ -320,16 +320,19 @@ fn a_fall_out_of_the_suit_needs_the_neutral_before_it_deploys() {
 }
 
 #[test]
-fn a_tumble_out_of_the_suit_needs_the_arms_out_of_the_spread_before_it_deploys() {
+fn a_tumble_needs_the_arms_drawn_in_before_the_spread_deploys() {
     let mut h = History::new(SUIT);
     h.hold(FLIGHT, 6);
     h.mode = GROUND;
     h.tumbling = true;
     assert_eq!(deploys(&h.hold(FLIGHT, 20)), 0);
     assert_eq!(h.state.phase(), GesturePhase::AwaitingNeutral);
-    // Any pose but the spread arms a tumble, withdrawn or not.
+    // Arms flung about are not the neutral: the recovery is a deliberate close and spread.
     assert!(!FLUNG.withdrawn(config()));
     h.hold(FLUNG, 5);
+    assert_eq!(h.state.phase(), GesturePhase::AwaitingNeutral);
+    assert_eq!(deploys(&h.hold(FLIGHT, 6)), 0);
+    h.hold(FOLDED, 5);
     assert_eq!(h.state.phase(), GesturePhase::AwaitingFlight);
     assert_eq!(deploys(&h.hold(FLIGHT, 6)), 1);
 }
@@ -338,7 +341,7 @@ fn a_tumble_out_of_the_suit_needs_the_arms_out_of_the_spread_before_it_deploys()
 fn spread_arms_in_a_tumble_deploy_and_retry_as_in_a_fall() {
     let mut h = History::new(GROUND);
     h.tumbling = true;
-    h.hold(FLUNG, 5);
+    h.hold(FOLDED, 5);
     let commands = h.hold(FLIGHT, 20);
     let at: Vec<usize> = commands
         .iter()
