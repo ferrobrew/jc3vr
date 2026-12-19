@@ -47,6 +47,15 @@ impl Data for ClimbTuning {
 pub struct HandClimbTuning {
     /// How far past the palm a surface may be for the grip to take it, metres of the player's hand.
     pub reach_m: f32,
+    /// How far past the palm the surface of a vehicle or other heavy moving body may be for the
+    /// grip to take it, metres of the player's hand: a vehicle's tyres, steps, and rails can stand
+    /// proud of the shapes the grip's rays meet.
+    ///
+    /// For a climbable body that is not static ([`engine::climbable`]); never less than
+    /// [`reach_m`](Self::reach_m).
+    ///
+    /// [`engine::climbable`]: crate::controllers::physical_hands::climb::engine::climbable
+    pub vehicle_reach_m: f32,
     /// The share of the gap between where the hands would have the body and where it is that one
     /// physics step closes, `0..=1`.
     pub gain: f32,
@@ -109,6 +118,17 @@ pub struct HandClimbTuning {
     pub(crate) mantle_arrived_m: f32,
     /// How far below the gripped top feet that stand count as on the ledge, metres.
     pub(crate) mantle_landed_below_m: f32,
+    /// How far below the gripped top the feet may be for the hands drawing back on it to pull the
+    /// body over, metres: about where the chest meets the edge.
+    ///
+    /// The hands on a ledge's top that draw back toward the body start the mantle from this low;
+    /// a climb that only rises starts it from [`HandClimbTuning::mantle_start_m`].
+    pub(crate) mantle_pull_start_m: f32,
+    /// How far the hands on a ledge's top must draw back toward the body to pull it over, metres.
+    ///
+    /// Measured in the rig, along the way over the ledge, since the hand took hold; the furthest
+    /// of the gripping hands counts.
+    pub(crate) mantle_pull_m: f32,
     /// How many steps a mantle may take before it gives up, counted at the game's simulation tick.
     pub(crate) max_mantle_steps: u32,
     /// The least upward share of a gripped surface's normal for it to count as a ledge's top,
@@ -149,6 +169,12 @@ impl HandClimbTuning {
 
     fn validate(&self) -> Result<(), Invalid> {
         nonnegative("climb.reach_m", self.reach_m, 1.0)?;
+        range(
+            "climb.vehicle_reach_m",
+            self.vehicle_reach_m,
+            self.reach_m,
+            1.0,
+        )?;
         range("climb.gain", self.gain, 0.0, 1.0)?;
         positive("climb.max_speed_mps", self.max_speed_mps, 100.0)?;
         positive("climb.break_distance_m", self.break_distance_m, 100.0)?;
@@ -185,6 +211,13 @@ impl HandClimbTuning {
             self.mantle_landed_below_m,
             2.0,
         )?;
+        range(
+            "climb.mantle_pull_start_m",
+            self.mantle_pull_start_m,
+            self.mantle_start_m,
+            10.0,
+        )?;
+        positive("climb.mantle_pull_m", self.mantle_pull_m, 2.0)?;
         count(
             "climb.max_mantle_steps",
             self.max_mantle_steps.into(),

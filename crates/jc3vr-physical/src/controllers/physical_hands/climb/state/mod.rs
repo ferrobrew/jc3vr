@@ -23,6 +23,7 @@ use crate::controllers::physical_hands::{
         native::Context,
         solve::{
             Mantle, MantleCheck, MantleMotion, MantleTuning, carried, carried_turn, mantle_starts,
+            pull_over,
         },
         tuning::CLIMB,
         types::{ClimbHandStatus, ClimbStatus, Hold, Landing},
@@ -366,18 +367,27 @@ impl State {
                 .map_or(grip.hold.point, |(from, now)| {
                     carried(from, now.transform, grip.hold.point)
                 });
-            if mantle_starts(
-                &MantleCheck {
-                    feet_y: tick.feet.y,
-                    top_y: top.y,
-                    rise_mps: (self.smoothed - self.smoothed_carry).y,
-                    climbed_m: tick.feet.y - self.start_feet_y,
-                    supported: tick.supported,
-                },
-                tick.tuning,
-            ) && let Some(mantle) = Mantle::start(top, tick.feet)
+            let pull_over_m = self.ledge_pull_over(top, tick.feet);
+            let check = MantleCheck {
+                feet_y: tick.feet.y,
+                top_y: top.y,
+                rise_mps: (self.smoothed - self.smoothed_carry).y,
+                climbed_m: tick.feet.y - self.start_feet_y,
+                supported: tick.supported,
+                pull_over_m,
+            };
+            if let Some(start) = mantle_starts(&check, tick.tuning)
+                && let Some(mantle) = Mantle::start(top, tick.feet)
             {
-                tracing::info!(top = ?top, feet = ?tick.feet, "hand climbing: mantling over a ledge");
+                tracing::info!(
+                    top = ?top,
+                    feet = ?tick.feet,
+                    feet_below_top_m = top.y - tick.feet.y,
+                    rise_mps = check.rise_mps,
+                    pull_over_m,
+                    why = start.label(),
+                    "hand climbing: mantling over a ledge"
+                );
                 self.mantle = Some(mantle);
                 self.mantle_frame = Some(MantleFrame {
                     owner: grip.hold,
@@ -411,10 +421,17 @@ impl State {
             return MantleStep::Inactive;
         };
         self.mantle_steps += 1;
-        let landed = tick.stands && tick.feet.y >= mantle.top.y - tick.tuning.landed_below_m;
+        let landed = mantle.landed(tick.feet, tick.stands, tick.tuning);
         let motion = mantle.motion(tick.feet, tick.tuning);
         if landed || motion == MantleMotion::Arrived {
-            tracing::info!(feet = ?tick.feet, stood = landed, "hand climbing: mantled onto the ledge");
+            let past = glam::Vec2::new(tick.feet.x - mantle.top.x, tick.feet.z - mantle.top.z)
+                .dot(mantle.over);
+            tracing::info!(
+                feet = ?tick.feet,
+                stood = landed,
+                past_edge_m = past,
+                "hand climbing: mantled onto the ledge"
+            );
             return MantleStep::Completed(
                 self.mantle_frame
                     .filter(|f| f.owner.moving)
@@ -446,6 +463,17 @@ impl State {
 
     pub(super) fn stepped_lately(&self, now: Stamp) -> bool {
         CLIMB.get().climb.stale_after().holds(self.stepped, now)
+    }
+
+    /// How far the hands on a ledge's top have drawn back toward the body along the way over from
+    /// `feet` to `top` since they took hold, the furthest of them, metres ([`pull_over`]).
+    pub(super) fn ledge_pull_over(&self, top: Vec3, feet: Vec3) -> f32 {
+        self.grips
+            .iter()
+            .flatten()
+            .filter(|g| g.ledge && g.rig_epoch == self.rig_epoch)
+            .filter_map(|g| Some(pull_over(g.palm, self.palms[g.hand.index()]?, top, feet)))
+            .fold(0.0, f32::max)
     }
 
     /// The grip on the highest ledge's top.

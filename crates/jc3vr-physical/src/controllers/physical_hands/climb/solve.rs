@@ -195,6 +195,12 @@ pub(crate) struct MantleTuning {
     pub(crate) over_below_clearance_share: f32,
     /// How far below the top feet that stand count as on the ledge, metres.
     pub(crate) landed_below_m: f32,
+    /// How far below the top the feet may be for the hands' pull over the ledge to start the
+    /// mantle, metres.
+    pub(crate) pull_start_m: f32,
+    /// How far the gripping hands must draw back toward the body, along the way over the ledge,
+    /// for the mantle to start, metres.
+    pub(crate) pull_m: f32,
     pub step_s: f32,
 }
 
@@ -228,24 +234,67 @@ pub(crate) struct MantleCheck {
     pub(crate) climbed_m: f32,
     /// Whether the proxy's own update found it standing on something this step.
     pub supported: bool,
+    /// How far the gripping hands have drawn back toward the body along the way over the ledge
+    /// since they took hold, metres ([`pull_over`]).
+    pub(crate) pull_over_m: f32,
 }
 
-/// Whether the mantle starts: the feet have come within `start_m` below the gripped top while the
-/// hands pull the body up steadily, and the feet are off what they stood on, or have climbed far
-/// enough that it is not the ground they started on.
-pub(crate) fn mantle_starts(check: &MantleCheck, tuning: &MantleTuning) -> bool {
+/// What started a mantle.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(crate) enum MantleStart {
+    /// The hands pulled the body up near the top.
+    Climb,
+    /// The hands, on the top, drew back toward the body, as a climber pulls himself over.
+    PullOver,
+}
+
+impl MantleStart {
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            MantleStart::Climb => "the hands pulled the body up to the top",
+            MantleStart::PullOver => "the hands on the top drew the body over it",
+        }
+    }
+}
+
+/// Whether the mantle starts, and why. The feet must be off what they stood on, or have climbed far
+/// enough that it is not the ground they started on, and then either:
+///
+/// - the feet have come within `start_m` below the gripped top while the hands pull the body up
+///   steadily; or
+/// - the feet are within `pull_start_m` below it, the chest at the edge, and the hands on the top
+///   have drawn back toward the body by `pull_m`: pushing down on a roof and bringing the arms in
+///   pulls a climber over it, which the climb alone cannot do, since the wall holds the body back.
+pub(crate) fn mantle_starts(check: &MantleCheck, tuning: &MantleTuning) -> Option<MantleStart> {
     let MantleCheck {
         feet_y,
         top_y,
         rise_mps,
         climbed_m,
         supported,
+        pull_over_m,
     } = *check;
-    feet_y.is_finite()
-        && top_y.is_finite()
-        && feet_y >= top_y - tuning.start_m
-        && rise_mps >= tuning.min_speed_mps
-        && (!supported || climbed_m >= tuning.min_climb_m)
+    if !(feet_y.is_finite() && top_y.is_finite()) || (supported && climbed_m < tuning.min_climb_m) {
+        return None;
+    }
+    if feet_y >= top_y - tuning.start_m && rise_mps >= tuning.min_speed_mps {
+        return Some(MantleStart::Climb);
+    }
+    (feet_y >= top_y - tuning.pull_start_m
+        && pull_over_m.is_finite()
+        && pull_over_m >= tuning.pull_m)
+        .then_some(MantleStart::PullOver)
+}
+
+/// How far a gripping palm has drawn back toward the body along the way over the ledge since it
+/// took hold, metres: the level part of its move in the rig from `grip` to `palm`, toward the body,
+/// along the way from `feet` to `top`. A palm that draws back moves the climb's target over the
+/// ledge, where the wall holds the body back. Zero without a way over.
+pub(crate) fn pull_over(grip: Vec3, palm: Vec3, top: Vec3, feet: Vec3) -> f32 {
+    let over = Vec2::new(top.x - feet.x, top.z - feet.z).normalize_or_zero();
+    let back = Vec2::new(grip.x - palm.x, grip.z - palm.z);
+    let pull = back.dot(over);
+    if pull.is_finite() { pull } else { 0.0 }
 }
 
 /// What the mantle does this step.
@@ -271,6 +320,18 @@ impl Mantle {
     pub fn start(top: Vec3, feet: Vec3) -> Option<Self> {
         let over = Vec2::new(top.x - feet.x, top.z - feet.z).normalize_or_zero();
         (over != Vec2::ZERO && top.is_finite()).then_some(Self { top, over })
+    }
+
+    /// Whether feet at `feet` have landed on the ledge: standing (`stands`), no more than
+    /// [`MantleTuning::landed_below_m`] below the top, and past it along the way over by
+    /// [`MantleTuning::land_past_m`]. Feet still beside the wall may stand on its edge's corner,
+    /// and the body would drop back off it once let go.
+    pub fn landed(&self, feet: Vec3, stands: bool, tuning: &MantleTuning) -> bool {
+        let past = Vec2::new(feet.x - self.top.x, feet.z - self.top.z).dot(self.over);
+        stands
+            && feet.y >= self.top.y - tuning.landed_below_m
+            && past.is_finite()
+            && past >= tuning.land_past_m
     }
 
     /// Where the feet end up: past the top along the way over, at the top's height plus the
@@ -346,6 +407,8 @@ mod tests {
             arrived_m: 0.05,
             over_below_clearance_share: 0.5,
             landed_below_m: 0.15,
+            pull_start_m: 1.35,
+            pull_m: 0.12,
             step_s: STEP,
         }
     }
@@ -357,6 +420,7 @@ mod tests {
             rise_mps,
             climbed_m,
             supported,
+            pull_over_m: 0.0,
         }
     }
 
@@ -562,15 +626,74 @@ mod tests {
     #[test]
     fn the_mantle_starts_near_the_top_while_pulling_up_steadily() {
         let tuning = mantle_tuning();
-        assert!(mantle_starts(&check(9.2, 1.0, 0.0, false), &tuning));
+        let starts = |check: MantleCheck| mantle_starts(&check, &tuning);
+        assert_eq!(
+            starts(check(9.2, 1.0, 0.0, false)),
+            Some(MantleStart::Climb)
+        );
         // Too far below the top.
-        assert!(!mantle_starts(&check(9.0, 1.0, 0.0, false), &tuning));
+        assert_eq!(starts(check(9.0, 1.0, 0.0, false)), None);
         // Not pulling up, or only twitching upward.
-        assert!(!mantle_starts(&check(9.5, 0.0, 0.0, false), &tuning));
-        assert!(!mantle_starts(&check(9.5, 0.1, 0.0, false), &tuning));
+        assert_eq!(starts(check(9.5, 0.0, 0.0, false)), None);
+        assert_eq!(starts(check(9.5, 0.1, 0.0, false)), None);
         // Still standing on what the climb started from, without having climbed.
-        assert!(!mantle_starts(&check(9.5, 1.0, 0.1, true), &tuning));
-        assert!(mantle_starts(&check(9.5, 1.0, 0.3, true), &tuning));
+        assert_eq!(starts(check(9.5, 1.0, 0.1, true)), None);
+        assert_eq!(starts(check(9.5, 1.0, 0.3, true)), Some(MantleStart::Climb));
+    }
+
+    #[test]
+    fn hands_on_a_roof_that_draw_back_toward_the_body_pull_it_over() {
+        let tuning = mantle_tuning();
+        let pulled = |feet_y: f32, pull_over_m: f32| MantleCheck {
+            pull_over_m,
+            ..check(feet_y, 0.0, 4.0, true)
+        };
+        // The 18 December roof: feet 0.955 m below the top, the body still, the arms drawn in.
+        assert_eq!(
+            mantle_starts(&pulled(10.0 - 0.955, 0.2), &tuning),
+            Some(MantleStart::PullOver)
+        );
+        // Not drawn back far enough, or the chest still well below the edge.
+        assert_eq!(mantle_starts(&pulled(9.045, 0.05), &tuning), None);
+        assert_eq!(mantle_starts(&pulled(8.5, 0.3), &tuning), None);
+        assert_eq!(mantle_starts(&pulled(9.045, f32::NAN), &tuning), None);
+        // Standing at the foot of the wall, the gesture is no mantle.
+        assert_eq!(
+            mantle_starts(
+                &MantleCheck {
+                    climbed_m: 0.0,
+                    ..pulled(9.045, 0.3)
+                },
+                &tuning
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn drawing_a_palm_back_from_the_ledge_is_measured_along_the_way_over() {
+        let top = Vec3::new(0.0, 10.0, -1.0);
+        let feet = Vec3::new(0.0, 9.0, 0.0);
+        // The way over is -Z; a palm drawn 0.2 m back toward the body (+Z) and 0.1 m up.
+        let grip = Vec3::new(0.0, 1.0, -0.5);
+        let palm = Vec3::new(0.05, 1.1, -0.3);
+        assert!((pull_over(grip, palm, top, feet) - 0.2).abs() < 1e-5);
+        // Pushed further over the ledge reads as negative.
+        assert!(pull_over(grip, Vec3::new(0.0, 1.0, -0.7), top, feet) < 0.0);
+        // Feet right under the top give no way over.
+        assert_eq!(pull_over(grip, palm, Vec3::new(0.0, 10.0, 0.0), feet), 0.0);
+    }
+
+    #[test]
+    fn feet_standing_on_the_edges_corner_have_not_landed() {
+        let tuning = mantle_tuning();
+        let mantle = Mantle::start(Vec3::new(0.0, 10.0, -1.0), Vec3::new(0.0, 9.0, 0.0)).unwrap();
+        // The 18 December roof: standing 0.1 m below the top, still 0.27 m outside the wall.
+        assert!(!mantle.landed(Vec3::new(0.0, 9.903, -0.73), true, &tuning));
+        // Over the top by the capsule's radius.
+        assert!(mantle.landed(Vec3::new(0.0, 9.95, -1.35), true, &tuning));
+        // Over it but not standing.
+        assert!(!mantle.landed(Vec3::new(0.0, 9.95, -1.35), false, &tuning));
     }
 
     #[test]

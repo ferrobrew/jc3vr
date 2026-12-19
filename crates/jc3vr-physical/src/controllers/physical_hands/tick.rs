@@ -453,9 +453,13 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
             climb_reaches[i] = if reach.is_none() {
                 // SAFETY: the game tick, outside the physics step.
                 unsafe {
+                    let climb_tuning = &climb::tuning::CLIMB.get().climb;
                     climb::reach(
                         &body_palm,
-                        climb::tuning::CLIMB.get().climb.reach_m * active.world_scale,
+                        climb::ClimbReach {
+                            world: climb_tuning.reach_m * active.world_scale,
+                            moving: climb_tuning.vehicle_reach_m * active.world_scale,
+                        },
                         &mut |from, to| cast(from, to, true),
                     )
                 }

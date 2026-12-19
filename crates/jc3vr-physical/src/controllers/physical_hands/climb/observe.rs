@@ -27,21 +27,41 @@ use crate::controllers::physical_hands::{
     pickup::REACH_DIRECTIONS,
 };
 
+/// How far past the palm a hand reaches for a surface to climb, metres: `world` for the static
+/// world, and `moving` for a vehicle or another heavy body that moves.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct ClimbReach {
+    pub world: f32,
+    pub moving: f32,
+}
+
+impl ClimbReach {
+    /// The reach for a body, static or not.
+    pub(crate) fn for_body(&self, is_static: bool) -> f32 {
+        if is_static {
+            self.world.max(0.0)
+        } else {
+            self.moving.max(self.world).max(0.0)
+        }
+    }
+}
+
 /// The surface `palm` reaches: the nearest hit, on a body a hand climbs ([`engine::climbable`]), of
-/// the rays a hand reaches for an object along ([`REACH_DIRECTIONS`]), at most `reach_m` past the
-/// palm. Called from the palms' tick for a hand its body drives.
+/// the rays a hand reaches for an object along ([`REACH_DIRECTIONS`]), at most the reach for its
+/// body past the palm ([`ClimbReach`]). Called from the palms' tick for a hand its body drives.
 ///
 /// # Safety
 ///
 /// The game thread, outside the physics step; `cast` must cast against the live world.
 pub unsafe fn reach(
     palm: &PalmBox,
-    reach_m: f32,
+    reach_m: ClimbReach,
     cast: &mut impl FnMut(Vec3, Vec3) -> Option<SurfaceHit>,
 ) -> Option<Hold> {
     let min_moving_mass_kg = CLIMB.get().climb.min_moving_mass_kg;
     let origin = palm.point(Vec3::new(0.0, 1.0, 0.0));
-    let length = reach_m.max(0.0) + 2.0 * palm.half_extents.y;
+    let through = 2.0 * palm.half_extents.y;
+    let length = reach_m.for_body(false) + through;
     REACH_DIRECTIONS
         .iter()
         .filter_map(|&local| {
@@ -52,7 +72,9 @@ pub unsafe fn reach(
             };
             // SAFETY: forwarded from the caller; the hit was found this tick.
             let frame = unsafe { engine::body_frame(body) }?;
-            engine::climbable(&frame, min_moving_mass_kg).then_some(Hold {
+            let within =
+                hit.position.distance(origin) <= reach_m.for_body(frame.is_static) + through;
+            (within && engine::climbable(&frame, min_moving_mass_kg)).then_some(Hold {
                 point: hit.position,
                 normal: hit.normal,
                 body,
@@ -148,5 +170,26 @@ pub fn observe(observed: Observed) {
         for hand in Hand::BOTH.into_iter().filter(|h| gripping[h.index()]) {
             haptics::sustain(hand, Sustain::ClimbStrain, strain);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_vehicle_is_reached_further_than_the_static_world() {
+        let reach = ClimbReach {
+            world: 0.05,
+            moving: 0.12,
+        };
+        assert_eq!(reach.for_body(true), 0.05);
+        assert_eq!(reach.for_body(false), 0.12);
+        // Never shorter than the world's reach.
+        let short = ClimbReach {
+            world: 0.05,
+            moving: 0.01,
+        };
+        assert_eq!(short.for_body(false), 0.05);
     }
 }

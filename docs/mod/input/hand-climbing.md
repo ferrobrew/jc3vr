@@ -6,7 +6,7 @@ The code is `crates/jc3vr-physical/src/controllers/physical_hands/climb/`, tuned
 
 ## Gripping
 
-The palms' tick casts the pickup's reach rays ([physical-hands.md](physical-hands.md#picking-things-up)) from each driven hand's body and keeps the nearest climbable hit: a static body ([`hknpBody::IS_STATIC`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/physics::hknpBody)), a keyframed one such as a moving platform, or a dynamic one heavy enough, such as a vehicle or a helicopter's skids; never a character. It is offered to the grip as a fallback (`GrabVolume::Climb`, [grip.md](grip.md)) that every other target beats, so a grip near a crate on a ledge takes the crate and one on a closed door opens it ([vehicle-doors.md](vehicle-doors.md)). The next physics step takes the grip and pins the hand's body where it is, so the rendered hand stays on the wall while the controller moves. The cues are `Event::ClimbGrip`, `Event::ClimbRelease`, `Event::ClimbFling`, and `Sustain::ClimbStrain` ([haptics.md](haptics.md)).
+The palms' tick casts the pickup's reach rays ([physical-hands.md](physical-hands.md#picking-things-up)) from each driven hand's body and keeps the nearest climbable hit: a static body ([`hknpBody::IS_STATIC`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/physics::hknpBody)), a keyframed one such as a moving platform, or a dynamic one heavy enough, such as a vehicle or a helicopter's skids; never a character. A vehicle or another heavy moving body is reached a little further than the static world (`climb.vehicle_reach_m` against `climb.reach_m`), since a vehicle's tyres, steps, and rails can stand proud of the shapes the rays meet: a hand lying on a haul truck's tyre found the truck's body 11 to 14 cm behind the palm's centre, past the world's reach. The reach is offered to the grip as a fallback (`GrabVolume::Climb`, [grip.md](grip.md)) that every other target beats, so a grip near a crate on a ledge takes the crate and one on a closed door's panel opens it; a grip on a shut side door's window frame or top edge is left to the climb ([vehicle-doors.md, "Climbing a vehicle by its doors"](vehicle-doors.md#climbing-a-vehicle-by-its-doors)). The next physics step takes the grip and pins the hand's body where it is, so the rendered hand stays on the wall while the controller moves. The cues are `Event::ClimbGrip`, `Event::ClimbRelease`, `Event::ClimbFling`, and `Sustain::ClimbStrain` ([haptics.md](haptics.md)).
 
 ## Climbing
 
@@ -28,7 +28,14 @@ Hanging from a wall, the proxy has no support, so the game would start a fall. I
 
 When the last grip opens, the proxy keeps the smoothed carried velocity plus a share of the relative one, capped; a grip that ends any other way does not fling. The game may take the velocity back before its air handling starts, so for a moment after release the step keeps applying the fling as a throw under gravity, until the proxy finds support or a hand grips again.
 
-A gripped surface facing up is a ledge's top, unless the player stood when gripping and it was near the feet (a floor or a table is never a ledge). The mantle takes over once the feet come near the highest ledge gripped while the hands pull up steadily: it lifts the feet clear of the grip, carries the body over, and lets it down, releasing every grip once the proxy stands on the ledge, still on foot, so no landing plays.
+A gripped surface facing up is a ledge's top, unless the player stood when gripping and it was near the feet (a floor or a table is never a ledge). Once a hand already grips, the support the proxy finds is the one the climb writes, so a top gripped during a climb is judged as if the player hung. The grip's log line says whether it counted as a ledge, and how far its top is above the feet.
+
+The mantle takes over from the highest ledge gripped in either of two ways:
+
+- **Pulling up.** The feet come within `climb.mantle_start_m` of the top (about Rico's hip, where a push-up on straight arms puts the edge) while the hands pull the body up steadily.
+- **Pulling over.** The feet are within `climb.mantle_pull_start_m` of the top (the chest at the edge), and the hands on the top draw back toward the body by `climb.mantle_pull_m`, measured in the rig along the way over the ledge (`solve::pull_over`). A climber on a roof's edge pushes down and brings the arms in to pull himself over; the climb alone cannot follow that, since the drawn-back palms ask for the body beyond the wall, which holds it back.
+
+Either way the mantle lifts the feet clear of the grip, carries the body over, and lets it down, releasing every grip once the proxy stands on the ledge, still on foot, so no landing plays. Standing counts only once the feet are past the top along the way over by `climb.mantle_land_past_m` (`Mantle::landed`): beside the wall, the proxy's capsule can rest on the edge's corner level with the top, and a mantle let go there drops the body back down the wall, as one did on the 18 December take. The mantle's start line says which way it started, with the feet's depth below the top, the rise, and the pull, and its landing line how far past the edge the feet stood.
 
 ## The body
 
@@ -43,4 +50,6 @@ Every grip lets go on a teleport, when the palms' tick or the hand input goes st
 - That writing the support keeps Rico out of every falling state, and nothing reacts oddly to a character standing on a wall.
 - Whether the game keeps a fling's horizontal part without the carried throw.
 - Whether walls and ledges are static rather than keyframed, and whether the mantle clears real ledges.
+- Whether pulling over a roof's edge starts the mantle at the depth and pull players reach for, and whether the game's jump and run states, which a jump or the stick starts under a climb, still stop the body following the hands (on the 18 December take they held the body still for 3.4 s at a roof's edge).
+- Whether a vehicle's tyre is out of the reach's rays because it is drawn proud of its collision or because its collision is on a layer the rays do not see.
 - Whether the game accepts a fast-moving support, and whether the climb's pull shoves a light vehicle.

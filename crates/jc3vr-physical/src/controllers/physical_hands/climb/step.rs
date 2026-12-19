@@ -98,9 +98,14 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
         arrived_m: climb.mantle_arrived_m,
         over_below_clearance_share: climb.mantle_over_below_clearance_share,
         landed_below_m: climb.mantle_landed_below_m,
+        pull_start_m: climb.mantle_pull_start_m,
+        pull_m: climb.mantle_pull_m,
         step_s,
     };
     let rig_epoch = state.rig_epoch;
+    // While a hand already grips, the support the proxy finds is the one the climb writes, so it
+    // says nothing about the player standing on what he climbs from.
+    let standing = support.is_some() && state.grips.iter().all(Option::is_none);
     let mut released_by_grip = None;
     let drops_before = state.status.drops;
     for hand in Hand::BOTH {
@@ -125,7 +130,7 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
                             hold.normal.y,
                             hold.point.y,
                             place.feet.y,
-                            support.is_some(),
+                            standing,
                             climb.min_ledge_normal_y,
                             &mantle_tuning,
                         ),
@@ -146,6 +151,8 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
                         moving = grip.frame.is_some(),
                         point = ?hold.point,
                         normal = ?hold.normal,
+                        ledge = grip.ledge,
+                        top_above_feet_m = place.map_or(f32::NAN, |p| hold.point.y - p.feet.y),
                         "hand climbing: a hand gripped the world"
                     );
                     state.grips[i] = Some(grip);

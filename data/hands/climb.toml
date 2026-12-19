@@ -6,6 +6,11 @@
 # How far past the palm a surface may be for the grip to take it, metres of the player's hand.
 reach_m = 0.05
 
+# How far past the palm the surface of a vehicle or other heavy moving body may be for the grip to
+# take it, metres of the player's hand: a vehicle's tyres, steps, and rails can stand proud of the
+# shapes the grip's rays meet.
+vehicle_reach_m = 0.12
+
 # The share of the gap between where the hands would have the body and where it is that one physics
 # step closes, `0..=1`.
 gain = 0.8
@@ -35,7 +40,7 @@ fling_smoothing_s = 0.08
 fling_carry_s = 0.2
 
 # How far below the gripped top the feet may be for the mantle to start, metres.
-mantle_start_m = 0.9
+mantle_start_m = 1.05
 
 # How far above the gripped top the mantle lifts the feet before it carries the body over, metres.
 mantle_clearance_m = 0.08
@@ -69,6 +74,13 @@ mantle_arrived_m = 0.05
 
 # How far below the gripped top feet that stand count as on the ledge, metres.
 mantle_landed_below_m = 0.15
+
+# How far below the gripped top the feet may be for the hands drawing back on it to pull the body
+# over, metres: about where the chest meets the edge.
+mantle_pull_start_m = 1.35
+
+# How far the hands on a ledge's top must draw back toward the body to pull it over, metres.
+mantle_pull_m = 0.12
 
 # How many steps a mantle may take before it gives up, counted at the game's simulation tick.
 max_mantle_steps = 90

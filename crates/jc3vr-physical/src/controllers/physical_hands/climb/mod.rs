@@ -44,7 +44,7 @@ pub mod tuning;
 mod types;
 
 pub use self::{
-    observe::{observe, reach},
+    observe::{ClimbReach, observe, reach},
     state::{
         climbing, finish_tick, gripped, reach_hold, stand_down, static_reaches, status,
         take_landing,

@@ -52,6 +52,8 @@ fn tuning() -> MantleTuning {
         arrived_m: 0.05,
         over_below_clearance_share: 0.5,
         landed_below_m: 0.15,
+        pull_start_m: 0.6,
+        pull_m: 0.12,
         step_s: 1.0 / 30.0,
     }
 }
@@ -144,7 +146,8 @@ fn mantle_trajectory_and_handoff_keep_the_captured_owner_when_the_handset_change
         assert!(velocity.z.abs() < 1e-5);
         assert_eq!(state.mantle_frame.unwrap().owner, a.hold);
     }
-    let feet = Vec3::new(2.0, 1.0, 0.0);
+    // Standing on the top, past its edge along the way over.
+    let feet = Vec3::new(1.6, 1.0, 0.0);
     let MantleStep::Completed(Some((owner, landing))) = state.step_mantle(
         MantleTick {
             stands: true,
@@ -163,6 +166,55 @@ fn mantle_trajectory_and_handoff_keep_the_captured_owner_when_the_handset_change
     assert_ne!(landing.identity.owner, b.hold.identity.owner);
     assert_eq!(landing.feet, feet);
     assert_eq!((landing.character, landing.proxy, landing.epoch), (1, 2, 5));
+}
+
+#[test]
+fn standing_on_the_edges_corner_beside_the_wall_keeps_the_mantle_going() {
+    let (mut state, a, _) = captured();
+    let tuning = tuning();
+    let top = state.mantle.unwrap().top;
+    // Level with the top but still outside the wall: the capsule rests on the corner.
+    let feet = Vec3::new(top.x, top.y - 0.05, top.z + 0.2);
+    let result = state.step_mantle(
+        MantleTick {
+            stands: true,
+            ..tick(&tuning, feet)
+        },
+        |hold| {
+            assert_eq!(hold, a.hold);
+            (true, Some(frame(Affine3A::IDENTITY)))
+        },
+    );
+    assert!(
+        matches!(result, MantleStep::Move(_)),
+        "the mantle let go at the edge"
+    );
+    assert!(state.mantle.is_some());
+}
+
+#[test]
+fn hands_drawn_back_on_a_ledge_start_the_mantle_without_a_rise() {
+    let mut state = State::new();
+    let mut a = grip(Hand::Left, 10, 1.0);
+    a.palm = Vec3::new(0.0, 0.0, -0.4);
+    state.grips = [Some(a), None];
+    state.climbing = true;
+    state.start_feet_y = -2.0;
+    // The body is still, its feet 0.5 m below the top and a metre back from it.
+    let feet = Vec3::new(0.0, 0.5, 1.0);
+    state.palms = [Some(Vec3::new(0.0, 0.0, -0.35)), None];
+    let mut body = |_| (true, Some(frame(Affine3A::IDENTITY)));
+    assert!(matches!(
+        state.step_mantle(tick(&tuning(), feet), &mut body),
+        MantleStep::Inactive
+    ));
+    // Drawn 0.15 m back toward the body.
+    state.palms = [Some(Vec3::new(0.0, 0.05, -0.25)), None];
+    assert!(matches!(
+        state.step_mantle(tick(&tuning(), feet), &mut body),
+        MantleStep::Move(_)
+    ));
+    assert_eq!(state.status.mantles, 1);
 }
 
 fn state_frame() -> Affine3A {
