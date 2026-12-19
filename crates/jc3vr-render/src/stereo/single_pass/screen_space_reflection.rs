@@ -45,10 +45,13 @@ use jc3gi::{
 use jc3vr_view::stereo::{collapse_eyes, engine_context::EngineContext};
 use parking_lot::Mutex;
 
-use crate::stereo::single_pass::{
-    applied,
-    per_eye_cb::{PerEyeCb, PixelRowsBound, per_eye_rows},
-    report_malformed,
+use crate::{
+    hooks::graphics_engine::reconstruction::engine_clip_to_view,
+    stereo::single_pass::{
+        applied,
+        per_eye_cb::{PerEyeCb, PixelRowsBound, per_eye_rows},
+        report_malformed,
+    },
 };
 
 /// A reflection pass's bytecode rewritten for the collapse, or `None` for any other shader.
@@ -93,6 +96,7 @@ pub(crate) fn bind_eye_rows(rc: &RenderContext) -> Option<EyeRowsBound> {
         data: std::array::from_fn(|i| staged[PREVIOUS_VIEW_PROJECTION_ROW + i / 4].data[i % 4]),
     };
     let screen = Screen {
+        near: rc.CameraNear,
         inverse_far: rc.CameraFar.recip(),
         uv_scale: rc.m_UVScale,
     };
@@ -155,9 +159,11 @@ struct EyeCamera {
 }
 
 /// What the block's vertex shader folds into the view ray besides the eye: the reciprocal far plane
-/// it scales the ray by, and the UV scale it applies to the screen UV.
+/// it scales the ray by, and the UV scale it applies to the screen UV; and the near plane, which with
+/// the far one gives the depth terms of the inverse the engine would hand it.
 #[derive(Clone, Copy)]
 struct Screen {
+    near: f32,
     inverse_far: f32,
     uv_scale: [f32; 2],
 }
@@ -209,14 +215,21 @@ fn remap_onto_half(matrix: &Matrix4, scale: f32, eye: usize) -> Matrix4 {
 /// `uv.x * a + uv.y * b + c` over the double-wide target's screen UV.
 ///
 /// The vertex shader takes each corner's clip position through the inverse of the projection and the
-/// camera's rotation, divides by `w`, and scales by the reciprocal far plane. At a clip depth of zero
-/// that is affine in the clip position, so it is read off at three points of the eye's own clip space.
+/// camera's rotation, divides by `w`, and scales by the reciprocal far plane. The inverse is the one
+/// the reconstruction substitutes for the engine's ([`engine_clip_to_view`]), whose far plane is the
+/// engine's, so the ray reaches unit depth. At a clip depth of zero that is affine in the clip
+/// position, so it is read off at three points of the eye's own clip space.
 /// The eye's clip `x` over the double-wide UV `u` is `4u - 2 * eye - 1`, and clip `y` is `1 - 2v`,
 /// before the UV scale.
 fn view_ray(camera: &EyeCamera, screen: Screen, eye: usize) -> [glam::Vec3; 3] {
     let mut rotation = camera.world;
     rotation.w_axis = glam::Vec4::W;
-    let unproject = rotation * glam::Mat4::from(camera.projection).inverse();
+    let unproject = rotation
+        * engine_clip_to_view(
+            glam::Mat4::from(camera.projection),
+            screen.near,
+            screen.inverse_far.recip(),
+        );
     let ray = |x: f32, y: f32| {
         let point = unproject * glam::Vec4::new(x, y, 0.0, 1.0);
         point.truncate() / point.w * screen.inverse_far
@@ -261,6 +274,7 @@ mod tests {
     }
 
     const SCREEN: Screen = Screen {
+        near: 0.1,
         inverse_far: 1.0 / 40_000.0,
         uv_scale: [1.0, 1.0],
     };

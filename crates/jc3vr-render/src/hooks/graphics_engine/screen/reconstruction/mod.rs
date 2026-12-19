@@ -358,6 +358,28 @@ pub(super) fn split_fullscreen_pass_policy(
     outcome_for(draws)
 }
 
+/// The engine-layout clip→view inverse of the reverse-Z `projection`, in the analytic form
+/// [`Matrix4::PerspectiveFovInverse`] builds: the projection's own scales and off-axis shear, with
+/// the depth terms of the `near` and `far` planes (the inverse's `w` row ends at `1 / far`).
+///
+/// A numeric inverse of the projection is not that. The projection's depth column is the reverse-Z
+/// remap `w - z` taken in single precision, which for the engine's planes leaves `near / (far - near)`
+/// a few ulps of one, about 5 % short, so the numeric inverse puts the far plane about 5 % beyond
+/// `far`. The reconstruction shaders take each corner's clip position at a clip depth of zero through
+/// the inverse, divide by `w`, and scale by the reciprocal far plane, so through a numeric inverse
+/// every view ray comes out about 5 % long and every pass rebuilds its pixels that much farther along
+/// them. The deferred resolve then looks the sun shadow up below the ground, which leaves a car's
+/// shadow metres beyond the car when seen from a height, while a tall caster's shadow still meets
+/// its base. The depth buffer is written through the same rounded projection, and the resolve
+/// linearizes it with the engine's own near and far, so it is only the ray that is off.
+pub(crate) fn engine_clip_to_view(projection: glam::Mat4, near: f32, far: f32) -> glam::Mat4 {
+    let mut inverse = projection.inverse();
+    // Engine row `i` is glam column `i`: the depth row's `w` term and the `w` row's own.
+    inverse.z_axis.w = (far - near) / (far * near);
+    inverse.w_axis.w = far.recip();
+    inverse
+}
+
 /// [`SplitOutcome`] from a count of how many times `draw` ran -- see its doc comment for why the count
 /// is the whole story.
 fn outcome_for(draws: u32) -> SplitOutcome {
@@ -455,12 +477,12 @@ fn offaxis_inverse(near: f32, far: f32) -> Option<Matrix4> {
     // ([`Matrix4::PerspectiveFovInverse`]) produces a REVERSE-Z clip->view
     // inverse (its depth entries `m23 = (far-near)/(far*near)`, `m33 = 1/far`, `m32 = -1` reconstruct
     // near->NDC z 1, far->0), matching the reverse-Z depth buffer the game renders. So invert the
-    // reverse-Z off-axis projection, not the standard-depth one: `inverse(projection_reverse_z)`
-    // reproduces the engine's inverse exactly for a symmetric frustum and adds the off-center shear the
-    // symmetric rebuild omits. Inverting `projection_standard` instead matches the x/y and shear -- so
-    // specular/SSR look fixed -- but sign-flips and mis-scales the depth basis, so the sun shadow
-    // sampled over the reconstructed positions swims with the off-axis shear as the camera rotates
-    // (issue #31).
+    // reverse-Z off-axis projection, not the standard-depth one, and take the depth entries from the
+    // requested planes ([`engine_clip_to_view`]): that reproduces the engine's inverse exactly for a
+    // symmetric frustum and adds the off-center shear the symmetric rebuild omits. Inverting
+    // `projection_standard` instead matches the x/y and shear -- so specular/SSR look fixed -- but
+    // sign-flips and mis-scales the depth basis, so the sun shadow sampled over the reconstructed
+    // positions swims with the off-axis shear as the camera rotates (issue #31).
     // A per-eye half run masks the pass to this eye's half of the double-wide target and folds the
     // full-target-NDC -> eye-NDC remap into the inverse, so the half reconstructs exactly. If the mask
     // cannot be applied (the bound target is not the collapse's double-wide scene target), the run is
@@ -477,7 +499,7 @@ fn offaxis_inverse(near: f32, far: f32) -> Option<Matrix4> {
         _ => None,
     };
     let result = applies.then_some(params).flatten().map(|vr| {
-        let inverse = glam::Mat4::from(vr.projection_reverse_z).inverse();
+        let inverse = engine_clip_to_view(glam::Mat4::from(vr.projection_reverse_z), near, far);
         match masked_eye {
             Some(eye) => Matrix4::from(eye_half_inverse(&vr, inverse, eye)),
             None => Matrix4::from(inverse),
@@ -766,6 +788,82 @@ mod tests {
     use jc3vr_view::vr::projection::{Fov, OffAxisProjection};
 
     use super::*;
+
+    /// An off-axis eye's projection with the clip planes the engine runs its main camera at (not the
+    /// camera's constructor defaults), the depth column rounded the way the reverse-Z remap rounds it.
+    fn eye_projection() -> (glam::Mat4, f32, f32) {
+        let fov = Fov {
+            left: -50.0_f32.to_radians(),
+            right: 40.0_f32.to_radians(),
+            up: 45.0_f32.to_radians(),
+            down: -47.0_f32.to_radians(),
+        };
+        let (near, far) = (0.02, 40_000.0);
+        let projection = OffAxisProjection::new(fov, near, far);
+        (glam::Mat4::from(projection.reverse_z), near, far)
+    }
+
+    /// A reconstruction shader's view ray: a clip position at a clip depth of zero through the
+    /// inverse, divided by `w`, and scaled by the reciprocal far plane.
+    fn view_ray(inverse: glam::Mat4, far: f32, x: f32, y: f32) -> glam::Vec3 {
+        let point = inverse * glam::Vec4::new(x, y, 0.0, 1.0);
+        point.truncate() / point.w / far
+    }
+
+    /// The view ray through the substituted inverse reaches unit depth exactly, as through the
+    /// engine's own inverse, and points where the projection puts the pixel.
+    #[test]
+    fn the_engine_inverse_gives_unit_depth_view_rays() {
+        let (projection, near, far) = eye_projection();
+        let inverse = engine_clip_to_view(projection, near, far);
+        for (x, y) in [(-0.9, 0.7), (0.0, 0.0), (0.6, -0.8)] {
+            let ray = view_ray(inverse, far, x, y);
+            assert!(
+                (ray.z + 1.0).abs() < 1e-5,
+                "({x}, {y}): ray depth {}",
+                -ray.z
+            );
+            let clip = projection * ray.extend(1.0);
+            assert!(
+                (clip.x / clip.w - x).abs() < 1e-5 && (clip.y / clip.w - y).abs() < 1e-5,
+                "({x}, {y}): the ray reprojects to {clip:?}",
+            );
+        }
+    }
+
+    /// The numeric inverse of the rounded projection misses unit depth by a few percent, which is
+    /// what the analytic depth terms are there to avoid.
+    #[test]
+    fn the_numeric_inverse_misses_unit_depth() {
+        let (projection, _, far) = eye_projection();
+        let ray = view_ray(projection.inverse(), far, 0.0, 0.0);
+        assert!(
+            (-ray.z - 1.0).abs() > 0.03,
+            "the numeric inverse's ray depth is {}",
+            -ray.z
+        );
+    }
+
+    /// A point the projection writes into the depth buffer reconstructs, through the substituted
+    /// inverse and the stored depth, to within a thousandth of its distance across the scene's range.
+    #[test]
+    fn the_engine_inverse_reconstructs_stored_depth() {
+        let (projection, near, far) = eye_projection();
+        let inverse = engine_clip_to_view(projection, near, far);
+        for point in [
+            glam::Vec3::new(0.3, -0.2, -1.5),
+            glam::Vec3::new(-4.0, 2.0, -60.0),
+            glam::Vec3::new(30.0, -10.0, -400.0),
+        ] {
+            let clip = projection * point.extend(1.0);
+            let back = inverse * (clip / clip.w);
+            let back = back.truncate() / back.w;
+            assert!(
+                (back - point).length() < 1e-3 * point.length(),
+                "{point} reconstructs to {back}",
+            );
+        }
+    }
 
     /// The remap must send each eye's half of the full target's NDC onto that eye's own full NDC
     /// range, and leave the other components alone.
