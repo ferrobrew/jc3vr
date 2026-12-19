@@ -255,8 +255,8 @@ pub unsafe fn sample_render_offsets() {
         // back. The led palm comes from the palm `acting_palms` published, after the two-handed
         // gun pose moved it, so the offset does not undo that move when it is applied.
         let palm = hands.sent_palm(hand)?;
-        // A hand on a ragdoll or an articulated object is drawn at its seat on the held body, as
-        // the step draws it: its own body can leave the seat from one step to the next.
+        // A hand on a ragdoll, an articulated object, or a door is drawn at its seat on the held
+        // body, as the step draws it: its own body can leave the seat from one step to the next.
         if !on_gun[i]
             && holds[i].is_some_and(|hold| hold.constrained)
             && let Some(joint) = hands.joints[i].as_ref()

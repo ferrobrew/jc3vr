@@ -353,9 +353,9 @@ pub unsafe fn step() {
                                     slack_m,
                                 )
                             });
-                            // A hand on a ragdoll or an articulated object is drawn on the seat its
-                            // joint gives it on the held body, which moves smoothly, not on its
-                            // own body, which can leave it from one step to the next.
+                            // A hand on a ragdoll, an articulated object, or a door is drawn on the
+                            // seat its joint gives it on the held body, which moves smoothly, not
+                            // on its own body, which can leave it from one step to the next.
                             if hold.constrained
                                 && let Some(sent) = sent_palm
                             {

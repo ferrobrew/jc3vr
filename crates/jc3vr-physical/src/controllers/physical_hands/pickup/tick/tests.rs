@@ -291,6 +291,16 @@ fn a_second_holder_inherits_carry_or_a_preserved_joint_in_the_production_tick() 
 }
 
 #[test]
+fn a_door_hangs_on_its_hinge_as_a_ragdoll_on_its_constraints() {
+    // A joined hold of what hangs on constraints of its own is pulled softly, within a slack per
+    // step; a door's hinge is one, so a re-grabbed open door does not snap between two places.
+    for kind in [HeldKind::Door, HeldKind::Articulated, HeldKind::Ragdoll] {
+        assert!(kind.hangs_on_constraints(), "{kind:?}");
+    }
+    assert!(!HeldKind::Prop.hangs_on_constraints());
+}
+
+#[test]
 fn latch_handoff_tear_and_regrab_keep_one_body_mode_in_the_production_tick() {
     for initially_joined in [false, true] {
         let mut state = PickupState::new();

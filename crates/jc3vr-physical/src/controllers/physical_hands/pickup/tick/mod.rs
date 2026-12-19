@@ -818,7 +818,7 @@ unsafe fn tick_with(
                     keep_out: keep_outs[k],
                     shared,
                     hand_force_n: game_tuning.hand_force_n,
-                    constrained: matches!(held.kind, HeldKind::Ragdoll | HeldKind::Articulated),
+                    constrained: held.kind.hangs_on_constraints(),
                 });
                 let (load, twist) = joints.loads[k];
                 if let Some(character) = held.ragdoll.filter(|_| held.kind == HeldKind::Ragdoll) {

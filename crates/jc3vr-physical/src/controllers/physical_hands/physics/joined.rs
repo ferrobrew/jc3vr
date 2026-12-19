@@ -1,10 +1,10 @@
 //! A hand joined to what it holds: the hand drawn at the seat its joint gives it on the held body,
 //! and a readout of how the hold went.
 //!
-//! A hand body joined to a ragdoll or an articulated object is driven by an impulse the held
-//! assembly does not take in the step it is given, so the body can leave its seat and be pulled
-//! back from one step to the next. The held body moves smoothly through it, so a hand drawn at the
-//! body's seat on the held body stays on what it holds however the hand body moves.
+//! A hand body joined to a ragdoll, an articulated object, or a door is driven by an impulse the
+//! held assembly does not take in the step it is given, so the body can leave its seat and be
+//! pulled back from one step to the next. The held body moves smoothly through it, so a hand drawn
+//! at the body's seat on the held body stays on what it holds however the hand body moves.
 //!
 //! The readout sums the steps of a hold over a window and logs one line for it, with the hand
 //! body's offset from its seat, the change the drive gave its velocity, and the gain it drove with,
@@ -129,9 +129,9 @@ pub(super) fn log_due() {
     }
 }
 
-/// The offset that draws a hand joined to a ragdoll or an articulated object at its seat, `seat`,
-/// against the palm `sent` the step drove the body toward. The seat of a point joint holds no
-/// rotation, so the hand keeps the turn of its body.
+/// The offset that draws a hand joined to a ragdoll, an articulated object, or a door at its seat,
+/// `seat`, against the palm `sent` the step drove the body toward. The seat of a point joint holds
+/// no rotation, so the hand keeps the turn of its body.
 pub(super) fn drawn_at_seat(
     sent: Pose,
     seat: Pose,

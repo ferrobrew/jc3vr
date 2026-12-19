@@ -92,15 +92,15 @@ pub struct HandBodyTuning {
     /// The share of the drive's gain a hand keeps while it presses as hard as it can into what holds
     /// it back, `0..=1`; a lighter press keeps more. It rests on a wall rather than pounding it.
     pub(crate) contact_gain: f32,
-    /// The share of the drive's gains a hand joined to a ragdoll or an articulated object pulls
-    /// with, `0..=1`.
+    /// The share of the drive's gains a hand joined to a ragdoll, an articulated object, or a door
+    /// pulls with, `0..=1`.
     pub(crate) constrained_gain_share: f32,
-    /// How far a hand body joined to a ragdoll or an articulated object may open its joint in one
-    /// step, metres of the player's hand: the most the drive adds to the hand's velocity is this
-    /// over the step. The assembly hangs on constraints of its own and does not take the hand's
-    /// momentum in one step, so a hand driven harder leaves the body it holds and is pulled back on
-    /// the next step, and the hand flickers between the two. A smaller bound holds steadier and
-    /// pulls the assembly less hard.
+    /// How far a hand body joined to a ragdoll, an articulated object, or a door may open its joint
+    /// in one step, metres of the player's hand: the most the drive adds to the hand's velocity is
+    /// this over the step. The assembly hangs on constraints of its own and does not take the
+    /// hand's momentum in one step, so a hand driven harder leaves the body it holds and is pulled
+    /// back on the next step, and the hand flickers between the two. A smaller bound holds steadier
+    /// and pulls the assembly less hard.
     pub(crate) constrained_slack_m: f32,
     /// The fastest a hand body is driven, metres per second, so that a tracking glitch cannot fling
     /// what it touches.

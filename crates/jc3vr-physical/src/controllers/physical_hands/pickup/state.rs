@@ -424,6 +424,16 @@ impl HeldKind {
         requested && self != Self::Prop
     }
 
+    /// Whether what a hold of this kind holds hangs on constraints of its own, which store momentum
+    /// a joined hand's drive does not see: a ragdoll's, an articulated object's, and a door's
+    /// hinge. The drive pulls such a body softly, within a slack per step, and the hand is drawn at
+    /// its seat on the body; pushed to close its lag in one step instead, the hand's light body
+    /// overshoots past the joint each step and the joint drags it back on the next, so the hand and
+    /// the held body snap between two places.
+    pub(crate) const fn hangs_on_constraints(self) -> bool {
+        matches!(self, Self::Ragdoll | Self::Articulated | Self::Door)
+    }
+
     pub(crate) fn carrier_transport(self, joined: bool, liftable: bool) -> bool {
         !joined && liftable && matches!(self, Self::Prop | Self::Ragdoll)
     }

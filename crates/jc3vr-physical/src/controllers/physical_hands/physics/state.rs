@@ -360,11 +360,11 @@ pub(super) struct ActingPalms {
 /// twist of a hand at a strength of one, [`HandStrength::full`], in the same proportion), no
 /// stronger than the hand's own, and with both hands on the object, the twist at
 /// [`PickupTuning::two_hand_angular_share`], so the hands lift what they would carry and the two
-/// grab points set the object's line. The combined hand and carried mass
-/// sets the requested impulse; the joined drive applies that impulse through the hand's own mass.
-/// A ragdoll's carried mass is the bone the hand holds, and the rest of the body hangs from it.
-/// A hand joined to a ragdoll or an articulated object pulls with `constrained_gain_share` of the
-/// drive's gains.
+/// grab points set the object's line. The combined hand and carried mass sets the requested
+/// impulse; the joined drive applies that impulse through the hand's own mass. A ragdoll's carried
+/// mass is the bone the hand holds, and the rest of the body hangs from it. A hand joined to a
+/// ragdoll, an articulated object, or a door pulls with `constrained_gain_share` of the drive's
+/// gains.
 ///
 /// [`HandStrength::full`]: crate::controllers::physical_hands::pickup::HandStrength::full
 /// [`PickupTuning::two_hand_angular_share`]: crate::controllers::physical_hands::pickup::PickupTuning::two_hand_angular_share
@@ -391,11 +391,11 @@ pub(super) fn holding_tuning(
         0.0
     };
     let torque_nm = full.torque_nm.max(0.0) * (pull / full.force_n).max(0.0) * twist_share;
-    // A ragdoll or an articulated object hangs most of its mass on its own constraints, which the
-    // dead-beat drive does not see: closing the bone's lag in one step, the hand overshoots
-    // and the body orbits the palm at 2 to 4 Hz, even held still. It is pulled softly
-    // instead, and with both hands on it, each pulls half as hard, since each drive assumes
-    // it alone moves the assembly.
+    // A ragdoll, an articulated object, or a door hangs most of its mass on its own constraints,
+    // which the dead-beat drive does not see: closing the bone's lag in one step, the hand
+    // overshoots and the body orbits the palm at 2 to 4 Hz, even held still. It is pulled softly
+    // instead, and with both hands on it, each pulls half as hard, since each drive assumes it
+    // alone moves the assembly.
     let gain_share = match (hold.constrained, hold.shared) {
         (false, _) => 1.0,
         (true, false) => constrained_gain_share,
