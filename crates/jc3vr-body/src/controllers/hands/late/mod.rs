@@ -59,8 +59,8 @@ pub(crate) use bones::publish_solved;
 pub use bones::{ArmJoints, HandBones, MAX_BONE_INDEX};
 pub use frame::{
     HandLateStatus, LateStatus, PaletteEdit, arm_target, begin_frame, count_palette_edit,
-    drawn_forearm_delta, drawn_hands, hand_correction, interpolate_in_character, palette_edit,
-    shoulder_target, status,
+    drawn_forearm_delta, drawn_hands, drawn_sternum_delta, hand_correction,
+    interpolate_in_character, palette_edit, shoulder_target, status,
 };
 pub use math::{correction, lerp_transform, plausible};
 use re_utilities::hook_library::HookLibrary;

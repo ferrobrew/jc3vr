@@ -129,6 +129,10 @@ impl BodyEdit {
         self.edits[Group::arm(hand)[1].index()]
     }
 
+    pub(crate) fn sternum_transform(&self) -> Mat4 {
+        self.edits[Group::Sternum.index()]
+    }
+
     fn edit_of(&self, bone: usize) -> Option<&Mat4> {
         let group = self.groups.of(bone)?;
         (self.registration.is_some() || self.moved & 1 << group.index() != 0)

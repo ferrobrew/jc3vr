@@ -110,6 +110,13 @@ pub fn drawn_forearm_delta(hand: Hand, dtf: f32) -> Option<Mat4> {
     frame.forearm_delta(hand, dtf)
 }
 
+/// The world-space edit that carries a thing riding the chest, as the tick posed it, onto the chest
+/// as the presentation layer draws it at `dtf`, or `None` while the layer re-poses nothing.
+pub fn drawn_sternum_delta(dtf: f32) -> Option<Mat4> {
+    let frame = FRAME.get().flatten()?;
+    frame.sternum_delta(dtf)
+}
+
 /// Count a palette upload edited by a draw outside this module (the presentation layer's), for the
 /// readout's tally.
 pub fn count_palette_edit() {
@@ -368,6 +375,17 @@ impl LateFrame {
         let transport = self.transport?;
         let instance = lerp_transform(transport[0], transport[1], dtf.clamp(0.0, 1.0));
         presentation::drawn_forearm(instance, dtf, hand)
+    }
+
+    /// The chest's world-space edit as the presentation layer draws it at `dtf`, through the
+    /// body's interpolated instance matrix as the forearm's is.
+    fn sternum_delta(&self, dtf: f32) -> Option<Mat4> {
+        if !dtf.is_finite() {
+            return None;
+        }
+        let transport = self.transport?;
+        let instance = lerp_transform(transport[0], transport[1], dtf.clamp(0.0, 1.0));
+        presentation::drawn_sternum(instance, dtf)
     }
 
     fn presentation_hand(&self, hand: Hand, dtf: f32) -> Option<(Mat4, Pose)> {

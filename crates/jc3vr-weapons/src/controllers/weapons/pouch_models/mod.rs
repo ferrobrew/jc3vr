@@ -23,7 +23,9 @@
 //! render frame ([`render_frame`]) draws it on that bone as the body is posed now, carried by the
 //! character's interpolated world transform at the frame's interpolation fraction, or between the
 //! two placements when the bone cannot be read, so it rides the body as the body is drawn rather
-//! than a tick behind it (`docs/mod/rendering/render-time-anchoring.md`). The magazine in the hand
+//! than a tick behind it (`docs/mod/rendering/render-time-anchoring.md`). A prop on the chest also
+//! takes the presentation layer's edit of the sternum ([`drawn_sternum_delta`]), which bends the
+//! drawn spine after the head's motion since the ticks. The magazine in the hand
 //! is drawn where the reload draws the round in the hand at the same fraction
 //! ([`reload::held_round_matrix`]), on the hand as it is drawn.
 //!
@@ -56,7 +58,10 @@ use jc3gi::{
 };
 use jc3vr_body::controllers::{
     body::{mirror, mirror::SampleId, rig::frames::Frames},
-    hands::{grip, late::lerp_transform},
+    hands::{
+        grip,
+        late::{drawn_sternum_delta, lerp_transform},
+    },
     physics::local_player::LocalPlayer,
 };
 use jc3vr_core::game_tick::GameTick;
@@ -129,6 +134,17 @@ impl Prop {
         match self {
             Self::Magazine => SafeBoneIndex::HIPS,
             Self::Grenade | Self::Charge | Self::Detonator => SafeBoneIndex::STERNUM,
+        }
+    }
+
+    /// The world-space edit that carries the prop from its bone as the tick posed it onto the bone
+    /// as the presentation layer draws it at `dtf`: the chest's for the chest's props, whose spine
+    /// the layer bends after the head's motion since the ticks, and none for the hips, which it
+    /// leaves as the tick posed them.
+    fn drawn_edit(self, dtf: f32) -> Option<Mat4> {
+        match self {
+            Self::Magazine => None,
+            Self::Grenade | Self::Charge | Self::Detonator => drawn_sternum_delta(dtf),
         }
     }
 }
@@ -472,6 +488,7 @@ pub unsafe fn render_frame(dtf: f32) {
         let Some(matrix) = bone.or_else(|| render_matrix(character, local, dtf)) else {
             continue;
         };
+        let matrix = prop.drawn_edit(dtf).map_or(matrix, |edit| edit * matrix);
         // SAFETY: the game thread, outside the world update.
         if !unsafe { slot.owned.push(matrix) } {
             continue;
