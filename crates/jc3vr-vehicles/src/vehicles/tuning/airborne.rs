@@ -158,6 +158,11 @@ pub struct WingsuitEvadeTuning {
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ParachuteHandlesTuning {
+    /// Where the right handle sits from the player's right shoulder joint (+X out, +Y up, +Z back),
+    /// metres: a little above, ahead of, and outside it. The left handle mirrors it.
+    ///
+    /// Along the torso's heading, on the player's own tracked body rather than on Rico's.
+    pub(crate) from_shoulder_m: Vec3,
     /// How far down from where it was taken a handle is pulled to act fully, metres.
     pub(crate) full_pull_m: f32,
     /// How far both handles must be pulled, as a share of a full pull, before they brake. Below it,
@@ -397,6 +402,11 @@ impl WingsuitEvadeTuning {
 
 impl ParachuteHandlesTuning {
     pub(super) fn validate(&self) -> Result<(), Invalid> {
+        vec3(
+            "parachute_handles.from_shoulder_m",
+            self.from_shoulder_m,
+            1.0,
+        )?;
         positive("parachute_handles.full_pull_m", self.full_pull_m, 2.0)?;
         range(
             "parachute_handles.brake_threshold",

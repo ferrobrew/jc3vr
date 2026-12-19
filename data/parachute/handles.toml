@@ -2,6 +2,10 @@
 
 # The parachute's steering handles above the shoulders.
 [parachute_handles]
+# Where the right handle sits from the player's right shoulder joint (+X out, +Y up, +Z back),
+# metres: a little above, ahead of, and outside it. The left handle mirrors it.
+from_shoulder_m = [0.15, 0.12, -0.12]
+
 # How far down from where it was taken a handle is pulled to act fully, metres.
 full_pull_m = 0.30
 

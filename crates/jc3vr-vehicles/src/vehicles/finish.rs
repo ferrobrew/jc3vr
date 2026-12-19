@@ -252,7 +252,8 @@ pub fn finish_tick(
     state.status.button_presses += button_events.iter().filter(|e| e.engages()).count() as u64;
     push_events(&mut state.status, events);
     drop(state);
-    log_handle_events(&handle_events);
+    let handle_places = state.handle_places;
+    log_handle_events(&handle_events, handle_places.as_ref());
     driving::haptics::pulse(&outputs, holds_now, &button_events);
     for event in button_events.iter().filter(|e| e.engages()) {
         tracing::info!(

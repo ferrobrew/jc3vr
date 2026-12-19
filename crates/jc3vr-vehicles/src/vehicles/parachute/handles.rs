@@ -1,8 +1,14 @@
 //! The parachute's handles, standing in for a canopy's toggle lines. Pure.
 //!
-//! One handle hangs a little above, ahead of, and outside each shoulder, where the game's
-//! parachute rig places it ([`crate::vehicles::parachute::rig`]), and only that side's
-//! hand takes it. The hands are not on the handles until the player takes them: like the other grab
+//! One handle hangs a little above, ahead of, and outside each of the player's shoulders, and only
+//! that side's hand takes it. The handles sit on the player's own tracked body, as the ripcord does
+//! ([`crate::vehicles::parachute::ripcord`]): `parachute_handles.from_shoulder_m` from each
+//! estimated shoulder joint along the torso's heading ([`centres`]). A free handle prop of the
+//! game's rig rests on its link up the rear riser ([`crate::vehicles::parachute::rig`]), behind and
+//! above Rico's shoulder, and turns with his root and the canopy's bank rather than with the
+//! player's body, so a handle placed there is behind the reach of an arm held out for a toggle.
+//! The props stay on their cords until a hand takes a handle, when the game draws that one in
+//! Rico's hand. The hands are not on the handles until the player takes them: like the other grab
 //! volumes, a grip press with the hand inside a handle's volume takes it, and it is held only while
 //! the grip is: only releasing the grip lets go ([`step`]), however far the hand goes from the
 //! handle, so a pull that runs down and back toward the body keeps it. The volumes are generous,
@@ -40,7 +46,7 @@
 //! down, up, or forward with the hand by no more than a full pull.
 
 use body_rig::math::axis::past_deadzone;
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use jc3vr_body::controllers::grab::{Candidate, GrabVolume};
 use jc3vr_input::frame::Hand;
 
@@ -54,6 +60,21 @@ use crate::vehicles::{
 pub struct HandleHold {
     /// The hand's grip when it took the handle, in the cockpit frame: the handle's rest.
     pub rest: Vec3,
+    /// The furthest this hold has pulled its handle, as a share of a full pull.
+    pub peak_pull: f32,
+    /// Whether both handles were pulled past the brake threshold together during this hold.
+    pub braked: bool,
+}
+
+impl HandleHold {
+    /// A hold just taken with the hand's grip at `rest`.
+    pub const fn taken_at(rest: Vec3) -> Self {
+        Self {
+            rest,
+            peak_pull: 0.0,
+            braked: false,
+        }
+    }
 }
 
 /// What each hand holds, indexed by [`Hand::index`].
@@ -69,10 +90,44 @@ impl HandleState {
 }
 
 /// A take or a release, for the log.
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, Clone, PartialEq)]
 pub enum HandleEvent {
-    Taken(Hand),
-    Released(Hand, Release),
+    /// A hand took its handle with its grip at the point, in the cockpit frame.
+    Taken(Hand, Vec3),
+    /// A hand let go of its handle, ending the hold.
+    Released(Hand, Release, HandleHold),
+}
+
+/// Where the handles hang this tick, for the log: their centres, the player's shoulder joints and
+/// torso heading they hang from, and where the game's rig has its handle props, all in the cockpit
+/// frame and by [`Hand::index`].
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct HandlePlaces {
+    pub centres: [Vec3; 2],
+    pub shoulders: [Vec3; 2],
+    pub torso: Quat,
+    pub rig: [Option<Vec3>; 2],
+}
+
+impl HandlePlaces {
+    /// `point`'s offset from `hand`'s shoulder joint along the torso's axes (+X out, +Y up, +Z
+    /// back), mirrored for the left, as `parachute_handles.from_shoulder_m` reads.
+    pub fn from_shoulder(&self, hand: Hand, point: Vec3) -> Vec3 {
+        let local = self.torso.inverse() * (point - self.shoulders[hand.index()]);
+        match hand {
+            Hand::Left => Vec3::new(-local.x, local.y, local.z),
+            Hand::Right => local,
+        }
+    }
+}
+
+/// Where the free handles' volumes are centred, in the cockpit frame, for the player's shoulder
+/// joints `shoulders` (by [`Hand::index`]) on a torso turned by `torso`: `from_shoulder_m` from
+/// each along the torso's axes, mirrored for the left.
+pub fn centres(config: &ParachuteHandlesTuning, shoulders: [Vec3; 2], torso: Quat) -> [Vec3; 2] {
+    let right = config.from_shoulder_m;
+    let left = Vec3::new(-right.x, right.y, right.z);
+    [shoulders[0] + torso * left, shoulders[1] + torso * right]
 }
 
 /// One tick's inputs.
@@ -142,19 +197,27 @@ pub fn step(
             // A grab while holding is a release and a fresh press between two ticks: the handle
             // stays taken from where it was.
             if state.holds[i].is_none() {
-                state.holds[i] = Some(HandleHold { rest: grip });
-                events.push(HandleEvent::Taken(hand));
+                state.holds[i] = Some(HandleHold::taken_at(grip));
+                events.push(HandleEvent::Taken(hand, grip));
             }
         } else if !inputs.held[i] {
             release(state, hand, Release::GripReleased, events);
         }
     }
-    Hand::BOTH.map(|hand| {
+    let pulls = Hand::BOTH.map(|hand| {
         let i = hand.index();
         state.holds[i]
             .zip(inputs.grips[i])
             .map_or(0.0, |(hold, grip)| pull(config, hold, grip))
-    })
+    });
+    let braking = pulls[0].min(pulls[1]) > config.brake_threshold.clamp(0.0, 0.95);
+    for (hold, pull) in state.holds.iter_mut().zip(pulls) {
+        if let Some(hold) = hold {
+            hold.peak_pull = hold.peak_pull.max(pull);
+            hold.braked |= braking;
+        }
+    }
+    pulls
 }
 
 /// Let go of both handles, as when the parachute closes or the handles are switched off.
@@ -214,8 +277,8 @@ pub(crate) fn anchor_point(config: &ParachuteHandlesTuning, hold: HandleHold, gr
 }
 
 fn release(state: &mut HandleState, hand: Hand, why: Release, events: &mut Vec<HandleEvent>) {
-    if state.holds[hand.index()].take().is_some() {
-        events.push(HandleEvent::Released(hand, why));
+    if let Some(hold) = state.holds[hand.index()].take() {
+        events.push(HandleEvent::Released(hand, why, hold));
     }
 }
 
@@ -257,6 +320,17 @@ mod tests {
         let inputs = StepInputs { grips, held, grabs };
         let pulls = step(state, config(), &inputs, &mut events);
         (pulls, events)
+    }
+
+    /// The releases among `events`, without their holds.
+    fn releases(events: &[HandleEvent]) -> Vec<(Hand, Release)> {
+        events
+            .iter()
+            .filter_map(|e| match *e {
+                HandleEvent::Released(hand, why, _) => Some((hand, why)),
+                HandleEvent::Taken(..) => None,
+            })
+            .collect()
     }
 
     fn both_taken() -> (HandleState, [Vec3; 2]) {
@@ -354,7 +428,7 @@ mod tests {
         assert_eq!(pulls, [0.0; 2], "an untaken handle is not pulled");
 
         let (_, events) = tick(&mut state, [None, Some(centres[1])], [false, true]);
-        assert_eq!(events, vec![HandleEvent::Taken(Hand::Right)]);
+        assert_eq!(events, vec![HandleEvent::Taken(Hand::Right, centres[1])]);
         let (pulls, _) = tick(&mut state, [None, Some(down)], [false; 2]);
         assert!((pulls[1] - 1.0).abs() < 1e-5, "{pulls:?}");
 
@@ -363,8 +437,8 @@ mod tests {
         assert!(events.is_empty());
         let (pulls, events) = tick_held(&mut state, [None, Some(down)], [false; 2], [false; 2]);
         assert_eq!(
-            events,
-            vec![HandleEvent::Released(Hand::Right, Release::GripReleased)]
+            releases(&events),
+            vec![(Hand::Right, Release::GripReleased)]
         );
         assert_eq!(pulls, [0.0; 2], "a released handle is neutral");
     }
@@ -388,23 +462,17 @@ mod tests {
         let (mut state, centres) = both_taken();
         let away = centres[0] + Vec3::new(0.0, -0.1, 1.0);
         let (pulls, events) = tick(&mut state, [Some(away), None], [false; 2]);
-        assert_eq!(
-            events,
-            vec![HandleEvent::Released(Hand::Right, Release::Gone)]
-        );
+        assert_eq!(releases(&events), vec![(Hand::Right, Release::Gone)]);
         assert!(state.holds[0].is_some());
         assert!(pulls[0] > 0.0, "{pulls:?}");
         let (_, events) = tick_held(&mut state, [Some(away), None], [false; 2], [false; 2]);
-        assert_eq!(
-            events,
-            vec![HandleEvent::Released(Hand::Left, Release::GripReleased)]
-        );
+        assert_eq!(releases(&events), vec![(Hand::Left, Release::GripReleased)]);
         assert_eq!(state, HandleState::new());
     }
 
     #[test]
     fn the_pull_is_measured_from_where_the_handle_was_taken() {
-        let hold = HandleHold { rest: Vec3::ZERO };
+        let hold = HandleHold::taken_at(Vec3::ZERO);
         assert_eq!(
             pull(config(), hold, Vec3::Y * config().deadzone_m),
             0.0,
@@ -467,7 +535,7 @@ mod tests {
 
     #[test]
     fn the_held_hand_is_drawn_where_it_took_the_handle_moved_within_a_full_pull() {
-        let hold = HandleHold { rest: Vec3::ZERO };
+        let hold = HandleHold::taken_at(Vec3::ZERO);
         let a = anchor_point(config(), hold, Vec3::new(0.05, -0.1, 0.02));
         assert_eq!(a, Vec3::new(0.0, -0.1, 0.0));
         let high = anchor_point(config(), hold, Vec3::Y);
@@ -476,5 +544,73 @@ mod tests {
         assert_eq!(ahead, Vec3::NEG_Z * 0.1);
         let low = anchor_point(config(), hold, -Vec3::Y);
         assert!((low.y + config().full_pull_m).abs() < 1e-6);
+    }
+
+    const SHOULDERS: [Vec3; 2] = [Vec3::new(-0.2, -0.2, 0.1), Vec3::new(0.2, -0.2, 0.1)];
+
+    #[test]
+    fn the_handles_sit_above_ahead_and_outside_the_player_s_shoulders() {
+        let c = super::centres(config(), SHOULDERS, Quat::IDENTITY);
+        assert!(c[0].x < SHOULDERS[0].x && c[1].x > SHOULDERS[1].x, "{c:?}");
+        assert!(c.iter().zip(SHOULDERS).all(|(c, s)| c.y > s.y), "{c:?}");
+        assert!(c.iter().zip(SHOULDERS).all(|(c, s)| c.z < s.z), "{c:?}");
+        // Within an arm's reach of the shoulder, unlike the rig's props up the risers.
+        assert!(c.iter().zip(SHOULDERS).all(|(c, s)| c.distance(s) < 0.4));
+    }
+
+    /// The handles hang from the player's torso, so a player who turns finds them where they were
+    /// relative to their own shoulders, whichever way the cockpit faces.
+    #[test]
+    fn the_handles_turn_with_the_player_s_torso() {
+        let torso = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let shoulders = SHOULDERS.map(|s| torso * s);
+        let c = super::centres(config(), shoulders, torso);
+        let places = HandlePlaces {
+            centres: c,
+            shoulders,
+            torso,
+            rig: [None; 2],
+        };
+        for hand in Hand::BOTH {
+            let offset = places.from_shoulder(hand, c[hand.index()]);
+            assert!(
+                offset.distance(config().from_shoulder_m) < 1e-5,
+                "{hand:?} {offset}"
+            );
+        }
+        // Facing -X: the right handle is out toward -Z.
+        assert!(c[1].z < c[0].z, "{c:?}");
+    }
+
+    #[test]
+    fn a_hold_keeps_its_peak_pull_and_whether_both_braked() {
+        let (mut state, centres) = both_taken();
+        let down = |c: Vec3, share: f32| c - Vec3::Y * config().full_pull_m * share;
+        // One handle pulled alone banks without braking.
+        tick(
+            &mut state,
+            [Some(centres[0]), Some(down(centres[1], 1.0))],
+            [false; 2],
+        );
+        tick(&mut state, [Some(centres[0]), Some(centres[1])], [false; 2]);
+        let right = state.holds[1].unwrap();
+        assert!((right.peak_pull - 1.0).abs() < 1e-5, "{right:?}");
+        assert!(!right.braked);
+        // Both pulled past the brake threshold brake, and the release carries the hold.
+        let deep = |c: Vec3| down(c, 0.9);
+        tick(
+            &mut state,
+            [Some(deep(centres[0])), Some(deep(centres[1]))],
+            [false; 2],
+        );
+        let (_, events) = tick_held(&mut state, [Some(centres[0]), None], [false; 2], [true; 2]);
+        let [HandleEvent::Released(Hand::Right, Release::Gone, hold)] = events[..] else {
+            panic!("{events:?}");
+        };
+        assert!(
+            hold.braked && (hold.peak_pull - 1.0).abs() < 1e-5,
+            "{hold:?}"
+        );
+        assert!(state.holds[0].unwrap().braked);
     }
 }

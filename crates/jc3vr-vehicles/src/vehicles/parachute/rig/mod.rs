@@ -2,8 +2,10 @@
 //!
 //! The sync reads each link before placing its handle in the character's hand. The scoped
 //! `GetJoint` detour copies those existing reads, without evaluating more joints. The copied
-//! link positions compose through the parachute object's transform for the input targets.
-//! Unheld props return to those joints before the callback ends; held props remain native.
+//! link positions compose through the parachute object's transform into where the rig has each
+//! handle, which the handles' take logs against the player's shoulder: the handles' grab targets
+//! hang from the player's body ([`crate::vehicles::parachute::handles::centres`]), not from the
+//! rig. Unheld props return to those joints before the callback ends; held props remain native.
 
 use std::{
     cell::RefCell,
@@ -43,7 +45,7 @@ pub(crate) fn publish(held: Option<[bool; 2]>) {
 }
 
 /// Request native positions and copy the latest positions into the current cockpit frame.
-/// A missing or stale native position supplies no free-handle target.
+/// A missing or stale native position supplies nothing.
 pub(crate) fn centres(active: bool, cockpit: &CockpitTransform) -> [Option<Vec3>; 2] {
     let owner = active.then(ik::local_character).filter(|owner| *owner != 0);
     let now = Stamp::now();

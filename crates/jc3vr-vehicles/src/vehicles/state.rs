@@ -28,7 +28,7 @@ use crate::vehicles::{
     mounted,
     mounted::{MountedTarget, Reference, grip::MountedGrip},
     parachute,
-    parachute::handles::{HandleEvent, HandleHold, HandleState},
+    parachute::handles::{HandleEvent, HandleHold, HandlePlaces, HandleState},
     tuning::{MOUNTED, PARACHUTE},
     types::VehiclesStatus,
     wingsuit::arm_steering as arm,
@@ -102,6 +102,7 @@ pub fn stand_down() {
     parachute::handles::release_all(&mut state.handles, &mut handle_events);
     state.controls = ControlState::default();
     state.handles_on = false;
+    state.handle_places = None;
     state.last_holds = [None; 2];
     state.last_handles = [None; 2];
     state.anchor_weights = [0.0; 2];
@@ -137,7 +138,7 @@ pub fn stand_down() {
     push_events(&mut state.status, events);
     drop(state);
     drop(retired_owner);
-    log_handle_events(&handle_events);
+    log_handle_events(&handle_events, None);
     store::clear(Source::WingGuide);
 }
 
@@ -254,6 +255,8 @@ pub(super) struct State {
     pub(super) handles: HandleState,
     /// Whether the parachute handles act this tick: under the parachute, with them switched on.
     pub(super) handles_on: bool,
+    /// Where the parachute handles hang this tick, while they act.
+    pub(super) handle_places: Option<HandlePlaces>,
     pub(super) mounted_reference: Option<Reference>,
     /// The gun the hands last aimed and the direction they gave it, in the body frame, which it
     /// keeps while no hand holds a handle.
@@ -344,6 +347,7 @@ impl State {
             anchor_weights: [0.0; 2],
             handles: HandleState::new(),
             handles_on: false,
+            handle_places: None,
             mounted_reference: None,
             mounted_last: None,
             mounted_grip: MountedGrip::new(),
@@ -372,22 +376,45 @@ fn fresh_mounted_target() -> Option<MountedTarget> {
     MOUNTED_TARGET.fresh(MOUNTED.get().mounted.max_age())
 }
 
-pub(super) fn log_handle_events(events: &[HandleEvent]) {
+/// Log the handles' takes and releases. A take names where the hand took its handle and where the
+/// handle and the game's rig had it, from the player's shoulder along the torso (+X out, +Y up, +Z
+/// back), when `places` holds the tick's; a release names the hold's peak pull and whether both
+/// handles braked during it.
+pub(super) fn log_handle_events(events: &[HandleEvent], places: Option<&HandlePlaces>) {
     for event in events {
         match *event {
-            HandleEvent::Taken(hand) => {
-                tracing::info!(target: "controllers", hand = hand.label(), "parachute: took a handle");
+            HandleEvent::Taken(hand, grip) => {
+                let i = hand.index();
+                let at = |point: Vec3| places.map(|p| round_mm(p.from_shoulder(hand, point)));
+                let handle = places.map(|p| p.centres[i]);
+                let from_handle_mm = handle.map(|h| (grip.distance(h) * 1000.0).round());
+                tracing::info!(
+                    target: "controllers",
+                    hand = hand.label(),
+                    grip_from_shoulder_m = ?at(grip),
+                    handle_from_shoulder_m = ?handle.and_then(at),
+                    from_handle_mm = ?from_handle_mm,
+                    rig_from_shoulder_m = ?places.and_then(|p| p.rig[i]).and_then(at),
+                    "parachute: took a handle"
+                );
             }
-            HandleEvent::Released(hand, why) => {
+            HandleEvent::Released(hand, why, hold) => {
                 tracing::info!(
                     target: "controllers",
                     hand = hand.label(),
                     reason = why.label(),
+                    peak_pull = format_args!("{:.2}", hold.peak_pull),
+                    braked = hold.braked,
                     "parachute: let go of a handle"
                 );
             }
         }
     }
+}
+
+/// `v` rounded to the millimetre, for the log.
+fn round_mm(v: Vec3) -> Vec3 {
+    (v * 1000.0).round() / 1000.0
 }
 
 /// `hand` with its grip moved toward `point` by `weight`, keeping its rotation.

@@ -43,7 +43,7 @@ use crate::vehicles::{
     grip_sources, health, impact, mounted,
     mounted::input_tick::{MountedTick, mounted_tick, offered},
     parachute,
-    parachute::handle_tick::handles_act,
+    parachute::{handle_tick::handles_act, handles::HandlePlaces},
     state::{
         MOUNTED_TARGET, MOUNTED_WEAPON, MountedHandWeight, STATE, State, log_handle_events,
         mounted_hand_weight, push_events,
@@ -131,7 +131,23 @@ pub fn begin_tick(game: &GameTick<'_>, mode: Mode) -> TickVolumes {
     }
     driving::view::publish(fit.view.or(gunner_view));
     let handles_on = handles_act(mode, &config);
-    let native_centres = parachute::rig::centres(handles_on, &xf);
+    // The handles hang from the player's shoulders; where the game's rig has its props is kept for
+    // the take's log line.
+    let rig = parachute::rig::centres(handles_on, &xf);
+    let handle_places = handles_on.then(|| {
+        let torso = active.torso;
+        let shoulders = body::shoulder_positions(active.head.position, torso, &body::player());
+        HandlePlaces {
+            centres: parachute::handles::centres(
+                &PARACHUTE.get().parachute_handles,
+                shoulders,
+                torso,
+            ),
+            shoulders,
+            torso,
+            rig,
+        }
+    });
 
     let mut handle_events = Vec::new();
     let mut state = STATE.lock();
@@ -276,8 +292,8 @@ pub fn begin_tick(game: &GameTick<'_>, mode: Mode) -> TickVolumes {
             None => target,
         });
     }
-    if handles_on {
-        let centres = native_centres.map(|point| point.unwrap_or(Vec3::ZERO));
+    if let Some(places) = handle_places {
+        let centres = places.centres;
         let placed = parachute::handles::candidates(
             &PARACHUTE.get().parachute_handles,
             &state.handles,
@@ -285,10 +301,6 @@ pub fn begin_tick(game: &GameTick<'_>, mode: Mode) -> TickVolumes {
             grips,
         );
         for (hand, c) in Hand::BOTH.into_iter().zip(placed) {
-            if state.handles.holds[hand.index()].is_none() && native_centres[hand.index()].is_none()
-            {
-                continue;
-            }
             let target = handle_target(c.volume, c.centre, c.radius, hand);
             let target = GripTarget {
                 mark: target.mark.showing(Shown::Always),
@@ -305,11 +317,7 @@ pub fn begin_tick(game: &GameTick<'_>, mode: Mode) -> TickVolumes {
         // reach.
         targets.extend(
             parachute::handles::reach_candidates(&state.handles, centres)
-                .filter(|c| {
-                    c.hand.is_some_and(|hand| {
-                        !holding[hand.index()] && native_centres[hand.index()].is_some()
-                    })
-                })
+                .filter(|c| c.hand.is_some_and(|hand| !holding[hand.index()]))
                 .map(|c| {
                     // The reach is where a press takes the handle, so it shows while a hand is
                     // in it rather than only the handle's own smaller ring.
@@ -324,6 +332,7 @@ pub fn begin_tick(game: &GameTick<'_>, mode: Mode) -> TickVolumes {
     let grips = grab::tick::hand_grips(&active);
     let volumes = grab::resolve::resolve(&targets, grips).map(|r| r.chosen.map(|c| c.volume));
     state.handles_on = handles_on;
+    state.handle_places = handle_places;
     state.placement = Some(placement);
     state.latch = latch;
     state.render = fit.render;
@@ -351,7 +360,7 @@ pub fn begin_tick(game: &GameTick<'_>, mode: Mode) -> TickVolumes {
     push_events(&mut state.status, events);
     let controls_now = state.controls;
     drop(state);
-    log_handle_events(&handle_events);
+    log_handle_events(&handle_events, handle_places.as_ref());
     // A hand pressing a cockpit button presses it with a flat palm.
     for hand in Hand::BOTH {
         let pressing = Button::ALL
