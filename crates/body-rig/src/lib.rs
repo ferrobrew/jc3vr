@@ -16,6 +16,8 @@
 //!   them.
 //! - [`brace`]: the IK body's feet braced on the face while the hands climb.
 //! - [`ik_weight`]: the IK body's weight per state and channel, and its blend.
+//! - [`stick_gait`]: the legs under stick locomotion: their turn toward the travel and the
+//!   stepper that takes the feet sideways and backward.
 //! - [`rig`]: all of them advanced together.
 //! - [`tuning`]: the tuning of all of them that the player's settings do not hold, which the body
 //!   crate's `data/body/rig.toml` gives.
@@ -37,6 +39,7 @@ pub mod math;
 pub mod pelvis;
 pub mod rig;
 pub mod step;
+pub mod stick_gait;
 pub mod tuning;
 pub mod yaw;
 
