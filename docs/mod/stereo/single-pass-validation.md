@@ -45,6 +45,19 @@ yaw_deg = 0.0
 
 A spawn takes any tag set the spawn system matches (the spawner's `spawn_defs.toml` lists them). Spawned entities persist, so each tag set and position is submitted once per session. A stage is refused while a configuration holds the clock, and the player stays where it left them, so a later config without a stage runs there.
 
+### Explosions
+
+A `[[scene.stage.explosion]]` table sets a blast off during the settle, `before_end_s` before it ends (`crates/jc3vr-capture/src/testing/visual/explosion.rs`). The payload does what a detonation does: it creates a fresh blast ([`ForcePulse`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/force_pulse::ForcePulse)) through [`GameWorld::CreateGameObject`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/game_world::GameWorld##vfunc-CreateGameObject), copies into it the template blast of a weapon the player carries ([`WeaponBase::m_ForcePulse`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/equipment::weapon::WeaponBase##field-m_ForcePulse)), places it, and calls [`ForcePulse::Explode`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/force_pulse::ForcePulse##func-Explode), so the fire, smoke, dust, debris, and damage are the game's own. `weapon` names the template: `grenade` (the default) or `planted_explosive`. The configurations then hold the clock, and the particles stay as they were: a frozen explosion repeats to within the noise of a still scene across samples and modes. A stage with explosions is never reused, so every staging sets its blasts off afresh, and the blasts damage what is near them, spawned objects included, so a scene's spawns are kept well away from another scene's blasts.
+
+```toml
+[[scene.stage.explosion]]
+position = [-882.1, 1125.3, 1751.5]
+before_end_s = 1.2        # 0 to 60 s, and no longer than the settle
+weapon = "planted_explosive"
+```
+
+`tools/rendering/experiments/explosion_farms_road.toml` sets off a planted explosive's blast and a grenade's on a farm road and is in the standing suite. Each blast logs `explosion: set off a blast`, and the session log's `single_pass: particle draw:` lines name the pass and route of every particle shader the blasts drew.
+
 ### Weather
 
 `scene.environment.weather` takes `sunny`, `rain`, or `snow`, each fired as the named event that pins it ([`WeatherController::EVENT_RAIN`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/environment::WeatherController##const-EVENT_RAIN) and its siblings) followed by the instant event, and every capture checks the observed weather. The game has no overcast or fog state: weather is one severity with rain and snow ratios. A storm pinned only at the configuration barely changes the scene, so a staged scene's stage sets the hour and fires the weather before the teleport, and the weather runs for the whole settle.

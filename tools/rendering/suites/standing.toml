@@ -95,3 +95,10 @@ location = { position = [8257.701, 1486.9717, -4286.1167], yaw_deg = 0.0 }
 [[scene]]
 name = "lake-vista-index"
 config = "lake_vista_index.toml"
+
+# Two blasts on a farm road, frozen a moment after they go off: a planted explosive's column of
+# dust and smoke and a grenade's fireball, where explosion particles drawn from the render camera
+# would sit at one eye-local place in both eyes.
+[[scene]]
+name = "explosion-farms-road"
+config = "explosion_farms_road.toml"

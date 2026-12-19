@@ -20,6 +20,7 @@ from tools.rendering.protocol import (
     SHIPPED_OVERRIDES,
     ProtocolError,
     StageAck,
+    StageExplosion,
     StageRequest,
     StageSpawn,
     TranslationOffset,
@@ -71,6 +72,33 @@ class StageProtocolTests(unittest.TestCase):
             "location": {"position": [1.0, 2.0, 3.0], "yaw_deg": 90.0},
             "spawn": [{"tags": "prop,barrel", "position": [4.0, 5.0, 6.0], "yaw_deg": 0.0}],
         })
+
+    def test_explosions_are_written_and_read_back(self):
+        table = {"settle_seconds": 10, "location": {"position": [0, 0, 0]},
+                 "explosion": [{"position": [1, 2, 3], "before_end_s": 1.5},
+                               {"position": [4, 5, 6], "before_end_s": 0.3,
+                                "weapon": "planted_explosive"}]}
+        request = StageRequest.from_toml("stage_1", table)
+        self.assertEqual(request.explosions, (
+            StageExplosion((1, 2, 3), 1.5), StageExplosion((4, 5, 6), 0.3, "planted_explosive")))
+        written = tomllib.loads(request.to_toml())["stage"]["explosion"]
+        self.assertEqual(written, [
+            {"position": [1.0, 2.0, 3.0], "before_end_s": 1.5, "weapon": "grenade"},
+            {"position": [4.0, 5.0, 6.0], "before_end_s": 0.3, "weapon": "planted_explosive"},
+        ])
+
+    def test_invalid_explosions_are_rejected(self):
+        location = {"settle_seconds": 1, "location": {"position": [0, 0, 0]}}
+        for explosion in (
+            {"position": [0, 0, 0], "before_end_s": 2.0},
+            {"position": [0, 0, 0], "before_end_s": -0.1},
+            {"position": [0, float("nan"), 0], "before_end_s": 0.5},
+            {"position": [0, 0, 0], "before_end_s": 0.5, "weapon": "rocket"},
+            {"position": [0, 0, 0]},
+            {"position": [0, 0, 0], "before_end_s": 0.5, "radius": 3},
+        ):
+            with self.assertRaises(ProtocolError, msg=explosion):
+                StageRequest.from_toml("stage_1", {**location, "explosion": [explosion]})
 
     def test_invalid_requests_are_rejected(self):
         for build in (

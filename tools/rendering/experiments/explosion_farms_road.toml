@@ -1,0 +1,50 @@
+# Explosions on a farm road at midday, against the sun (the 18 December take, `t` 736.595 and
+# 1348.4: explosion smoke and dust placed alike in both eyes under single-pass). Two blasts go off
+# during the settle: a planted explosive's on the road 14 m ahead 1.2 s before the configurations
+# freeze the world, and a hand grenade's in the field beside it 0.3 s before, so the frozen frame
+# holds a column of dust and smoke and a fresh fireball. The isolated eyes, multipass, and
+# single-pass all render that one frozen explosion. See docs/mod/stereo/single-pass-validation.md,
+# "Explosions".
+name = "explosion-farms-road"
+warmup_frames = 30
+samples = 3
+interval_seconds = 1.0
+
+[visual_overrides]
+headset = "index"
+
+[scene]
+position = [-883.5768, 1128.3473, 1738.3173]
+orientation = [0.0009765624, 0.9847269, 0.0019378061, 0.17409252]
+
+[scene.environment]
+hour = 13.0
+weather = "sunny"
+
+[scene.stage]
+settle_seconds = 10.0
+
+[scene.stage.location]
+position = [-883.7, 1126.6, 1738.3]
+yaw_deg = 157.0
+
+[[scene.stage.explosion]]
+position = [-882.1, 1125.3, 1751.5]
+before_end_s = 1.2
+weapon = "planted_explosive"
+
+[[scene.stage.explosion]]
+position = [-874.0, 1125.8, 1762.0]
+before_end_s = 0.3
+
+[[configurations]]
+mode = "left_only"
+
+[[configurations]]
+mode = "right_only"
+
+[[configurations]]
+mode = "multipass"
+
+[[configurations]]
+mode = "single_pass"

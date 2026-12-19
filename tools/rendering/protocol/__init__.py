@@ -54,6 +54,7 @@ from tools.rendering.protocol.stage import (
     Placement,
     StageAck,
     StageRequest,
+    StageExplosion,
     StageSpawn,
 )
 from tools.rendering.protocol.motion import (
@@ -93,6 +94,7 @@ __all__ = [
     "Placement",
     "StageAck",
     "StageRequest",
+    "StageExplosion",
     "StageSpawn",
     "boolean",
     "boolean_pair",

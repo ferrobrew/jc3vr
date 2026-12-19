@@ -19,6 +19,7 @@ use parking_lot::Mutex;
 use serde::Serialize;
 
 pub mod environment;
+pub mod explosion;
 pub(crate) mod headset;
 pub(crate) mod motion;
 pub mod overrides;
@@ -29,6 +30,7 @@ pub use environment::{
     EnvironmentControl, EnvironmentError, EnvironmentMetadata, EnvironmentRequest,
     EnvironmentTable, WorldTimeSnapshot,
 };
+pub use explosion::{ExplosionError, ExplosionRequest, ExplosionTable, detonate};
 use jc3vr_core::{
     clean_view::{CLEAN_VIEW_CONFIG, CleanViewScope},
     config::{ConfigSlot, Parts, Snapshot, lock_parts},

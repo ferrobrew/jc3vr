@@ -15,10 +15,15 @@ from tools.rendering.protocol.base import (
     valid_request_id,
 )
 
-# Mirrors `MAX_SETTLE_SECONDS`, `MAX_SPAWNS`, and `MAX_REUSE_METRES` in `crates/jc3vr-tooling/src/testing/stage.rs`.
+# Mirrors `MAX_SETTLE_SECONDS`, `MAX_SPAWNS`, `MAX_EXPLOSIONS`, and `MAX_REUSE_METRES` in
+# `crates/jc3vr-tooling/src/testing/stage.rs`, and `MAX_BEFORE_END_S` in
+# `crates/jc3vr-capture/src/testing/visual/explosion.rs`.
 MAX_SETTLE_SECONDS = 300.0
 MAX_SPAWNS = 16
+MAX_EXPLOSIONS = 8
 MAX_REUSE_METRES = 50.0
+MAX_BEFORE_END_S = 60.0
+EXPLOSION_WEAPONS = ("grenade", "planted_explosive")
 
 
 def _position(value, context) -> tuple[float, float, float]:
@@ -60,6 +65,31 @@ class StageSpawn:
 
 
 @dataclass(frozen=True)
+class StageExplosion:
+    """A blast set off during the settle, `before_end_s` before it ends, copied from the template
+    blast of a weapon the player carries."""
+    position: tuple[float, float, float]
+    before_end_s: float
+    weapon: str = "grenade"
+
+    def __post_init__(self):
+        object.__setattr__(self, "position", _position(self.position, "explosion position"))
+        if (type(self.before_end_s) not in (int, float) or not math.isfinite(self.before_end_s)
+                or not 0 <= self.before_end_s <= MAX_BEFORE_END_S):
+            raise ProtocolError(
+                f"visual stage: an explosion's before_end_s must be within [0, {MAX_BEFORE_END_S}]")
+        object.__setattr__(self, "before_end_s", float(self.before_end_s))
+        if self.weapon not in EXPLOSION_WEAPONS:
+            raise ProtocolError(
+                f"visual stage: an explosion's weapon must be one of {list(EXPLOSION_WEAPONS)}")
+
+    def toml_body(self) -> str:
+        return (f"position = {json.dumps(list(self.position))}\n"
+                f"before_end_s = {json.dumps(self.before_end_s)}\n"
+                f"weapon = {json.dumps(self.weapon)}\n")
+
+
+@dataclass(frozen=True)
 class StageRequest:
     id: str
     settle_seconds: float
@@ -70,7 +100,9 @@ class StageRequest:
     environment: "EnvironmentRequest | None" = None
     # Skip the teleport, the spawns, and the settle when the player already stands this close to
     # the location; set when this session staged the same scene last (see `tools.rendering.fast`).
+    # The payload never reuses a stage with explosions.
     reuse_within_m: float | None = None
+    explosions: tuple[StageExplosion, ...] = ()
     command: Command = field(default=Command.STAGE, init=False)
     # The channel validates these on configuration acknowledgements only.
     pose = None
@@ -88,6 +120,11 @@ class StageRequest:
             raise ProtocolError(f"visual stage: at most {MAX_SPAWNS} spawns")
         if self.location is None and not self.spawns:
             raise ProtocolError("visual stage: a stage names a location, a spawn, or both")
+        object.__setattr__(self, "explosions", tuple(self.explosions))
+        if len(self.explosions) > MAX_EXPLOSIONS:
+            raise ProtocolError(f"visual stage: at most {MAX_EXPLOSIONS} explosions")
+        if any(explosion.before_end_s > self.settle_seconds for explosion in self.explosions):
+            raise ProtocolError("visual stage: an explosion's before_end_s exceeds the settle")
         if self.reuse_within_m is not None and (
                 self.location is None or type(self.reuse_within_m) not in (int, float)
                 or not 0 < self.reuse_within_m <= MAX_REUSE_METRES):
@@ -108,6 +145,8 @@ class StageRequest:
         for spawn in self.spawns:
             result += ("\n[[stage.spawn]]\n"
                        f"tags = {json.dumps(spawn.tags)}\n" + spawn.placement.toml_body())
+        for explosion in self.explosions:
+            result += "\n[[stage.explosion]]\n" + explosion.toml_body()
         return result
 
     @classmethod
@@ -115,7 +154,7 @@ class StageRequest:
         """Read an experiment's `[scene.stage]` table into a request with the given ID."""
         if not isinstance(value, dict):
             raise ProtocolError(f"visual stage: {context} must be a table")
-        unknown = set(value) - {"settle_seconds", "location", "spawn"}
+        unknown = set(value) - {"settle_seconds", "location", "spawn", "explosion"}
         if unknown:
             raise ProtocolError(f"visual stage: {context} has unknown keys {sorted(unknown)}")
         location = value.get("location")
@@ -131,9 +170,22 @@ class StageRequest:
                 raise ProtocolError(f"visual stage: {item} must be a table with tags")
             parsed.append(StageSpawn(spawn["tags"], _placement(
                 {key: item_value for key, item_value in spawn.items() if key != "tags"}, item)))
+        explosions = value.get("explosion", [])
+        if not isinstance(explosions, list):
+            raise ProtocolError(f"visual stage: {context}.explosion must be an array of tables")
+        blasts = []
+        for index, explosion in enumerate(explosions):
+            item = f"{context}.explosion[{index}]"
+            if (not isinstance(explosion, dict) or not {"position", "before_end_s"} <= set(explosion)
+                    or set(explosion) - {"position", "before_end_s", "weapon"}):
+                raise ProtocolError(
+                    f"visual stage: {item} must be a table of position, before_end_s, and weapon")
+            blasts.append(StageExplosion(explosion["position"], explosion["before_end_s"],
+                                         explosion.get("weapon", "grenade")))
         if "settle_seconds" not in value:
             raise ProtocolError(f"visual stage: {context} needs settle_seconds")
-        return cls(request_id, value["settle_seconds"], location, tuple(parsed))
+        return cls(request_id, value["settle_seconds"], location, tuple(parsed),
+                   explosions=tuple(blasts))
 
 
 def _placement(value, context) -> Placement:

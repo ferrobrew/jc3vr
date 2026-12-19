@@ -12,6 +12,10 @@
 //! seconds with the game running, so streaming, physics, and the spawned entities come to rest). It then writes `visual/<id>.json` with `state = "staged"` and
 //! the player's landed position, or `state = "failed"` and why.
 //!
+//! A stage's explosions ([`visual::explosion`]) go off during the settle, each the time it names
+//! before the settle ends, so the configuration that follows freezes the blast at about that age.
+//! A stage with explosions is never reused: each staging sets its blasts off afresh.
+//!
 //! A stage that sets `reuse_within_m` is acknowledged at once, with its environment set but no
 //! teleport, spawns, or settle, when the player already stands that close to its location: the
 //! requester staged the same scene last, so the world there has streamed in and settled.
@@ -31,7 +35,8 @@ use anyhow::Context as _;
 use glam::Vec3;
 use jc3gi::types::math::Matrix4;
 use jc3vr_capture::testing::visual::{
-    self, EnvironmentRequest, EnvironmentTable, RequestId, environment,
+    self, EnvironmentRequest, EnvironmentTable, ExplosionError, ExplosionRequest, ExplosionTable,
+    RequestId, environment,
 };
 use jc3vr_weapons::controllers::{spawn, spawn::Submission};
 use parking_lot::Mutex;
@@ -50,6 +55,8 @@ pub(crate) struct StageRequest {
     environment: Option<EnvironmentRequest>,
     settle: Duration,
     spawns: Vec<SpawnRequest>,
+    /// The blasts set off during the settle, the earliest first.
+    explosions: Vec<ExplosionRequest>,
     /// Skip the teleport, the spawns, and the settle when the player already stands within this
     /// many metres of the location: the requester staged this scene last and nothing has moved the
     /// player since.
@@ -65,6 +72,8 @@ pub(crate) struct StageTable {
     settle_seconds: f32,
     #[serde(default)]
     spawn: Vec<SpawnTable>,
+    #[serde(default)]
+    explosion: Vec<ExplosionTable>,
     reuse_within_m: Option<f32>,
 }
 
@@ -95,6 +104,9 @@ pub(crate) enum StageError {
     NothingToStage,
     ReuseOutOfRange(f32),
     Environment(visual::EnvironmentError),
+    TooManyExplosions(usize),
+    Explosion(ExplosionError),
+    ExplosionAfterSettle(f32),
 }
 
 impl std::fmt::Display for StageError {
@@ -122,6 +134,16 @@ impl std::fmt::Display for StageError {
                  no location"
             ),
             Self::Environment(error) => write!(f, "visual stage: {error}"),
+            Self::TooManyExplosions(count) => write!(
+                f,
+                "visual stage: {count} explosions exceed the limit of {MAX_EXPLOSIONS}"
+            ),
+            Self::Explosion(error) => write!(f, "visual stage: {error}"),
+            Self::ExplosionAfterSettle(seconds) => write!(
+                f,
+                "visual stage: an explosion {seconds} s before the settle ends is longer than the \
+                 settle"
+            ),
         }
     }
 }
@@ -170,12 +192,29 @@ impl StageRequest {
                 })
             })
             .collect::<Result<_, _>>()?;
+        if table.explosion.len() > MAX_EXPLOSIONS {
+            return Err(StageError::TooManyExplosions(table.explosion.len()));
+        }
+        let settle = Duration::from_secs_f32(settle);
+        let mut explosions = table
+            .explosion
+            .into_iter()
+            .map(ExplosionRequest::try_from)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(StageError::Explosion)?;
+        if let Some(late) = explosions.iter().find(|e| e.before_end > settle) {
+            return Err(StageError::ExplosionAfterSettle(
+                late.before_end.as_secs_f32(),
+            ));
+        }
+        explosions.sort_by_key(|e| std::cmp::Reverse(e.before_end));
         Ok(Self {
             id,
             location,
             environment,
-            settle: Duration::from_secs_f32(settle),
+            settle,
             spawns,
+            explosions,
             reuse_within_m: table.reuse_within_m,
         })
     }
@@ -291,14 +330,35 @@ pub(crate) fn update() {
                 since: Instant::now(),
                 submitted,
                 present,
+                exploded: 0,
             };
         }
         Phase::Settling {
             since,
             submitted,
             present,
+            exploded,
         } => {
-            if since.elapsed() < run.request.settle {
+            let elapsed = since.elapsed();
+            if let Some(explosion) = run.request.explosions.get(exploded)
+                && elapsed + explosion.before_end >= run.request.settle
+            {
+                if let Err(error) = visual::detonate(explosion) {
+                    let result =
+                        StageResult::failed(&run.request.id, &format!("visual stage: {error}"));
+                    *running = None;
+                    publish(&result);
+                    return;
+                }
+                run.phase = Phase::Settling {
+                    since,
+                    submitted,
+                    present,
+                    exploded: exploded + 1,
+                };
+                return;
+            }
+            if elapsed < run.request.settle {
                 return;
             }
             let player = teleport::player_position();
@@ -332,6 +392,9 @@ pub(crate) fn update() {
 /// The staged result for a request that may reuse the scene the player already stands in, or
 /// `None` when it must be staged afresh. The environment is set again either way.
 fn reused(request: &StageRequest) -> Option<StageResult> {
+    if !request.explosions.is_empty() {
+        return None;
+    }
     let within = request.reuse_within_m?;
     let location = request.location?;
     if teleport::in_flight() || !jc3vr_core::hooks::in_gameplay() {
@@ -357,6 +420,8 @@ const MAX_SETTLE_SECONDS: f32 = 300.0;
 const MAX_REUSE_METRES: f32 = 50.0;
 /// The most spawns one stage may submit.
 const MAX_SPAWNS: usize = 16;
+/// The most explosions one stage may set off.
+const MAX_EXPLOSIONS: usize = 8;
 /// How long a stage may take in all, including its settle.
 const TIMEOUT: Duration = Duration::from_secs(420);
 
@@ -437,6 +502,8 @@ enum Phase {
         since: Instant,
         submitted: usize,
         present: usize,
+        /// How many of the stage's explosions have gone off.
+        exploded: usize,
     },
 }
 
@@ -546,6 +613,23 @@ mod tests {
     }
 
     #[test]
+    fn explosions_parse_earliest_first_and_disable_reuse() {
+        let request = table(
+            "settle_seconds = 10.0\nreuse_within_m = 3.0\n[location]\nposition = [1.0, 2.0, 3.0]\n\
+             [[explosion]]\nposition = [4.0, 5.0, 6.0]\nbefore_end_s = 0.5\n\
+             [[explosion]]\nposition = [7.0, 8.0, 9.0]\nbefore_end_s = 2.0\n",
+        )
+        .unwrap();
+        let order: Vec<_> = request.explosions.iter().map(|e| e.before_end).collect();
+        assert_eq!(
+            order,
+            [Duration::from_secs(2), Duration::from_millis(500)],
+            "the explosion that goes off first comes first"
+        );
+        assert!(reused(&request).is_none());
+    }
+
+    #[test]
     fn a_reuse_distance_parses() {
         let request = table(
             "settle_seconds = 20.0\nreuse_within_m = 3.0\n[location]\nposition = [1.0, 2.0, 3.0]",
@@ -570,6 +654,10 @@ mod tests {
             "settle_seconds = 1.0\nreuse_within_m = 51.0\n[location]\nposition = [0.0, 0.0, 0.0]",
             "settle_seconds = 1.0\nreuse_within_m = 3.0\n[[spawn]]\ntags = 'car'\n\
              position = [0.0, 0.0, 0.0]",
+            "settle_seconds = 1.0\n[location]\nposition = [0.0, 0.0, 0.0]\n\
+             [[explosion]]\nposition = [0.0, 0.0, 0.0]\nbefore_end_s = 2.0",
+            "settle_seconds = 1.0\n[location]\nposition = [0.0, 0.0, 0.0]\n\
+             [[explosion]]\nposition = [nan, 0.0, 0.0]\nbefore_end_s = 0.5",
         ] {
             assert!(table(text).is_err(), "{text}");
         }
