@@ -20,5 +20,5 @@ pub(crate) use crate::controllers::telemetry::{
 };
 pub use crate::controllers::telemetry::{
     moments::{Released, Thrown, note_release, note_throw, note_throw_at},
-    notes::{Applied, BodyBefore, Write, note_force, note_injected, report},
+    notes::{Applied, BodyBefore, Stream, Write, note_force, note_injected, record, report},
 };

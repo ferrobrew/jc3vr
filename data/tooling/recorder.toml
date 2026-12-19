@@ -8,3 +8,7 @@ lookback_window_s = 10
 # How close to a named place the player must stand for a recording's start marker to name it,
 # metres.
 bookmark_radius_m = 2.0
+
+# How long a diagnostic stream must be quiet before its next sample is a new run, which the session
+# log names; the recording holds every sample, seconds.
+stream_quiet_s = 0.5

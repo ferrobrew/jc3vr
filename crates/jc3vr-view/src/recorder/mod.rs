@@ -22,6 +22,7 @@
 //! [`lookback`] keeps the last few seconds of the same capture batches while motion controllers are
 //! enabled, whether or not a recording runs, and saves them as a recording on request.
 
+pub mod diagnostic;
 pub mod events;
 pub mod format;
 pub mod lookback;

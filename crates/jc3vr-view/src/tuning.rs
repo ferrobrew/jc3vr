@@ -395,7 +395,8 @@ impl Data for RecorderFile {
             "recorder.bookmark_radius_m",
             recorder.bookmark_radius_m,
             1000.0,
-        )
+        )?;
+        positive("recorder.stream_quiet_s", recorder.stream_quiet_s, 60.0)
     }
 }
 
@@ -410,6 +411,11 @@ pub struct RecorderTuning {
     /// How close to a named place the player must stand for a recording's start marker to name
     /// it, metres.
     pub(crate) bookmark_radius_m: f32,
+    /// How long a diagnostic stream must be quiet before its next sample is a new run, which the
+    /// session log names; the recording holds every sample, seconds.
+    ///
+    /// Read by [`crate::recorder::diagnostic::Stream`].
+    pub(crate) stream_quiet_s: f32,
 }
 
 /// How the headset image is thinned out at its edges, and how the desktop window shows it.

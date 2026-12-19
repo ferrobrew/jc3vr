@@ -1,5 +1,6 @@
 //! The diagnostic notes a recording carries: refusals and other moments a playtest needs
-//! explained, the forces the mod applies to bodies, the actions it injects, the haptic cues it
+//! explained ([`report`], and [`record`] and [`Stream`] for a continuous stream the session log
+//! leaves out), the forces the mod applies to bodies, the actions it injects, the haptic cues it
 //! plays. Each producer calls in where it acts; nothing is built unless a recording or the lookback
 //! collects.
 
@@ -7,41 +8,11 @@ use std::panic::Location;
 
 use glam::Vec3;
 use jc3vr_input::frame::Hand;
+pub use jc3vr_view::recorder::diagnostic::{Stream, record, report};
 use jc3vr_view::recorder::{events, events::EventKind, format::hand_to_file};
 use tracking_format::event::{
-    Diagnostic, Force, ForceKind, Haptic, Injected, InjectedWrite, Label, WorldMotion,
+    Force, ForceKind, Haptic, Injected, InjectedWrite, Label, WorldMotion,
 };
-
-/// Report a refusal or another diagnostic moment from `source`: one line in the session log and,
-/// while a recording or the lookback collects, one diagnostic event carrying the same text.
-pub fn report(
-    source: &'static str,
-    hand: Option<Hand>,
-    what: &'static str,
-    detail: impl FnOnce() -> Option<String>,
-) {
-    let detail = detail();
-    match &detail {
-        Some(detail) => tracing::info!(
-            target: "controllers",
-            hand = hand.map(Hand::label),
-            "{source}: {what}: {detail}"
-        ),
-        None => tracing::info!(
-            target: "controllers",
-            hand = hand.map(Hand::label),
-            "{source}: {what}"
-        ),
-    }
-    events::note_with(|| {
-        EventKind::Diagnostic(Box::new(Diagnostic {
-            source: Label::Borrowed(source),
-            hand: hand.map(hand_to_file),
-            what: Label::Borrowed(what),
-            detail: detail.map(Label::Owned),
-        }))
-    });
-}
 
 /// A body's state before a force, as the writer read it.
 #[derive(Debug, Copy, Clone, PartialEq)]

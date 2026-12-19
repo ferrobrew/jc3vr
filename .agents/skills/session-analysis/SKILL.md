@@ -241,7 +241,13 @@ the new ones, keeping their original numbers in the text. End with `## Deferred 
   (`docs/mod/testing/rerun.md`). `scripts/rerun_take.sh <take>` reruns the export and both scans.
   To test a change to the export, export a short stretch (`--from`, `--to`) to a scratch `.rrd`
   and read it with `rerun rrd print -vvv`, rather than re-exporting the whole take.
-- Grep the dump's `event diagnostic` lines too: they are finer-grained than the session log.
+- Grep the dump's `event diagnostic` lines too: they are finer-grained than the session log. The
+  log holds what happened (events, changes, refusals, warnings, periodic summaries) and the
+  recording holds what ran: every per-frame and per-tick stream is in the dump only, as typed
+  events (`event drawn_arms` since version 10, `event pose`, `event rig`) or as `diagnostic`
+  samples of a stream (`headpose` large turns, the steep reel's ticks, the snatch's watch), of
+  which the log names only the first of a run. A take from before version 10 has the drawn arms as
+  `event diagnostic` `presentation: drawn arm joints` lines, 100,000 of them in 18 December's.
 - The video is H.264 at the display's rate in a variable-rate container. One frame:
   `ffmpeg -v error -ss <video s> -i video.mkv -frames:v 1 -q:v 3 out.jpg` (about 2 s a seek); a
   contact sheet: add `-t <s> -vf "fps=2,scale=607:-1,tile=4x2"`. The left eye is on the left.

@@ -20,6 +20,7 @@ use jc3vr_body::controllers::{
     body_frame,
     hands::{grip, ik},
     physics::{local_player::LocalPlayer, rigid::BodyPose},
+    telemetry::Stream,
 };
 use jc3vr_core::game_tick::GameTick;
 use jc3vr_input::frame::{Hand, Pose};
@@ -176,6 +177,10 @@ pub(super) fn gun_rotation(landing: &Landing, body: BodyPose) -> Quat {
     (body.orientation * landing.body_in_gun.orientation.inverse()).normalize()
 }
 
+/// The watch's ticks, one for each tick of the watch: the recording holds each, and the log names
+/// the first of a catch.
+static CAUGHT: Stream = Stream::new();
+
 /// The watch over a snatched gun's first ticks in the catching hand.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(super) struct ArrivalWatch {
@@ -229,15 +234,16 @@ impl ArrivalWatch {
         let slide = act::snap_view(self.weapon, self.hand).map(|s| s.toward_hand);
         // Read as the raw value: a state the enum does not name is logged as it is.
         let state = unsafe { (&raw const weapon.m_State).cast::<i32>().read() };
-        tracing::info!(
-            target: "controllers",
-            hand = self.hand.label(),
-            elapsed_ms = elapsed.as_millis() as u64,
-            state,
-            drawn = ?drawn,
-            pinned = ?placed,
-            slide = ?slide,
-            "snatch: the caught weapon in the hand"
+        CAUGHT.sample(
+            "snatch",
+            Some(self.hand),
+            "the caught weapon in the hand",
+            || {
+                Some(format!(
+                    "elapsed_ms={} state={state} drawn={drawn:?} pinned={placed:?} slide={slide:?}",
+                    elapsed.as_millis()
+                ))
+            },
         );
         if drawn == Some(false) {
             unsafe { weapon.SetVisible(true, false, true) };

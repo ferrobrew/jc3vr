@@ -21,8 +21,21 @@ Beside the frames the recording carries events (`tracking_format::event::EventKi
 - `grip_acquisition`, `grip_release`, `gun_release`, and `throw`: why a grip took what it took ([physical-hands.md](../input/physical-hands.md#interaction-evidence)) and how each item left a hand.
 - `bodies`, `held`, and `force`: the dynamic bodies near Rico, each hand's held body, and each velocity write or impulse the mod made with the source line that asked, so the mod's share of a body's motion can be told from the world's.
 - `mod_bodies`, once per simulation step since version 9: the mod's own keyframed bodies, the torso capsules, sampled from their owner with their raw collision-filter words whatever their group, and their poses, orientations, and velocities.
-- `diagnostic`: a refusal or another moment a playtest needs explained, written by `controllers::telemetry::report`, which logs the same text, so the log and the recording agree. A frame that hitched is one, with source `perf`: the frame timing's report of the frame's longest scopes, lock waits, and graphics card timing ([performance.md](../performance/performance.md#hitches)).
+- `diagnostic`: a refusal or another moment a playtest needs explained, written by `controllers::telemetry::report`, which logs the same text, so the log and the recording agree; or a sample of a continuous stream, written by `record` or a `Stream` ([The log and the recording](#the-log-and-the-recording)). A frame that hitched is one, with source `perf`: the frame timing's report of the frame's longest scopes, lock waits, and graphics card timing ([performance.md](../performance/performance.md#hitches)).
+- `drawn_arms`, once per palette sequence the first eye draws since version 10: the joints of Rico's drawn arms (the shoulders, elbows, and wrists where the presentation's bone palette draws them) in model space, with the palette's sequence and the frame's interpolation fraction. Before version 10 the same joints were `presentation` diagnostics with the numbers as text.
 - `settings`, every setting as TOML at the start and on each change, and `frame_timing`, the [frame breakdown](../performance/performance.md#the-frame-breakdown) each second.
+
+### The log and the recording
+
+The session log and the recording hold different things. The log is read first, in order, and keeps what happened: events, changes of state, refusals, warnings, and periodic summaries (the frame-loop health, the frame breakdown, the single-pass and shadow summaries). The recording keeps what ran: every per-frame and per-tick stream, as typed events where a stream has one (`controller_state`, `pose`, `drawn_arms`, `mod_bodies`) and as `diagnostic` samples where it has not. A line that would repeat every frame or tick is a stream and does not belong in the log, where it would bury the lines around it; the recording holds it with the frames it belongs to, and `tracking-synth dump` and the Rerun export show it.
+
+`jc3vr_view::recorder::diagnostic` gives a producer three ways to say something, and `controllers::telemetry` re-exports them to the crates above the view:
+
+- `report` is a moment: one log line and one `diagnostic` carrying the same text.
+- `record` is a sample of a stream: the `diagnostic` alone, built only while a recording or the lookback collects.
+- `Stream::sample` is a stream the log should still name the start of: every sample is recorded, and the first one after the stream has been quiet for the recorder tuning's `stream_quiet_s` is reported as well, so a run of per-tick samples is one log line and the recording's samples.
+
+A stream with fields a reader plots or draws earns an event kind of its own rather than text (the drawn arms did, with version 10, since their text was 104,000 of the 18 December take's diagnostics and flooded the Rerun export's refusals). A new kind is added behind a version (`tracking_format::VERSION`, `event_codec`'s `*_VERSION` constants), with the encoder, the decoder, the bound check, a round-trip test and a test that the earlier container refuses it, and `dump` and the export taught to show it in the same change.
 
 The file goes to `recordings/<stamp>/tracking.jc3trk` in the session folder ([sessions.md](../sessions.md)). A writer thread appends each frame with its events as one queue batch, so queue pressure drops whole batches, each counted as a dropped frame and marked by an input-loss boundary on the next batch; encoding and I/O errors are failures, not drops.
 
@@ -36,7 +49,7 @@ The sampler captures the raw controls and the semantic actions in one unordered 
 
 ### File format
 
-The format is a versioned wire format (`tracking_format::VERSION`): the magic `JC3VRTRK`, a `u16` version, the header, and then tagged, length-prefixed records, each batch an independent checksummed chunk stored with LZ4 when smaller. Each version keeps the previous one's layouts and adds fields behind a presence byte or new event kinds, so the reader accepts every version back to 1. A truncated final chunk keeps the complete ones before it, so a file cut off by a crash reads; any other malformed field is an error naming the field and its offset. The layouts are in `crates/tracking-format/src/codec.rs` and `event_codec/`. The payload converts its types to the crate's field by field, so a field added to a recorded type does not build until the format accounts for it.
+The format is a versioned wire format (`tracking_format::VERSION`): the magic `JC3VRTRK`, a `u16` version, the header, and then tagged, length-prefixed records, each batch an independent checksummed chunk stored with LZ4 when smaller. Each version keeps the previous one's layouts and adds fields behind a presence byte or new event kinds (version 10 added the drawn arms), so the reader accepts every version back to 1. A truncated final chunk keeps the complete ones before it, so a file cut off by a crash reads; any other malformed field is an error naming the field and its offset. The layouts are in `crates/tracking-format/src/codec.rs` and `event_codec/`. The payload converts its types to the crate's field by field, so a field added to a recorded type does not build until the format accounts for it.
 
 ## Offline tools
 

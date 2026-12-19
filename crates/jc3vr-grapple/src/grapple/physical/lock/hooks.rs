@@ -48,7 +48,7 @@ use jc3gi::{
     equipment::grappling_hook::{GrappleTuning, GrapplingHook},
     types::{math::Vector3, shared_ptr::SharedPtr},
 };
-use jc3vr_body::controllers::{facts, facts::airframe, physics::grapple_hook};
+use jc3vr_body::controllers::{facts, facts::airframe, physics::grapple_hook, telemetry::Stream};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
@@ -163,28 +163,28 @@ static LAST_MOTION: Mutex<Option<Motion>> = Mutex::new(None);
 pub(super) fn forget_motion() {
     *LAST_MOTION.lock() = None;
     *ARRIVAL_LOGGED.lock() = None;
-    *PITCH_LIMITED_REEL.lock() = None;
     *STUNT_AREA_REEL.lock() = None;
 }
 
 /// The direction a reel steeper than the tuning's pitch limit turns the character toward: the
 /// line's level direction ([`level_direction`]) pitched up or down by the limit, or `None` for a
-/// reel within it, which the game's own turn keeps. Logs the first steep tick of the reel task's
-/// instance `instance`.
+/// reel within it, which the game's own turn keeps. Notes every steep tick of the reel task's
+/// instance `instance` ([`STEEP_REEL`]).
 fn steep_reel_direction(character: &Character, target: Vec3, instance: usize) -> Option<Vec3> {
     let max_deg = GRAPPLE.get().lock.reel_pitch_max_deg;
     let level = level_direction(character, Some(target))?;
     let direction = pitch_limited(level, target, max_deg.to_radians())?;
-    let mut logged = PITCH_LIMITED_REEL.lock();
-    if *logged != Some(instance) {
-        *logged = Some(instance);
-        tracing::info!(
-            target: "grapple",
-            elevation_deg = elevation(target).to_degrees(),
-            max_deg,
-            "grapple: a steep reel keeps Rico near upright"
-        );
-    }
+    STEEP_REEL.sample(
+        "grapple",
+        None,
+        "a steep reel keeps Rico near upright",
+        || {
+            Some(format!(
+                "elevation_deg={:.1} max_deg={max_deg:.1} reel={instance:#x}",
+                elevation(target).to_degrees()
+            ))
+        },
+    );
     Some(direction)
 }
 
@@ -207,8 +207,8 @@ fn elevation(direction: Vec3) -> f32 {
         .map_or(f32::NAN, |d| d.y.clamp(-1.0, 1.0).asin())
 }
 
-/// The reel task's instance whose steep reel was last logged.
-static PITCH_LIMITED_REEL: Mutex<Option<usize>> = Mutex::new(None);
+/// The steep reel's ticks: every tick of the reel is recorded, and the log names where a run began.
+static STEEP_REEL: Stream = Stream::new();
 
 /// The direction a reel onto a vehicle's stunt area turns the character toward: the reel's own
 /// direction `target` turned level onto the heading the view is held on through the reel

@@ -60,6 +60,7 @@ use crate::{
         recovery::RecoveryTurn,
         swing::SwingWatch,
     },
+    recorder::diagnostic::Stream,
     tuning::{FollowTuning, VIEW},
 };
 
@@ -110,16 +111,24 @@ fn note_large_turn(prev: HeadPose, cur: HeadPose) {
         let s = BODY_YAW.lock();
         (s.follow.mode(), s.thrown, s.tipped)
     };
-    tracing::info!(
-        target: "headpose",
-        turn_deg = turn.to_degrees(),
-        follow = mode.label(),
-        thrown,
-        tipped,
-        body_tilt_deg = body_tilt(body_rotation_raw()).to_degrees(),
-        "headpose: the view's tick poses differ by a large turn"
+    LARGE_TURN.sample(
+        "headpose",
+        None,
+        "the view's tick poses differ by a large turn",
+        || {
+            Some(format!(
+                "turn_deg={:.1} follow={} thrown={thrown} tipped={tipped} body_tilt_deg={:.1}",
+                turn.to_degrees(),
+                mode.label(),
+                body_tilt(body_rotation_raw()).to_degrees()
+            ))
+        },
     );
 }
+
+/// The large turns the pair publisher sees, which come on every tick while a throw or a tumble
+/// lasts: the recording holds each, and the log names where a run began.
+static LARGE_TURN: Stream = Stream::new();
 
 /// Log a sustained swing of the view without the player's head: the frame the cockpit pose
 /// composes onto (the view less the head's own turn) turning past the tuning's `swing_log_deg`
