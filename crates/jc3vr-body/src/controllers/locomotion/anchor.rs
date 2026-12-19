@@ -2,13 +2,15 @@
 //! the neutral capture, and composes the anchors the headpose receives. Called from the pre-solve
 //! anchor capture at the entry of the pose-finalization pass (`hooks::character::body_ik`), once
 //! per sim tick, with the animated anchors it measured. The pure parts are in
-//! [`crate::controllers::locomotion::view`].
+//! [`crate::controllers::locomotion::view`], [`crate::controllers::locomotion::view_follow`], and
+//! [`crate::controllers::locomotion::ride`].
 
-use glam::{Mat4, Vec3};
-use jc3gi::character::character::{AimState, Character};
+use body_rig::math::angle::heading;
+use glam::{Mat4, Quat, Vec3};
+use jc3gi::character::character::{AimState, Character, SafeBoneIndex};
 use jc3vr_core::{hooks::in_gameplay, published::Stamp};
 use jc3vr_view::{
-    headpose::{Anchors, HeadMode, Source, head_mode, source},
+    headpose::{Anchors, HeadMode, Source, head_mode, source, view_heading},
     vr::VR_CONFIG,
 };
 use parking_lot::Mutex;
@@ -24,19 +26,29 @@ use crate::{
         },
         facts::lock,
         locomotion::{
+            config::LOCOMOTION_CONFIG,
+            ride::{
+                BodyPitch, PitchRide, RideGroup, TorsoJoints, body_pitch, is_canopy_opening,
+                ride_angle, ride_group,
+            },
             status as locomotion_status,
             tuning::LOCOMOTION,
             view::{
                 Eligibility, Handover, HeightFilter, LockHold, Neutral, NeutralCapture, blend,
                 face_clear, face_offset, is_wingsuit_opening, neck_model_anchors, stable_anchors,
             },
-            view_follow::{CameraHead, Escape, HeadFollower, Recovery, escape_distance},
+            view_follow::{
+                CameraHead, Escape, FollowGain, HeadFollower, Recovery, escape_distance,
+            },
         },
         mode::{AirborneVariant, Mode, OnFootVariant, current as current_mode},
         scheme,
         telemetry::report,
     },
-    hooks::animation::{active_state_type_id, getup::take_recovery},
+    hooks::{
+        animation::{active_state_type_id, getup::take_recovery},
+        character::pose::LivePose,
+    },
     tuning::FRESHNESS,
 };
 
@@ -68,6 +80,12 @@ pub struct AnchorStatus {
     /// How far the animated head is from the neutral head over the root, as the escape measures
     /// it, metres.
     pub escape_distance_m: f32,
+    /// Who rides Rico's pitch in the case, when the view rides it.
+    pub ride: Option<RideGroup>,
+    /// The pitch the view rides, degrees, positive down.
+    pub ride_deg: f32,
+    /// Rico's animated pitch, degrees, positive face down, when it was measured.
+    pub body_pitch_deg: Option<f32>,
 }
 
 /// The last tick's status.
@@ -82,8 +100,33 @@ pub fn remeasure() {
     state.capture.interrupt();
 }
 
+/// The animated torso's joints the view's pitch ride reads ([`TorsoJoints`]), from `pose`, the
+/// local character's pose at the entry of its pose-finalization pass, before the procedural torso
+/// poses it. `None` where the skeleton lacks one.
+///
+/// # Safety
+///
+/// `character` must be the live local character that owns `pose`, on the thread running the pass.
+pub(crate) unsafe fn torso_joints(
+    character: &Character,
+    pose: &LivePose<'_>,
+) -> Option<TorsoJoints> {
+    let joint = |bone: SafeBoneIndex| {
+        // SAFETY: the caller's.
+        let index = pose.safe_index(unsafe { character.GetSafeIndex(bone) })?;
+        let joint = pose.read(index)?;
+        Some(Vec3::from_array(joint.m_Translation.data)).filter(|point| point.is_finite())
+    };
+    Some(TorsoJoints {
+        hips: joint(SafeBoneIndex::HIPS)?,
+        left_leg: joint(SafeBoneIndex::LEFT_UP_LEG)?,
+        right_leg: joint(SafeBoneIndex::RIGHT_UP_LEG)?,
+    })
+}
+
 /// Turn the animated anchors into the ones the view hangs from. `model` is this tick's animated
-/// head, neck, and eye midpoint in model space, which feeds the neutral measurement. `dt` is the
+/// head, neck, and eye midpoint in model space, which feeds the neutral measurement, and `torso`
+/// the animated torso's joints ([`torso_joints`]), which the pitch ride measures. `dt` is the
 /// pass's step.
 ///
 /// # Safety
@@ -93,6 +136,7 @@ pub(crate) unsafe fn stabilize(
     character: &Character,
     animated: Anchors,
     model: Neutral,
+    torso: Option<TorsoJoints>,
     dt: f32,
 ) -> Stabilized {
     let tuning = &LOCOMOTION.get().anchor;
@@ -141,6 +185,9 @@ pub(crate) unsafe fn stabilize(
         .intersects(AimState::m_AimingWeapon | AimState::m_AimingGrapple);
     let world_t0 = Mat4::from(character.m_WorldMatrixT0);
     let world_t1 = Mat4::from(character.m_WorldMatrixT1);
+    // Read before the anchor's own lock: the view's heading and the switch take theirs.
+    let ride_enabled = LOCOMOTION_CONFIG.query(|config| config.ride.enabled);
+    let view_yaw = view_heading();
 
     let mut state = STATE.lock();
     state.tracker = tracker;
@@ -155,8 +202,14 @@ pub(crate) unsafe fn stabilize(
     let rule_state = unsafe { active_state_type_id(character) };
     // Through the wingsuit's opening the view is held upright on the followed head, as through a
     // ragdoll: the clip lays Rico prone and the game pitches the root toward the flight, and the
-    // view's frame would turn with the root.
-    let opening = case == Some(Case::Wingsuit) && rule_state.is_some_and(is_wingsuit_opening);
+    // view's frame would turn with the root. The canopy's opening out of the suit is held there
+    // too: its root keeps the suit's bank while the clip swings Rico into the harness, and a head
+    // held straight above that root stands a metre to the side of his.
+    let opening = rule_state.is_some_and(|state| match case {
+        Some(Case::Wingsuit) => is_wingsuit_opening(state),
+        Some(Case::Parachute) => is_canopy_opening(state),
+        _ => false,
+    });
     let eligible = Eligibility {
         enabled: in_gameplay(),
         ragdoll,
@@ -225,6 +278,9 @@ pub(crate) unsafe fn stabilize(
         held: None,
         escaped: false,
         escape_distance_m: 0.0,
+        ride: None,
+        ride_deg: 0.0,
+        body_pitch_deg: None,
     };
     let stable = weight > 0.0;
     if stable != state.stable {
@@ -254,7 +310,35 @@ pub(crate) unsafe fn stabilize(
         if cut {
             state.follower.reset();
             state.escape = Escape::new();
+            state.ride.cut();
         }
+        // Where the game's animation or physics pitches the body under the held view, the view
+        // rides the body's pitch, and while Rico is thrown about it follows his head tightly.
+        let group = case
+            .filter(|_| ride_enabled)
+            .and_then(|case| ride_group(case, rule_state));
+        let (_, root_rotation, _) = world_t1.to_scale_rotation_translation();
+        let body = torso.and_then(|torso| {
+            body_pitch(
+                root_rotation * (model.neck - torso.hips),
+                root_rotation * (torso.right_leg - torso.left_leg),
+            )
+        });
+        let view_right =
+            Quat::from_rotation_y(view_yaw.unwrap_or(heading(root_rotation))) * Vec3::X;
+        let ride_tuning = &LOCOMOTION.get().ride;
+        let target = match group {
+            Some(group) => body.map(|body| ride_angle(body, view_right, group, ride_tuning)),
+            None => Some(0.0),
+        };
+        let ride_angle_now = state.ride.step(target, dt, ride_tuning);
+        let ride = Quat::from_axis_angle(view_right, -ride_angle_now);
+        state.spell.step(group, body, ride_angle_now, dt, cut, case);
+        let gain = if group == Some(RideGroup::Tumble) {
+            FollowGain::tight()
+        } else {
+            FollowGain::eased()
+        };
         let may_escape = case.is_some_and(Case::view_may_escape) && !state.recovery.holds_root();
         // A handover from a case that held the view on the animated head (a wingsuit, a vehicle)
         // with that head far from the root's starts on it, and the view returns to the root once
@@ -282,18 +366,23 @@ pub(crate) unsafe fn stabilize(
             report("view", None, "the camera's head changes", || {
                 Some(format!(
                     "head={} case={} eligible={eligible} measured={measured} \
-                     wingsuit_opening={opening} weight={weight:.2} escaped={escaped} \
-                     escape_distance_m={distance:.3} torso_weight={:.2} recovery_cut={cut}",
+                     opening={opening} weight={weight:.2} escaped={escaped} \
+                     escape_distance_m={distance:.3} torso_weight={:.2} recovery_cut={cut} \
+                     ride={} ride_deg={:.1}",
                     camera_head.label(),
                     case.map_or("none", Case::label),
                     torso_weight(),
+                    group.map_or("none", RideGroup::label),
+                    ride_angle_now.to_degrees(),
                 ))
             });
         }
         let stable_target = match stable_target {
             Some(stable) => {
                 state.held = Some(held);
-                let pair = state.follower.step(held, stable.head, animated.head, dt);
+                let pair = state
+                    .follower
+                    .step(held, stable.head, animated.head, dt, gain);
                 Some(Anchors {
                     head: pair.current,
                     head_prev: pair.previous,
@@ -310,6 +399,9 @@ pub(crate) unsafe fn stabilize(
         state.status.held = state.held;
         state.status.escaped = escaped;
         state.status.escape_distance_m = distance;
+        state.status.ride = group;
+        state.status.ride_deg = ride_angle_now.to_degrees();
+        state.status.body_pitch_deg = body.map(|body| body.pitch.to_degrees());
         // The headset's view takes only the camera's anchors: the body's pose and IK keep the
         // animated head, so the head bone stays on the animation while the view does not bob.
         // Under the neck model the eyes hang from the neutral head as the body's head target
@@ -320,6 +412,7 @@ pub(crate) unsafe fn stabilize(
                 .as_ref()
                 .map(|stable| blend(&animated, &neck_model_anchors(stable, world_scale), weight)),
             weight,
+            ride,
             head_may_lie,
             face_offset: face_offset(&model, tuning.face_clearance_m * clear),
         };
@@ -329,6 +422,7 @@ pub(crate) unsafe fn stabilize(
             anatomy: cleared,
             camera: None,
             weight,
+            ride: Quat::IDENTITY,
             head_may_lie,
             face_offset: Vec3::ZERO,
         };
@@ -337,6 +431,7 @@ pub(crate) unsafe fn stabilize(
         anatomy: blend(&cleared, &stable, weight),
         camera: None,
         weight,
+        ride: Quat::IDENTITY,
         head_may_lie,
         face_offset: Vec3::ZERO,
     }
@@ -350,6 +445,10 @@ pub(crate) struct Stabilized {
     pub camera: Option<Anchors>,
     /// The root-held anchor's weight against the animated head, from zero to one.
     pub weight: f32,
+    /// The pitch the held view rides with Rico's body, a world-space rotation about the view's
+    /// level right axis, which the camera's frame takes by [`weight`](Self::weight). The identity
+    /// outside the headset.
+    pub(crate) ride: Quat,
     /// Whether the case may carry Rico's head down to the ground ([`Case::head_may_lie`]), where
     /// the view's floor applies. Always outside the headset's cases.
     pub(crate) head_may_lie: bool,
@@ -393,6 +492,10 @@ struct State {
     held: Option<HeldSource>,
     /// The head the camera hung from last tick, for the diagnostic of its changes.
     camera_head: Option<CameraHead>,
+    /// The pitch the held view rides with the body.
+    ride: PitchRide,
+    /// The ride's spell, for its log lines.
+    spell: RideSpell,
     status: AnchorStatus,
 }
 
@@ -412,6 +515,8 @@ static STATE: Mutex<State> = Mutex::new(State {
     recovery: Recovery::Idle,
     held: None,
     camera_head: None,
+    ride: PitchRide::new(),
+    spell: RideSpell::new(),
     status: AnchorStatus {
         weight: 0.0,
         eligible: false,
@@ -423,8 +528,94 @@ static STATE: Mutex<State> = Mutex::new(State {
         held: None,
         escaped: false,
         escape_distance_m: 0.0,
+        ride: None,
+        ride_deg: 0.0,
+        body_pitch_deg: None,
     },
 });
+
+/// A spell of the view riding the body's pitch in one group, for the log: its start, with the
+/// case and the body's pitch, and its end, with its length and the largest pitches it saw.
+#[derive(Debug, Copy, Clone, PartialEq)]
+struct RideSpell {
+    group: Option<RideGroup>,
+    seconds: f32,
+    /// The largest pitch the view rode, radians, by magnitude.
+    peak_ride: f32,
+    /// The largest body pitch it measured, radians, by magnitude.
+    peak_body: f32,
+}
+
+impl RideSpell {
+    const fn new() -> Self {
+        Self {
+            group: None,
+            seconds: 0.0,
+            peak_ride: 0.0,
+            peak_body: 0.0,
+        }
+    }
+
+    /// Fold in one tick of the ride in `group`, with the body's pitch `body`, the view's ridden
+    /// pitch `ride`, and whether the view was `cut` to the root, and log a spell's start and end.
+    fn step(
+        &mut self,
+        group: Option<RideGroup>,
+        body: Option<BodyPitch>,
+        ride: f32,
+        dt: f32,
+        cut: bool,
+        case: Option<Case>,
+    ) {
+        if group != self.group {
+            if let Some(ended) = self.group {
+                let spell = *self;
+                report(
+                    "view",
+                    None,
+                    "the view's ride of the body's pitch ends",
+                    || {
+                        Some(format!(
+                            "group={} seconds={:.2} peak_ride_deg={:.1} peak_body_pitch_deg={:.1} \
+                         ride_deg={:.1} cut={cut} case={}",
+                            ended.label(),
+                            spell.seconds,
+                            spell.peak_ride.to_degrees(),
+                            spell.peak_body.to_degrees(),
+                            ride.to_degrees(),
+                            case.map_or("none", Case::label),
+                        ))
+                    },
+                );
+            }
+            *self = Self::new();
+            self.group = group;
+            if let Some(started) = group {
+                report("view", None, "the view rides the body's pitch", || {
+                    Some(format!(
+                        "group={} case={} body_pitch_deg={} ride_deg={:.1}",
+                        started.label(),
+                        case.map_or("none", Case::label),
+                        body.map_or_else(
+                            || "unmeasured".to_owned(),
+                            |body| format!("{:.1}", body.pitch.to_degrees())
+                        ),
+                        ride.to_degrees(),
+                    ))
+                });
+            }
+        }
+        if self.group.is_some() {
+            self.seconds += if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+            if ride.abs() > self.peak_ride.abs() {
+                self.peak_ride = ride;
+            }
+            if let Some(body) = body.filter(|body| body.pitch.abs() > self.peak_body.abs()) {
+                self.peak_body = body.pitch;
+            }
+        }
+    }
+}
 
 /// What must hold for the neutral head to be sampled on a tick.
 #[derive(Debug, Copy, Clone)]

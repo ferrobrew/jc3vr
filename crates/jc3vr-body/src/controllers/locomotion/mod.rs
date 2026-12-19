@@ -16,6 +16,8 @@
 //!   animated head ([`view`]).
 //! - [`view_follow`] has that held view follow Rico's animated head through a ragdoll, a get-up, a
 //!   death, and a landing that carries the head well away from the root.
+//! - [`ride`] turns that held view with Rico's pitch where the game's animation or physics pitches
+//!   his body under it.
 //! - [`near_field`] hides the torso from the colour passes and notes the log when the camera's eye
 //!   comes inside Rico's body.
 //!
@@ -30,6 +32,7 @@ pub mod anchor;
 pub mod axis_output;
 pub mod config;
 pub(crate) mod near_field;
+pub mod ride;
 pub mod speeds;
 pub mod strokes;
 pub mod tuning;

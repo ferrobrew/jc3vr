@@ -1,11 +1,12 @@
 //! The stick locomotion: its status rows, the stick and the movement task's velocities, the on-foot
-//! view anchor's height smoothing and neutral head, and the arm strokes in water.
+//! view anchor's height smoothing, neutral head, and pitch ride, and the arm strokes in water.
 
 use egui::Ui;
 use jc3vr_body::controllers::locomotion::{
     LocomotionFrame,
     anchor::{AnchorStatus, HeldSource, remeasure},
-    config::SkipsConfig,
+    config::{RideConfig, SkipsConfig},
+    ride::RideGroup,
     strokes::StrokeStatus,
 };
 use jc3vr_core::published::Stamp;
@@ -44,6 +45,19 @@ pub(super) fn skips_settings(ui: &mut Ui, skips: &mut SkipsConfig) {
              than in the menu scene's lean. Takes effect the next time the menu's scene is set \
              up.",
         );
+}
+
+/// The switch of the held view's ride of Rico's body.
+pub(super) fn ride_settings(ui: &mut Ui, ride: &mut RideConfig) {
+    ui.checkbox(
+        &mut ride.enabled,
+        "Ride Rico's pitch where the game moves him",
+    )
+    .on_hover_text(
+        "Turn the view with Rico's pitch, eased, where the game pitches his body under it (a \
+             ragdoll, a death, a grapple reel's fall, and the wingsuit's and the canopy's \
+             openings), and follow his head tightly while he is thrown about.",
+    );
 }
 
 pub(super) fn locomotion_readout(ui: &mut Ui, stick: &LocomotionFrame, anchor: &AnchorStatus) {
@@ -89,6 +103,14 @@ pub(super) fn locomotion_readout(ui: &mut Ui, stick: &LocomotionFrame, anchor: &
         },
         if anchor.escaped { "on" } else { "off" },
         anchor.escape_distance_m,
+    ));
+    ui.label(format!(
+        "Pitch ride {} · view {:+.0}° · body {}",
+        anchor.ride.map_or("off", RideGroup::label),
+        anchor.ride_deg,
+        anchor
+            .body_pitch_deg
+            .map_or_else(|| "unmeasured".to_owned(), |p| format!("{p:+.0}°")),
     ));
     if let Some(neutral) = anchor.neutral {
         ui.label(format!(

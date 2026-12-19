@@ -122,6 +122,35 @@ seed_drop_m = 0.3
 # re-placed under the body rather than the body moving, metres.
 root_jump_m = 0.3
 
+# How much the followed head is smoothed while Rico is thrown about, seconds: a ragdoll, a death, or
+# the boost wingsuit's recovery from a tumble. Short, so the throw and the tumble are felt and the
+# eyes stay at his head.
+tumble_smoothing_s = 0.04
+
+# The fastest the followed head moves about where Rico stands while he is thrown about.
+tumble_max_speed_mps = 12.0
+
+# How the view turns with Rico's body where the game's animation or physics pitches it under the
+# view: a ragdoll, a death, a grapple reel's fall, and the wingsuit's and the canopy's openings. The
+# view's heading and roll stay as they are; only its pitch rides the body's.
+[ride]
+# How much of Rico's pitch the view takes while he is thrown about, from 0 to 1: a ragdoll, a death,
+# or the boost wingsuit's recovery from a tumble. At 1 the view turns with his body.
+tumble_share = 1.0
+
+# How much of a lean back the view takes where a clip leans Rico back from under it, from 0 to 1: a
+# grapple reel's fall, and the wingsuit's and the canopy's openings.
+lean_back_share = 1.0
+
+# How much of a lean forward the view takes there, from 0 to 1.
+lean_forward_share = 0.0
+
+# How long the view's pitch takes to catch up with Rico's, seconds.
+smoothing_s = 0.08
+
+# The fastest the view's pitch turns with Rico's, degrees per second.
+max_rate_deg_s = 540.0
+
 # When the camera's eye comes inside Rico's body: the near-field hide of the torso in the colour
 # passes, and the diagnostic that records it.
 [near_field]

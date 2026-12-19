@@ -296,3 +296,81 @@ fn vr_tracking_discontinuities_collapse_new_publications() {
         assert!(pair.collapsed, "case {case}");
     }
 }
+
+/// A held geometry over a root facing `heading` and pitched by `root_pitch`, with the camera's
+/// weight `weight` and the ride `ride`.
+fn held(heading: f32, root_pitch: f32, weight: f32, ride: Quat) -> Geometry {
+    let root = Quat::from_rotation_y(heading) * Quat::from_rotation_x(root_pitch);
+    let mut geometry = Geometry::from_anchors(
+        Anchors {
+            head: Vec3::new(0.0, 1.6, 0.0),
+            head_prev: Vec3::new(0.0, 1.6, 0.0),
+            neck: Vec3::new(0.0, 1.5, 0.0),
+            eye_arm: Vec3::new(0.0, 0.07, -0.09),
+        },
+        Mat4::from_rotation_translation(root, Vec3::ZERO),
+    );
+    geometry.camera_weight = weight;
+    geometry.camera_ride = ride;
+    geometry
+}
+
+#[test]
+fn the_held_frame_rides_the_pitch_and_keeps_the_heading() {
+    let heading = 0.6;
+    let right = Quat::from_rotation_y(heading) * Vec3::X;
+    let pitch_down = Quat::from_axis_angle(right, -0.5);
+    let frame = held(heading, 0.3, 1.0, pitch_down).view_frame();
+    let forward = frame * Vec3::NEG_Z;
+    assert!(
+        (forward.y - (-0.5_f32).sin()).abs() < 1e-4,
+        "the frame pitches down by the ride, not by the root's own pitch: {forward}"
+    );
+    assert!(
+        (super::heading(frame) - heading).abs() < 1e-4,
+        "the ride keeps the view's heading"
+    );
+    assert!(
+        (frame * Vec3::X).y.abs() < 1e-4,
+        "a ride about the view's right axis adds no roll"
+    );
+}
+
+#[test]
+fn the_ride_turns_the_eye_arm_with_the_frame() {
+    let right = Vec3::X;
+    let geometry = held(
+        0.0,
+        0.0,
+        1.0,
+        Quat::from_axis_angle(right, std::f32::consts::PI),
+    );
+    let arm = geometry.arm_frame() * geometry.camera_eye_arm;
+    assert!(
+        arm.y < 0.0 && arm.z > 0.0,
+        "upside down, the eyes hang below the head and face the other way: {arm}"
+    );
+}
+
+#[test]
+fn the_ride_comes_in_with_the_camera_weight() {
+    let ride = Quat::from_axis_angle(Vec3::X, 0.8);
+    let root_pitch = 0.2;
+    let unheld = held(0.0, root_pitch, 0.0, ride).view_frame();
+    assert!(
+        unheld.angle_between(Quat::from_rotation_x(root_pitch)) < 1e-3,
+        "an unheld view keeps the root's frame and no ride"
+    );
+    let half = held(0.0, root_pitch, 0.5, ride).view_frame();
+    let full = held(0.0, root_pitch, 1.0, ride).view_frame();
+    assert!(full.angle_between(ride) < 1e-3);
+    assert!(half.angle_between(unheld) > 0.05 && half.angle_between(full) > 0.05);
+}
+
+#[test]
+fn a_ride_that_is_not_a_rotation_is_invalid() {
+    let mut geometry = held(0.0, 0.0, 1.0, Quat::IDENTITY);
+    assert!(geometry.valid());
+    geometry.camera_ride = Quat::from_xyzw(0.0, 0.0, 0.0, 2.0);
+    assert!(!geometry.valid());
+}

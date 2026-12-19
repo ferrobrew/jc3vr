@@ -23,6 +23,9 @@
 //! far. Following, a tick whose head moves that far against the root is taken as the root re-placed
 //! rather than the body moving: the view carries on at the root's last velocity and eases onto the
 //! head from there, rather than jumping with the root.
+//!
+//! How tightly the head is followed is the caller's ([`FollowGain`]): eased, or tight while Rico is
+//! thrown about, so the throw and the tumble are felt and the eyes stay at his head.
 
 use body_rig::math::smooth::damp;
 use glam::Vec3;
@@ -66,6 +69,35 @@ impl CameraHead {
             Self::Animated => "animated head",
             Self::Root => "neutral head over the root",
             Self::Followed => "followed animated head",
+        }
+    }
+}
+
+/// How tightly the followed head follows Rico's animated head about the root: its smoothing,
+/// seconds, and its fastest speed.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct FollowGain {
+    pub(crate) smoothing_s: f32,
+    pub(crate) max_speed_mps: f32,
+}
+
+impl FollowGain {
+    /// The follow's usual gain, which eases a get-up's rise and a wingsuit's opening.
+    pub(crate) fn eased() -> Self {
+        let tuning = &LOCOMOTION.get().follow;
+        Self {
+            smoothing_s: tuning.smoothing_s,
+            max_speed_mps: tuning.max_speed_mps,
+        }
+    }
+
+    /// The tight gain while Rico is thrown about: a ragdoll, a death, or the boost wingsuit's
+    /// recovery from a tumble.
+    pub(crate) fn tight() -> Self {
+        let tuning = &LOCOMOTION.get().follow;
+        Self {
+            smoothing_s: tuning.tumble_smoothing_s,
+            max_speed_mps: tuning.tumble_max_speed_mps,
         }
     }
 }
@@ -149,11 +181,19 @@ impl HeadFollower {
     }
 
     /// Advance by one tick of `dt` seconds with the view hung from `source`: `root` is the neutral
-    /// head over the root and `animated` Rico's animated head, both world space.
-    pub fn step(&mut self, source: HeldSource, root: Vec3, animated: Vec3, dt: f32) -> HeadPair {
+    /// head over the root and `animated` Rico's animated head, both world space. `gain` is how
+    /// tightly a followed head follows.
+    pub fn step(
+        &mut self,
+        source: HeldSource,
+        root: Vec3,
+        animated: Vec3,
+        dt: f32,
+        gain: FollowGain,
+    ) -> HeadPair {
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         let current = if root.is_finite() && animated.is_finite() {
-            self.advance(source, root, animated, dt)
+            self.advance(source, root, animated, dt, gain)
         } else {
             self.state = FollowState::Idle;
             match source {
@@ -171,7 +211,14 @@ impl HeadFollower {
         *self = Self::new();
     }
 
-    fn advance(&mut self, source: HeldSource, root: Vec3, animated: Vec3, dt: f32) -> Vec3 {
+    fn advance(
+        &mut self,
+        source: HeldSource,
+        root: Vec3,
+        animated: Vec3,
+        dt: f32,
+        gain: FollowGain,
+    ) -> Vec3 {
         let tuning = &LOCOMOTION.get().follow;
         let shown = self.last.filter(|last| last.is_finite());
         match (source, self.state) {
@@ -186,7 +233,7 @@ impl HeadFollower {
                     offset,
                     rate: Vec3::ZERO,
                 };
-                self.advance(source, root, animated, dt)
+                self.advance(source, root, animated, dt, gain)
             }
             (
                 HeldSource::Head,
@@ -198,13 +245,13 @@ impl HeadFollower {
             ) => {
                 let target = animated - root;
                 let from = from + track.rebase(root, target, dt, tuning.root_jump_m);
-                let (offset, rate) = damp(from, rate, target, tuning.smoothing_s, dt);
+                let (offset, rate) = damp(from, rate, target, gain.smoothing_s, dt);
                 let step = offset - from;
-                let max_step = tuning.max_speed_mps * dt;
+                let max_step = gain.max_speed_mps * dt;
                 let (offset, rate) = if step.length() > max_step {
                     (
                         from + step.normalize() * max_step,
-                        rate.clamp_length_max(tuning.max_speed_mps),
+                        rate.clamp_length_max(gain.max_speed_mps),
                     )
                 } else {
                     (offset, rate)
@@ -223,7 +270,7 @@ impl HeadFollower {
                     rate: Vec3::ZERO,
                     root: RootTrack::new(root, animated - root),
                 };
-                self.advance(source, root, animated, dt)
+                self.advance(source, root, animated, dt, gain)
             }
         }
     }
@@ -366,11 +413,13 @@ mod tests {
     fn over_the_root_the_head_is_the_roots() {
         let mut follow = HeadFollower::new();
         let root = Vec3::new(1.0, 1.7, 2.0);
-        let pair = follow.step(HeldSource::Root, root, Vec3::ZERO, DT);
+        let pair = follow.step(HeldSource::Root, root, Vec3::ZERO, DT, FollowGain::eased());
         assert_eq!(pair.current, root);
         let moved = root + Vec3::X;
         assert_eq!(
-            follow.step(HeldSource::Root, moved, Vec3::ZERO, DT).current,
+            follow
+                .step(HeldSource::Root, moved, Vec3::ZERO, DT, FollowGain::eased())
+                .current,
             moved
         );
     }
@@ -380,12 +429,16 @@ mod tests {
         let mut follow = HeadFollower::new();
         let root = Vec3::new(0.0, 1.7, 0.0);
         let head = Vec3::new(0.0, 0.3, 0.6);
-        follow.step(HeldSource::Root, root, head, DT);
-        let first = follow.step(HeldSource::Head, root, head, DT).current;
+        follow.step(HeldSource::Root, root, head, DT, FollowGain::eased());
+        let first = follow
+            .step(HeldSource::Head, root, head, DT, FollowGain::eased())
+            .current;
         assert!(first.distance(root) < 0.1, "{first}");
         let mut last = first;
         for _ in 0..120 {
-            last = follow.step(HeldSource::Head, root, head, DT).current;
+            last = follow
+                .step(HeldSource::Head, root, head, DT, FollowGain::eased())
+                .current;
         }
         assert!(last.distance(head) < 0.01, "{last}");
     }
@@ -395,9 +448,13 @@ mod tests {
         let mut follow = HeadFollower::new();
         let root = Vec3::new(0.0, 1.7, 0.0);
         let head = Vec3::new(0.0, -5.0, 0.0);
-        let mut last = follow.step(HeldSource::Root, root, head, DT).current;
+        let mut last = follow
+            .step(HeldSource::Root, root, head, DT, FollowGain::eased())
+            .current;
         for _ in 0..60 {
-            let next = follow.step(HeldSource::Head, root, head, DT).current;
+            let next = follow
+                .step(HeldSource::Head, root, head, DT, FollowGain::eased())
+                .current;
             assert!(next.distance(last) <= LOCOMOTION.get().follow.max_speed_mps * DT + 1e-5);
             last = next;
         }
@@ -410,12 +467,24 @@ mod tests {
         let offset = Vec3::new(0.0, -1.2, 0.4);
         let velocity = Vec3::new(20.0, -3.0, 0.0);
         let mut root = Vec3::new(0.0, 1.7, 0.0);
-        follow.step(HeldSource::Root, root, root + offset, DT);
+        follow.step(
+            HeldSource::Root,
+            root,
+            root + offset,
+            DT,
+            FollowGain::eased(),
+        );
         let mut last = Vec3::ZERO;
         for _ in 0..120 {
             root += velocity * DT;
             last = follow
-                .step(HeldSource::Head, root, root + offset, DT)
+                .step(
+                    HeldSource::Head,
+                    root,
+                    root + offset,
+                    DT,
+                    FollowGain::eased(),
+                )
                 .current;
         }
         assert!(
@@ -435,17 +504,23 @@ mod tests {
         let mut follow = HeadFollower::new();
         let mut root = Vec3::new(0.0, 0.3, 0.0);
         let mut head = root + Vec3::new(0.0, 0.1, -0.7);
-        follow.step(HeldSource::Root, root, head, DT);
-        let mut last = follow.step(HeldSource::Head, root, head, DT).current;
+        follow.step(HeldSource::Root, root, head, DT, FollowGain::eased());
+        let mut last = follow
+            .step(HeldSource::Head, root, head, DT, FollowGain::eased())
+            .current;
         for _ in 0..60 {
             root += velocity * DT;
             head += velocity * DT;
-            last = follow.step(HeldSource::Head, root, head, DT).current;
+            last = follow
+                .step(HeldSource::Head, root, head, DT, FollowGain::eased())
+                .current;
         }
         root += Vec3::new(1.0, 0.0, 0.0);
         head += Vec3::new(0.45, 0.0, 0.0);
         assert!((Vec3::new(0.55, 0.0, 0.0)).length() > jump_m);
-        let after = follow.step(HeldSource::Head, root, head, DT).current;
+        let after = follow
+            .step(HeldSource::Head, root, head, DT, FollowGain::eased())
+            .current;
         // The view carries on at the root's velocity and takes one capped step toward the head,
         // rather than the root's metre.
         assert!(
@@ -457,11 +532,46 @@ mod tests {
         for _ in 0..120 {
             root += velocity * DT;
             head += velocity * DT;
-            let next = follow.step(HeldSource::Head, root, head, DT).current;
+            let next = follow
+                .step(HeldSource::Head, root, head, DT, FollowGain::eased())
+                .current;
             assert!(next.distance(previous) <= (velocity.length() + max_speed) * DT + 1e-4);
             previous = next;
         }
         assert!(previous.distance(head) < 0.01, "{previous} against {head}");
+    }
+
+    #[test]
+    fn a_tight_follow_keeps_the_view_at_a_tumbling_head() {
+        // The head swings round the root at 6 m/s, faster than the eased follow's cap, as in a
+        // flailing ragdoll.
+        let root = Vec3::new(0.0, 1.7, 0.0);
+        let radius = 0.8;
+        let speed = 6.0;
+        let worst_lag = |gain: FollowGain| {
+            let mut follow = HeadFollower::new();
+            follow.step(HeldSource::Head, root, root, DT, gain);
+            let mut worst = 0.0_f32;
+            for tick in 1..=90 {
+                let angle = tick as f32 * DT * speed / radius;
+                let head = root + Vec3::new(angle.sin(), angle.cos() - 1.0, 0.0) * radius;
+                let shown = follow.step(HeldSource::Head, root, head, DT, gain).current;
+                if tick > 15 {
+                    worst = worst.max(shown.distance(head));
+                }
+            }
+            worst
+        };
+        let eased = worst_lag(FollowGain::eased());
+        let tight = worst_lag(FollowGain::tight());
+        assert!(
+            tight < eased * 0.5,
+            "the tight follow stays nearer the head: {tight} against {eased}"
+        );
+        assert!(
+            tight < speed * LOCOMOTION.get().follow.tumble_smoothing_s * 1.5,
+            "{tight}"
+        );
     }
 
     #[test]
@@ -505,13 +615,17 @@ mod tests {
         let root = Vec3::new(0.0, 1.7, 0.0);
         let head = Vec3::new(0.0, 0.5, 0.5);
         for _ in 0..120 {
-            follow.step(HeldSource::Head, root, head, DT);
+            follow.step(HeldSource::Head, root, head, DT, FollowGain::eased());
         }
-        let first = follow.step(HeldSource::Root, root, head, DT).current;
+        let first = follow
+            .step(HeldSource::Root, root, head, DT, FollowGain::eased())
+            .current;
         assert!(first.distance(head) < 0.1, "{first}");
         let mut last = first;
         for _ in 0..120 {
-            last = follow.step(HeldSource::Root, root, head, DT).current;
+            last = follow
+                .step(HeldSource::Root, root, head, DT, FollowGain::eased())
+                .current;
         }
         assert!(last.distance(root) < 0.01, "{last}");
     }
@@ -519,9 +633,21 @@ mod tests {
     #[test]
     fn the_previous_head_is_the_last_ticks() {
         let mut follow = HeadFollower::new();
-        let a = follow.step(HeldSource::Root, Vec3::Y, Vec3::ZERO, DT);
+        let a = follow.step(
+            HeldSource::Root,
+            Vec3::Y,
+            Vec3::ZERO,
+            DT,
+            FollowGain::eased(),
+        );
         assert_eq!(a.previous, a.current);
-        let b = follow.step(HeldSource::Root, Vec3::Y * 2.0, Vec3::ZERO, DT);
+        let b = follow.step(
+            HeldSource::Root,
+            Vec3::Y * 2.0,
+            Vec3::ZERO,
+            DT,
+            FollowGain::eased(),
+        );
         assert_eq!(b.previous, a.current);
     }
 
@@ -606,10 +732,10 @@ mod tests {
         let root = Vec3::new(0.0, 1.7, 0.0);
         let head = Vec3::new(0.0, 0.4, 0.6);
         for _ in 0..60 {
-            follow.step(HeldSource::Head, root, head, DT);
+            follow.step(HeldSource::Head, root, head, DT, FollowGain::eased());
         }
         follow.reset();
-        let pair = follow.step(HeldSource::Root, root, head, DT);
+        let pair = follow.step(HeldSource::Root, root, head, DT, FollowGain::eased());
         assert_eq!(pair.current, root);
         assert_eq!(
             pair.previous, root,

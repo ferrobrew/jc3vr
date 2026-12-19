@@ -1,6 +1,6 @@
 //! The stick locomotion's settings: the stick's direction frame, its velocity integrator's switch
-//! ([`StickConfig`]), and the authored motions Rico skips ([`SkipsConfig`]), under
-//! `controllers.locomotion`.
+//! ([`StickConfig`]), the authored motions Rico skips ([`SkipsConfig`]), and the held view's ride
+//! of Rico's body ([`RideConfig`]), under `controllers.locomotion`.
 
 use jc3vr_core::config::ConfigSlot;
 use serde::{Deserialize, Serialize};
@@ -67,6 +67,29 @@ impl Default for SkipsConfig {
     }
 }
 
+/// How the held view rides Rico's body where the game's animation or physics moves it (see
+/// [`crate::controllers::locomotion::ride`]).
+#[derive(Debug, Copy, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RideConfig {
+    /// Turn the held view with Rico's pitch, eased, where the game pitches his body under it (a
+    /// ragdoll, a death, a grapple reel's fall, and the wingsuit's and the canopy's openings), and
+    /// follow his head tightly while he is thrown about.
+    pub enabled: bool,
+}
+
+impl RideConfig {
+    pub const fn new() -> Self {
+        Self { enabled: true }
+    }
+}
+
+impl Default for RideConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The stick locomotion settings, at `controllers.locomotion` in the settings file; the payload
 /// binds the slot at startup.
 pub static LOCOMOTION_CONFIG: ConfigSlot<LocomotionConfig> =
@@ -82,6 +105,8 @@ pub struct LocomotionConfig {
     pub stick: StickConfig,
     /// The authored motions Rico skips.
     pub skips: SkipsConfig,
+    /// The held view's ride of Rico's body.
+    pub ride: RideConfig,
 }
 
 impl LocomotionConfig {
@@ -90,6 +115,7 @@ impl LocomotionConfig {
             direction: LocomotionDirection::Head,
             stick: StickConfig::new(),
             skips: SkipsConfig::new(),
+            ride: RideConfig::new(),
         }
     }
 }

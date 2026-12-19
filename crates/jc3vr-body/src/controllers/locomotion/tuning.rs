@@ -1,7 +1,7 @@
 //! The locomotion's tuning, read from the shipped `data/locomotion/movement.toml` ([`LOCOMOTION`]): the
 //! stick's integrator and its stillness thresholds, the act filter's watchdog, the stable view
-//! anchor, its height smoothing, the held view's head follow, the near-field hide, and the arm
-//! strokes.
+//! anchor, its height smoothing, the held view's head follow and pitch ride, the near-field hide,
+//! and the arm strokes.
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
@@ -33,6 +33,7 @@ pub struct LocomotionTuning {
     pub anchor: AnchorTuning,
     pub height: HeightTuning,
     pub follow: FollowTuning,
+    pub(crate) ride: RideTuning,
     pub near_field: NearFieldTuning,
     pub strokes: StrokeTuning,
     pub(crate) speed_log: SpeedLogTuning,
@@ -86,6 +87,15 @@ impl Data for LocomotionTuning {
         range("follow.escape_return_m", f.escape_return_m, 0.0, f.escape_m)?;
         positive("follow.seed_drop_m", f.seed_drop_m, 10.0)?;
         positive("follow.root_jump_m", f.root_jump_m, 10.0)?;
+        nonnegative("follow.tumble_smoothing_s", f.tumble_smoothing_s, 10.0)?;
+        positive("follow.tumble_max_speed_mps", f.tumble_max_speed_mps, 100.0)?;
+
+        let r = &self.ride;
+        range("ride.tumble_share", r.tumble_share, 0.0, 1.0)?;
+        range("ride.lean_back_share", r.lean_back_share, 0.0, 1.0)?;
+        range("ride.lean_forward_share", r.lean_forward_share, 0.0, 1.0)?;
+        nonnegative("ride.smoothing_s", r.smoothing_s, 10.0)?;
+        positive("ride.max_rate_deg_s", r.max_rate_deg_s, 3600.0)?;
 
         let n = &self.near_field;
         positive("near_field.hide_m", n.hide_m, 1.0)?;
@@ -276,6 +286,47 @@ pub struct FollowTuning {
     /// metre in one tick; past this, the view carries on at the root's last velocity and eases onto
     /// the head instead of jumping with the root.
     pub(crate) root_jump_m: f32,
+    /// How much the followed head is smoothed while Rico is thrown about, seconds: a ragdoll, a
+    /// death, or the boost wingsuit's recovery from a tumble. Short, so the throw and the tumble
+    /// are felt and the eyes stay at his head.
+    ///
+    /// It takes the place of [`smoothing_s`](Self::smoothing_s) for the pitch ride's tumbling
+    /// cases ([`crate::controllers::locomotion::ride::RideGroup::Tumble`]).
+    pub(crate) tumble_smoothing_s: f32,
+    /// The fastest the followed head moves about where Rico stands while he is thrown about.
+    ///
+    /// It takes the place of [`max_speed_mps`](Self::max_speed_mps) in the same cases.
+    pub(crate) tumble_max_speed_mps: f32,
+}
+
+/// How the view turns with Rico's body where the game's animation or physics pitches it under the
+/// view: a ragdoll, a death, a grapple reel's fall, and the wingsuit's and the canopy's openings.
+/// The view's heading and roll stay as they are; only its pitch rides the body's.
+///
+/// The held view's pitch ride ([`crate::controllers::locomotion::ride`]).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RideTuning {
+    /// How much of Rico's pitch the view takes while he is thrown about, from 0 to 1: a ragdoll, a
+    /// death, or the boost wingsuit's recovery from a tumble. At 1 the view turns with his body.
+    ///
+    /// Turned upside down, the view turns over with him whatever the share, so the ride runs on
+    /// continuously as the body passes the vertical.
+    pub(crate) tumble_share: f32,
+    /// How much of a lean back the view takes where a clip leans Rico back from under it, from 0 to
+    /// 1: a grapple reel's fall, and the wingsuit's and the canopy's openings.
+    ///
+    /// A lean back brings the legs and the chest up in front of a level view.
+    pub(crate) lean_back_share: f32,
+    /// How much of a lean forward the view takes there, from 0 to 1.
+    ///
+    /// A lean forward moves the body behind the eyes. The wingsuit's openings lay Rico prone, and
+    /// at 0 the view keeps the player's own pitch through them.
+    pub(crate) lean_forward_share: f32,
+    /// How long the view's pitch takes to catch up with Rico's, seconds.
+    pub(crate) smoothing_s: f32,
+    /// The fastest the view's pitch turns with Rico's, degrees per second.
+    pub(crate) max_rate_deg_s: f32,
 }
 
 /// When the camera's eye comes inside Rico's body: the near-field hide of the torso in the colour

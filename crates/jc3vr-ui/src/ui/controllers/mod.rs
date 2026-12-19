@@ -91,9 +91,11 @@ pub(crate) fn controls(id: FeatureId) -> Option<FeatureBody> {
             camera::grapple_settings(ui);
             grapple::swing_settings(ui, &mut CONTROLLERS_CONFIG.edit().grapple);
         },
-        FeatureId::OnFoot => {
-            |ui, _| locomotion::skips_settings(ui, &mut CONTROLLERS_CONFIG.edit().locomotion.skips)
-        }
+        FeatureId::OnFoot => |ui, _| {
+            let mut c = CONTROLLERS_CONFIG.edit();
+            locomotion::skips_settings(ui, &mut c.locomotion.skips);
+            locomotion::ride_settings(ui, &mut c.locomotion.ride);
+        },
         FeatureId::BodyFit => |ui, _| {
             let mut c = CONTROLLERS_CONFIG.edit();
             rig::rig_settings(ui, &mut c.body);
