@@ -76,6 +76,12 @@ pub struct GateTuning {
     /// How long after a hand-over to the walk the IK waits before it takes the standing body back,
     /// seconds, once Rico stands still again.
     pub(crate) resume_s: f32,
+    /// How long the game's movement may carry a standing Rico without the stick before the legs
+    /// hand over to the walk, seconds. The last root motion of a stop or a turn is shorter.
+    ///
+    /// The stick and the body rig's committed step hand over at once
+    /// ([`crate::controllers::body::ik_body::onset`]).
+    pub(crate) walk_onset_s: f32,
     /// The furthest the pelvis is lowered so that the planted feet stay within the legs' reach,
     /// metres.
     pub max_pelvis_drop_m: f32,
@@ -97,6 +103,7 @@ impl GateTuning {
         range("gate.walk_weight", self.walk_weight, 0.0, 1.0)?;
         positive("gate.blend_s", self.blend_s, 5.0)?;
         nonnegative("gate.resume_s", self.resume_s, 10.0)?;
+        nonnegative("gate.walk_onset_s", self.walk_onset_s, 2.0)?;
         nonnegative("gate.max_pelvis_drop_m", self.max_pelvis_drop_m, 1.0)?;
         range("gate.air_relax", self.air_relax, 0.0, 1.0)?;
         positive("gate.toe_height_m", self.toe_height_m, 0.2)?;

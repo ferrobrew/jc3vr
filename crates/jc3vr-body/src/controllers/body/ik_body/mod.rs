@@ -9,6 +9,7 @@
 //! - [`gate`]: at the procedural body's solve gate, the state and why the IK stands down, the feet's
 //!   contacts in the world ([`body_rig::contact`]), and the IK pose seeded into Rico's posture
 //!   before the torso is solved on it.
+//! - [`onset`]: when motion on foot hands the standing body to the game's walk (pure).
 //! - [`climb`]: the feet braced on the face while the hands climb ([`body_rig::brace`]), from the
 //!   casts [`brace`] makes where the probes cast.
 //! - [`effectors`]: the HumanIK targets that hold the seeded pelvis and place the feet, owned
@@ -24,7 +25,7 @@
 //!
 //! The rest of the mod reads [`owns_idle`] (the act filter drops the game's turn-in-place acts
 //! while the IK turns the feet itself) and [`root_target`] (the grounded rig's drive follows the FK
-//! pelvis rather than committing steps after the neck).
+//! pelvis rather than committing steps after the neck, through the standing body and a settle).
 
 pub(crate) mod brace;
 pub(crate) mod climb;
@@ -32,6 +33,7 @@ pub mod config;
 pub(crate) mod effectors;
 pub mod fk;
 pub mod gate;
+pub mod onset;
 pub(crate) mod probe;
 pub(crate) mod seed;
 pub mod solved;
@@ -70,11 +72,16 @@ pub(crate) fn owns_idle() -> bool {
 
 /// The floor point under the FK pelvis, room `(x, z)`, while the IK body owns the root: the
 /// grounded rig's drive follows it.
+///
+/// The IK owns the root through a settle as through the standing body. The settle's feet are the
+/// clip's, but its pelvis is the player's, so a player moving in the room through a stop moves the
+/// root by the follow; otherwise the rig commits a step after the neck, which walks the game's
+/// animation, hands the legs to the walk, and plays another stop.
 pub(crate) fn root_target() -> Option<Vec2> {
     let owns = {
         let state = STATE.lock();
         fresh(&state.status)
-            && state.status.state == IkState::Idle
+            && matches!(state.status.state, IkState::Idle | IkState::Settle)
             && state.status.weights.pelvis_position >= IK_BODY.get().gate.root_follow_weight
     };
     if !owns {

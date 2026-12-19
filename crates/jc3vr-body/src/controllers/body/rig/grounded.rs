@@ -69,7 +69,7 @@ pub struct GroundedInput {
     pub grounded: bool,
     /// The learned body estimator's estimate, in the room frame, while it runs and is fresh.
     pub estimate: Option<BodyEstimate>,
-    /// The floor point under the FK pelvis, room `(x, z)`, while the IK body owns the feet
+    /// The floor point under the FK pelvis, room `(x, z)`, while the IK body owns the root
     /// ([`crate::controllers::body::ik_body::root_target`]).
     pub ik_pelvis: Option<Vec2>,
     pub dimensions: BodyDimensions,

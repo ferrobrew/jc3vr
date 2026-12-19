@@ -35,6 +35,7 @@ use crate::controllers::{
             climb::{ClimbFeet, ClimbLegs, ModelBrace},
             config::IkBodyConfig,
             fk::{self, FkPose},
+            onset::{Motion, WalkOnset},
             probe,
             seed::{self, ChestHold, ModelBody, Proportions},
             solved::{Applied, PassStep, SolveCheck},
@@ -49,7 +50,7 @@ use crate::controllers::{
         },
         rig::{grounded, torso_turn, tuning::RIG},
     },
-    locomotion::LocomotionFrame,
+    locomotion::{LocomotionFrame, tuning::LOCOMOTION},
     scheme,
     telemetry::report,
 };
@@ -63,8 +64,8 @@ pub enum StandDown {
     FirmRagdoll,
     /// No fresh estimate: the FK pelvis is the rig's waist, which cannot place the legs.
     NoEstimate,
-    /// The stick moves Rico, or the game's walk does.
-    Walking,
+    /// The stick moves Rico, or the game's walk does, and what moves him.
+    Walking(Motion),
     /// The feet handed the legs to the game's walk, and Rico has not stood still long enough since.
     HandedOver(Handover),
     /// On foot in a state outside the standing idles: a landing, a turn, a weapon's act.
@@ -83,7 +84,7 @@ impl StandDown {
             StandDown::Gamepad => "the gamepad scheme",
             StandDown::FirmRagdoll => "the firm ragdoll owns the legs",
             StandDown::NoEstimate => "no fresh estimate",
-            StandDown::Walking => "walking",
+            StandDown::Walking(motion) => motion.label(),
             StandDown::HandedOver(_) => "handed to the walk",
             StandDown::NotIdle => "not a standing idle",
             StandDown::NoMovementTask => "the movement task is not running",
@@ -176,6 +177,8 @@ pub(crate) struct GateState {
     pub contacts: FootContacts,
     pub rate: StepRate,
     pub hold: Option<Hold>,
+    /// How long the movement task has moved a standing Rico without the stick.
+    pub(crate) onset: WalkOnset,
     /// The feet's last world targets, faded out with the feet's weight after the idle.
     pub(crate) last_feet: [Option<FootPose>; 2],
     pub targets: Option<Targets>,
@@ -258,6 +261,7 @@ impl GateState {
             contacts: FootContacts::new(),
             rate: StepRate::new(),
             hold: None,
+            onset: WalkOnset::new(),
             last_feet: [None; 2],
             targets: None,
             status: IkStatus {
@@ -748,7 +752,13 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
         estimate_weight: fk.as_ref().map_or(0.0, |fk| fk.estimate_weight),
         ..GateTick::default()
     });
-    let (target, reason) = classify(input, fk.as_ref(), &mut state.hold);
+    let standing = matches!(state.status.state, IkState::Idle | IkState::Settle);
+    let mut walk = WalkInput {
+        hold: &mut state.hold,
+        onset: &mut state.onset,
+        standing,
+    };
+    let (target, reason) = classify(input, fk.as_ref(), &mut walk);
     state.log_state(target, reason, input.case);
     if reason == Some(StandDown::FirmRagdoll) && input.config.ragdoll_target {
         firm_ragdoll::publish_source(
@@ -949,12 +959,22 @@ fn ragdoll_legs(input: &GateInput<'_>, fk: &FkPose) -> Option<IkLegs> {
     })
 }
 
+/// What the gate keeps of the walk between ticks, for [`classify`].
+struct WalkInput<'a> {
+    /// The hand-over to the walk the feet made, held until Rico stands still again.
+    hold: &'a mut Option<Hold>,
+    onset: &'a mut WalkOnset,
+    /// Whether the IK held the standing body or a settle on the last tick.
+    standing: bool,
+}
+
 /// The state the tick asks for, and why the IK stands down from the standing body if it does.
 fn classify(
     input: &GateInput<'_>,
     fk: Option<&FkPose>,
-    hold: &mut Option<Hold>,
+    walk: &mut WalkInput<'_>,
 ) -> (IkState, Option<StandDown>) {
+    let hold = &mut *walk.hold;
     let unchanged = |reason| (IkState::Unchanged, Some(reason));
     if !scheme::is_controllers() {
         return unchanged(StandDown::Gamepad);
@@ -970,9 +990,13 @@ fn classify(
     if !fk.is_some_and(|fk| fk.source == PelvisSource::Estimate) {
         return unchanged(StandDown::NoEstimate);
     }
+    if input.case != Case::OnFoot {
+        *walk.onset = WalkOnset::new();
+    }
     match input.case {
         Case::OnFoot => {
             let still = input.locomotion.standing_still();
+            let motion = motion(&input.locomotion);
             if let Some(held) = hold {
                 if still && !grounded_stepping() {
                     held.still_s += input.dt;
@@ -984,10 +1008,14 @@ fn classify(
                 }
                 *hold = None;
             }
+            let tuning = &IK_BODY.get().gate;
+            let walks = walk
+                .onset
+                .walks(motion, walk.standing, input.dt, tuning.walk_onset_s);
             if !input.locomotion.fresh(input.now) {
                 (IkState::Clip, Some(StandDown::NoMovementTask))
-            } else if !still {
-                (IkState::Walk, Some(StandDown::Walking))
+            } else if let Some(motion) = motion.filter(|_| walks) {
+                (IkState::Walk, Some(StandDown::Walking(motion)))
             } else if input.settle_state {
                 (IkState::Settle, None)
             } else if !input.idle_state {
@@ -1008,6 +1036,20 @@ fn classify(
             *hold = None;
             unchanged(StandDown::Case(case))
         }
+    }
+}
+
+/// What moves Rico on foot this tick, `None` while he stands still: the player's stick first, then
+/// the body rig's committed step, then the movement task's own velocity.
+fn motion(locomotion: &LocomotionFrame) -> Option<Motion> {
+    if locomotion.standing_still() {
+        None
+    } else if locomotion.stick.length() >= LOCOMOTION.get().stick.still_stick {
+        Some(Motion::Stick)
+    } else if grounded_stepping() {
+        Some(Motion::RigStep)
+    } else {
+        Some(Motion::Task)
     }
 }
 
@@ -1168,7 +1210,9 @@ mod tests {
             StandDown::Gamepad,
             StandDown::FirmRagdoll,
             StandDown::NoEstimate,
-            StandDown::Walking,
+            StandDown::Walking(Motion::Stick),
+            StandDown::Walking(Motion::RigStep),
+            StandDown::Walking(Motion::Task),
             StandDown::HandedOver(Handover::BothFeet),
             StandDown::NotIdle,
             StandDown::NoMovementTask,

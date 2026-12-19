@@ -13,6 +13,10 @@ blend_s = 0.25
 # seconds, once Rico stands still again.
 resume_s = 0.4
 
+# How long the game's movement may carry a standing Rico without the stick before the legs hand over
+# to the walk, seconds. The last root motion of a stop or a turn is shorter.
+walk_onset_s = 0.3
+
 # The furthest the pelvis is lowered so that the planted feet stay within the legs' reach, metres.
 max_pelvis_drop_m = 0.2
 
