@@ -30,7 +30,7 @@ The differing rules match the Python comparison's (`comparison/images.py` and `c
 
 ### Verdicts
 
-The isolated eyes and multipass are kept as references, each mode takes a repeat compared with its first snapshot, and single-pass and each variant are compared with every reference (`tools/rendering/fast/plan.py`). The repeat's counts are that mode's noise floor: a row over the thresholds but within a multiple of the floor (`--noise-factor`) counts as noise, and beyond it fails. Against a `--baseline` report, only a row that grew past that allowance fails.
+The isolated eyes and multipass are kept as references, each mode takes a repeat compared with its first snapshot, and single-pass and each variant are compared with every reference (`tools/rendering/fast/plan.py`). The repeat's counts are that mode's noise floor: a row over the thresholds but within a multiple of the floor (`--noise-factor`) counts as noise, and beyond it fails. Against a `--baseline` report, only a row that grew past that allowance fails. The allowance comes from the run's own repeat, which captures the same staging again, so it does not cover what changes between stagings: a scene with explosions is staged afresh each run, and its rows vary between runs of the same build by more than it. On the explosion scene, single-pass against multipass in the right eye's albedo and normals grows by one to two thousand pixels over the baseline in every run, and the final image against the isolated left eye ranged from 8 to 93 thousand pixels over three runs of one build. Read such a scene's baseline rows against a second run of the baseline's build rather than as a verdict.
 
 ### FSR's jitter
 
