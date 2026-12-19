@@ -113,6 +113,7 @@ pub mod environment;
 pub mod equipment;
 pub mod event;
 pub mod faction;
+pub mod force_pulse;
 pub mod game;
 pub mod game_world;
 pub mod game_world_object_manager;

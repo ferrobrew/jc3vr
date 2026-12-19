@@ -141,6 +141,22 @@ impl GameWorld {
             f(self as *const Self as _)
         }
     }
+    /// Creates a game object of the class `class_hash` names through the object manager's
+    /// factory, writes the strong reference into `result`, and returns `result`; the
+    /// reference is null when no creator has that class. With `add_to_world` the object is
+    /// also registered for the world's updates. The caller owns the reference and releases it
+    /// with [`ReleaseSharedPtrGameObject`](crate::types::shared_ptr::ReleaseSharedPtrGameObject).
+    pub unsafe fn CreateGameObject(
+        &mut self,
+        result: *mut crate::types::shared_ptr::SharedPtr<crate::game::GameObject>,
+        class_hash: *const crate::hash::HashString,
+        add_to_world: bool,
+    ) -> *mut crate::types::shared_ptr::SharedPtr<crate::game::GameObject> {
+        unsafe {
+            let f = (&raw const (*self.vftable()).CreateGameObject).read();
+            f(self as *mut Self as _, result, class_hash, add_to_world)
+        }
+    }
     /// Commits the world update queue's pending registrations and removals
     /// ([`UpdateQueue::CommitAddRemove`](crate::update_queue::UpdateQueue::CommitAddRemove)), then
     /// runs the pre-simulation half of the queue (the priorities below 1024) with `context`,
@@ -266,7 +282,17 @@ impl std::convert::AsMut<GameWorld> for GameWorld {
 #[repr(C, align(8))]
 pub struct GameWorldVftable {
     _vfunc_0: unsafe extern "system" fn(this: *mut crate::game_world::GameWorld),
-    _vfunc_1: unsafe extern "system" fn(this: *mut crate::game_world::GameWorld),
+    /// Creates a game object of the class `class_hash` names through the object manager's
+    /// factory, writes the strong reference into `result`, and returns `result`; the
+    /// reference is null when no creator has that class. With `add_to_world` the object is
+    /// also registered for the world's updates. The caller owns the reference and releases it
+    /// with [`ReleaseSharedPtrGameObject`](crate::types::shared_ptr::ReleaseSharedPtrGameObject).
+    pub CreateGameObject: unsafe extern "system" fn(
+        this: *mut crate::game_world::GameWorld,
+        result: *mut crate::types::shared_ptr::SharedPtr<crate::game::GameObject>,
+        class_hash: *const crate::hash::HashString,
+        add_to_world: bool,
+    ) -> *mut crate::types::shared_ptr::SharedPtr<crate::game::GameObject>,
     _vfunc_2: unsafe extern "system" fn(this: *mut crate::game_world::GameWorld),
     _vfunc_3: unsafe extern "system" fn(this: *mut crate::game_world::GameWorld),
     _vfunc_4: unsafe extern "system" fn(this: *mut crate::game_world::GameWorld),

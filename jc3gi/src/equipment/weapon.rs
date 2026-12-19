@@ -2373,7 +2373,14 @@ pub struct WeaponBase {
     /// clear. The bullet weapons ([`BulletWeaponBase::Fire_Projectile`](crate::equipment::weapon::BulletWeaponBase::Fire_Projectile)) pass it to each bullet and
     /// tracer as the bullet's player flag.
     pub m_IsUserPlayer: bool,
-    _field_51b: [u8; 37],
+    _field_51b: [u8; 21],
+    /// The weapon's template blast ([`ForcePulse`](crate::force_pulse::ForcePulse)), resolved by `Init` from the weapon's
+    /// force-pulse object id, or null for a weapon without one. An explosive the weapon sets off
+    /// detonates by copying it into a fresh pulse
+    /// ([`ForcePulse::CopyDataFrom`](crate::force_pulse::ForcePulse::CopyDataFrom)).
+    pub m_ForcePulse: crate::types::shared_ptr::SharedPtr<
+        crate::force_pulse::ForcePulse,
+    >,
     /// The weapon's components ([`WeaponComponentBase`](crate::equipment::weapon::WeaponComponentBase)): its model parts
     /// ([`ModelAttachementWeaponComponent`](crate::equipment::weapon::ModelAttachementWeaponComponent) and the barrel recoil and spin parts derived from it),
     /// wall penetration, turret, and the rest. An entry's
