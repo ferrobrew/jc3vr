@@ -16,7 +16,8 @@ pub enum CommandRejection {
 
 /// Translate typed transitions through the existing narrow player-map action, with stage guards.
 /// Both suit transitions use `OPEN_WINGSUIT`; the broad use/vehicle-entry family is not emitted. A
-/// deploy goes in during the game's jump as in its fall: both take the suit's opening.
+/// deploy goes in during the game's jump as in its fall, both of which take the suit's opening, and
+/// in a tumble, whose ragdoll takes the same press as the suit's recovery from the fall.
 pub fn desired_for(
     commands: GestureCommands,
     stage: Stage,
@@ -30,7 +31,7 @@ pub fn desired_for(
         return Err(CommandRejection::ConflictingCommands);
     }
     let transition = match commands.transition {
-        Some(SuitTransition::Deploy) if stage == Stage::Fall => true,
+        Some(SuitTransition::Deploy) if matches!(stage, Stage::Fall | Stage::Tumble) => true,
         Some(SuitTransition::Close) if suit => true,
         Some(SuitTransition::Deploy | SuitTransition::Close) => {
             return Err(CommandRejection::WrongMode);
@@ -70,6 +71,7 @@ mod tests {
     fn typed_transitions_emit_only_the_narrow_player_action_in_the_correct_mode() {
         for (transition, stage) in [
             (SuitTransition::Deploy, Stage::Fall),
+            (SuitTransition::Deploy, Stage::Tumble),
             (SuitTransition::Close, Stage::Suit),
         ] {
             let commands = GestureCommands {

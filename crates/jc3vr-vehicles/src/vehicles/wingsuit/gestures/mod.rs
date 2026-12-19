@@ -3,10 +3,11 @@
 //! The binding owner supplies input availability, transition cancellation, and transient hand
 //! claims. This module returns commands without writing game actions or claiming weapon fire.
 //!
-//! The recognizer runs while falling, under a canopy, in the suit, and on a grapple line that can
-//! yield to deployment. A fall's start is a fresh start; a fall out of the suit needs the neutral
-//! first, and a canopy the player opened needs another pose before the spread, so the arms that
-//! opened it do not reopen the suit.
+//! The recognizer runs while falling, under a canopy, in the suit, in a tumble through the air, and
+//! on a grapple line that can yield to deployment. A fall's start is a fresh start; a fall out of
+//! the suit needs the neutral first, and a canopy the player opened or a tumble needs another pose
+//! before the spread, so the arms that opened the canopy, or were spread as Rico was thrown, do not
+//! open the suit.
 //!
 //! The arms are measured against the way the player's body faces, which a player in flight shows
 //! with the line between their hands rather than with their head: a flier looks around, down, and
@@ -109,6 +110,9 @@ pub enum Stage {
     /// Under a canopy. The parachute's states take the suit's opening act directly, so a flight
     /// pose deploys the suit from the canopy as it does from a fall.
     Parachute,
+    /// Tumbling through the air in the ragdoll whose state takes a press of the suit's opening as
+    /// the suit's recovery from the fall, so the spread arms deploy the suit as they do in a fall.
+    Tumble,
     /// Anywhere the gestures do not run.
     Other,
 }
@@ -366,7 +370,7 @@ impl FlightPose {
     /// palms.
     fn deploys_from(self, stage: Stage, config: &WingsuitGesturesTuning) -> bool {
         match stage {
-            Stage::Fall => self.spread(config),
+            Stage::Fall | Stage::Tumble => self.spread(config),
             Stage::Parachute => self.flight(config),
             Stage::Suit | Stage::Other => false,
         }
@@ -427,6 +431,9 @@ pub struct GestureInput {
     pub gameplay: bool,
     /// A contextual canopy request, including a held request, cancels pending suit gestures.
     pub canopy_requested: bool,
+    /// Rico tumbles through the air in the ragdoll that takes the suit's opening as a recovery
+    /// ([`Stage::Tumble`]). The binding owner suspends the gestures in every other ragdoll.
+    pub tumbling: bool,
     pub pose: Option<FlightPose>,
     pub claims: [HandClaims; 2],
 }
@@ -520,7 +527,10 @@ impl WingsuitGestures {
         if self.last == Some((input.sample, input.stage()))
             && self.config == Some(*config)
             && !input.pose.is_some_and(FlightPose::valid)
-            && matches!(input.stage(), Stage::Fall | Stage::Parachute)
+            && matches!(
+                input.stage(),
+                Stage::Fall | Stage::Parachute | Stage::Tumble
+            )
             && input.blocked() == Some(Blocked::NoPose)
         {
             self.tracking_lost();
@@ -595,7 +605,7 @@ impl WingsuitGestures {
         }
         if self.current == GestureAvailability::Unavailable {
             if input.blocked() != Some(Blocked::NoPose)
-                || !matches!(stage, Stage::Fall | Stage::Parachute)
+                || !matches!(stage, Stage::Fall | Stage::Parachute | Stage::Tumble)
             {
                 self.deploy_since_ns = None;
                 self.retry_at_ns = None;
@@ -663,11 +673,13 @@ impl WingsuitGestures {
         };
         // A canopy's own pose (anything but the flight pose) arms it: the player who opened the
         // canopy with the arms spread must move them before the spread opens the suit, while a
-        // player already holding the canopy's toggles only has to spread them.
-        let neutral_pose = if stage == Stage::Parachute {
-            !flight
-        } else {
-            withdrawn
+        // player already holding the canopy's toggles only has to spread them. A tumble is armed
+        // by any pose but the spread, so arms still spread from the flight Rico was thrown out of
+        // do not reopen the suit, while arms flung about need only spread.
+        let neutral_pose = match stage {
+            Stage::Parachute => !flight,
+            Stage::Tumble => !pose.spread(config),
+            Stage::Fall | Stage::Suit | Stage::Other => withdrawn,
         };
         if !self.ready
             && self
@@ -747,7 +759,7 @@ impl WingsuitGestures {
     }
 
     /// Track the stage outside menus, and start each fall or canopy afresh. A menu over a fall
-    /// leaves the fall's start where it was.
+    /// leaves the fall's start where it was. A tumble starts unarmed.
     ///
     /// A canopy the player requested starts unarmed, so opening it with the arms spread does not
     /// immediately reopen the suit; any pose but the flight pose arms it. A canopy the game
@@ -771,7 +783,7 @@ impl WingsuitGestures {
                 let requested = std::mem::take(&mut self.canopy_requested);
                 self.stage != Some(Stage::Suit) && !requested
             }
-            Stage::Suit | Stage::Other => {
+            Stage::Suit | Stage::Tumble | Stage::Other => {
                 self.canopy_requested = false;
                 false
             }
@@ -811,7 +823,7 @@ impl GestureInput {
             return Some(Blocked::NoPose);
         }
         match self.stage() {
-            Stage::Fall | Stage::Suit | Stage::Parachute => None,
+            Stage::Fall | Stage::Suit | Stage::Parachute | Stage::Tumble => None,
             Stage::Other => Some(Blocked::Mode),
         }
     }
@@ -821,6 +833,8 @@ impl GestureInput {
     pub fn stage(self) -> Stage {
         if self.deploy_grapple {
             Stage::Fall
+        } else if self.tumbling {
+            Stage::Tumble
         } else {
             Stage::of(self.mode, self.airborne)
         }
@@ -831,7 +845,7 @@ impl GestureInput {
             return GestureAvailability::Unavailable;
         }
         match self.stage() {
-            Stage::Fall | Stage::Parachute => GestureAvailability::Deploy,
+            Stage::Fall | Stage::Parachute | Stage::Tumble => GestureAvailability::Deploy,
             Stage::Suit => GestureAvailability::CloseAndBrake,
             Stage::Other => GestureAvailability::Unavailable,
         }

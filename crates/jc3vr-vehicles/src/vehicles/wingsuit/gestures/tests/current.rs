@@ -130,6 +130,7 @@ fn backward_samples_and_large_gaps_remove_current_availability() {
                 deploy_grapple: false,
                 gameplay: true,
                 canopy_requested: false,
+                tumbling: false,
                 pose: Some(FLIGHT),
                 claims: [HandClaims::default(); 2],
             },

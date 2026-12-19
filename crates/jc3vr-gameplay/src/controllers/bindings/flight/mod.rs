@@ -2,10 +2,14 @@
 //!
 //! Each change of the recognizer's phase, and each transition it requests, is logged at info level
 //! with the gate that blocks it and the arm measures it saw, while the player is falling, under a
-//! canopy, in the suit, or on a line that can yield, so a session's log shows what the recognizer
-//! made of the player's arms.
+//! canopy, in the suit, tumbling through the air, or on a line that can yield, so a session's log
+//! shows what the recognizer made of the player's arms.
+//!
+//! A ragdoll suspends the gestures, save the tumble through the air whose state takes a press of
+//! the suit's opening as the suit's recovery from the fall (`docs/engine/gameplay/wingsuit.md`, "Out
+//! of a tumble"), where the spread arms open the suit.
 
-use std::{fmt, time::Instant};
+use std::{fmt, sync::LazyLock, time::Instant};
 
 use jc3gi::input::input_action_map::Action::{
     CANCEL, FIRE_GRAPPLE, OPEN_PARACHUTE, PUSH_GRAPPLE, RETRACT_GRAPPLE,
@@ -20,9 +24,9 @@ use jc3vr_body::{
         mode::{AirborneVariant, Detection, Mode, OnFootVariant, Traversal},
         physics::{grapple_hook as hook, local_player::LocalPlayer},
     },
-    hooks::animation::body_rule_system,
+    hooks::animation::{active_state_type_id, body_rule_system},
 };
-use jc3vr_core::{game_tick::GameTick, published::Stamp};
+use jc3vr_core::{game_tick::GameTick, hash::StateSet, published::Stamp};
 use jc3vr_input::frame::{Button, ControllerFrame, Hand};
 use jc3vr_physical::controllers::physical_hands::grip_sources as physical_grips;
 use jc3vr_vehicles::vehicles::{
@@ -88,12 +92,9 @@ impl FlightState {
         if self.pending_deploy.is_none() {
             return;
         }
-        let stage = if deploy_grapple(tick.detection, tick.airborne, tick.grapple) {
-            Stage::Fall
-        } else {
-            Stage::of(tick.detection.mode, tick.airborne)
-        };
-        if stage != Stage::Fall || !self.gestures.deploy_pending() {
+        if !matches!(tick_stage(tick), Stage::Fall | Stage::Tumble)
+            || !self.gestures.deploy_pending()
+        {
             self.pending_deploy = None;
         }
     }
@@ -112,6 +113,8 @@ pub(super) struct Tick<'a> {
     pub airborne: bool,
     pub ready: bool,
     pub ragdoll: bool,
+    /// Rico tumbles through the air in the ragdoll that takes the suit's opening ([`tumbling`]).
+    pub tumbling: bool,
     pub grapple: bool,
     pub grabs: [Option<GrabVolume>; 2],
     /// What each hand is within reach of this tick, by [`Hand::index`].
@@ -128,6 +131,19 @@ pub(super) struct DeployReading {
     pub vertical_mps: f32,
     /// The character's height over the ground, metres, when the body rule system is readable.
     pub height_m: Option<f32>,
+}
+
+/// Whether the local character tumbles through the air in the ragdoll whose state takes a press of
+/// the suit's opening as the suit's recovery from the fall. The game's own fall-time condition
+/// still decides whether a press recovers, so an early press is refused and retried.
+pub(super) fn tumbling(game: &GameTick<'_>) -> bool {
+    static TUMBLES: LazyLock<StateSet> = LazyLock::new(|| StateSet::new(["S_FLAILING_RAGDOLL"]));
+    let Some(player) = LocalPlayer::get(game) else {
+        return false;
+    };
+    // SAFETY: the binding game stage runs on the game thread at a serial point of the frame, where
+    // the live local character's rule systems are readable through the tick's invariant.
+    unsafe { active_state_type_id(player.character()) }.is_some_and(|state| TUMBLES.contains(state))
 }
 
 /// Read the local character's vertical speed and height for [`DeployReading`], or `None` when the
@@ -296,11 +312,10 @@ enum Pass {
 }
 
 /// Log the recognizer's phase when it, or the gate behind it, changed since the last log. Outside
-/// a fall (a jump included), a canopy, the suit, and a yieldable line, only the first tick there is
-/// logged.
+/// a fall (a jump included), a canopy, the suit, a tumble, and a yieldable line, only the first
+/// tick there is logged.
 fn note(state: &mut FlightState, tick: &Tick<'_>, input: Option<GestureInput>, pass: Pass) {
-    let deployable = deploy_grapple(tick.detection, tick.airborne, tick.grapple);
-    let watched = Stage::of(tick.detection.mode, tick.airborne) != Stage::Other || deployable;
+    let watched = tick_stage(tick) != Stage::Other;
     let phase = state.gestures.phase();
     let entry = watched.then(|| {
         let why = (phase == GesturePhase::Unavailable).then(|| match input {
@@ -330,7 +345,7 @@ fn note(state: &mut FlightState, tick: &Tick<'_>, input: Option<GestureInput>, p
     match entry {
         None => tracing::info!(
             target: "controllers",
-            "wingsuit gestures: idle, the player is neither falling, under a canopy, nor in the suit"
+            "wingsuit gestures: idle, the player is neither falling, tumbling, under a canopy, nor in the suit"
         ),
         Some((phase, Some(why))) => tracing::info!(
             target: "controllers",
@@ -421,6 +436,7 @@ fn observation(tick: &Tick<'_>, desired: &[Desired], now: Instant) -> Option<Ges
         deploy_grapple: deploy_grapple(tick.detection, tick.airborne, tick.grapple),
         gameplay: suspension(tick).is_none(),
         canopy_requested: canopy(desired),
+        tumbling: tick.tumbling,
         pose: FlightPose::from_packet(
             &packet,
             &FlightCalibration {
@@ -556,13 +572,14 @@ fn retract_committed_wire(state: &mut FlightState, retract: impl FnOnce()) {
 }
 
 fn cancel_without_tracking(state: &mut FlightState, tick: &Tick<'_>, desired: &[Desired]) {
-    let stage = Stage::of(tick.detection.mode, tick.airborne);
     if canopy(desired) {
         state.gestures.note_canopy_request();
     }
     if suspension(tick).is_some()
-        || (!matches!(stage, Stage::Fall | Stage::Parachute)
-            && !deploy_grapple(tick.detection, tick.airborne, tick.grapple))
+        || !matches!(
+            tick_stage(tick),
+            Stage::Fall | Stage::Parachute | Stage::Tumble
+        )
         || canopy(desired)
         || claims(tick, Stamp::now()) != [HandClaims::default(); 2]
     {
@@ -570,7 +587,19 @@ fn cancel_without_tracking(state: &mut FlightState, tick: &Tick<'_>, desired: &[
     }
 }
 
-/// The first reason the binding owner suspends gameplay input for the gestures, if any.
+/// The stage the gestures see this tick, as [`GestureInput::stage`] reads it.
+fn tick_stage(tick: &Tick<'_>) -> Stage {
+    if deploy_grapple(tick.detection, tick.airborne, tick.grapple) {
+        Stage::Fall
+    } else if tick.tumbling {
+        Stage::Tumble
+    } else {
+        Stage::of(tick.detection.mode, tick.airborne)
+    }
+}
+
+/// The first reason the binding owner suspends gameplay input for the gestures, if any. A tumble
+/// through the air is the one ragdoll the gestures run in.
 fn suspension(tick: &Tick<'_>) -> Option<Suspension> {
     if !tick.ready {
         Some(Suspension::MaskedHands)
@@ -578,7 +607,7 @@ fn suspension(tick: &Tick<'_>) -> Option<Suspension> {
         Some(Suspension::Menu)
     } else if tick.detection.held.is_some() {
         Some(Suspension::ModeChanging)
-    } else if tick.ragdoll {
+    } else if tick.ragdoll && !tick.tumbling {
         Some(Suspension::Ragdoll)
     } else if weapons::inventory::status().stashed {
         Some(Suspension::Stashed)

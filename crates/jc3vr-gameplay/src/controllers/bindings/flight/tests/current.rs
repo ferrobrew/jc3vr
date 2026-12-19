@@ -24,6 +24,7 @@ fn input(mode: Mode) -> GestureInput {
         deploy_grapple: false,
         gameplay: true,
         canopy_requested: false,
+        tumbling: false,
         pose: Some(FLIGHT),
         claims: [HandClaims::default(); 2],
     }
@@ -610,6 +611,7 @@ fn actual_packet_evaluate_and_commit_apply_late_canopy_staleness_and_claims() {
         airborne: false,
         ready: true,
         ragdoll: false,
+        tumbling: false,
         grapple: false,
         grabs: [None; 2],
         reaches: [&[], &[]],

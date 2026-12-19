@@ -37,6 +37,14 @@ const BRAKE: FlightPose = FlightPose {
     palm_roll_deg: [90.0; 2],
     ..FLIGHT
 };
+/// Arms thrown about in a tumble: neither spread nor withdrawn.
+const FLUNG: FlightPose = FlightPose {
+    lateral: [0.25, 0.20],
+    reach: [0.30; 2],
+    height: [0.20, 0.10],
+    angle_deg: [70.0, 55.0],
+    palm_roll_deg: [0.0; 2],
+};
 
 struct History {
     state: WingsuitGestures,
@@ -46,6 +54,7 @@ struct History {
     deploy_grapple: bool,
     gameplay: bool,
     canopy: bool,
+    tumbling: bool,
     claims: [HandClaims; 2],
 }
 
@@ -63,6 +72,7 @@ impl History {
             deploy_grapple: false,
             gameplay: true,
             canopy: false,
+            tumbling: false,
             claims: [HandClaims::default(); 2],
         }
     }
@@ -78,6 +88,7 @@ impl History {
                 deploy_grapple: self.deploy_grapple,
                 gameplay: self.gameplay,
                 canopy_requested: self.canopy,
+                tumbling: self.tumbling,
                 pose,
                 claims: self.claims,
             },
@@ -216,6 +227,7 @@ fn a_late_canopy_request_still_blocks_the_canopy_reopening_the_suit() {
         deploy_grapple: h.deploy_grapple,
         gameplay: h.gameplay,
         canopy_requested: true,
+        tumbling: h.tumbling,
         pose: Some(FLIGHT),
         claims: h.claims,
     };
@@ -305,6 +317,74 @@ fn a_fall_out_of_the_suit_needs_the_neutral_before_it_deploys() {
     h.observe(Some(FLIGHT));
     h.mode = FALLING;
     assert_eq!(deploys(&h.hold(FLIGHT, 20)), 0);
+}
+
+#[test]
+fn a_tumble_out_of_the_suit_needs_the_arms_out_of_the_spread_before_it_deploys() {
+    let mut h = History::new(SUIT);
+    h.hold(FLIGHT, 6);
+    h.mode = GROUND;
+    h.tumbling = true;
+    assert_eq!(deploys(&h.hold(FLIGHT, 20)), 0);
+    assert_eq!(h.state.phase(), GesturePhase::AwaitingNeutral);
+    // Any pose but the spread arms a tumble, withdrawn or not.
+    assert!(!FLUNG.withdrawn(config()));
+    h.hold(FLUNG, 5);
+    assert_eq!(h.state.phase(), GesturePhase::AwaitingFlight);
+    assert_eq!(deploys(&h.hold(FLIGHT, 6)), 1);
+}
+
+#[test]
+fn spread_arms_in_a_tumble_deploy_and_retry_as_in_a_fall() {
+    let mut h = History::new(GROUND);
+    h.tumbling = true;
+    h.hold(FLUNG, 5);
+    let commands = h.hold(FLIGHT, 20);
+    let at: Vec<usize> = commands
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.transition == Some(SuitTransition::Deploy))
+        .map(|(i, _)| i)
+        .collect();
+    // The game takes the press only once Rico has fallen long enough, so a refused press is
+    // asked again after the retry pause, as in a fall.
+    assert_eq!(at, [5, 15]);
+}
+
+#[test]
+fn a_tumble_is_its_own_stage_unless_a_line_yields() {
+    let mut h = History::new(GROUND);
+    h.tumbling = true;
+    h.observe(Some(FLUNG));
+    assert_eq!(h.state.current(), GestureAvailability::Deploy);
+    let input = GestureInput {
+        sample: h.sample,
+        mode: GROUND,
+        airborne: false,
+        deploy_grapple: false,
+        gameplay: true,
+        canopy_requested: false,
+        tumbling: true,
+        pose: Some(FLUNG),
+        claims: [HandClaims::default(); 2],
+    };
+    assert_eq!(input.stage(), Stage::Tumble);
+    assert_eq!(
+        GestureInput {
+            deploy_grapple: true,
+            ..input
+        }
+        .stage(),
+        Stage::Fall
+    );
+    assert_eq!(
+        GestureInput {
+            tumbling: false,
+            ..input
+        }
+        .stage(),
+        Stage::Other
+    );
 }
 
 #[test]
@@ -501,6 +581,7 @@ fn menus_focus_and_repeated_samples_do_not_accumulate_pose_dwell() {
                 deploy_grapple: false,
                 gameplay: true,
                 canopy_requested: false,
+                tumbling: false,
                 pose: Some(FOLDED),
                 claims: [HandClaims::default(); 2],
             },

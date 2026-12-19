@@ -12,6 +12,7 @@ fn observation(sample: GestureSample, pose: Option<FlightPose>) -> GestureInput 
         deploy_grapple: false,
         gameplay: true,
         canopy_requested: false,
+        tumbling: false,
         pose,
         claims: [HandClaims::default(); 2],
     }

@@ -6,7 +6,7 @@ use jc3gi::input::input_action_map::Action::{CANCEL, OPEN_WINGSUIT, WINGSUIT_AIR
 use jc3vr_body::controllers::{
     hands::tuning::HANDS,
     intent::hold::{Target, Want},
-    mode::AirborneVariant,
+    mode::{AirborneVariant, OnFootVariant},
 };
 use jc3vr_input::frame::ActionSetKind;
 use jc3vr_vehicles::vehicles::{
@@ -83,6 +83,7 @@ impl History {
                 deploy_grapple: false,
                 gameplay: true,
                 canopy_requested: false,
+                tumbling: false,
                 pose: Some(pose),
                 claims: [HandClaims::default(); 2],
             },
@@ -266,6 +267,7 @@ fn commit_history(
             deploy_grapple: false,
             gameplay: true,
             canopy_requested: canopy(desired),
+            tumbling: false,
             pose: Some(BRAKE),
             claims,
         }),
@@ -369,6 +371,7 @@ fn missing_packets_clear_pose_history_and_a_lowered_pose_does_not_deploy() {
         airborne: false,
         ready: true,
         ragdoll: false,
+        tumbling: false,
         grapple: false,
         grabs: [None; 2],
         reaches: [&[], &[]],
@@ -398,6 +401,7 @@ fn missing_packets_clear_pose_history_and_a_lowered_pose_does_not_deploy() {
                 deploy_grapple: false,
                 gameplay: true,
                 canopy_requested: false,
+                tumbling: false,
                 pose: Some(FLIGHT),
                 claims: [HandClaims::default(); 2],
             };
@@ -520,6 +524,7 @@ fn a_body_slot_claims_the_hand_only_while_its_grip_is_squeezed() {
             airborne: false,
             ready: true,
             ragdoll: false,
+            tumbling: false,
             grapple: false,
             grabs: [None; 2],
             reaches: [&hips[..1], &hips[1..]],
@@ -576,4 +581,104 @@ fn a_held_item_rides_along_and_a_body_slot_in_reach_claims_the_hand() {
     for volume in [GrabVolume::Foregrip, GrabVolume::Handle, GrabVolume::Climb] {
         assert!(!volume.on_body(), "{volume:?}");
     }
+}
+
+#[test]
+fn a_ragdoll_suspends_the_gestures_save_a_tumble_through_the_air() {
+    let _guard = flight_guard();
+    let frame = ControllerFrame {
+        sequence: 1,
+        display_time_ns: 1,
+        published_at: Instant::now(),
+        focused: true,
+        action_set: ActionSetKind::Wingsuit,
+        hands: Default::default(),
+    };
+    let dimensions = BodyDimensions::default();
+    let ragdoll = Tick {
+        frame: &frame,
+        grip_offset: calibration().grip_offset,
+        gestures: &CONFIG,
+        dimensions: &dimensions,
+        detection: Detection {
+            mode: Mode::OnFoot(OnFootVariant::Ground),
+            ..Default::default()
+        },
+        airborne: false,
+        ready: true,
+        ragdoll: true,
+        tumbling: false,
+        grapple: false,
+        grabs: [None; 2],
+        reaches: [&[], &[]],
+        dt: 0.01,
+        reading: None,
+    };
+    assert_eq!(suspension(&ragdoll), Some(Suspension::Ragdoll));
+    assert_eq!(tick_stage(&ragdoll), Stage::Other);
+    let tumble = Tick {
+        tumbling: true,
+        ..ragdoll
+    };
+    assert_eq!(suspension(&tumble), None);
+    assert_eq!(tick_stage(&tumble), Stage::Tumble);
+}
+
+#[test]
+fn spread_arms_in_a_tumble_send_the_suit_opening() {
+    let _guard = flight_guard();
+    let mut state = FlightState::default();
+    let observation = |sequence, pose| GestureInput {
+        sample: GestureSample {
+            epoch: 1,
+            sequence,
+            time_ns: sequence as i64 * 62_500_000,
+        },
+        mode: Mode::OnFoot(OnFootVariant::Ground),
+        airborne: false,
+        deploy_grapple: false,
+        gameplay: true,
+        canopy_requested: false,
+        tumbling: true,
+        pose: Some(pose),
+        claims: [HandClaims::default(); 2],
+    };
+    // The flailing arms arm the tumble, and the spread then deploys after its dwell.
+    let mut sequence = 0;
+    for _ in 0..4 {
+        sequence += 1;
+        let commands = evaluate_input(
+            &mut state,
+            calibration(),
+            Some(observation(sequence, LOWERED)),
+            &CONFIG,
+        );
+        assert_eq!(commands, GestureCommands::default());
+    }
+    let (input, commands) = loop {
+        sequence += 1;
+        assert!(sequence < 20, "the spread never deployed the suit");
+        let input = observation(sequence, FLIGHT);
+        let commands = evaluate_input(&mut state, calibration(), Some(input), &CONFIG);
+        if commands.transition.is_some() {
+            break (input, commands);
+        }
+    };
+    assert_eq!(commands.transition, Some(SuitTransition::Deploy));
+    let mut desired = Vec::new();
+    commit_input(
+        &mut state,
+        commands,
+        Some(input),
+        &CONFIG,
+        DeployContext::default(),
+        &mut desired,
+    );
+    assert_eq!(
+        desired,
+        vec![Desired {
+            target: Target::player(OPEN_WINGSUIT),
+            want: Want::Click,
+        }]
+    );
 }

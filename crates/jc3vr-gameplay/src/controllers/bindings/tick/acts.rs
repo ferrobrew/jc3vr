@@ -593,6 +593,7 @@ fn flight_tick<'a>(
         airborne: read.airborne,
         ready: !hands.controls.masked_hands.contains(&true),
         ragdoll: hands.controls.ragdolling,
+        tumbling: flight::tumbling(game),
         // Tethers left in the world do not occupy a hand; only a held button or a live line does.
         grapple: hands.offers.grapple_held || hands.grapple.line,
         grabs,

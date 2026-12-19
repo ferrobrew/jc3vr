@@ -75,6 +75,7 @@ fn gesture_actions(mode: Mode) -> BTreeSet<Action> {
                     deploy_grapple: false,
                     gameplay: true,
                     canopy_requested: false,
+                    tumbling: false,
                     pose: Some(pose),
                     claims: [HandClaims::default(); 2],
                 },
