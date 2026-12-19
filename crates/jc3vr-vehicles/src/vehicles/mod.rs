@@ -47,6 +47,7 @@
 pub(crate) mod axis_output;
 mod begin;
 pub mod config;
+mod doorway;
 pub mod driving;
 mod entry;
 mod finish;

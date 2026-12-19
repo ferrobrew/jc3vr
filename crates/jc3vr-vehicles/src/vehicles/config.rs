@@ -72,6 +72,8 @@ pub struct VehiclesConfig {
     pub parachute_handles: ParachuteHandlesConfig,
     /// The driver's view moved per vehicle to a standard place behind the wheel.
     pub driving_view: DrivingViewConfig,
+    /// Walking into an open doorway enters the vehicle ([`crate::vehicles::doorway`]).
+    pub doorway_entry: DoorwayEntryConfig,
 }
 
 impl VehiclesConfig {
@@ -82,6 +84,7 @@ impl VehiclesConfig {
             wingsuit_evade: WingsuitEvadeConfig::new(),
             parachute_handles: ParachuteHandlesConfig::new(),
             driving_view: DrivingViewConfig::new(),
+            doorway_entry: DoorwayEntryConfig::new(),
         }
     }
 
@@ -246,6 +249,27 @@ impl ParachuteHandlesConfig {
 }
 
 impl Default for ParachuteHandlesConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Whether walking into an open doorway, facing in with the stick pushed in, enters the vehicle
+/// ([`crate::vehicles::doorway`]). Where a doorway stands and how it is walked into are the
+/// vehicles tuning's `doorway` table.
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DoorwayEntryConfig {
+    pub enabled: bool,
+}
+
+impl DoorwayEntryConfig {
+    pub const fn new() -> Self {
+        Self { enabled: true }
+    }
+}
+
+impl Default for DoorwayEntryConfig {
     fn default() -> Self {
         Self::new()
     }

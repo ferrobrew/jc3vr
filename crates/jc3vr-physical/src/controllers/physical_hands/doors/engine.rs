@@ -70,13 +70,13 @@ impl std::error::Error for DoorError {}
 
 /// One of a vehicle's doors as a hand sees it.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub(crate) struct DoorRead {
+pub struct DoorRead {
     pub slot: DoorSlot,
     pub part_index: u32,
     /// Whether the door is merged into the vehicle's body rather than hanging on its hinge.
     pub latched: bool,
     /// The door's box, from the part's root-space transform; `None` for a part without a model.
-    pub(crate) door_box: Option<DoorBox>,
+    pub door_box: Option<DoorBox>,
     /// The door's own body and its owner, while it hangs on its hinge.
     pub body: Option<(NonZeroUsize, u32)>,
     /// The door part's name hash, from its entry in the vehicle's parts resource; `None` for a
@@ -208,7 +208,7 @@ pub(crate) unsafe fn part_owns(part_body: u32, body: u32) -> bool {
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle.
-pub(crate) unsafe fn doors(vehicle: NonZeroUsize) -> Vec<DoorRead> {
+pub unsafe fn doors(vehicle: NonZeroUsize) -> Vec<DoorRead> {
     let world = unsafe { vehicles::vehicle_frame(vehicle) };
     let mut doors = Vec::new();
     unsafe {

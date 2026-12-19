@@ -26,7 +26,7 @@ use crate::vehicles::{
     axis_output::{lever_axes_wanted, stick_axes_wanted},
     begin::body_dimensions,
     config::VehicleSettings,
-    driving,
+    doorway, driving,
     driving::physical::{ControlEvent, ControlState, buttons::ButtonEvent},
     mounted,
     mounted::grip::MountedGripEvent,
@@ -40,8 +40,9 @@ use crate::vehicles::{
 };
 
 /// The second half of the vehicle handling's input tick: act on the grabs, move the held controls,
-/// write their axes over the tables', add the arm pose to the move stick in the wingsuit, and steer
-/// with the held handles under the parachute.
+/// write their axes over the tables', add the arm pose to the move stick in the wingsuit, steer
+/// with the held handles under the parachute, and enter a vehicle through an open doorway walked
+/// into on foot ([`doorway`]).
 pub fn finish_tick(
     game: &GameTick<'_>,
     mode: Mode,
@@ -251,9 +252,10 @@ pub fn finish_tick(
         .collect();
     state.status.button_presses += button_events.iter().filter(|e| e.engages()).count() as u64;
     push_events(&mut state.status, events);
-    drop(state);
     let handle_places = state.handle_places;
+    drop(state);
     log_handle_events(&handle_events, handle_places.as_ref());
+    doorway::tick(game, mode, &active, controls, &config, dt, desired);
     driving::haptics::pulse(&outputs, holds_now, &button_events);
     for event in button_events.iter().filter(|e| e.engages()) {
         tracing::info!(

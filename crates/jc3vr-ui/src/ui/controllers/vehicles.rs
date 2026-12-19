@@ -481,6 +481,18 @@ fn placed_wheel(ui: &mut Ui, wheel: &WheelFrame) {
     ));
 }
 
+pub(super) fn vehicle_settings(ui: &mut Ui, v: &mut VehiclesConfig) {
+    ui.checkbox(
+        &mut v.doorway_entry.enabled,
+        "Doorway entry: walk into an open doorway to get in",
+    )
+    .on_hover_text(
+        "On foot, stand in the doorway of a side door you opened, look in, and push the stick in: \
+         Rico gets in through the doorway, without the door-opening clip. Off, only the entry's \
+         button gets in.",
+    );
+}
+
 pub(super) fn air_settings(ui: &mut Ui, v: &mut VehiclesConfig) {
     ui.checkbox(
         &mut v.wingsuit_evade.enabled,

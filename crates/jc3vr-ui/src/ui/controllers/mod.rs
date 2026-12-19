@@ -84,6 +84,9 @@ pub(crate) fn controls(id: FeatureId) -> Option<FeatureBody> {
         FeatureId::Reload => {
             |ui, _| weapons::reload_settings(ui, &mut CONTROLLERS_CONFIG.edit().weapons)
         }
+        FeatureId::Vehicles => {
+            |ui, _| vehicles::vehicle_settings(ui, &mut CONTROLLERS_CONFIG.edit().vehicles)
+        }
         FeatureId::Air => {
             |ui, _| vehicles::air_settings(ui, &mut CONTROLLERS_CONFIG.edit().vehicles)
         }

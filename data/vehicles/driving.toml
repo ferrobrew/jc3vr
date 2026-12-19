@@ -358,3 +358,32 @@ expire_after_ms = 60000
 # The smallest change of the occupied vehicle's velocity between two input ticks that is logged,
 # metres per second.
 change_mps = 3.0
+
+# When walking into an open doorway enters the vehicle.
+[doorway]
+# How far outside the closed door's face Rico may stand and still be in the doorway, metres.
+reach_m = 0.7
+
+# How far past either end of the doorway Rico may stand and still be in it, metres.
+margin_m = 0.15
+
+# How far above or below the doorway's middle Rico's feet may be and still stand in it, metres.
+height_m = 1.6
+
+# How far from straight into the vehicle the view and the stick may point, degrees.
+facing_deg = 40.0
+
+# How far the stick must be pushed, from 0 to 1, to walk in.
+push = 0.5
+
+# How long Rico must keep walking into the doorway before he enters, seconds.
+dwell_s = 0.2
+
+# How far from Rico a vehicle's box may be for its doors to be looked at, metres.
+discovery_m = 4.0
+
+# How many of the world's body slots the search for vehicles walks each tick.
+walk_budget = 2048
+
+# The most vehicles near Rico whose doors are looked at.
+max_vehicles = 8

@@ -219,6 +219,109 @@ fn _DoorState_size_check() {
     unreachable!()
 }
 #[repr(C, align(8))]
+/// `CEntryVehicleDoorExistCondition`: an animation-graph condition on a vehicle entry of the
+/// character's interaction graph, which holds while its slot has a door that has not broken off,
+/// whether open or closed. Only the slot is bound.
+pub struct EntryVehicleDoorExistCondition {
+    _field_0: [u8; 16],
+    /// The door slot the condition reads.
+    pub m_DoorSlot: crate::vehicle::vehicle::DoorSlot,
+    _field_14: [u8; 4],
+}
+fn _EntryVehicleDoorExistCondition_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x18], EntryVehicleDoorExistCondition>([0u8; 0x18]);
+    }
+    unreachable!()
+}
+impl EntryVehicleDoorExistCondition {
+    pub const EvaluateEntry_ADDRESS: usize = 0x140AC2140;
+    /// Whether the entry's vehicle, the top root object of `entry`'s graph's context, is a
+    /// [`Vehicle`](crate::vehicle::vehicle::Vehicle) whose slot [`m_DoorSlot`](crate::vehicle::vehicle::EntryVehicleDoorExistCondition::m_DoorSlot) has a door
+    /// ([`Vehicle::DoorExists`](crate::vehicle::vehicle::Vehicle::DoorExists)).
+    pub unsafe fn EvaluateEntry(
+        &self,
+        user: *mut crate::interaction::InteractionUserProxy,
+        entry: *mut crate::interaction::InteractionGraphEntry,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                user: *mut crate::interaction::InteractionUserProxy,
+                entry: *mut crate::interaction::InteractionGraphEntry,
+            ) -> bool = ::std::mem::transmute(Self::EvaluateEntry_ADDRESS);
+            f(self as *const Self as _, user, entry)
+        }
+    }
+}
+impl std::convert::AsRef<EntryVehicleDoorExistCondition>
+for EntryVehicleDoorExistCondition {
+    fn as_ref(&self) -> &EntryVehicleDoorExistCondition {
+        self
+    }
+}
+impl std::convert::AsMut<EntryVehicleDoorExistCondition>
+for EntryVehicleDoorExistCondition {
+    fn as_mut(&mut self) -> &mut EntryVehicleDoorExistCondition {
+        self
+    }
+}
+#[repr(C, align(8))]
+/// `CEntryVehicleDoorIsClosedCondition`: an animation-graph condition on a vehicle entry of the
+/// character's interaction graph, which holds while the door of its slot exists and is closed.
+/// An entry whose clip opens the door is expected to carry it, so that with that door open or
+/// broken off the graph takes the slot's entry without a door (such as
+/// `S_ENTER_PASSENGER_NO_DOOR_VEHICLE`), in which the character climbs in past the open doorway;
+/// which entries carry it is in the shipped interaction graphs and is unverified. Only the slot is
+/// bound.
+pub struct EntryVehicleDoorIsClosedCondition {
+    _field_0: [u8; 16],
+    /// The door slot the condition reads.
+    pub m_DoorSlot: crate::vehicle::vehicle::DoorSlot,
+    _field_14: [u8; 4],
+}
+fn _EntryVehicleDoorIsClosedCondition_size_check() {
+    unsafe {
+        ::std::mem::transmute::<
+            [u8; 0x18],
+            EntryVehicleDoorIsClosedCondition,
+        >([0u8; 0x18]);
+    }
+    unreachable!()
+}
+impl EntryVehicleDoorIsClosedCondition {
+    pub const EvaluateEntry_ADDRESS: usize = 0x140AC2050;
+    /// Whether the entry's vehicle, the top root object of `entry`'s graph's context, is a
+    /// [`Vehicle`](crate::vehicle::vehicle::Vehicle) whose door of [`m_DoorSlot`](crate::vehicle::vehicle::EntryVehicleDoorIsClosedCondition::m_DoorSlot) exists and is closed
+    /// ([`Vehicle::DoorExists`](crate::vehicle::vehicle::Vehicle::DoorExists), [`Vehicle::IsDoorClosed`](crate::vehicle::vehicle::Vehicle::IsDoorClosed)).
+    pub unsafe fn EvaluateEntry(
+        &self,
+        user: *mut crate::interaction::InteractionUserProxy,
+        entry: *mut crate::interaction::InteractionGraphEntry,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                user: *mut crate::interaction::InteractionUserProxy,
+                entry: *mut crate::interaction::InteractionGraphEntry,
+            ) -> bool = ::std::mem::transmute(Self::EvaluateEntry_ADDRESS);
+            f(self as *const Self as _, user, entry)
+        }
+    }
+}
+impl std::convert::AsRef<EntryVehicleDoorIsClosedCondition>
+for EntryVehicleDoorIsClosedCondition {
+    fn as_ref(&self) -> &EntryVehicleDoorIsClosedCondition {
+        self
+    }
+}
+impl std::convert::AsMut<EntryVehicleDoorIsClosedCondition>
+for EntryVehicleDoorIsClosedCondition {
+    fn as_mut(&mut self) -> &mut EntryVehicleDoorIsClosedCondition {
+        self
+    }
+}
+#[repr(C, align(8))]
 /// A helicopter (`CHelicopter`): a [`Vehicle`](crate::vehicle::vehicle::Vehicle) flown by its rotors. Only its run-time type is bound.
 pub struct Helicopter {}
 impl Helicopter {
@@ -600,6 +703,31 @@ impl Vehicle {
                 slot: crate::vehicle::vehicle::DoorSlot,
             ) = ::std::mem::transmute(Self::CloseDoor_ADDRESS);
             f(self as *mut Self as _, slot)
+        }
+    }
+    pub const IsDoorClosed_ADDRESS: usize = 0x140FC7510;
+    /// Whether any door of `slot` is [`DoorState::DOOR_CLOSED`](crate::vehicle::vehicle::DoorState::DOOR_CLOSED): merged into the vehicle's body.
+    /// False for a slot without doors, and for one whose doors hang open, are opening or closing,
+    /// or broke off.
+    pub unsafe fn IsDoorClosed(&self, slot: crate::vehicle::vehicle::DoorSlot) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                slot: crate::vehicle::vehicle::DoorSlot,
+            ) -> bool = ::std::mem::transmute(Self::IsDoorClosed_ADDRESS);
+            f(self as *const Self as _, slot)
+        }
+    }
+    pub const DoorExists_ADDRESS: usize = 0x140FC7540;
+    /// Whether `slot` has a door that has not broken off: one of its [`DoorInfo`](crate::vehicle::vehicle::DoorInfo)s is not
+    /// [`DoorState::DOOR_MISSING`](crate::vehicle::vehicle::DoorState::DOOR_MISSING).
+    pub unsafe fn DoorExists(&self, slot: crate::vehicle::vehicle::DoorSlot) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                slot: crate::vehicle::vehicle::DoorSlot,
+            ) -> bool = ::std::mem::transmute(Self::DoorExists_ADDRESS);
+            f(self as *const Self as _, slot)
         }
     }
     pub const OnFinishedClosingDoor_ADDRESS: usize = 0x14101A020;

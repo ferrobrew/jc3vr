@@ -867,7 +867,14 @@ impl NStateTask_MovementStuntingTask {
     /// [`EvaluateCharacterOrientation`](crate::input::locomotion::NStateTask_LocoUtil::EvaluateCharacterOrientation) (or the
     /// MS variant) and the displacement through
     /// [`EvaluateCharacterDisplacement`](crate::input::locomotion::NStateTask_LocoUtil::EvaluateCharacterDisplacement),
-    /// inheriting the vehicle's speed, and writes the proxy's wanted velocity.
+    /// inheriting the vehicle's speed, and writes the proxy's wanted velocity. The character's place
+    /// on the area moves by the speed
+    /// [`EvaluateCharacterSpeed`](crate::input::locomotion::NStateTask_LocoUtil::EvaluateCharacterSpeed) returns times the
+    /// update's step, along the displacement's direction, with no acceleration between updates:
+    /// unlike on the ground, where the proxy eases toward its wanted velocity, a change of speed
+    /// takes effect at once. While the speed target
+    /// ([`ObjectBlackboard::SPEED_ID`](crate::blackboard::ObjectBlackboard::SPEED_ID)) reads zero, the
+    /// speed is zero and the character stands still.
     pub unsafe fn Update(
         ctx: *mut crate::state::StateContext,
         p1: *mut ::std::ffi::c_void,

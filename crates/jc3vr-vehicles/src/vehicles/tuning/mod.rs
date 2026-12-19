@@ -101,6 +101,8 @@ pub struct VehiclesTuning {
     pub calibration: CalibrationTuning,
     /// When a sudden change of the occupied vehicle's speed is logged.
     pub(crate) impacts: ImpactLogTuning,
+    /// When walking into an open doorway enters the vehicle.
+    pub(crate) doorway: DoorwayTuning,
 }
 
 impl Data for VehiclesTuning {
@@ -114,7 +116,8 @@ impl Data for VehiclesTuning {
         self.guides.validate()?;
         self.driving_view.validate()?;
         self.calibration.validate()?;
-        self.impacts.validate()
+        self.impacts.validate()?;
+        self.doorway.validate()
     }
 }
 
@@ -132,6 +135,54 @@ pub(crate) struct ImpactLogTuning {
 impl ImpactLogTuning {
     fn validate(&self) -> Result<(), Invalid> {
         positive("impacts.change_mps", self.change_mps, 100.0)
+    }
+}
+
+/// When walking into an open doorway enters the vehicle.
+///
+/// The doorway entry (`vehicles::doorway`): a side door's box as it sat latched is the doorway once
+/// the door hangs open, and a player on foot who stands at it, faces in, and pushes the stick in
+/// clicks the game's entry.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DoorwayTuning {
+    /// How far outside the closed door's face Rico may stand and still be in the doorway, metres.
+    pub(crate) reach_m: f32,
+    /// How far past either end of the doorway Rico may stand and still be in it, metres.
+    pub(crate) margin_m: f32,
+    /// How far above or below the doorway's middle Rico's feet may be and still stand in it,
+    /// metres.
+    pub(crate) height_m: f32,
+    /// How far from straight into the vehicle the view and the stick may point, degrees.
+    pub(crate) facing_deg: f32,
+    /// How far the stick must be pushed, from 0 to 1, to walk in.
+    pub(crate) push: f32,
+    /// How long Rico must keep walking into the doorway before he enters, seconds.
+    pub(crate) dwell_s: f32,
+    /// How far from Rico a vehicle's box may be for its doors to be looked at, metres.
+    pub(crate) discovery_m: f32,
+    /// How many of the world's body slots the search for vehicles walks each tick.
+    pub(crate) walk_budget: u32,
+    /// The most vehicles near Rico whose doors are looked at.
+    pub(crate) max_vehicles: usize,
+}
+
+impl DoorwayTuning {
+    fn validate(&self) -> Result<(), Invalid> {
+        positive("doorway.reach_m", self.reach_m, 3.0)?;
+        nonnegative("doorway.margin_m", self.margin_m, 2.0)?;
+        positive("doorway.height_m", self.height_m, 4.0)?;
+        range("doorway.facing_deg", self.facing_deg, 1.0, 90.0)?;
+        range("doorway.push", self.push, 0.05, 1.0)?;
+        nonnegative("doorway.dwell_s", self.dwell_s, 2.0)?;
+        positive("doorway.discovery_m", self.discovery_m, 30.0)?;
+        range(
+            "doorway.walk_budget",
+            self.walk_budget as f32,
+            1.0,
+            100_000.0,
+        )?;
+        range("doorway.max_vehicles", self.max_vehicles as f32, 1.0, 64.0)
     }
 }
 
