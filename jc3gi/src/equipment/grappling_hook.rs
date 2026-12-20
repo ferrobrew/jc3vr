@@ -168,8 +168,15 @@ pub unsafe fn get_GrapplingHangTask_SmallImpulseSwingMagnitude() -> &'static mut
 /// The grappling-hook equipment item (`CGrapplingHook`, a `CGameObject`): owns the wires, the
 /// reel/tether state machine, and the cached fire target. A character's hook is held by its
 /// inventory ([`Inventory::m_GrapplingHook`](crate::character::inventory::Inventory::m_GrapplingHook)).
+/// The hook holds no field for the device worn on the forearm: the device's mesh is a rigid object
+/// among the hook's children ([`GameObject::m_Children`](crate::game::GameObject::m_Children)), drawn from
+/// its own model instance, whose every LOD is one character block
+/// ([`RenderBlockCharacter`](crate::graphics_engine::render_block::RenderBlockCharacter)).
 pub struct GrapplingHook {
-    _field_0: [u8; 208],
+    /// The hook's `CGameObject` base, at its start: `CGrapplingHook::SetProperties` passes the
+    /// hook itself to `CGameObject::SetProperties`.
+    pub base: crate::game::GameObject,
+    _field_a0: [u8; 48],
     /// The hook's attached effects and sounds (its `CAttachedEffectContainer` base), loaded from
     /// the grapple device's effect container when the hook's properties are set. The fire
     /// animation's track messages play one-off usages from it by the message's hash
@@ -285,6 +292,27 @@ fn _GrapplingHook_size_check() {
     unreachable!()
 }
 impl GrapplingHook {
+    pub fn vftable(&self) -> *const crate::game::GameObjectVftable {
+        self.base.vftable() as *const crate::game::GameObjectVftable
+    }
+    /// Locks [`m_Parent`](crate::game::GameObject::m_Parent) and copies the parent's world transform into
+    /// `out` through the parent's [`GetTransform`](crate::game::GameObject::GetTransform); returns false
+    /// without a parent.
+    pub unsafe fn GetParentTransform(
+        &self,
+        out: *mut crate::types::math::Matrix4,
+    ) -> bool {
+        unsafe { self.base.GetParentTransform(out) }
+    }
+    /// The object's spawn tag index (`CGameObject::GetUniqueSpawnTagIndex`): the index of the
+    /// spawn tag the spawn system spawned it from, which identifies its type. The spawn system
+    /// converts it to the tag's hash, the persistent form, with
+    /// [`GetTagHashFromTagIndex`](crate::spawn_system::SpawnSystem::GetTagHashFromTagIndex). The player
+    /// save data stores each inventory weapon's type this way, and the inventory's respawn table
+    /// ([`Inventory::m_WeaponToSpawn`](crate::character::inventory::Inventory::m_WeaponToSpawn)) holds it.
+    pub unsafe fn GetUniqueSpawnTagIndex(&self) -> i32 {
+        unsafe { self.base.GetUniqueSpawnTagIndex() }
+    }
     pub const SetUpTarget_ADDRESS: usize = 0x140939CF0;
     /// Latches the `player`'s (a `CPlayer`) aim slot `target_type` into `target_info`: reads the
     /// slot's [`m_AimPos`](crate::aim::aim::PlayerAimControl::m_AimPos) and
@@ -925,6 +953,49 @@ impl GrapplingHook {
             f(self as *mut Self as _, holder, dt)
         }
     }
+    /// `CRtti::IsType`: whether the object is of the class `type_id` names or derives from it.
+    /// `type_id` points at the class's run-time type id, as a class's `TYPE_ID` function
+    /// returns it (such as [`Character::TYPE_ID`](crate::character::character::Character::TYPE_ID)).
+    pub unsafe fn IsType(&self, type_id: *const u32) -> bool {
+        unsafe {
+            let f = (&raw const (*self.vftable()).IsType).read();
+            f(self as *const Self as _, type_id)
+        }
+    }
+    /// Copies the object's current world transform into `out` and reports whether a transform
+    /// is available. The skeletal animated object's implementation copies its current world
+    /// matrix without changing the object. The adjacent mutable overload forwards to this
+    /// const overload.
+    pub unsafe fn GetTransform(&self, out: *mut crate::types::math::Matrix4) -> bool {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetTransform).read();
+            f(self as *const Self as _, out)
+        }
+    }
+    /// Enables or disables the object. A rigid object's override
+    /// ([`RigidObject`](crate::physics::RigidObject)) records the state and, when it changes, adds its
+    /// body to the physics world on enabling and removes it on disabling. A gun's spare
+    /// magazine prop ([`WeaponData::m_MagazineObject`](crate::equipment::weapon::WeaponData::m_MagazineObject))
+    /// is disabled from its spawn until
+    /// [`ThrowAwayMagazineObject`](crate::equipment::weapon::WeaponData::ThrowAwayMagazineObject)
+    /// enables it.
+    pub unsafe fn Enable(&mut self, enable: bool) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Enable).read();
+            f(self as *mut Self as _, enable)
+        }
+    }
+    /// Registers the object for the updates its update-type virtual asks for
+    /// (`CGameObject::AddToUpdate`). The base implementation queries the object's required
+    /// update types and registers its pre-simulation, post-simulation, and render updates
+    /// accordingly, then adds its children. A weapon's post-simulation update calls it when
+    /// its post-simulation flag rises from clear.
+    pub unsafe fn AddToUpdate(&mut self) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).AddToUpdate).read();
+            f(self as *mut Self as _)
+        }
+    }
 }
 impl GrapplingHook {
     /// The hash of the failed fire's one-off usage (`hashlittle("GrappleFail")`), resolved into
@@ -948,6 +1019,16 @@ impl GrapplingHook {
     /// The hash of the retracting active wire's one-off usage (`hashlittle("Retracting")`),
     /// resolved into [`m_RetractingActiveWireEffectUsage`](crate::equipment::grappling_hook::GrapplingHook::m_RetractingActiveWireEffectUsage).
     pub const RETRACTING_USAGE: u32 = 3231152827;
+}
+impl std::convert::AsRef<crate::game::GameObject> for GrapplingHook {
+    fn as_ref(&self) -> &crate::game::GameObject {
+        &self.base
+    }
+}
+impl std::convert::AsMut<crate::game::GameObject> for GrapplingHook {
+    fn as_mut(&mut self) -> &mut crate::game::GameObject {
+        &mut self.base
+    }
 }
 impl std::convert::AsRef<GrapplingHook> for GrapplingHook {
     fn as_ref(&self) -> &GrapplingHook {

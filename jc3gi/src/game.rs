@@ -210,10 +210,19 @@ pub struct GameObject {
     /// transform: a child object such as the grappling hook's mesh takes its world transform from
     /// its parent's.
     pub m_Parent: crate::types::shared_ptr::WeakPtrGameObject,
+    /// The object's children in its entity hierarchy (`m_Children`), each a strong reference to a
+    /// child's `CGameObject` subobject. `CGameObject::AddChildObjectSimple` points the child's
+    /// [`m_Parent`](crate::game::GameObject::m_Parent) at the object and appends the child,
+    /// `CGameObject::GetChildObject` indexes the array, and [`AddToUpdate`](crate::game::GameObject::AddToUpdate) adds
+    /// each child to the updates in turn. The grappling hook's device mesh is one, a rigid object
+    /// under the hook.
+    pub m_Children: crate::types::std_vector::Vector<
+        crate::types::shared_ptr::SharedPtr<crate::game::GameObject>,
+    >,
 }
 fn _GameObject_size_check() {
     unsafe {
-        ::std::mem::transmute::<[u8; 0x80], GameObject>([0u8; 0x80]);
+        ::std::mem::transmute::<[u8; 0xA0], GameObject>([0u8; 0xA0]);
     }
     unreachable!()
 }
@@ -222,8 +231,9 @@ impl GameObject {
         self.vftable as *const crate::game::GameObjectVftable
     }
     pub const GetParentTransform_ADDRESS: usize = 0x1404E6760;
-    /// Locks [`m_Parent`](crate::game::GameObject::m_Parent) and copies the parent's world transform into `out`
-    /// through the parent's [`GetTransform`](crate::game::GameObject::GetTransform); returns false without a parent.
+    /// Locks [`m_Parent`](crate::game::GameObject::m_Parent) and copies the parent's world transform into
+    /// `out` through the parent's [`GetTransform`](crate::game::GameObject::GetTransform); returns false
+    /// without a parent.
     pub unsafe fn GetParentTransform(
         &self,
         out: *mut crate::types::math::Matrix4,

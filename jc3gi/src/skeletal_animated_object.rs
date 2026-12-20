@@ -74,10 +74,19 @@ impl std::convert::AsMut<SkeletalAnimatedObject> for SkeletalAnimatedObject {
 /// takes the transform of the wearer's bone of the same name.
 pub struct WingsuitObject {
     pub base: crate::skeletal_animated_object::SkeletalAnimatedObject,
+    _field_568: [u8; 1504],
+    /// The wingsuit's guns, the boost wingsuit's: `CWingsuitObject::Init` finds the weapon objects
+    /// its properties name (two object ids, either of which may be empty) and appends each it
+    /// finds, `CWingsuitObject::GetWeapon` indexes it by gun, and the destructor releases it. Empty
+    /// for a wingsuit without guns. Each gun is a weapon object of its own, drawn as a weapon's
+    /// guns and model parts are.
+    pub m_Weapons: crate::types::std_vector::Vector<
+        crate::types::shared_ptr::SharedPtr<crate::equipment::weapon::WeaponBase>,
+    >,
 }
 fn _WingsuitObject_size_check() {
     unsafe {
-        ::std::mem::transmute::<[u8; 0x568], WingsuitObject>([0u8; 0x568]);
+        ::std::mem::transmute::<[u8; 0xB68], WingsuitObject>([0u8; 0xB68]);
     }
     unreachable!()
 }
