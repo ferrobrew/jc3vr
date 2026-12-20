@@ -78,6 +78,7 @@ pub(crate) unsafe fn override_head(character: *mut Character) {
                 }
             });
         player_draw::publish_player_rbi_infos(&rbi_infos);
+        crate::hooks::character::carried::publish(character);
         let bone = |name: &[u8]| pose.named(name).unwrap_or(u32::MAX);
         // The near-field hide and diagnostic: the camera's eye against the solved torso joints,
         // published for the render blocks beside the head's collapse bones.

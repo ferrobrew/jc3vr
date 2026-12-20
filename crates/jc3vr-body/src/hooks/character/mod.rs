@@ -50,6 +50,7 @@ use crate::controllers::{
 
 pub mod acts;
 pub(crate) mod body_ik;
+mod carried;
 pub(crate) mod gate;
 pub(crate) mod head;
 pub(crate) mod layers;
