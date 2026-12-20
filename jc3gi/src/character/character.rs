@@ -460,7 +460,15 @@ pub struct Character {
     /// ([`OnDestroyed`](crate::character::character::Character::OnDestroyed)). Per-character tuning read from data; the constructor
     /// sets a quarter.
     pub m_DropGrenadeChance: f32,
-    _field_4d8: [u8; 1120],
+    _field_4d8: [u8; 1112],
+    /// The handle of the character's custom movement settings
+    /// ([`CustomMovementSettings`](crate::input::locomotion::CustomMovementSettings), the
+    /// `TResourceCachePtr<SCustomMovementSettings>`'s handle), the air movement's tuning. The air
+    /// physics ([`NAirMovement_UpdateAirPhysics`](crate::input::parachute::NAirMovement_UpdateAirPhysics))
+    /// and the jump's movement task resolve it through
+    /// [`ResourceCacheGetPointer`](crate::game::ResourceCacheGetPointer) on each update, and both treat a
+    /// null handle as no settings.
+    pub m_CustomMovementSettings: *mut crate::game::ResourceHandle,
     /// The character's aiming-settings resource (`TResourceCachePtr<SCharacterAimingSettings>`, a
     /// resource handle resolved through the resource cache). Both aim-input updates read the
     /// aim-timer refill value from the resolved settings.

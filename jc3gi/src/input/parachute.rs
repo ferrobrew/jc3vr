@@ -743,6 +743,23 @@ pub const NAirMovement_UpdateAirPhysics_ADDRESS: usize = 0x1407E1680;
 /// steering vector and, for the local player outside an alignment segment, adds the camera
 /// look-steer from [`NAirMovement_UpdateStdLookSteering`](crate::input::parachute::NAirMovement_UpdateStdLookSteering) to it.
 ///
+/// It resolves the character's custom movement settings
+/// ([`Character::m_CustomMovementSettings`](crate::character::character::Character::m_CustomMovementSettings),
+/// through [`ResourceCacheGetPointer`](crate::game::ResourceCacheGetPointer)) at its start, and reads the
+/// plain fall's steering and upward deceleration from their
+/// [`m_JumpSettings`](crate::input::locomotion::CustomMovementSettings::m_JumpSettings), not from
+/// `settings`. After the drag, in the falling state
+/// ([`SB_IS_FALLING`](crate::state::StateBitFlag::SB_IS_FALLING)) and once the fall's clip is past its
+/// velocity ramp segment (`SEG_VELOCITY_RAMP`), or with no such segment, it hands the velocity to
+/// [`UpdateFallSteering`](crate::input::locomotion::UpdateFallSteering), takes the velocity back from its
+/// result, and requests the steering's facing at the air steering's
+/// [`m_FacingSpeed`](crate::input::locomotion::CharacterAirSteerSettings::m_FacingSpeed). Then, in the
+/// falling or the free-falling state
+/// ([`SB_IS_FREE_FALLING`](crate::state::StateBitFlag::SB_IS_FREE_FALLING)), a rising vertical speed
+/// loses [`m_FallingUpwardsDecel`](crate::input::locomotion::CharacterJumpSettings::m_FallingUpwardsDecel)
+/// times `dt` on top of gravity. The speed cap (`m_MaxVelocity`, `m_MaxVelocityXZ`, drawn toward at
+/// `m_ClampVelocitySpeed`) comes after both.
+///
 /// It also starts the wingsuit's evade. When the `WINGSUIT_EVADE` action fires, it tests a
 /// character value against a threshold, believed to be the boost's charge (unverified): short of
 /// it, the function reports a failed boost to the HUD (unless an enemy missile is locked on) and

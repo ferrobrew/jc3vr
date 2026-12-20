@@ -1,4 +1,75 @@
 #![cfg_attr(any(), rustfmt::skip)]
+#[derive(Copy, Clone)]
+#[repr(C, align(4))]
+/// `SCharacterAirSteerSettings`: the stick's steering of a jump's ascent and a plain fall, read by
+/// [`UpdateFallSteering`](crate::input::locomotion::UpdateFallSteering). Speeds are metres per second and rates metres per second per second.
+pub struct CharacterAirSteerSettings {
+    /// The rate the stick pushes the horizontal velocity at when it points along the velocity.
+    /// The rate is interpolated from [`m_MaxDeceleration`](crate::input::locomotion::CharacterAirSteerSettings::m_MaxDeceleration) to this by how
+    /// the stick's direction lines up with the velocity's.
+    pub m_MaxAcceleration: f32,
+    /// The rate the stick pushes the horizontal velocity at when it points against the velocity.
+    pub m_MaxDeceleration: f32,
+    /// The speed of the turn toward the steering's facing: the air physics requests the facing
+    /// [`UpdateFallSteering`](crate::input::locomotion::UpdateFallSteering) returns at this slerp speed.
+    pub m_FacingSpeed: f32,
+    /// The rate the horizontal speed changes at with the stick at rest. The result is kept from
+    /// going below zero and is not clamped to [`m_MaxSpeed`](crate::input::locomotion::CharacterAirSteerSettings::m_MaxSpeed).
+    pub m_NoInputAcceleration: f32,
+    /// The top horizontal speed while the stick is held: a steered velocity faster than this is
+    /// cut to it in the same update, however fast it was.
+    pub m_MaxSpeed: f32,
+    /// Not read by [`UpdateFallSteering`](crate::input::locomotion::UpdateFallSteering).
+    pub m_AngularDisplacementSpeed: f32,
+}
+fn _CharacterAirSteerSettings_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x18], CharacterAirSteerSettings>([0u8; 0x18]);
+    }
+    unreachable!()
+}
+impl CharacterAirSteerSettings {}
+impl std::convert::AsRef<CharacterAirSteerSettings> for CharacterAirSteerSettings {
+    fn as_ref(&self) -> &CharacterAirSteerSettings {
+        self
+    }
+}
+impl std::convert::AsMut<CharacterAirSteerSettings> for CharacterAirSteerSettings {
+    fn as_mut(&mut self) -> &mut CharacterAirSteerSettings {
+        self
+    }
+}
+#[derive(Copy, Clone)]
+#[repr(C, align(4))]
+/// `SCharacterJumpSettings`: the jump and plain fall block of [`CustomMovementSettings`](crate::input::locomotion::CustomMovementSettings).
+pub struct CharacterJumpSettings {
+    /// The air steering that both the jump's ascent and the plain fall hand to
+    /// [`UpdateFallSteering`](crate::input::locomotion::UpdateFallSteering).
+    pub m_AirSteerSettings: crate::input::locomotion::CharacterAirSteerSettings,
+    /// The deceleration, metres per second per second, that a rising fall's vertical speed loses
+    /// on top of gravity. In the falling and the free-falling states,
+    /// [`NAirMovement_UpdateAirPhysics`](crate::input::parachute::NAirMovement_UpdateAirPhysics) takes it
+    /// times the time step from a positive vertical speed, after the fall steering and before the
+    /// speed cap.
+    pub m_FallingUpwardsDecel: f32,
+}
+fn _CharacterJumpSettings_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x1C], CharacterJumpSettings>([0u8; 0x1C]);
+    }
+    unreachable!()
+}
+impl CharacterJumpSettings {}
+impl std::convert::AsRef<CharacterJumpSettings> for CharacterJumpSettings {
+    fn as_ref(&self) -> &CharacterJumpSettings {
+        self
+    }
+}
+impl std::convert::AsMut<CharacterJumpSettings> for CharacterJumpSettings {
+    fn as_mut(&mut self) -> &mut CharacterJumpSettings {
+        self
+    }
+}
 #[repr(C, align(4))]
 /// `SCharacterMovementSettings`: the per-character movement tuning resource (referenced from the
 /// character's movement-settings handle): the on-foot and swim blocks, followed by the plant
@@ -124,6 +195,36 @@ impl std::convert::AsRef<CharacterSwimSettings> for CharacterSwimSettings {
 }
 impl std::convert::AsMut<CharacterSwimSettings> for CharacterSwimSettings {
     fn as_mut(&mut self) -> &mut CharacterSwimSettings {
+        self
+    }
+}
+#[repr(C, align(4))]
+/// `SCustomMovementSettings`: the character's air movement tuning resource, referenced from
+/// [`Character::m_CustomMovementSettings`](crate::character::character::Character::m_CustomMovementSettings).
+/// Only the jump block is mapped; the plain fall's air control, the free fall, the reel-in, the
+/// reeled hang, the parachute, and the wingsuit blocks are not.
+pub struct CustomMovementSettings {
+    _field_0: [u8; 956],
+    /// The jump and plain fall settings.
+    /// [`NAirMovement_UpdateAirPhysics`](crate::input::parachute::NAirMovement_UpdateAirPhysics) and
+    /// [`NStateTask_MovementJumpTask::Update`](crate::input::locomotion::NStateTask_MovementJumpTask::Update) resolve the resource on each update and hand this
+    /// block's air steering to [`UpdateFallSteering`](crate::input::locomotion::UpdateFallSteering).
+    pub m_JumpSettings: crate::input::locomotion::CharacterJumpSettings,
+}
+fn _CustomMovementSettings_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x3D8], CustomMovementSettings>([0u8; 0x3D8]);
+    }
+    unreachable!()
+}
+impl CustomMovementSettings {}
+impl std::convert::AsRef<CustomMovementSettings> for CustomMovementSettings {
+    fn as_ref(&self) -> &CustomMovementSettings {
+        self
+    }
+}
+impl std::convert::AsMut<CustomMovementSettings> for CustomMovementSettings {
+    fn as_mut(&mut self) -> &mut CustomMovementSettings {
         self
     }
 }
@@ -903,18 +1004,41 @@ for NStateTask_MovementStuntingTask {
     }
 }
 pub const UpdateFallSteering_ADDRESS: usize = 0x1407916F0;
-/// Air-steer helper: computes the airborne desired facing and steered velocity for a character from
-/// its stick input and the camera input matrix (`GetInputMatrix`). `out_facing` defaults to the
-/// character's current world-forward (`-m_WorldMatrixT1` third basis row) and is overwritten with the
-/// camera-relative steer direction only under meaningful stick input. `out_velocity_norm` /
-/// `out_speed` carry the steered velocity. Called from
-/// [`NStateTask_MovementJumpTask::Update`](crate::input::locomotion::NStateTask_MovementJumpTask::Update) (jump ascent) and
-/// `NAirMovement::UpdateAirPhysics` (fall), so it governs body facing across the whole airborne arc.
-/// The return is a leaked `out_facing` pointer the callers discard.
+/// `UpdateFallSteering`: the stick's steering of a jump's ascent and a plain fall. It reads the
+/// move actions through the character's [`m_Avatar`](crate::character::character::Character::m_Avatar),
+/// maps the square stick onto a circle, and turns it into a direction on the ground plane with the
+/// camera input matrix
+/// ([`GameCameraManager::GetInputMatrix`](crate::camera::game_camera_manager::GameCameraManager::GetInputMatrix),
+/// inlined): the matrix's negated third row, flattened, is forward. When the avatar has no input
+/// source it returns at once and writes nothing.
+///
+/// The horizontal part of `processed_velocity` is pushed along the stick's direction by the
+/// stick's magnitude times `dt` times a rate interpolated from `tuning`'s
+/// [`m_MaxDeceleration`](crate::input::locomotion::CharacterAirSteerSettings::m_MaxDeceleration), with the stick against the
+/// velocity, to its [`m_MaxAcceleration`](crate::input::locomotion::CharacterAirSteerSettings::m_MaxAcceleration), with the
+/// stick along it. A push that turns the velocity back against itself stops it instead. With the
+/// stick held, the steered speed is then cut to
+/// [`m_MaxSpeed`](crate::input::locomotion::CharacterAirSteerSettings::m_MaxSpeed) in this one call, however fast the
+/// velocity was. With the stick at rest, the horizontal speed changes by
+/// [`m_NoInputAcceleration`](crate::input::locomotion::CharacterAirSteerSettings::m_NoInputAcceleration) a second, with no
+/// such cut.
+///
+/// The steered horizontal velocity, with `processed_velocity`'s vertical speed, goes out as a
+/// direction in `out_velocity_norm` and a speed in `out_speed`. `out_facing` defaults to the
+/// character's current world forward (`-m_WorldMatrixT1` third basis row) and becomes the stick's
+/// direction while the stick pushes and does not point back against the velocity. The return is a
+/// leaked pointer the callers discard.
+///
+/// Called from [`NStateTask_MovementJumpTask::Update`](crate::input::locomotion::NStateTask_MovementJumpTask::Update) (the
+/// jump's ascent) and
+/// [`NAirMovement_UpdateAirPhysics`](crate::input::parachute::NAirMovement_UpdateAirPhysics) (the plain
+/// fall, after the drag and before the upward deceleration and the speed cap), so it governs the
+/// body's facing across the airborne arc. Both pass the air steering of the character's custom
+/// movement settings' [`m_JumpSettings`](crate::input::locomotion::CustomMovementSettings::m_JumpSettings) as `tuning`.
 pub unsafe fn UpdateFallSteering(
     character: *mut crate::character::character::Character,
     dt: f32,
-    tuning: *const ::std::ffi::c_void,
+    tuning: *const crate::input::locomotion::CharacterAirSteerSettings,
     processed_velocity: *const crate::types::math::Vector3,
     out_facing: *mut crate::types::math::Vector3,
     out_velocity_norm: *mut crate::types::math::Vector3,
@@ -924,7 +1048,7 @@ pub unsafe fn UpdateFallSteering(
         let f: unsafe extern "system" fn(
             character: *mut crate::character::character::Character,
             dt: f32,
-            tuning: *const ::std::ffi::c_void,
+            tuning: *const crate::input::locomotion::CharacterAirSteerSettings,
             processed_velocity: *const crate::types::math::Vector3,
             out_facing: *mut crate::types::math::Vector3,
             out_velocity_norm: *mut crate::types::math::Vector3,

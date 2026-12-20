@@ -903,6 +903,24 @@ impl std::convert::AsMut<UpdateContexts> for UpdateContexts {
         self
     }
 }
+pub const ResourceCacheGetPointer_ADDRESS: usize = 0x1410CFC60;
+/// `ResourceCacheGetPointer`: writes the loaded resource of `handle`'s record (the
+/// [`ResourceInfo::m_Resource`](crate::game::ResourceInfo::m_Resource) at [`m_Index`](crate::game::ResourceHandle::m_Index) in its cache's
+/// [`m_Resources`](crate::game::ResourceCache::m_Resources)) to `out` and returns the cache's result code. It
+/// checks nothing and always returns the success code (zero). The resource-cache pointers
+/// (`TResourceCachePtr`) of characters and other objects resolve their handles through it.
+pub unsafe fn ResourceCacheGetPointer(
+    handle: *mut crate::game::ResourceHandle,
+    out: *mut *mut ::std::ffi::c_void,
+) -> u32 {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            handle: *mut crate::game::ResourceHandle,
+            out: *mut *mut ::std::ffi::c_void,
+        ) -> u32 = ::std::mem::transmute(ResourceCacheGetPointer_ADDRESS);
+        f(handle, out)
+    }
+}
 pub const FindOptionalInternal_ADDRESS: usize = 0x1404F5310;
 /// `CGameObject::FindOptionalInternal`: looks up the game object with the object id `id`
 /// (`SObjectID`, passed by value) and writes a strong reference to it into `result`, the

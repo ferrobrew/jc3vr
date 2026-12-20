@@ -186,7 +186,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | [gameplay/melee-and-damage.md](engine/gameplay/melee-and-damage.md) | Damage messages, player melee attacks, and character hit reactions. |
 | [gameplay/item-pickup.md](engine/gameplay/item-pickup.md) | World pickups, loose rigid bodies in the Havok world, and physics constraints. |
 | [gameplay/grapple-pipeline.md](engine/gameplay/grapple-pipeline.md) | Grapple targeting, hook flight and attachment, zipping, tethering, and retraction. |
-| [gameplay/wingsuit.md](engine/gameplay/wingsuit.md) | Opening the wingsuit and parachute in air, and wingsuit stall, evade, landing, air brake, and crash states. |
+| [gameplay/wingsuit.md](engine/gameplay/wingsuit.md) | Opening the wingsuit and parachute in air, and wingsuit stall, evade, landing, air brake, and crash states; the shared air physics' drag and cap, and the plain fall's steering and upward deceleration. |
 | [gameplay/parachute-locomotion.md](engine/gameplay/parachute-locomotion.md) | Parachute steering physics and how camera orientation feeds canopy turn rate. |
 | [gameplay/swim-locomotion.md](engine/gameplay/swim-locomotion.md) | Swimming state tasks, turn dispatch, and surface vs. underwater heading paths. |
 | [gameplay/vehicle-doors.md](engine/gameplay/vehicle-doors.md) | Vehicle door controllers, hinges, latches, and door-entry animations. |
