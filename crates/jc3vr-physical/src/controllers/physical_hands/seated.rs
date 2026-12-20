@@ -1,7 +1,9 @@
 //! The palms' tick while the player sits in a vehicle: each free hand's palm presses on the
 //! occupied vehicle's doors to unlatch them, and the pickup reaches and holds only those doors.
 //! Every grab, latch, or hold on anything else is dropped, and the palms neither push the body nor
-//! drive the hand bodies' holds.
+//! drive the hand bodies' holds. Intact glass holds a free palm as it does on foot
+//! ([`glass_stop`](crate::controllers::physical_hands::glass_stop)), probed in the cockpit frame
+//! the vehicle carries.
 
 use std::num::NonZeroUsize;
 
@@ -23,27 +25,31 @@ use jc3vr_input::{
 };
 use jc3vr_view::{controllers::cockpit::CockpitTransform, headpose::teleport};
 
-use crate::controllers::physical_hands::{
-    config::PHYSICAL_HANDS_CONFIG,
-    contact::{HandContact, PointContact, Surface, SurfaceHit},
-    doors,
-    doors::{acquisition::PanelReach, tuning::DOORS},
-    grab_view,
-    grab_view::model::{RayOutcome, ReachRay},
-    grasp,
-    grasp::PalmMotion,
-    palm::{PROBE_POINTS, PalmBox},
-    physics, pickup,
-    pickup::{
-        HeldKind, PICKUP, PickupState,
-        diagnostics::{ConsumerResult, scan::Scan},
+use crate::controllers::{
+    glass::config::GLASS_CONFIG,
+    physical_hands::{
+        config::PHYSICAL_HANDS_CONFIG,
+        contact::{HandContact, PointContact, Surface, SurfaceHit},
+        doors,
+        doors::{acquisition::PanelReach, tuning::DOORS},
+        glass_stop::GlassContact,
+        grab_view,
+        grab_view::model::{RayOutcome, ReachRay},
+        grasp,
+        grasp::PalmMotion,
+        palm::{PROBE_POINTS, PalmBox},
+        physics, pickup,
+        pickup::{
+            HeldKind, PICKUP, PickupState,
+            diagnostics::{ConsumerResult, scan::Scan},
+        },
+        query,
+        state::{STATE, stand_down},
+        status::{HandStatus, Idle},
+        tick::{declare_grips, deeper, free_hands, note_glass_stop},
+        touch::{Touch, impact_speed, pressure_haptics},
+        tuning::PHYSICAL_HANDS,
     },
-    query,
-    state::{STATE, stand_down},
-    status::{HandStatus, Idle},
-    tick::{declare_grips, free_hands},
-    touch::pressure_haptics,
-    tuning::PHYSICAL_HANDS,
 };
 
 pub(super) unsafe fn run(owner: &Character, dt: f32) {
@@ -66,6 +72,7 @@ pub(super) unsafe fn run(owner: &Character, dt: f32) {
         body::shoulder_positions(level_eyes(active.head, torso), torso, &body::player())
             .map(|point| xf.point_to_world(point));
     let free = free_hands();
+    let glass_stops = GLASS_CONFIG.query(|glass| glass.stops_hands);
     let options = CastOptions {
         material: true,
         ..unsafe { CastOptions::ignoring_player(0) }
@@ -102,13 +109,16 @@ pub(super) unsafe fn run(owner: &Character, dt: f32) {
     let notes = [Vec::new(), Vec::new()];
     let mut rays = [Vec::new(), Vec::new()];
     let handles = [Vec::new(), Vec::new()];
+    let mut touches = Vec::new();
     for hand in Hand::BOTH {
         let i = hand.index();
-        let speed = state.hand_velocity(hand).length();
+        let velocity = state.hand_velocity(hand);
+        let speed = velocity.length();
         let Some(cockpit) = active.hands[i].filter(|_| free[i]) else {
             state.motion[i].0.reset();
             state.motion[i].1.reset();
             state.door_press[i] = doors::pressure::Press::new();
+            state.glass[i].reset();
             continue;
         };
         let wrist = xf.pose_to_world(cockpit.wrist);
@@ -131,7 +141,33 @@ pub(super) unsafe fn run(owner: &Character, dt: f32) {
         };
         if state.pickup.holding(hand) {
             state.door_press[i] = doors::pressure::Press::new();
+            state.glass[i].reset();
             continue;
+        }
+        // Intact glass holds the palm as it does on foot, the vehicle's own windows included; a
+        // pane brought down, or a window with none, lets it through. The probes ride in the
+        // cockpit frame, so a hand out of an open window stays out as the vehicle moves.
+        let glass = if glass_stops {
+            state.glass[i].step_in_cockpit(&xf, palm.probe_points(), shoulders[i], &mut cast)
+        } else {
+            state.glass[i].reset();
+            GlassContact::default()
+        };
+        if glass.began
+            && let Some((hit, _)) = glass.press
+        {
+            let hit = SurfaceHit {
+                position: xf.point_to_world(hit.position),
+                normal: xf.direction_to_world(hit.normal),
+                ..hit
+            };
+            let world_velocity = xf.direction_to_world(velocity);
+            note_glass_stop(hand, &hit, impact_speed(world_velocity, hit.normal));
+            touches.push(Touch {
+                hand,
+                hit,
+                velocity: world_velocity,
+            });
         }
         let mut contacts = [PointContact::Clear; PROBE_POINTS];
         for (k, point) in palm.probe_points().into_iter().enumerate() {
@@ -223,6 +259,7 @@ pub(super) unsafe fn run(owner: &Character, dt: f32) {
             hand_status[i].press = contact.press.map(|(_, depth)| (depth, true));
             clamp[i] = xf.offset_to_cockpit(contact.clamp_offset());
         }
+        clamp[i] = deeper(clamp[i], glass.clamp_offset());
     }
     let tuning = PICKUP.get();
     let inputs = pickup::TickInputs {
@@ -267,6 +304,13 @@ pub(super) unsafe fn run(owner: &Character, dt: f32) {
     state.record_pickup(outcome, &mut hand_status);
     declare_grips(&state.pickup, &hand_status, wrists, &mut cast);
     pressure_haptics(&hand_status);
+    for touch in touches {
+        // The glass met is the occupied vehicle's or the world's, and a hand in the seat pushes
+        // neither, so the touch has no melee impulse: only its buzz and its sound.
+        // SAFETY: the palms' tick on the game thread; the touches' objects were found by this
+        // tick's casts.
+        unsafe { state.touch(touch, None) };
+    }
     state.status.idle = None;
     state.status.hands = hand_status;
     state.status.push = Vec2::ZERO;

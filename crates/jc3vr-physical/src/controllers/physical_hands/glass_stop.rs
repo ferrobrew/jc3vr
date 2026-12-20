@@ -9,9 +9,14 @@
 //! hand slides along the glass rather than through it. Only a strike fast enough cracks the pane
 //! (`crate::controllers::glass`), and a pane brought down stops nothing, since the casts step past
 //! hidden panes.
+//!
+//! A hand in a vehicle's seat is probed in the cockpit frame instead
+//! ([`GlassStop::step_in_cockpit`]), which the vehicle carries, so where each point was last in
+//! front of a pane stays where it was in the vehicle while the vehicle moves under it.
 
 use glam::Vec3;
 use jc3gi::physics::GameMaterialId;
+use jc3vr_view::controllers::cockpit::CockpitTransform;
 
 use crate::controllers::physical_hands::{
     contact::{HandContact, PointContact, PointProbe, SurfaceHit},
@@ -77,6 +82,40 @@ impl GlassStop {
         let began = press.is_some() && !self.held;
         self.held = press.is_some();
         GlassContact { press, began }
+    }
+
+    /// Probe as [`Self::step`] a palm that rides in a vehicle's seat, in the cockpit frame `frame`:
+    /// the frame the vehicle carries, so that where each point was last in front of a pane stays
+    /// where it was in the vehicle as the vehicle moves under it. Remembered in the world, a point
+    /// in a moving vehicle would be cast from where the road was, through the vehicle's own glass.
+    ///
+    /// `points` and `anchor` are world space, and `cast` casts between world points; the contact,
+    /// its depth, and its [`GlassContact::clamp_offset`] are in the cockpit frame. Every call for a
+    /// palm must use this or [`Self::step`] alone, since the memory is in the frame it was taken
+    /// in. A frame that cannot carry a point both ways probes nothing.
+    pub(crate) fn step_in_cockpit(
+        &mut self,
+        frame: &CockpitTransform,
+        points: [Vec3; PROBE_POINTS],
+        anchor: Vec3,
+        cast: &mut impl FnMut(Vec3, Vec3) -> Option<SurfaceHit>,
+    ) -> GlassContact {
+        if !frame.is_usable() {
+            self.reset();
+            return GlassContact::default();
+        }
+        let mut cockpit_cast = |from: Vec3, to: Vec3| {
+            cast(frame.point_to_world(from), frame.point_to_world(to)).map(|hit| SurfaceHit {
+                position: frame.point_to_cockpit(hit.position),
+                normal: frame.direction_to_cockpit(hit.normal),
+                ..hit
+            })
+        };
+        self.step(
+            points.map(|point| frame.point_to_cockpit(point)),
+            frame.point_to_cockpit(anchor),
+            &mut cockpit_cast,
+        )
     }
 }
 
@@ -230,5 +269,127 @@ mod tests {
         );
         assert_eq!(boundary.carried(Vec3::NAN), boundary);
         assert_eq!(GlassBoundary::of(centre, &GlassContact::default()), None);
+    }
+
+    /// A car in its own frame `car`: an intact windshield at cockpit `z = -1` across `|x| <= 0.7`,
+    /// and no glass in its side windows. The cast takes and gives world points.
+    fn car(car: CockpitTransform) -> impl FnMut(Vec3, Vec3) -> Option<SurfaceHit> {
+        move |from: Vec3, to: Vec3| {
+            let (a, b) = (car.point_to_cockpit(from), car.point_to_cockpit(to));
+            if (a.z < -1.0) == (b.z < -1.0) {
+                return None;
+            }
+            let at = a + (b - a) * ((-1.0 - a.z) / (b.z - a.z));
+            (at.x.abs() <= 0.7).then(|| SurfaceHit {
+                position: car.point_to_world(at),
+                normal: car.direction_to_world(if a.z > -1.0 { Vec3::Z } else { Vec3::NEG_Z }),
+                surface: pane(),
+                material: Some(GLASS),
+            })
+        }
+    }
+
+    /// The car's cockpit frame once it has driven `driven` world metres ahead, turned a little and
+    /// at a world scale of its own, so that the stop's lengths are the cockpit's.
+    fn driving(driven: f32) -> CockpitTransform {
+        let body = glam::Quat::from_rotation_y(0.4);
+        CockpitTransform::from_origin(body * Vec3::new(0.0, 0.0, -driven), body, 1.5)
+    }
+
+    const SHOULDER: Vec3 = Vec3::new(0.0, 0.3, 0.0);
+
+    /// Step `stop` with a palm whose probe points are all at `palm` in the cockpit of `frame`.
+    fn seated(stop: &mut GlassStop, frame: CockpitTransform, palm: Vec3) -> GlassContact {
+        stop.step_in_cockpit(
+            &frame,
+            [frame.point_to_world(palm); PROBE_POINTS],
+            frame.point_to_world(SHOULDER),
+            &mut car(frame),
+        )
+    }
+
+    #[test]
+    fn a_seated_palm_reaching_through_the_windshield_is_held_at_it_as_the_car_drives() {
+        let mut stop = GlassStop::new();
+        assert_eq!(
+            seated(&mut stop, driving(0.0), Vec3::new(0.0, 0.0, -0.8)),
+            GlassContact::default()
+        );
+        let first = seated(&mut stop, driving(2.0), Vec3::new(0.0, 0.0, -1.1));
+        assert!(first.began);
+        assert!(stop.held());
+        // Cockpit metres, not the world's: the palm is a tenth of a metre past the glass.
+        let (hit, depth) = first.press.unwrap();
+        assert!((depth - 0.1).abs() < 1e-4, "{depth}");
+        assert!(hit.normal.abs_diff_eq(Vec3::Z, 1e-5));
+        assert!(
+            first
+                .clamp_offset()
+                .abs_diff_eq(Vec3::new(0.0, 0.0, 0.1), 1e-4)
+        );
+        let deeper = seated(&mut stop, driving(4.0), Vec3::new(0.2, 0.0, -1.2));
+        assert!(!deeper.began);
+        assert!((deeper.press.unwrap().1 - 0.2).abs() < 1e-4);
+        assert_eq!(
+            seated(&mut stop, driving(6.0), Vec3::new(0.0, 0.0, -0.9)).press,
+            None
+        );
+        assert!(!stop.held());
+    }
+
+    #[test]
+    fn a_seated_palm_out_of_an_open_window_is_never_pulled_in_through_the_glass() {
+        // The palm leaves through the open side window, then reaches along the outside to in front
+        // of the windshield, where the line from the shoulder crosses the glass.
+        let path = [
+            Vec3::new(-0.5, 0.0, -0.5),
+            Vec3::new(-1.0, 0.0, -0.5),
+            Vec3::new(-1.0, 0.0, -1.2),
+            Vec3::new(0.0, 0.0, -1.2),
+        ];
+        let mut stop = GlassStop::new();
+        let mut remembered_in_world = GlassStop::new();
+        let mut last = GlassContact::default();
+        let mut last_in_world = GlassContact::default();
+        for (tick, palm) in path.into_iter().enumerate() {
+            let frame = driving(tick as f32);
+            last = seated(&mut stop, frame, palm);
+            assert_eq!(last.press, None, "tick {tick}");
+            last_in_world = remembered_in_world.step(
+                [frame.point_to_world(palm); PROBE_POINTS],
+                frame.point_to_world(SHOULDER),
+                &mut car(frame),
+            );
+        }
+        assert!(!last.began);
+        // Remembered in the world, the last reach would be cast from where the car was a tick ago,
+        // through its own windshield, and pulled back inside it.
+        assert!(last_in_world.press.is_some());
+        // Back in through the windshield from outside: the shoulder sees the palm, so it is not
+        // held outside the glass.
+        assert_eq!(
+            seated(&mut stop, driving(4.0), Vec3::new(0.0, 0.0, -0.8)).press,
+            None
+        );
+    }
+
+    #[test]
+    fn a_frame_that_cannot_carry_a_point_probes_nothing_and_forgets() {
+        let mut stop = GlassStop::new();
+        seated(&mut stop, driving(0.0), Vec3::new(0.0, 0.0, -0.8));
+        assert!(
+            seated(&mut stop, driving(0.0), Vec3::new(0.0, 0.0, -1.1))
+                .press
+                .is_some()
+        );
+        let broken = CockpitTransform::from_origin(Vec3::NAN, glam::Quat::IDENTITY, 1.0);
+        let contact = stop.step_in_cockpit(
+            &broken,
+            [Vec3::ZERO; PROBE_POINTS],
+            Vec3::ZERO,
+            &mut |_, _| panic!("an unusable frame casts nothing"),
+        );
+        assert_eq!(contact, GlassContact::default());
+        assert!(!stop.held());
     }
 }

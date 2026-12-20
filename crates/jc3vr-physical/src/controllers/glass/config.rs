@@ -17,8 +17,8 @@ pub struct GlassConfig {
     pub bullets_pass: bool,
     /// Hold a free palm at an intact pane it reaches into, as a wall holds it, with a touch's buzz,
     /// rather than letting it pass through the glass
-    /// ([`glass_stop`](crate::controllers::physical_hands::glass_stop)). Only a strike fast enough
-    /// cracks the pane either way.
+    /// ([`glass_stop`](crate::controllers::physical_hands::glass_stop)), on foot and from a
+    /// vehicle's seat alike. Only a strike fast enough cracks the pane either way.
     pub stops_hands: bool,
 }
 

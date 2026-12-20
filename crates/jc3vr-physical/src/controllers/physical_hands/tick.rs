@@ -700,7 +700,7 @@ fn with_hit_vehicles(near: &[NonZeroUsize], hit: &[NonZeroUsize]) -> Vec<NonZero
 }
 
 /// Of two offsets that carry a palm back out of what it pressed into, the longer.
-fn deeper(a: Vec3, b: Vec3) -> Vec3 {
+pub(super) fn deeper(a: Vec3, b: Vec3) -> Vec3 {
     if b.length_squared() > a.length_squared() {
         b
     } else {
@@ -709,7 +709,7 @@ fn deeper(a: Vec3, b: Vec3) -> Vec3 {
 }
 
 /// Log that intact glass stopped `hand`'s palm, meeting it at `impact_mps` into the pane.
-fn note_glass_stop(hand: Hand, hit: &SurfaceHit, impact_mps: f32) {
+pub(super) fn note_glass_stop(hand: Hand, hit: &SurfaceHit, impact_mps: f32) {
     let object = match hit.surface {
         Surface::Solid { object, .. } => object.map_or(0, NonZeroUsize::get),
         Surface::Character { object, .. } => object.get(),

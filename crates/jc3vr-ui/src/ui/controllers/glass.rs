@@ -7,8 +7,8 @@ pub(super) fn glass_settings(ui: &mut Ui, g: &mut GlassConfig) {
     ui.checkbox(&mut g.stops_hands, "Intact glass stops the hands")
         .on_hover_text(
             "A free palm that reaches into a window is held at the glass, as a wall holds it, \
-             with a touch's buzz. Only a punch fast enough cracks or breaks the pane; off, the \
-             hand passes through the glass.",
+             with a touch's buzz, on foot and from a vehicle's seat alike. Only a punch fast \
+             enough cracks or breaks the pane; off, the hand passes through the glass.",
         );
     ui.checkbox(
         &mut g.bullets_pass,
