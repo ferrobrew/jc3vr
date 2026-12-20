@@ -899,6 +899,25 @@ pub unsafe fn SetFragmentProgramConstantBufferSize(
         f(ctx, cb_index, start_offset, count)
     }
 }
+pub const SetFragmentProgram_ADDRESS: usize = 0x141963880;
+/// Binds `program`'s pixel shader (`PSSetShader` on the context's device context, under the
+/// context's lock), unless `program` is the one the context last bound
+/// ([`HContext_t::m_FragmentProgram`](crate::graphics_engine::graphics_engine::HContext_t::m_FragmentProgram)), in which case it does nothing. A null `program` unbinds the
+/// pixel shader, which the depth-only passes draw with. The render blocks bind their pixel shaders
+/// through it in their `Setup` and `SetupZ`, and the program stays bound for the draws that follow
+/// until the next call names another.
+pub unsafe fn SetFragmentProgram(
+    ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
+    program: *mut crate::graphics_engine::draw::HFragmentProgram_t,
+) {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
+            program: *mut crate::graphics_engine::draw::HFragmentProgram_t,
+        ) = ::std::mem::transmute(SetFragmentProgram_ADDRESS);
+        f(ctx, program)
+    }
+}
 pub const SetVertexProgramConstantBufferSize_ADDRESS: usize = 0x141964280;
 /// The vertex analogue of [`SetFragmentProgramConstantBufferSize`](crate::graphics_engine::draw::SetFragmentProgramConstantBufferSize), over the vertex staging array and
 /// the vertex slots' pooled buffers.

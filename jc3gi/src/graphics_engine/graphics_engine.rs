@@ -681,7 +681,12 @@ impl std::convert::AsMut<GraphicsParams> for GraphicsParams {
 /// dirty-tracked pipeline state that [`SetupRenderStates`](crate::graphics_engine::graphics_engine::SetupRenderStates) flushes to D3D before each draw. Partial:
 /// only the depth-stencil state index and stencil ref are mapped.
 pub struct HContext_t {
-    _field_0: [u8; 36032],
+    _field_0: [u8; 33120],
+    /// The fragment program [`SetFragmentProgram`](crate::graphics_engine::draw::SetFragmentProgram) last
+    /// bound on this context, or null for none. The call compares the program it is given with this
+    /// one and skips the bind when they are the same.
+    pub m_FragmentProgram: *mut crate::graphics_engine::draw::HFragmentProgram_t,
+    _field_8168: [u8; 2904],
     /// The packed depth-stencil state index staged by the granular stencil/depth setters and flushed by
     /// [`SetupRenderStates`](crate::graphics_engine::graphics_engine::SetupRenderStates) into a cached `ID3D11DepthStencilState`. Bit layout, low dword: bit0
     /// `DepthEnable`, bit1 `DepthWriteMask`, bits2-5 `DepthFunc`, bit6 `StencilEnable`, bits7-10

@@ -136,6 +136,7 @@ pub mod resource_loader;
 pub mod rumble_manager;
 pub mod save;
 pub mod settings_manager;
+pub mod skeletal_animated_object;
 pub mod slow_motion;
 pub mod spawn_system;
 pub mod state;

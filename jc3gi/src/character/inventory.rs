@@ -25,7 +25,18 @@ pub struct Inventory {
     pub m_Weapons: [crate::types::shared_ptr::SharedPtr<
         crate::equipment::weapon::WeaponBase,
     >; 8],
-    _field_a0: [u8; 32],
+    /// The character's parachute object, or null without one. `CInventory::Init` gives a non-player
+    /// character the parachute object found among its spawn objects when it has none.
+    pub m_Parachute: crate::types::shared_ptr::SharedPtr<
+        crate::skeletal_animated_object::ParachuteObject,
+    >,
+    /// The character's wingsuit object, or null without one. `CInventory::Init` gives a non-player
+    /// character the wingsuit object found among its spawn objects when it has none, and
+    /// [`Character::HasBoostWingsuit`](crate::character::character::Character::HasBoostWingsuit) reads the
+    /// boost flag of this one.
+    pub m_Wingsuit: crate::types::shared_ptr::SharedPtr<
+        crate::skeletal_animated_object::WingsuitObject,
+    >,
     /// The character's grappling hook, or null before the inventory is populated.
     /// `CCharacter::GetGrapplingHook` returns a reference to this field.
     pub m_GrapplingHook: crate::types::shared_ptr::SharedPtr<

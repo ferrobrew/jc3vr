@@ -1149,6 +1149,61 @@ impl std::convert::AsMut<RenderBlockFoliageType> for RenderBlockFoliageType {
     }
 }
 #[repr(C, align(8))]
+/// The general model render block (`NGraphicsEngine::CRenderBlockGeneralMkIII`), of the
+/// [`RenderBlockTypeGeneralMkIII`](crate::graphics_engine::render_block::RenderBlockTypeGeneralMkIII) type: the block of most buildings and props, of the hand weapons'
+/// models, and of the skeletal animated objects' models, whose general blocks the object marks
+/// skinned when it initializes (`CSkeletalAnimatedObject::Init`) so that they draw through a bone
+/// palette. Neither draw binds the pixel shader: the pass's call to the block's setup does, through
+/// [`SetFragmentProgram`](crate::graphics_engine::draw::SetFragmentProgram), so a draw runs with whichever
+/// program the setup last bound.
+pub struct RenderBlockGeneralMkIII {}
+impl RenderBlockGeneralMkIII {
+    pub const Draw_ADDRESS: usize = 0x14014DE60;
+    /// Draws the block for the colour passes: uploads the instance's constants and, for a skinned
+    /// block, each batch's bone palette, and issues the block's draws.
+    pub unsafe fn Draw(
+        &self,
+        rc: *mut crate::graphics_engine::graphics_engine::RenderContext,
+        info: *const crate::graphics_engine::render_block::RBIInfo,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                rc: *mut crate::graphics_engine::graphics_engine::RenderContext,
+                info: *const crate::graphics_engine::render_block::RBIInfo,
+            ) = ::std::mem::transmute(Self::Draw_ADDRESS);
+            f(self as *const Self as _, rc, info)
+        }
+    }
+    pub const DrawZ_ADDRESS: usize = 0x1401442C0;
+    /// Draws the block for the depth-only and depth-and-velocity passes, with the same constants and
+    /// palettes as [`Draw`](crate::graphics_engine::render_block::RenderBlockGeneralMkIII::Draw).
+    pub unsafe fn DrawZ(
+        &self,
+        rc: *mut crate::graphics_engine::graphics_engine::RenderContext,
+        info: *const crate::graphics_engine::render_block::RBIInfo,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                rc: *mut crate::graphics_engine::graphics_engine::RenderContext,
+                info: *const crate::graphics_engine::render_block::RBIInfo,
+            ) = ::std::mem::transmute(Self::DrawZ_ADDRESS);
+            f(self as *const Self as _, rc, info)
+        }
+    }
+}
+impl std::convert::AsRef<RenderBlockGeneralMkIII> for RenderBlockGeneralMkIII {
+    fn as_ref(&self) -> &RenderBlockGeneralMkIII {
+        self
+    }
+}
+impl std::convert::AsMut<RenderBlockGeneralMkIII> for RenderBlockGeneralMkIII {
+    fn as_mut(&mut self) -> &mut RenderBlockGeneralMkIII {
+        self
+    }
+}
+#[repr(C, align(8))]
 /// The low-resolution particle compose block: blends the low-resolution particle buffer
 /// ([`m_SceneTexture`](crate::graphics_engine::render_block::RenderBlockLRParticleCompose::m_SceneTexture)) over the full-resolution scene with a premultiplied
 /// (`ONE`, `INV_SRC_ALPHA`) fullscreen draw, using the paired depth textures for the bilateral
