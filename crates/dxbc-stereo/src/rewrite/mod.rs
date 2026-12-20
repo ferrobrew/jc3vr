@@ -92,6 +92,8 @@ pub use screen_door::{localize_projected_screen_door, localize_screen_door};
 mod seam;
 pub use seam::{localize_composite_bloom, localize_post_filter, localize_reflection_blur};
 mod ssdecal;
+mod stipple;
+pub use stipple::{StippleBand, stipple_near_eye, stipple_threshold};
 mod terrain;
 mod velocity;
 pub use velocity::localize_velocity;

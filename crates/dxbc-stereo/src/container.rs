@@ -207,6 +207,8 @@ pub enum DxbcError {
     /// `z` and `w` columns and bounded by `SV_Position.z`, as the tree impostors do, so there is
     /// nothing for the impostor-depth rewrite to localize; the caller should leave it untouched.
     NoImpostorDepth,
+    /// The shader is not a pixel shader, so the near-eye stipple has no pixels to drop.
+    NotPixelShader,
 }
 
 /// Whether a [`DxbcError`] is a defect of the bytecode or a rewrite declining a sound shader.
@@ -267,7 +269,8 @@ impl DxbcError {
             | DxbcError::NoVelocity
             | DxbcError::VelocitySlotTaken
             | DxbcError::NoDistortion
-            | DxbcError::NoImpostorDepth => DxbcErrorKind::NotApplicable,
+            | DxbcError::NoImpostorDepth
+            | DxbcError::NotPixelShader => DxbcErrorKind::NotApplicable,
             #[cfg(feature = "capture-rewrites")]
             DxbcError::NoResolveInputs | DxbcError::NoLakeReflection => {
                 DxbcErrorKind::NotApplicable
@@ -377,6 +380,7 @@ impl fmt::Display for DxbcError {
             DxbcError::NoImpostorDepth => {
                 "dxbc: the pixel shader writes no impostor depth pushed back from its card"
             }
+            DxbcError::NotPixelShader => "dxbc: not a pixel shader",
         };
         f.write_str(msg)
     }

@@ -33,9 +33,9 @@ pub use rewrite::{
     SSDECAL_EYE_BIAS_REGISTER, SSDECAL_EYES_CB_REGISTER, SSDECAL_EYES_CB_ROWS,
     SSDECAL_ROWS_PER_EYE, SSDECAL_TARGET_ROW, STEREO_CB_REGISTER, STEREO_CB_ROWS,
     STEREO_FULL_CB_ROWS, STEREO_ORIGIN_CB_ROWS, STEREO_REPROJ_CB_ROWS, STEREO_SELECT_CB_ROWS,
-    ScreenSpaceReflectionRow, VELOCITY_ORIGIN_ROW, VELOCITY_PIXEL_ROW, VELOCITY_REPROJECTION_ROW,
-    VELOCITY_REPROJECTION_ROWS_PER_EYE, bias_ssdecal_depth_uv, forward_eye_hull_shader,
-    inject_eye_forward_vertex_shader, localize_ambient_occlusion,
+    ScreenSpaceReflectionRow, StippleBand, VELOCITY_ORIGIN_ROW, VELOCITY_PIXEL_ROW,
+    VELOCITY_REPROJECTION_ROW, VELOCITY_REPROJECTION_ROWS_PER_EYE, bias_ssdecal_depth_uv,
+    forward_eye_hull_shader, inject_eye_forward_vertex_shader, localize_ambient_occlusion,
     localize_ambient_occlusion_filter, localize_ambient_occlusion_volume, localize_composite_bloom,
     localize_distortion, localize_eye_camera, localize_impostor_depth, localize_planar_reflection,
     localize_post_filter, localize_projected_screen_door, localize_reflection_blur,
@@ -43,7 +43,8 @@ pub use rewrite::{
     localize_ssdecal, localize_velocity, patch_vertex_shader, patch_vertex_shader_with,
     rebase_domain_shader, rebase_pinned_domain_shader, remap_full_view_projection,
     remap_pinned_full_view_projection, reproject_instanced_vertex_shader, reproject_pinned_eye,
-    reproject_vertex_shader, scale_lake_refraction, snap_ambient_occlusion_uv,
+    reproject_vertex_shader, scale_lake_refraction, snap_ambient_occlusion_uv, stipple_near_eye,
+    stipple_threshold,
 };
 #[cfg(feature = "capture-rewrites")]
 pub use rewrite::{

@@ -205,7 +205,7 @@ pub(super) struct SignatureElement<'a> {
 }
 
 /// The fixed size of an `ISGN`/`OSGN` element record.
-const SIGNATURE_ELEMENT_LEN: usize = 24;
+pub(super) const SIGNATURE_ELEMENT_LEN: usize = 24;
 
 /// Appends an element to an `ISGN`/`OSGN` chunk body: the element table grows by one record (which
 /// shifts every name offset), the new semantic name lands at the end of the string blob, and the
