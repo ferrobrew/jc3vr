@@ -81,7 +81,9 @@ pub fn find(samples: &[Sample], lead_s: f64, tail_s: f64) -> Vec<Window> {
     windows
 }
 
-/// The gait replayed over a window's samples, each with the root's velocity from `velocities`.
+/// The gait replayed over a window's samples. The gait travels by the stick locomotion's velocity
+/// while Rico is on foot, as the live gait does on the ground, and by the root's velocity from
+/// `velocities` otherwise; the rows carry the root's.
 pub fn replay(
     samples: &[Sample],
     velocities: &[Vec2],
@@ -102,10 +104,18 @@ pub fn replay(
                 &GaitFrame {
                     dt_s,
                     root: sample.root,
-                    velocity: velocities[i],
+                    velocity: if sample.on_foot && sample.stick.is_finite() {
+                        sample.stick
+                    } else {
+                        velocities[i]
+                    },
                     facing: sample.facing,
                     head,
                     clip_ankles: sample.ankles,
+                    held: None,
+                    ground: [None; 2],
+                    // As the live gate does where the IK body takes the standing body after a stop.
+                    hold_at_stop: true,
                 },
                 tuning,
             );

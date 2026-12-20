@@ -23,12 +23,25 @@ pub fn write_markdown(
          \"Today\" is the forward clip as drawn (the recorded `LeftFoot` and `RightFoot`); \
          \"proposed\" is the stick gait's ankles over the same root. Ratios are a foot's speed \
          over the ground against the root's. The synthetic cases use the clip model \
-         (`gait_eval::clip`) for today's feet.\n",
+         (`gait_eval::clip`) for today's feet. As in the game, where the IK body takes the \
+         standing body after a stop, the stepper keeps the feet it holds through a stop rather \
+         than handing them back to the stop clip.\n",
         recording.display(),
         eval.replays.len(),
         eval.options.lead_s,
         eval.options.tail_s,
     )?;
+    match &eval.options.cap {
+        Some(cap) => writeln!(
+            out,
+            "The backward cap holds the travel, as the shipped game's speed target does: to {:.2} \
+             m/s past {:.0} degrees from the facing, eased in from {:.0} degrees. The take's root \
+             and drawn feet are moved along as the held speed would have moved them, so today's \
+             feet are the forward clip's at the held speed.\n",
+            cap.speed_mps, cap.full_deg, cap.from_deg,
+        )?,
+        None => writeln!(out, "No backward cap: the travel is the take's own.\n")?,
+    }
     writeln!(out, "## The take\n")?;
     write_buckets(&eval.take, tuning, out)?;
     writeln!(out, "### Continuity\n")?;

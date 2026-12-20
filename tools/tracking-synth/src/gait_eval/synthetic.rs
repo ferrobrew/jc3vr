@@ -1,10 +1,11 @@
 //! The gait driven by synthetic travel: Rico facing ahead with the head on the facing, travelling
 //! in one direction at one speed from a standstill to a standstill, and travelling with the
-//! direction swept round at a steady speed, against the clip model's ankles.
+//! direction swept round at a steady speed, against the clip model's ankles. With a backward cap,
+//! each speed is held to it for the travel's direction, as the shipped game's speed target is.
 
 use body_rig::{
     math::angle::forward,
-    stick_gait::{GaitFrame, GaitTuning, StickGait},
+    stick_gait::{BackwardCap, GaitFrame, GaitTuning, StickGait},
 };
 use glam::{Vec2, Vec3};
 
@@ -35,13 +36,13 @@ pub struct Sweep {
     pub measures: Measures,
 }
 
-/// Every case.
-pub fn cases(tuning: &GaitTuning) -> Vec<Case> {
+/// Every case, held to `cap` where there is one.
+pub fn cases(tuning: &GaitTuning, cap: Option<&BackwardCap>) -> Vec<Case> {
     SPEEDS
         .iter()
         .flat_map(|&speed| TRAVELS_DEG.iter().map(move |&travel| (travel, speed)))
         .map(|(travel_deg, speed)| {
-            let rows = drive(tuning, CASE_S, |time| {
+            let rows = drive(tuning, cap, CASE_S, |time| {
                 let ramp = ((time - STAND_S) / RAMP_S).clamp(0.0, 1.0)
                     * ((STAND_S + RAMP_S + CRUISE_S + RAMP_S - time) / RAMP_S).clamp(0.0, 1.0);
                 let zone = if time < STAND_S + RAMP_S + SETTLE_IN_S {
@@ -64,12 +65,12 @@ pub fn cases(tuning: &GaitTuning) -> Vec<Case> {
         .collect()
 }
 
-/// Every sweep.
-pub fn sweeps(tuning: &GaitTuning) -> Vec<Sweep> {
+/// Every sweep, held to `cap` where there is one.
+pub fn sweeps(tuning: &GaitTuning, cap: Option<&BackwardCap>) -> Vec<Sweep> {
     SWEEP_SPEEDS
         .iter()
         .map(|&speed| {
-            let rows = drive(tuning, RAMP_S + SWEEP_S, |time| {
+            let rows = drive(tuning, cap, RAMP_S + SWEEP_S, |time| {
                 let ramp = (time / RAMP_S).clamp(0.0, 1.0);
                 let turned = ((time - RAMP_S) / SWEEP_S).clamp(0.0, 1.0) * 360.0;
                 let zone = if time < RAMP_S {
@@ -87,8 +88,13 @@ pub fn sweeps(tuning: &GaitTuning) -> Vec<Sweep> {
 }
 
 /// Drive the gait for `seconds` with the travel's direction (radians from the facing), speed, and
-/// zone that `profile` gives at each time.
-fn drive(tuning: &GaitTuning, seconds: f32, profile: impl Fn(f32) -> (f32, f32, Zone)) -> Vec<Row> {
+/// zone that `profile` gives at each time, the speed held to `cap` where there is one.
+fn drive(
+    tuning: &GaitTuning,
+    cap: Option<&BackwardCap>,
+    seconds: f32,
+    profile: impl Fn(f32) -> (f32, f32, Zone),
+) -> Vec<Row> {
     let mut gait = StickGait::new();
     let mut clip = ClipModel::default();
     let mut root = Vec3::ZERO;
@@ -97,6 +103,7 @@ fn drive(tuning: &GaitTuning, seconds: f32, profile: impl Fn(f32) -> (f32, f32, 
         .map(|frame| {
             let time = frame as f32 * DT_S;
             let (travel, speed, zone) = profile(time);
+            let speed = cap.map_or(speed, |cap| cap.capped(speed, travel));
             let velocity: Vec2 = forward(travel) * speed;
             root += Vec3::new(velocity.x, 0.0, velocity.y) * DT_S;
             clip.advance(speed, DT_S, tuning);
@@ -109,6 +116,9 @@ fn drive(tuning: &GaitTuning, seconds: f32, profile: impl Fn(f32) -> (f32, f32, 
                     facing: FACING,
                     head: FACING,
                     clip_ankles: today,
+                    held: None,
+                    ground: [None; 2],
+                    hold_at_stop: false,
                 },
                 tuning,
             );

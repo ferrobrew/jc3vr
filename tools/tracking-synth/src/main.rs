@@ -16,7 +16,8 @@
 //! tracking-synth scan-body [--out <report.md>] [--json <report.json>] [--samples <samples.csv>]
 //!     <recording>
 //! tracking-synth gait-eval [--out <report.md>] [--samples <samples.csv>] [--tuning <json>]
-//!     [--rerun <out.rrd> --from <s> --to <s>] <recording>
+//!     [--no-backward-cap | --backward-cap <json>] [--rerun <out.rrd> --from <s> --to <s>]
+//!     <recording>
 //! ```
 //!
 //! With no script named, every built-in script is written. The recordings go to
@@ -57,7 +58,9 @@
 //! stick gait (`body_rig::stick_gait`) over the recording's stick windows and over synthetic
 //! travel against the forward clip (`gait_eval`), writing a Markdown report (`gait-eval.md` beside
 //! the recording by default), with `--samples` a CSV of every replayed frame, and with `--rerun` a
-//! Rerun recording of the replayed frames from `--from` to `--to` seconds.
+//! Rerun recording of the replayed frames from `--from` to `--to` seconds; the travel is held to
+//! the shipped backward cap, or the one `--backward-cap` overlays on it, unless `--no-backward-cap`
+//! is given.
 
 use std::{
     fmt,
@@ -127,7 +130,8 @@ const USAGE: &str = "usage: tracking-synth [--out <dir>] [--rate <hz>] [<script>
                      scan-body [--out <report.md>] [--json <report.json>] [--samples \
                      <samples.csv>] <recording> | \
                      gait-eval [--out <report.md>] [--samples <samples.csv>] [--tuning <json>] \
-                     [--rerun <out.rrd> --from <s> --to <s>] <recording> | \
+                     [--no-backward-cap | --backward-cap <json>] [--rerun <out.rrd> --from <s> \
+                     --to <s>] <recording> | \
                      export-rerun [--from <time>] [--to <time>] [--video <video>] [--video-height \
                      <px>] [--height <m>] [--eye-height <m>] [--tuning <json>] [--no-blueprint] [--recording-id <id>] [--weights <safetensors>] <recording> -o \
                      <out.rrd> | estimate-body --weights <safetensors> [--from <time>] [--to \

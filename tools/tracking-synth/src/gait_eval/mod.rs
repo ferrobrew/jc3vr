@@ -2,6 +2,7 @@
 //! synthetic travel, measured against the forward clip the game plays today.
 //!
 //! - [`samples`] reads the take's final poses with the game's state as of each.
+//! - [`cap`] holds the take's backward travel to the backward cap, as the shipped game would have.
 //! - [`windows`] finds the stick windows and replays the gait over each, the drawn feet standing in
 //!   for the clip's.
 //! - [`clip`] models the forward clip's ankles for synthetic travel.
@@ -11,6 +12,7 @@
 //! - [`report`] writes the measures as Markdown and the replayed frames as CSV.
 //! - [`export`] writes a replayed stretch as a Rerun recording, with the `rerun` feature.
 
+pub mod cap;
 pub mod clip;
 #[cfg(feature = "rerun")]
 pub mod export;
@@ -20,7 +22,7 @@ pub mod samples;
 pub mod synthetic;
 pub mod windows;
 
-use body_rig::stick_gait::GaitTuning;
+use body_rig::stick_gait::{BackwardCap, GaitTuning};
 use tracking_format::Recording;
 
 use crate::gait_eval::{
@@ -34,6 +36,8 @@ use crate::gait_eval::{
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct GaitEvalOptions {
     pub tuning: GaitTuning,
+    /// The backward cap the take's travel and the synthetic speeds are held to, if any.
+    pub cap: Option<BackwardCap>,
     /// How long before each window the replay starts, seconds.
     pub lead_s: f64,
     /// How long after each window the replay runs on, seconds.
@@ -44,6 +48,7 @@ impl Default for GaitEvalOptions {
     fn default() -> Self {
         Self {
             tuning: GaitTuning::new(),
+            cap: Some(BackwardCap::new()),
             lead_s: 0.75,
             tail_s: 1.0,
         }
@@ -71,6 +76,10 @@ pub struct GaitEval {
 /// Replay the gait over `recording`'s stick windows and drive it with synthetic travel.
 pub fn evaluate(recording: &Recording, options: GaitEvalOptions) -> GaitEval {
     let samples: Vec<Sample> = samples::load(recording);
+    let samples = match &options.cap {
+        Some(held) => cap::apply(&samples, held),
+        None => samples,
+    };
     let velocities = samples::velocities(&samples, VELOCITY_HALF_S);
     let found = windows::find(&samples, options.lead_s, options.tail_s);
     let mut take = Measures::default();
@@ -86,8 +95,8 @@ pub fn evaluate(recording: &Recording, options: GaitEvalOptions) -> GaitEval {
         options,
         replays,
         take,
-        cases: synthetic::cases(&options.tuning),
-        sweeps: synthetic::sweeps(&options.tuning),
+        cases: synthetic::cases(&options.tuning, options.cap.as_ref()),
+        sweeps: synthetic::sweeps(&options.tuning, options.cap.as_ref()),
     }
 }
 

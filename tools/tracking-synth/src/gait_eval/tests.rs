@@ -1,7 +1,8 @@
-use body_rig::stick_gait::GaitTuning;
+use body_rig::stick_gait::{BackwardCap, GaitTuning};
 use glam::{Vec2, Vec3};
 
 use crate::gait_eval::{
+    cap,
     measure::{Measures, quantile},
     samples::Sample,
     synthetic, windows,
@@ -65,7 +66,7 @@ fn a_short_push_or_one_off_foot_is_no_window() {
 #[test]
 fn the_synthetic_skate_follows_the_angle_and_the_proposal_plants_the_walk() {
     let tuning = GaitTuning::new();
-    let cases = synthetic::cases(&tuning);
+    let cases = synthetic::cases(&tuning, None);
     for case in cases.iter().filter(|case| case.speed < tuning.walk_to_mps) {
         let all = case.measures.overall();
         let today = quantile(&all.lower_today, 0.5).unwrap();
@@ -84,6 +85,35 @@ fn the_synthetic_skate_follows_the_angle_and_the_proposal_plants_the_walk() {
             "{} degrees at {} m/s: proposed {proposed}",
             case.travel_deg,
             case.speed
+        );
+    }
+}
+
+#[test]
+fn the_cap_holds_a_backward_run_and_leaves_a_forward_one() {
+    // Running at 5.5 m/s along +X at 40 poses a second, facing along -X (backward) or +X (forward).
+    let held = BackwardCap::new();
+    for (facing, expected) in [
+        (std::f32::consts::FRAC_PI_2, held.speed_mps),
+        (-std::f32::consts::FRAC_PI_2, 5.5),
+    ] {
+        let run: Vec<Sample> = (0..120)
+            .map(|i| Sample {
+                facing,
+                ..sample(f64::from(i) / 40.0, true, 5.5)
+            })
+            .collect();
+        let capped = cap::apply(&run, &held);
+        let speed = (capped[100].root - capped[20].root).length() / 2.0;
+        assert!(
+            (speed - expected).abs() < 0.02,
+            "{speed} against {expected}"
+        );
+        assert!((capped[60].stick.length() - expected).abs() < 1.0e-4);
+        // The drawn feet keep their place against the root.
+        assert_eq!(
+            capped[60].ankles[0] - capped[60].root,
+            run[60].ankles[0] - run[60].root
         );
     }
 }

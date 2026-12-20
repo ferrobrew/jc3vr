@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use body_rig::stick_gait::GaitTuning;
+use body_rig::stick_gait::{BackwardCap, GaitTuning};
 use tracking_synth::gait_eval::{self, GaitEval, GaitEvalOptions, report};
 
 use crate::{CliError, Command};
@@ -23,6 +23,10 @@ pub(crate) struct GaitEvalRequest {
     pub(crate) tuning: Option<String>,
     /// A Rerun recording of a replayed stretch, when asked for.
     pub(crate) rerun: Option<PathBuf>,
+    /// Leave the travel as the take moved, without the backward cap.
+    pub(crate) no_cap: bool,
+    /// The backward cap as JSON, any field left out at its default.
+    pub(crate) cap: Option<String>,
     pub(crate) from_s: Option<f64>,
     pub(crate) to_s: Option<f64>,
 }
@@ -36,7 +40,7 @@ pub(crate) enum GaitEvalError {
     BadTime(String),
     /// `--rerun` without the stretch.
     RerunRange,
-    /// Tuning that does not parse.
+    /// Tuning or a backward cap that does not parse.
     BadTuning(serde_json::Error),
     /// A build without the `rerun` feature asked for a Rerun recording.
     #[cfg_attr(feature = "rerun", allow(dead_code))]
@@ -57,7 +61,10 @@ impl fmt::Display for GaitEvalError {
                 "gait-eval: `--rerun` needs the stretch to write, with `--from` and `--to`"
             ),
             GaitEvalError::BadTuning(error) => {
-                write!(f, "gait-eval: the tuning does not parse: {error}")
+                write!(
+                    f,
+                    "gait-eval: the tuning or the backward cap does not parse: {error}"
+                )
             }
             GaitEvalError::NoRerun => write!(
                 f,
@@ -79,6 +86,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = String>) -> Result<Command, C
         samples: None,
         tuning: None,
         rerun: None,
+        no_cap: false,
+        cap: None,
         from_s: None,
         to_s: None,
     };
@@ -95,6 +104,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = String>) -> Result<Command, C
             "--samples" => request.samples = Some(PathBuf::from(value("--samples")?)),
             "--tuning" => request.tuning = Some(value("--tuning")?),
             "--rerun" => request.rerun = Some(PathBuf::from(value("--rerun")?)),
+            "--no-backward-cap" => request.no_cap = true,
+            "--backward-cap" => request.cap = Some(value("--backward-cap")?),
             "--from" => request.from_s = Some(seconds(value("--from")?)?),
             "--to" => request.to_s = Some(seconds(value("--to")?)?),
             option if option.starts_with('-') => {
@@ -114,11 +125,15 @@ pub(crate) fn parse(mut args: impl Iterator<Item = String>) -> Result<Command, C
 
 /// Evaluate the recording and write the report and whatever else was asked for.
 pub(crate) fn run(request: GaitEvalRequest) -> Result<(), CliError> {
+    let bad = |error| CliError::GaitEval(GaitEvalError::BadTuning(error));
     let tuning = match &request.tuning {
-        Some(json) => {
-            overlay(json).map_err(|error| CliError::GaitEval(GaitEvalError::BadTuning(error)))?
-        }
+        Some(json) => overlay(GaitTuning::new(), json).map_err(bad)?,
         None => GaitTuning::new(),
+    };
+    let cap = match (&request.cap, request.no_cap) {
+        (_, true) => None,
+        (Some(json), false) => Some(overlay(BackwardCap::new(), json).map_err(bad)?),
+        (None, false) => Some(BackwardCap::new()),
     };
     let bytes = std::fs::read(&request.path).map_err(|error| CliError::Read {
         path: request.path.clone(),
@@ -133,6 +148,7 @@ pub(crate) fn run(request: GaitEvalRequest) -> Result<(), CliError> {
         &recording,
         GaitEvalOptions {
             tuning,
+            cap,
             ..GaitEvalOptions::default()
         },
     );
@@ -158,10 +174,13 @@ pub(crate) fn run(request: GaitEvalRequest) -> Result<(), CliError> {
     Ok(())
 }
 
-/// The default tuning with the fields `json` gives replaced, recursively.
-fn overlay(json: &str) -> Result<GaitTuning, serde_json::Error> {
+/// `base` with the fields `json` gives replaced, recursively.
+fn overlay<T: serde::Serialize + serde::de::DeserializeOwned>(
+    base: T,
+    json: &str,
+) -> Result<T, serde_json::Error> {
     let over: serde_json::Value = serde_json::from_str(json)?;
-    let mut base = serde_json::to_value(GaitTuning::new())?;
+    let mut base = serde_json::to_value(base)?;
     merge(&mut base, over);
     serde_json::from_value(base)
 }
