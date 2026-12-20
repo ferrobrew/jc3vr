@@ -143,6 +143,16 @@ impl ObjectBlackboard {
     /// other surface-constrained locomotion): when set, the movement task blends its displacement
     /// direction toward it instead of using the primary displacement output.
     pub const CONSTRAINED_DIR_ID: u32 = 2485695409;
+    /// The id of a float marker the stunt set-target-direction task
+    /// (`NStateTask_InputLocoStuntSetTargetDirTask::SetupTargetDir`) writes while the move stick
+    /// is pushed and the point it looks ahead to along the move direction would leave the
+    /// character's stunt area: past the area's edge where the direction cannot be turned along
+    /// it, or on an area that does not walk. While it is present
+    /// [`SetupTargetSpeeds`](crate::input::locomotion::NStateTask_InputLocoSetTargetSpeedsTask::SetupTargetSpeeds)
+    /// writes a zero speed target, and the stops task tries a step to the next stunt area
+    /// (`ACT_STUNT_TRANSITION`) once a start would be valid, and otherwise queues the stunt turns
+    /// ([`QueueStuntTurns`](crate::input::locomotion::NStateTask_LocoUtil::QueueStuntTurns)).
+    pub const LEAVES_STUNT_AREA_ID: u32 = 791601710;
     /// The id of the camera-relative world-space move direction (`CVector3f`), written each frame
     /// by `NStateTask_InputLocoSetTargetDirTask::SetupTargetDir`.
     pub const MOVE_DIR_ID: u32 = 2113030792;
@@ -155,6 +165,15 @@ impl ObjectBlackboard {
     /// [`Character::UpdateSecondaryHandIKPass`](crate::character::character::Character::UpdateSecondaryHandIKPass),
     /// which places the off-hand on the weapon's grip only while it is positive.
     pub const OFFHAND_IK_WEIGHT_ID: u32 = 4135506754;
+    /// The id of the float height of the drop predicted ahead along the move direction, which
+    /// [`SetupTargetSpeeds`](crate::input::locomotion::NStateTask_InputLocoSetTargetSpeedsTask::SetupTargetSpeeds)
+    /// passes to [`Character::ShouldPreventFall`](crate::character::character::Character::ShouldPreventFall).
+    pub const PREDICTED_FALL_HEIGHT_ID: u32 = 1075033948;
+    /// The id of the float distance to a wall predicted ahead along the move direction, zero when
+    /// none is. [`SetupTargetSpeeds`](crate::input::locomotion::NStateTask_InputLocoSetTargetSpeedsTask::SetupTargetSpeeds)
+    /// writes a zero speed target while it is non-zero and under the movement settings'
+    /// [`m_PredictedWallDistanceTolerance`](crate::input::locomotion::CharacterOnFootSettings::m_PredictedWallDistanceTolerance).
+    pub const PREDICTED_WALL_DISTANCE_ID: u32 = 3204363353;
     /// The id of the previous target direction (`CVector3f`), written by
     /// `NStateTask_InputLocoSetTargetDirTask::SetupTargetDir` and read by
     /// `NStateTask_LocoUtil::EvaluateCharacterDisplacement` as the code-driven displacement
