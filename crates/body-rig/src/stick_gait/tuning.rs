@@ -142,8 +142,13 @@ pub struct StepperTuning {
     /// How long a step handing a foot back to the clip takes, whatever the speed: the swing
     /// chases the clip's ankle, which a shorter swing would overtake at a sprint.
     pub handback_step_s: f32,
-    /// From this speed the stepper hands both feet back at once rather than one at a time.
+    /// From this speed the stepper hands the feet back one close behind the other, as a run's feet
+    /// go, rather than one whole step apart.
     pub handback_together_mps: f32,
+    /// At speed, the longest the second foot waits after the first before it is handed back too,
+    /// seconds. Each foot goes as its clip foot lifts, so that its swing runs into the clip's, and
+    /// no later than this.
+    pub handback_stagger_s: f32,
     /// How far each knee points out from the legs' forward.
     pub knee_out_deg: f32,
     /// How far ahead of the hip the knee hint sits.
@@ -171,6 +176,7 @@ impl StepperTuning {
             settle_step_s: 0.3,
             handback_step_s: 0.22,
             handback_together_mps: 2.0,
+            handback_stagger_s: 0.08,
             knee_out_deg: 12.0,
             knee_hint_m: 0.5,
         }

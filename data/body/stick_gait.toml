@@ -1,0 +1,146 @@
+# How Rico's legs step with the stick: which way they face as the stick's travel turns from his
+# facing, and how they step sideways and backward. Angles are degrees, times seconds, distances
+# metres, and speeds metres per second.
+
+# How the legs follow the stick's travel.
+[gait]
+# Travel within this of the facing keeps the forward clip, with the legs turned to the travel.
+forward_deg = 45.0
+
+# Travel past this from the facing is backward: the legs face away from it and step back.
+back_deg = 135.0
+
+# Up to this speed the legs turn as at a walk.
+walk_to_mps = 1.6
+
+# From this speed the legs turn as at a run: toward the travel, as far as `run_reach_deg`.
+run_from_mps = 2.4
+
+# The furthest the legs turn from the facing at a run.
+run_reach_deg = 115.0
+
+# At a run, a travel past the reach within this of straight back keeps the legs on the side they
+# turned to, rather than following the travel's side across the back.
+run_back_hold_deg = 20.0
+
+# The furthest the chest turns from the legs.
+torso_limit_deg = 45.0
+
+# The furthest the head comfortably turns from the chest.
+neck_limit_deg = 70.0
+
+# Below this speed the body counts as standing: the legs turn back to the facing and the stepper
+# stops stepping.
+stand_mps = 0.2
+
+# How quickly the legs follow their turn. Lower is snappier.
+leg_follow_s = 0.15
+
+# The fastest the legs turn, in degrees per second.
+leg_slew_deg_s = 360.0
+
+# The stepper takes the feet once the travel is this far from the legs' forward.
+engage_deg = 15.0
+
+# The stepper gives the feet back to the clip once the travel is within this of the legs' forward.
+release_deg = 8.0
+
+# The stepper takes the feet only below this speed; above it the clip keeps them, turned.
+stepper_max_mps = 2.8
+
+# The side-stepper's stride.
+[gait.stepper]
+# The ankles' spread across the legs at rest.
+stance_width_m = 0.28
+
+# The closest the ankles come across the legs.
+min_gap_m = 0.14
+
+# The stride's rate at a standstill, cycles (two steps) per second.
+cycle_base_hz = 0.9
+
+# How much the stride's rate rises with speed, cycles per second per metre per second.
+cycle_per_mps = 0.6
+
+# The fastest stride, cycles per second.
+cycle_max_hz = 2.4
+
+# The share of each cycle a foot spends in the air.
+swing_share = 0.35
+
+# Sideways, the share of a cycle by which the trailing foot follows the leading one: below a half,
+# the trailing foot closes up soon after the leading one lands, a step-together. Forward and
+# backward the feet alternate evenly.
+side_lag = 0.4
+
+# How far across the legs the travel must point, as a share of it, before the foot on its side
+# leads; straighter forward or back the lead stays as it was.
+lead_across = 0.2
+
+# A foot that could not lift at the start of its turn (the other was still in the air) lifts as soon
+# as it can, and lands by the turn's end, but takes at least this share of a swing.
+late_swing_min_share = 0.3
+
+# How high a full step lifts the ankle.
+lift_m = 0.1
+
+# A step this long or longer lifts the ankle the full `lift_m`; a shorter one lifts it less.
+lift_full_step_m = 0.3
+
+# The ankle's height over the ground when the foot stands.
+ankle_height_m = 0.08
+
+# A foot the stepper takes this far or more above standing height is in the air, and finishes a
+# swing rather than standing where it is.
+airborne_m = 0.05
+
+# A planted foot further than this from where it belongs steps at once, whatever the phase.
+leash_m = 0.55
+
+# Once the body stands, a foot further than this from where it belongs steps back under it.
+settle_m = 0.08
+
+# How long a step takes once the body stands still.
+settle_step_s = 0.3
+
+# How long a step handing a foot back to the clip takes, whatever the speed: the swing chases the
+# clip's ankle, which a shorter swing would overtake at a sprint.
+handback_step_s = 0.22
+
+# From this speed the stepper hands the feet back one close behind the other, as a run's feet go,
+# rather than one whole step apart.
+handback_together_mps = 2.0
+
+# At speed, the longest the second foot waits after the first before it is handed back too, seconds.
+# Each foot goes as its clip foot lifts, so that its swing runs into the clip's, and no later than
+# this.
+handback_stagger_s = 0.08
+
+# How far each knee points out from the legs' forward.
+knee_out_deg = 12.0
+
+# How far ahead of the hip the knee hint sits.
+knee_hint_m = 0.5
+
+# How the legs are handed to the gait and back in the game, and where its feet find the ground.
+[live]
+# How long the gait takes to give the legs back to the game when it stops before the feet stand
+# still, as at a jump, seconds.
+release_s = 0.12
+
+# How smoothly the gait reads the body's travel over the ground, seconds.
+velocity_smoothing_s = 0.08
+
+# The root moving faster than this over a tick is carried or teleported rather than walking, metres
+# per second, and the gait starts over.
+max_travel_mps = 15.0
+
+# The longest the gait holds a foot for the standing body to plant it once Rico stops, seconds.
+seed_hold_s = 0.5
+
+# How near a ground probe's answer must be to a step's landing for the foot to land on it, metres;
+# further, it lands level with the root.
+probe_within_m = 0.2
+
+# How far a step's landing moves before its ground is probed again, metres.
+probe_every_m = 0.1

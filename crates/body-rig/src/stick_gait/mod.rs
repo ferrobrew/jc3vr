@@ -7,6 +7,8 @@
 //! - [`stepper`]: ankle targets that step the legs in any direction against their forward, phased
 //!   by the distance travelled.
 //! - [`tuning`]: the bands' edges, the turn's follow, and the stepper's stride.
+//! - [`cap`]: the stick's speed held to what the stepper plants cleanly as the travel turns
+//!   backward.
 //!
 //! [`StickGait`] runs them together. Near forward the game's forward clip keeps the feet, its legs
 //! turned to the travel; once the travel is far enough from the turned legs' forward (sideways and
@@ -17,6 +19,7 @@
 //! Headings follow [`crate::math::angle`]; the gait works in whatever frame its inputs share, with
 //! +Y up.
 
+pub mod cap;
 pub mod stepper;
 pub mod tuning;
 pub mod turn;
@@ -24,6 +27,7 @@ pub mod turn;
 use glam::{Quat, Vec2, Vec3};
 
 pub use crate::stick_gait::{
+    cap::BackwardCap,
     stepper::{Landing, StepCause, StepContext, StepOutput, Stepper},
     tuning::{GaitTuning, StepperTuning},
     turn::{Band, Twist},
@@ -53,6 +57,17 @@ pub struct GaitFrame {
     /// The ankles as the game's clip posed them this frame, by [`Side::index`], with the legs
     /// facing Rico's facing.
     pub clip_ankles: [Vec3; 2],
+    /// Where another holder draws the feet, by [`Side::index`], while it still holds them: the
+    /// stepper takes the feet from there rather than from the clip's ankles, so that taking them
+    /// from a standing body does not move them.
+    pub held: Option<[Vec3; 2]>,
+    /// The ground's height under each foot's landing, by [`Side::index`], where it is known; a
+    /// foot whose ground is unknown stands level with the root.
+    pub ground: [Option<f32>; 2],
+    /// Whether the stepper keeps the feet through a stop, settled under the body, for a holder
+    /// that takes them where they stand; otherwise, once they have settled, it hands them back to
+    /// the clip.
+    pub hold_at_stop: bool,
 }
 
 /// Who holds the feet.
@@ -146,8 +161,19 @@ pub struct StickGait {
 }
 
 impl StickGait {
-    pub fn new() -> StickGait {
-        StickGait::default()
+    pub const fn new() -> StickGait {
+        StickGait {
+            turn: 0.0,
+            turn_rate: 0.0,
+            travel: None,
+            stepper: None,
+            engaged: false,
+        }
+    }
+
+    /// Whether the stepper holds either foot.
+    pub fn stepping(&self) -> bool {
+        self.stepper.is_some()
     }
 
     /// Advance the gait by one frame.
@@ -193,6 +219,7 @@ impl StickGait {
             legs,
             moving,
             handback: None,
+            ground: frame.ground,
         };
 
         // Against the legs' target turn rather than their turn so far: a travel the turned legs
@@ -207,24 +234,26 @@ impl StickGait {
             speed < tuning.stepper_max_mps && off_legs > edge
         } else {
             self.engaged
-                && self
-                    .stepper
-                    .as_ref()
-                    .is_some_and(|stepper| !stepper.settled(&context, &tuning.stepper))
+                && (frame.hold_at_stop
+                    || self
+                        .stepper
+                        .as_ref()
+                        .is_some_and(|stepper| !stepper.settled(&context, &tuning.stepper)))
         };
         let handover = match (self.engaged, wants) {
             (false, true) => {
-                // Take the feet where they are drawn: the clip's, or the stepper's for those it
-                // has not yet handed back.
+                // Take the feet where they are drawn: the clip's, another holder's, or the
+                // stepper's for those it has not yet handed back.
+                let drawn = frame.held.unwrap_or(clip_ankles);
                 let start = match &self.stepper {
                     Some(stepper) => {
                         let (held, handed) = (stepper.ankles(), stepper.handed());
                         Side::BOTH.map(|side| {
                             let i = side.index();
-                            if handed[i] { clip_ankles[i] } else { held[i] }
+                            if handed[i] { drawn[i] } else { held[i] }
                         })
                     }
-                    None => clip_ankles,
+                    None => drawn,
                 };
                 self.stepper = Some(Stepper::new(start, &context, &tuning.stepper));
                 Some(Handover::Engaged)

@@ -12,12 +12,21 @@
 //! steps back under it in turn.
 //!
 //! The stepper takes the feet where the clip left them, a foot in the air finishing its swing, and
-//! gives them back on a swing too: handing back, it lifts each foot in turn, the one further from
-//! the clip's ankle first, and lands it on the clip's ankle, so that the clip takes over a foot
+//! gives them back on a swing too: handing back, it lifts each foot in turn, first one whose clip
+//! ankle does not cross the other foot and then the one further from the clip's ankle, and lands
+//! it on the clip's ankle, so that the clip takes over a foot
 //! where the stepper put it rather than blending a planted foot across the ground. From
-//! `handback_together_mps` it lifts both at once, as a run's flight does: one foot at a time, the
-//! foot left standing falls behind a body speeding up into a run and crosses under legs turning
-//! toward it.
+//! `handback_together_mps` the feet go one close behind the other, as a run's feet do: each lifts
+//! as its clip foot lifts, so that its swing runs into the clip's, and the second no later than
+//! `handback_stagger_s` after the first. One whole step apart, the foot left standing falls behind
+//! a body speeding up into a run and crosses under legs turning toward it; both at once, they hop.
+//!
+//! Through every swing a foot is held `min_gap_m` across from the other foot, most firmly at the
+//! swing's middle and not at all at its ends, so that two feet swinging at once, or a foot swinging
+//! while the legs turn under it, do not cross in the air.
+//!
+//! A foot lands on the ground under its landing where the caller knows it
+//! ([`StepContext::ground`]), and level with the root where it does not.
 
 use glam::{Vec2, Vec3};
 
@@ -46,6 +55,9 @@ pub struct StepContext {
     /// While the stepper hands the feet back, the clip's ankles to land them on, by
     /// [`Side::index`].
     pub handback: Option<[Vec3; 2]>,
+    /// The ground's height under each foot's landing, by [`Side::index`], where the caller knows
+    /// it; a foot whose ground is unknown lands level with the root.
+    pub ground: [Option<f32>; 2],
 }
 
 /// Why a foot stepped.
@@ -100,6 +112,8 @@ pub struct StepOutput {
     pub lead: Side,
     /// Which feet the stepper has handed back to the clip.
     pub handed: [bool; 2],
+    /// Where each foot is headed: where it stands, or where its swing lands, by [`Side::index`].
+    pub targets: [Vec3; 2],
 }
 
 /// The stepper's state.
@@ -114,6 +128,8 @@ pub struct Stepper {
     window_used: [bool; 2],
     /// Which feet the stepper has handed back to the clip.
     handed: [bool; 2],
+    /// How long since the first foot of a hand-back at speed lifted, seconds.
+    handback_s: Option<f32>,
 }
 
 impl Stepper {
@@ -125,9 +141,10 @@ impl Stepper {
             .velocity
             .try_normalize()
             .unwrap_or(forward(context.legs));
-        let ground = context.root.y + tuning.ankle_height_m;
         let mut stepper = Stepper {
-            feet: ankles.map(|at| {
+            feet: Side::BOTH.map(|side| {
+                let at = ankles[side.index()];
+                let ground = standing_height(context, side.index(), tuning);
                 if at.y - ground > tuning.airborne_m {
                     Foot::Swinging(Swing {
                         from: at,
@@ -148,6 +165,7 @@ impl Stepper {
             travel,
             window_used: [false; 2],
             handed: [false; 2],
+            handback_s: None,
         };
         let gait = Gait::at(context.velocity.length(), travel, context, tuning);
         let reach = Vec3::new(travel.x, 0.0, travel.y) * gait.reach_m;
@@ -197,8 +215,11 @@ impl Stepper {
         self.phase = (self.phase + step).rem_euclid(1.0);
 
         match context.handback {
-            Some(clip) => self.lift_to_hand_back(clip, speed, tuning),
-            None => self.lift(&gait, context, tuning),
+            Some(clip) => self.lift_to_hand_back(clip, speed, context, tuning),
+            None => {
+                self.handback_s = None;
+                self.lift(&gait, context, tuning);
+            }
         }
 
         let mut landed = [None; 2];
@@ -214,6 +235,7 @@ impl Stepper {
             stride_m: gait.stride_m,
             lead: self.lead,
             handed: self.handed,
+            targets: Side::BOTH.map(|side| self.destination(side)),
         }
     }
 
@@ -285,14 +307,25 @@ impl Stepper {
 
     /// Lift the feet to hand back to the clip's ankles `clip`, and turn any step under way into a
     /// hand-back: below `handback_together_mps`, one at a time, the one still the stepper's that
-    /// stands furthest from its clip ankle first; from it, every foot still the stepper's at once.
-    fn lift_to_hand_back(&mut self, clip: [Vec3; 2], speed: f32, tuning: &StepperTuning) {
+    /// stands furthest from its clip ankle first; from it, each foot as its clip foot lifts, the
+    /// second no later than `handback_stagger_s` after the first.
+    fn lift_to_hand_back(
+        &mut self,
+        clip: [Vec3; 2],
+        speed: f32,
+        context: &StepContext,
+        tuning: &StepperTuning,
+    ) {
         // A step under way when the hand-back begins lands on the clip's ankle too, rather than
         // where the stepper meant it to, the legs perhaps already turning to the clip's: it starts
-        // a hand-back swing from where the foot is, so the change of landing does not move it.
-        for foot in &mut self.feet {
-            if let Foot::Swinging(swing) = foot
+        // a hand-back swing from where the foot is, so the change of landing does not move it. A
+        // step whose clip ankle would cross the other foot lands where the stepper meant it to
+        // instead, and is handed back once the other foot has gone.
+        for side in Side::BOTH {
+            let clear = self.lands_clear(side, clip, context);
+            if let Foot::Swinging(swing) = &mut self.feet[side.index()]
                 && swing.cause != StepCause::Handback
+                && clear
             {
                 *swing = Swing {
                     from: swing.at,
@@ -303,27 +336,95 @@ impl Stepper {
             }
         }
         if speed >= tuning.handback_together_mps {
-            for side in Side::BOTH {
-                if self.planted(side) && !self.handed[side.index()] {
-                    self.lift_foot(side, StepCause::Handback, 1.0 / tuning.swing_share);
-                }
-            }
+            self.lift_to_hand_back_at_speed(clip, context, tuning);
             return;
         }
         let swinging = Side::BOTH.into_iter().any(|side| !self.planted(side));
         if swinging {
             return;
         }
-        let next = Side::BOTH
+        let waiting: Vec<Side> = Side::BOTH
             .into_iter()
             .filter(|side| !self.handed[side.index()])
-            .max_by(|a, b| {
-                let off = |side: Side| self.position(side).distance(clip[side.index()]);
-                off(*a).total_cmp(&off(*b))
-            });
-        if let Some(side) = next {
+            .collect();
+        if let Some(side) = self.first_to_hand_back(&waiting, clip, context) {
             self.lift_foot(side, StepCause::Handback, 1.0 / tuning.swing_share);
         }
+    }
+
+    /// The hand-back at speed: a foot still the stepper's lifts as its clip foot lifts, so that its
+    /// swing runs into the clip's; the first lifts at once if neither clip foot is in the air, the
+    /// one further from its clip ankle, and the second no later than `handback_stagger_s` after
+    /// it. Never both on one frame, which reads as a hop.
+    fn lift_to_hand_back_at_speed(
+        &mut self,
+        clip: [Vec3; 2],
+        context: &StepContext,
+        tuning: &StepperTuning,
+    ) {
+        let dt = context.dt_s.max(0.0);
+        if let Some(since) = &mut self.handback_s {
+            *since += dt;
+        }
+        let waiting: Vec<Side> = Side::BOTH
+            .into_iter()
+            .filter(|side| self.planted(*side) && !self.handed[side.index()])
+            .collect();
+        let lifted = |side: Side| {
+            clip[side.index()].y - standing_height(context, side.index(), tuning)
+                > tuning.airborne_m
+        };
+        let next = match self.handback_s {
+            // The first foot: one whose clip foot is in the air, or else any.
+            None => {
+                let lifting: Vec<Side> = waiting
+                    .iter()
+                    .copied()
+                    .filter(|side| lifted(*side))
+                    .collect();
+                self.first_to_hand_back(&lifting, clip, context)
+                    .or_else(|| self.first_to_hand_back(&waiting, clip, context))
+            }
+            Some(since) => waiting
+                .iter()
+                .copied()
+                .find(|side| lifted(*side) || since >= tuning.handback_stagger_s),
+        };
+        if let Some(side) = next {
+            self.lift_foot(side, StepCause::Handback, 1.0 / tuning.swing_share);
+            self.handback_s.get_or_insert(0.0);
+        }
+    }
+
+    /// Which of `candidates` hands back first: one whose clip ankle stands on its own side of the
+    /// other foot across the legs, so that its landing does not cross the feet, and among those
+    /// (or, if none does, among all) the one further from its clip ankle.
+    fn first_to_hand_back(
+        &self,
+        candidates: &[Side],
+        clip: [Vec3; 2],
+        context: &StepContext,
+    ) -> Option<Side> {
+        let clear = |side: Side| self.lands_clear(side, clip, context);
+        let off = |side: Side| self.position(side).distance(clip[side.index()]);
+        let furthest = |sides: &mut dyn Iterator<Item = Side>| {
+            sides.max_by(|a, b| off(*a).total_cmp(&off(*b)))
+        };
+        furthest(&mut candidates.iter().copied().filter(|side| clear(*side)))
+            .or_else(|| furthest(&mut candidates.iter().copied()))
+    }
+
+    /// Whether the clip ankle in `clip` of the foot `side` stands on its own side of the other
+    /// foot across the legs: where the other foot is headed while the stepper holds it, or its
+    /// clip ankle once handed back.
+    fn lands_clear(&self, side: Side, clip: [Vec3; 2], context: &StepContext) -> bool {
+        let other = side.other();
+        let at = if self.handed[other.index()] {
+            clip[other.index()]
+        } else {
+            self.destination(other)
+        };
+        (flat(clip[side.index()]) - flat(at)).dot(right(context.legs)) * side.across() > 0.0
     }
 
     fn planted(&self, side: Side) -> bool {
@@ -389,7 +490,7 @@ impl Stepper {
             Side::Right => mine.max(other + tuning.min_gap_m),
         };
         target += Vec3::new(across.x, 0.0, across.y) * (held - mine);
-        target.y = context.root.y + tuning.ankle_height_m;
+        target.y = standing_height(context, side.index(), tuning);
         target
     }
 
@@ -430,8 +531,10 @@ impl Stepper {
         let ease = smoothstep(swing.progress);
         let length = flat(target).distance(flat(swing.from));
         let lift = tuning.lift_m * (length / tuning.lift_full_step_m.max(f32::EPSILON)).min(1.0);
-        swing.at = swing.from.lerp(target, ease)
-            + Vec3::Y * (lift * (std::f32::consts::PI * swing.progress).sin());
+        let arc = (std::f32::consts::PI * swing.progress).sin();
+        let path = swing.from.lerp(target, ease);
+        swing.at =
+            path + self.clear_of_other(side, path, context, tuning) * arc + Vec3::Y * lift * arc;
 
         if swing.progress >= 1.0 {
             if swing.cause == StepCause::Handback {
@@ -447,6 +550,31 @@ impl Stepper {
         self.feet[side.index()] = Foot::Swinging(swing);
         None
     }
+
+    /// How far to move a swinging foot at `at` across the legs to stand `min_gap_m` from the other
+    /// foot on its own side: zero where it already does.
+    fn clear_of_other(
+        &self,
+        side: Side,
+        at: Vec3,
+        context: &StepContext,
+        tuning: &StepperTuning,
+    ) -> Vec3 {
+        let across = right(context.legs);
+        let other = flat(self.position(side.other())).dot(across);
+        let mine = flat(at).dot(across);
+        let held = match side {
+            Side::Left => mine.min(other - tuning.min_gap_m),
+            Side::Right => mine.max(other + tuning.min_gap_m),
+        };
+        Vec3::new(across.x, 0.0, across.y) * (held - mine)
+    }
+}
+
+/// The ankle's height standing on the ground under the landing of the foot `side` indexes: the
+/// known ground's, or the root's.
+fn standing_height(context: &StepContext, side: usize, tuning: &StepperTuning) -> f32 {
+    context.ground[side].unwrap_or(context.root.y) + tuning.ankle_height_m
 }
 
 /// The furthest the phase moves in one frame, so that a long frame cannot carry the phase past a

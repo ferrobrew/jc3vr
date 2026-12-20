@@ -116,6 +116,7 @@ fn walk(travel: f32, speed: f32, seconds: f32, stand_s: f32) -> (Stepper, Walked
         legs,
         moving: true,
         handback: None,
+        ground: [None; 2],
     };
     let start = [Vec3::new(-half, 0.0, 0.0), Vec3::new(half, 0.0, 0.0)];
     let mut stepper = Stepper::new(start, &context, &tuning);
@@ -239,6 +240,9 @@ fn drive(speed: f32, from_deg: f32, to_deg: f32, seconds: f32) -> Vec<GaitOutput
                     facing: 0.0,
                     head: 0.0,
                     clip_ankles: [root - Vec3::X * 0.12, root + Vec3::X * 0.12],
+                    held: None,
+                    ground: [None; 2],
+                    hold_at_stop: false,
                 },
                 &tuning,
             )
@@ -297,6 +301,9 @@ fn handing_back_into_a_run_never_crosses_the_feet() {
                 facing: 0.0,
                 head: 0.0,
                 clip_ankles: [root - Vec3::X * 0.12, root + Vec3::X * 0.12],
+                held: None,
+                ground: [None; 2],
+                hold_at_stop: false,
             },
             &tuning,
         );
@@ -341,6 +348,9 @@ fn passing_a_foot_between_the_clip_and_the_stepper_never_jumps_it() {
                     root - Vec3::X * 0.12 + swing + Vec3::Y * 0.08,
                     root + Vec3::X * 0.12 - swing + Vec3::Y * 0.08,
                 ],
+                held: None,
+                ground: [None; 2],
+                hold_at_stop: false,
             },
             &tuning,
         );
@@ -438,6 +448,9 @@ fn a_stop_settles_the_stepper_and_hands_the_feet_back() {
                 facing: 0.0,
                 head: 0.0,
                 clip_ankles: [root - Vec3::X * 0.12, root + Vec3::X * 0.12],
+                held: None,
+                ground: [None; 2],
+                hold_at_stop: false,
             },
             &tuning,
         );
@@ -446,6 +459,217 @@ fn a_stop_settles_the_stepper_and_hands_the_feet_back() {
     }
     assert!(released);
     assert_eq!(last.unwrap().holder(), Holder::Clip);
+}
+
+#[test]
+fn held_through_a_stop_the_feet_settle_under_the_body_and_stay_the_stepper_s() {
+    let tuning = tuning();
+    let mut gait = StickGait::new();
+    let mut root = Vec3::ZERO;
+    let mut last: Option<GaitOutput> = None;
+    for frame in 0..(5.0 / DT) as usize {
+        let moving = (frame as f32) * DT < 2.0;
+        let velocity = if moving {
+            velocity(-PI / 2.0, 1.2)
+        } else {
+            Vec2::ZERO
+        };
+        root += Vec3::new(velocity.x, 0.0, velocity.y) * DT;
+        let out = gait.advance(
+            &GaitFrame {
+                dt_s: DT,
+                root,
+                velocity,
+                facing: 0.0,
+                head: 0.0,
+                // The stop clip's feet stand well apart from where the stepper's settle.
+                clip_ankles: [root - Vec3::X * 0.4, root + Vec3::X * 0.4],
+                held: None,
+                ground: [None; 2],
+                hold_at_stop: true,
+            },
+            &tuning,
+        );
+        assert_ne!(out.handover, Some(Handover::Released));
+        if let Some(last) = last
+            && !moving
+            && out.stepper.is_some_and(|step| step.planted == [true; 2])
+            && last.stepper.is_some_and(|step| step.planted == [true; 2])
+        {
+            assert_eq!(out.ankles, last.ankles, "a planted foot moved");
+        }
+        last = Some(out);
+    }
+    let last = last.unwrap();
+    assert_eq!(last.holder(), Holder::Stepper);
+    let spread = (last.ankles[1] - last.ankles[0]).length();
+    assert!(
+        (spread - tuning.stepper.stance_width_m).abs() <= 2.0 * tuning.stepper.settle_m,
+        "the feet settled {spread} m apart"
+    );
+}
+
+#[test]
+fn a_hand_back_at_speed_lifts_the_feet_one_close_behind_the_other() {
+    // A sideways walk pushed on to a run: the stepper hands the feet back at speed. The clip's
+    // ankles swing in turn, as a run's do.
+    let tuning = tuning();
+    let mut gait = StickGait::new();
+    let mut root = Vec3::ZERO;
+    let mut clip_phase = 0.0f32;
+    let mut last: Option<GaitOutput> = None;
+    let mut lifts: Vec<(usize, f32)> = Vec::new();
+    for frame in 0..(4.0 / DT) as usize {
+        let time = frame as f32 * DT;
+        let speed = if time < 1.5 {
+            1.2
+        } else {
+            (1.2 + (time - 1.5) * 8.0).min(5.5)
+        };
+        let velocity = velocity(-PI / 2.0, speed);
+        root += Vec3::new(velocity.x, 0.0, velocity.y) * DT;
+        clip_phase += speed * DT / 2.5;
+        let lift = |offset: f32| {
+            Vec3::Y
+                * (0.08
+                    + 0.15
+                        * ((clip_phase + offset) * std::f32::consts::TAU)
+                            .sin()
+                            .max(0.0))
+        };
+        let out = gait.advance(
+            &GaitFrame {
+                dt_s: DT,
+                root,
+                velocity,
+                facing: 0.0,
+                head: 0.0,
+                clip_ankles: [
+                    root - Vec3::X * 0.12 + lift(0.0),
+                    root + Vec3::X * 0.12 + lift(0.5),
+                ],
+                held: None,
+                ground: [None; 2],
+                hold_at_stop: false,
+            },
+            &tuning,
+        );
+        if let (Some(last), Some(step)) = (last.and_then(|out| out.stepper), out.stepper)
+            && out.handing_back
+        {
+            for side in Side::BOTH {
+                let i = side.index();
+                if last.planted[i] && !step.planted[i] {
+                    lifts.push((frame, time));
+                }
+            }
+        }
+        last = Some(out);
+    }
+    // A foot already in the air when the hand-back began turns its swing into the hand-back
+    // rather than lifting again.
+    assert!(!lifts.is_empty() && lifts.len() <= 2, "{lifts:?}");
+    if let [first, second] = lifts[..] {
+        assert_ne!(first.0, second.0, "both feet lifted on one frame");
+        let apart = second.1 - first.1;
+        assert!(
+            apart <= tuning.stepper.handback_stagger_s + 2.0 * DT,
+            "the second foot followed {apart} s later"
+        );
+    }
+    assert_eq!(last.unwrap().holder(), Holder::Clip);
+}
+
+#[test]
+fn a_landing_stands_on_the_ground_under_it() {
+    let tuning = StepperTuning::new();
+    let mut context = StepContext {
+        dt_s: DT,
+        root: Vec3::ZERO,
+        velocity: velocity(-PI / 2.0, 1.0),
+        legs: 0.0,
+        moving: true,
+        handback: None,
+        ground: [Some(0.25), Some(-0.1)],
+    };
+    let half = tuning.stance_width_m * 0.5;
+    let mut stepper = Stepper::new(
+        [Vec3::new(-half, 0.0, 0.0), Vec3::new(half, 0.0, 0.0)],
+        &context,
+        &tuning,
+    );
+    let mut landed = [false; 2];
+    for _ in 0..(2.0 / DT) as usize {
+        context.root += Vec3::new(context.velocity.x, 0.0, context.velocity.y) * DT;
+        let out = stepper.advance(&context, &tuning);
+        for side in Side::BOTH {
+            let i = side.index();
+            if out.landed[i].is_some() {
+                landed[i] = true;
+                let ground = context.ground[i].unwrap();
+                assert!((out.ankles[i].y - (ground + tuning.ankle_height_m)).abs() < 1.0e-5);
+            }
+        }
+    }
+    assert_eq!(landed, [true, true]);
+}
+
+#[test]
+fn the_backward_cap_keeps_the_game_s_speed_forward_and_holds_it_backward() {
+    let cap = BackwardCap::new();
+    let run = 5.5;
+    for deg in [0.0f32, 45.0, 90.0, cap.from_deg] {
+        assert_eq!(cap.capped(run, deg.to_radians()), run, "{deg}");
+        assert_eq!(cap.capped(run, -deg.to_radians()), run, "{deg}");
+    }
+    for deg in [cap.full_deg, 150.0, 180.0] {
+        assert!((cap.capped(run, deg.to_radians()) - cap.speed_mps).abs() < 1.0e-5);
+    }
+    // A walk already under the cap is kept, whatever its direction.
+    assert_eq!(cap.capped(1.3, PI), 1.3);
+    assert!(cap.capped(f32::NAN, PI).is_nan());
+}
+
+#[test]
+fn sweeping_the_stick_backward_slows_rico_without_a_step() {
+    let cap = BackwardCap::new();
+    let run = 5.5;
+    let steps = 3600;
+    let mut last = cap.capped(run, 0.0);
+    let mut biggest = 0.0f32;
+    for step in 1..=steps {
+        let travel = PI * step as f32 / steps as f32;
+        let speed = cap.capped(run, travel);
+        assert!(speed <= last + 1.0e-6, "the speed rose at {travel}");
+        biggest = biggest.max(last - speed);
+        last = speed;
+    }
+    // Smoothstep's steepest slope is one and a half times the average over the ease.
+    let average = (run - cap.speed_mps) / (cap.full_deg - cap.from_deg) * (180.0 / steps as f32);
+    assert!(
+        biggest <= average * 1.5 + 1.0e-4,
+        "{biggest} against {average}"
+    );
+}
+
+#[test]
+fn the_defaults_mirror_the_shipped_files() {
+    use std::path::Path;
+
+    let read = |file: &str, table: &str| -> toml::Value {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../data")
+            .join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut file: toml::Table = toml::from_str(&text).unwrap();
+        file.remove(table).unwrap()
+    };
+    let gait: GaitTuning = read("body/stick_gait.toml", "gait").try_into().unwrap();
+    assert_eq!(gait, GaitTuning::new());
+    let cap: BackwardCap = read("locomotion/input.toml", "backward_cap")
+        .try_into()
+        .unwrap();
+    assert_eq!(cap, BackwardCap::new());
 }
 
 proptest! {
