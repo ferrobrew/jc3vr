@@ -37,6 +37,10 @@ pub struct InputHooksTuning {
 impl Data for InputHooksTuning {
     fn validate(&self) -> Result<(), Invalid> {
         positive("air.carry_s", self.air.carry_s, 30.0)?;
+        let a = &self.air.steer;
+        positive("air.steer.turn_deg_s", a.turn_deg_s, 720.0)?;
+        range("air.steer.accel_mps2", a.accel_mps2, 0.0, 50.0)?;
+        range("air.steer.decel_mps2", a.decel_mps2, 0.0, 50.0)?;
         let l = &self.locomotion;
         positive("locomotion.turn_step_deg", l.turn_step_deg, 180.0)?;
         range(
@@ -88,13 +92,41 @@ impl Data for ParachuteAlignmentFile {
 /// How the speed of a grapple reel carries into the fall or wingsuit flight that follows it.
 ///
 /// The air physics' carried speed: the fall's speed cap is raised to the reel's speed and eased
-/// back to the game's own cap, and the fall's drag eases in from none over the same time.
+/// back to the game's own cap, and the fall's drag eases in from none over the same time. The
+/// carried fall's steering takes the game's fall steering's place for the same time.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AirTuning {
     /// How long the speed carried from a grapple reel takes to ease back to the game's usual top
     /// falling speed and air drag, seconds.
     pub(crate) carry_s: f32,
+    /// How the move stick steers a fall that carries a grapple reel's speed.
+    pub(crate) steer: AirSteerTuning,
+}
+
+/// How the move stick steers a fall that carries a grapple reel's speed.
+///
+/// The carried fall's steering ([`crate::hooks::input::air`]): while a carry runs, it replaces the
+/// game's fall steering, which cuts the horizontal speed to its own top speed in one update while
+/// the stick is held. The stick turns the path toward its direction and adds or sheds a little
+/// speed along it, and the carried speed is never cut.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AirSteerTuning {
+    /// How fast a full sideways push turns the path, degrees per second. A push partway to the side
+    /// turns it more slowly, so the path eases onto the stick's direction.
+    ///
+    /// The turn rate scales with the push's magnitude and the sine of the angle from the velocity
+    /// to the stick, so a push straight back does not turn the path.
+    pub(crate) turn_deg_s: f32,
+    /// How fast a full forward push adds speed, metres per second per second.
+    ///
+    /// Scaled by the push's magnitude and the cosine of the angle from the velocity to the stick.
+    pub(crate) accel_mps2: f32,
+    /// How fast a full backward push sheds speed, metres per second per second.
+    ///
+    /// Scaled as the forward push is; the speed never goes below zero.
+    pub(crate) decel_mps2: f32,
 }
 
 /// How far the wingsuit's opening may turn the fall toward where the view looks down.

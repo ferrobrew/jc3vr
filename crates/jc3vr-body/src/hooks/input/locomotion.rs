@@ -186,8 +186,11 @@ fn input_loco_idle_task_update(ctx: *mut StateContext, p1: *mut c_void, p2: *mut
 /// (`-m_WorldMatrixT1` third basis row -- the same value the function uses as its no-steer default)
 /// for the local player while the head is decoupled, leaving the steered velocity
 /// (`out_velocity_norm` / `out_speed`) untouched so the stick still moves the body without turning
-/// it. Governs the whole airborne arc: the jump ascent calls this directly, the fall via
-/// `NAirMovement::UpdateAirPhysics`. NPCs and the flatscreen / non-decoupled player pass through.
+/// it. While a grapple release's speed is carried through the fall's air physics, the carried
+/// fall's steering replaces the steered velocity first
+/// ([`crate::hooks::input::air::steer_carried_fall`]). Governs the whole airborne arc: the jump
+/// ascent calls this directly, the fall via `NAirMovement::UpdateAirPhysics`. NPCs and the
+/// flatscreen / non-decoupled player pass through.
 #[detour(address = jc3gi::input::locomotion::UpdateFallSteering_ADDRESS)]
 fn update_fall_steering(
     character: *mut Character,
@@ -207,6 +210,15 @@ fn update_fall_steering(
         out_velocity_norm,
         out_speed,
     );
+    // SAFETY: the steering's own arguments, live for its call, on the thread that made it.
+    unsafe {
+        crate::hooks::input::air::steer_carried_fall(
+            dt,
+            processed_velocity,
+            out_velocity_norm,
+            out_speed,
+        )
+    };
     let hold_straight =
         unsafe { character.as_ref() }.is_some_and(|c| c.m_IsLocalCharacter && head_decoupled(c));
     if hold_straight && !out_facing.is_null() {

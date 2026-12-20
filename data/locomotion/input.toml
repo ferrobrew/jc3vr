@@ -7,6 +7,18 @@
 # speed and air drag, seconds.
 carry_s = 1.5
 
+# How the move stick steers a fall that carries a grapple reel's speed.
+[air.steer]
+# How fast a full sideways push turns the path, degrees per second. A push partway to the side turns
+# it more slowly, so the path eases onto the stick's direction.
+turn_deg_s = 45.0
+
+# How fast a full forward push adds speed, metres per second per second.
+accel_mps2 = 2.0
+
+# How fast a full backward push sheds speed, metres per second per second.
+decel_mps2 = 6.0
+
 # How Rico turns with the view on foot, and how small a stick push counts as none.
 [locomotion]
 # The furthest Rico turns each frame to keep facing the way the view points, degrees. Must be above
