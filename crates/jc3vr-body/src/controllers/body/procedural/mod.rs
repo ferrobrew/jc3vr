@@ -356,6 +356,16 @@ unsafe fn run_gate(character: &mut Character, dt: f32) -> bool {
             );
         }
     }
+    // On a vehicle's roof the stick gait runs in the vehicle's frame, so a moving roof carries the
+    // feet it plants.
+    let support = (case == Case::StuntStanding)
+        // SAFETY: the live local character at its pose gate, on the thread running it.
+        .then(|| unsafe { character.GetVehiclePtr().as_ref() })
+        .flatten()
+        .map(|vehicle| ik_body::gait::Support {
+            id: std::ptr::from_ref(vehicle) as usize,
+            transform: Mat4::from(vehicle.m_WorldMatrixT1),
+        });
     let stance_authorized = case == Case::OnFoot && idle && locomotion.fresh(now);
     let stance_weight = if stance_authorized {
         state
@@ -381,11 +391,13 @@ unsafe fn run_gate(character: &mut Character, dt: f32) -> bool {
         case,
         idle_state: idle,
         settle_state: active_state.is_some_and(ik_body::is_settle_state),
+        strafe_state: active_state.is_some_and(ik_body::is_strafe_state),
         locomotion,
         model_neck: head::read(&world, scale).head,
         world,
         torso_target: target,
         config: ik_config,
+        support,
         dt,
         now,
     });
@@ -459,6 +471,7 @@ unsafe fn run_gate(character: &mut Character, dt: f32) -> bool {
         dt,
         visual_heading,
         arm_shoulders,
+        chest_limit: ik.chest_limit,
     };
     let mut pose = if weight > 0.0 {
         // SAFETY: this function's own contract, forwarded.
@@ -504,6 +517,8 @@ struct TorsoGate<'a> {
     dt: f32,
     visual_heading: Option<Quat>,
     arm_shoulders: [Option<Vec3>; 2],
+    /// The furthest the chest twists from the hips while the stick gait turns them, radians.
+    chest_limit: Option<f32>,
 }
 
 /// The standing states outside [`STANCE_IDLES`] already logged.
@@ -547,6 +562,12 @@ unsafe fn pose_torso(
     config: &ProceduralTuning,
 ) -> Option<RigPose> {
     let mut input = solve_input(gate.character, gate.animated, gate.scale)?;
+    input.chest_limit = gate.chest_limit;
+    // The stick gait turns the hips toward the travel; without a torso estimate the chest turns
+    // back toward Rico's facing, which the view pins.
+    if input.chest_limit.is_some() && input.torso_yaw.is_none() {
+        input.torso_yaw = Some(0.0);
+    }
     if gate.case == Case::Parachute {
         let (_, character_rotation, _) =
             Mat4::from(gate.character.m_WorldMatrixT1).to_scale_rotation_translation();
@@ -714,6 +735,7 @@ fn solve_input(character: &Character, animated: &RigPose, scale: f32) -> Option<
         head_rotation,
         torso_yaw: torso_turn(rotation),
         delean: 0.0,
+        chest_limit: None,
     })
 }
 

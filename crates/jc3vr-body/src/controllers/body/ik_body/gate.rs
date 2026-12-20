@@ -35,6 +35,7 @@ use crate::controllers::{
             climb::{ClimbFeet, ClimbLegs, ModelBrace},
             config::IkBodyConfig,
             fk::{self, FkPose},
+            gait::{FootMeasures, GaitDraw, GaitInput, GaitMode, LiveGait, Support},
             onset::{Motion, WalkOnset},
             probe,
             seed::{self, ChestHold, ModelBody, Proportions},
@@ -199,6 +200,8 @@ pub(crate) struct GateState {
     pub(crate) pending_step: Option<PassStep>,
     /// The body over the last [`STEP_CONTEXT`] of standing, oldest first, for the step lines.
     recent: VecDeque<Recent>,
+    /// The stick gait.
+    pub(crate) gait: LiveGait,
 }
 
 /// Where the body stood at one gate, for what it did before a step.
@@ -311,6 +314,7 @@ impl GateState {
             pending_tick: None,
             pending_step: None,
             recent: VecDeque::new(),
+            gait: LiveGait::new(),
         }
     }
 
@@ -466,12 +470,15 @@ impl GateState {
         );
     }
 
-    /// Step the feet's contacts in the world, and return each foot's world target.
+    /// Step the feet's contacts in the world, and return each foot's world target. A foot not yet
+    /// planted is planted where `drawn` has it, while the stick gait still draws the feet, and
+    /// otherwise where the clip has it.
     fn step_contacts(
         &mut self,
         input: &GateInput<'_>,
         geometry: &Geometry,
         fk: &FkPose,
+        drawn: Option<[FootPose; 2]>,
     ) -> [Option<FootPose>; 2] {
         let to_world = |p: Vec3| input.world.transform_point3(p);
         let body = &geometry.body;
@@ -491,6 +498,7 @@ impl GateState {
                 }
             });
         let animated: Vec<FootPose> = animated.collect();
+        let animated = drawn.unwrap_or([animated[0], animated[1]]);
         let frame = ContactFrame {
             pelvis,
             pelvis_yaw,
@@ -503,7 +511,7 @@ impl GateState {
                 width_m: PROCEDURAL.get().stance.width_m,
                 toe_out_deg: PROCEDURAL.get().stance.toe_out_deg,
             },
-            animated: [animated[0], animated[1]],
+            animated,
             dt,
         };
         let context = self.remember(&frame, input.now);
@@ -681,6 +689,9 @@ pub(crate) struct GateInput<'a> {
     pub(crate) idle_state: bool,
     /// Whether the active state is a stop or a landing's settle ([`is_settle_state`]).
     pub(crate) settle_state: bool,
+    /// Whether the active state is the aim strafe ([`is_strafe_state`]), whose clips step in the
+    /// travel's direction themselves.
+    pub(crate) strafe_state: bool,
     pub locomotion: LocomotionFrame,
     /// The player's neck pivot in Rico's model space: where the head bone goes.
     pub(crate) model_neck: Vec3,
@@ -690,6 +701,8 @@ pub(crate) struct GateInput<'a> {
     /// torso is procedural, so the IK hands back with it.
     pub(crate) torso_target: f32,
     pub config: IkBodyConfig,
+    /// The vehicle Rico stands on, whose frame the stick gait runs in.
+    pub(crate) support: Option<Support>,
     pub dt: f32,
     pub now: Stamp,
 }
@@ -701,6 +714,9 @@ pub(crate) struct Prepared {
     pub pose: Option<RigPose>,
     /// The planted feet's weight against the clip's: the square stance yields by it.
     pub(crate) feet_weight: f32,
+    /// The furthest the torso's solve twists the chest from the hips, radians, while the stick
+    /// gait turns them.
+    pub(crate) chest_limit: Option<f32>,
 }
 
 /// The targets [`prepare`] leaves for the effectors, in model space.
@@ -726,6 +742,8 @@ pub(crate) struct Targets {
     /// The clip's own ankle and toe of each foot, held on the ground where a foot has no target of
     /// its own while Rico stands or settles, and the game queued none.
     pub(crate) clip_feet: Option<[ClipFoot; 2]>,
+    /// The stick gait's turn of the legs and the feet its stepper holds.
+    pub(crate) gait: Option<GaitDraw>,
 }
 
 /// A foot of the clip's pose, model space.
@@ -740,6 +758,12 @@ pub(crate) struct ClipFoot {
 /// clip's feet.
 pub(crate) fn is_settle_state(state: u32) -> bool {
     SETTLE_STATES.contains(state)
+}
+
+/// Whether the body's rule state `state` (its name hash) is the aim strafe, which blends the
+/// game's directional walk and run clips by the travel's angle from the facing.
+pub(crate) fn is_strafe_state(state: u32) -> bool {
+    STRAFE_STATES.contains(state)
 }
 
 /// Classify the tick, step the contacts, and seed the IK pose into `input.animated`.
@@ -780,16 +804,45 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
     if leaving && state.in_idle {
         state.end_episode(input.now);
     }
+    let gait_mode = gait_mode(input, target, reason);
+    let rico = RicoMeasures::of(input.rig);
     let Some(fk) = fk.filter(|_| weights.max() > 0.0) else {
         state.climb.stop(input.now);
         state.status.braced = [false; 2];
         state.drop_contacts();
-        state.targets = None;
         state.status.planted = 0;
         state.status.feet = [FootLabel::None; 2];
+        // The gait needs neither the estimate nor the IK's weight: it turns the clip's own posture.
+        let gait = state.gait.step(&GaitInput {
+            mode: gait_mode,
+            world: input.world,
+            support: input.support,
+            commanded: commanded(input),
+            posture: input.animated,
+            held: None,
+            planted: [false; 2],
+            hold_at_stop: false,
+            foot: rico.foot(),
+            dt: input.dt,
+            now: input.now,
+        });
+        state.targets = gait.map(|draw| Targets {
+            weights,
+            feet: [None; 2],
+            planted: [false; 2],
+            knees: [Vec3::ZERO; 2],
+            air_ankles: None,
+            braces: [None; 2],
+            toe_height_m: rico.toe_height,
+            toe_ahead_m: rico.foot,
+            ankle_height_m: rico.ankle_height,
+            clip_feet: None,
+            gait: Some(draw),
+        });
         return Prepared {
-            pose: None,
+            pose: gait.map(|draw| turned(input.animated, &draw)),
             feet_weight: 0.0,
+            chest_limit: gait.map(|draw| draw.chest_limit),
         };
     };
     let geometry = Geometry::of(input, &fk);
@@ -804,7 +857,8 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
         if !state.in_idle {
             state.begin_episode(input.now);
         }
-        feet = state.step_contacts(input, &geometry, &fk);
+        let drawn = state.gait.drawn(input.world, input.support);
+        feet = state.step_contacts(input, &geometry, &fk, drawn);
     } else if climbing || weights.feet <= 0.0 || target == IkState::Settle {
         // A settle stands on the clip's own feet, and the idle after it plants afresh.
         state.drop_contacts();
@@ -850,6 +904,32 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
         tuning.max_pelvis_drop_m,
     );
     let pose = seed::seed(input.animated, &geometry.body, &weights, chest, drop);
+    // The standing body's feet, while it still draws them, for the gait to take them from.
+    let held = match feet {
+        [Some(left), Some(right)] if weights.feet > 0.0 && target != IkState::Idle => {
+            Some([left.ankle, right.ankle])
+        }
+        _ => None,
+    };
+    let planted_full = Side::BOTH.map(|side| {
+        target == IkState::Idle
+            && weights.feet >= 1.0
+            && state.status.feet[side.index()] == FootLabel::Planted
+    });
+    let gait = state.gait.step(&GaitInput {
+        mode: gait_mode,
+        world: input.world,
+        support: input.support,
+        commanded: commanded(input),
+        posture: &pose,
+        held,
+        planted: planted_full,
+        hold_at_stop: input.case == Case::OnFoot && fk.source == PelvisSource::Estimate,
+        foot: rico.foot(),
+        dt: input.dt,
+        now: input.now,
+    });
+    let pose = gait.map_or(pose, |draw| turned(&pose, &draw));
     state.status.pelvis_drop_m = drop * weights.feet;
     state.status.max_drop_m = state.status.max_drop_m.max(state.status.pelvis_drop_m);
     state.status.source = fk.source;
@@ -921,11 +1001,51 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
         toe_ahead_m: geometry.rico.foot,
         ankle_height_m: geometry.rico.ankle_height,
         clip_feet,
+        gait,
     });
     Prepared {
         pose: Some(pose),
         feet_weight: weights.feet,
+        chest_limit: gait.map(|draw| draw.chest_limit),
     }
+}
+
+/// What the stick gait does this tick: it runs on the walk, through a stop's settle, without an
+/// estimate on foot, and on a vehicle's roof; it hands its feet to the standing body when the IK
+/// takes it; and it lets the legs go back to the game everywhere else, and while it is switched off.
+fn gait_mode(input: &GateInput<'_>, target: IkState, reason: Option<StandDown>) -> GaitMode {
+    if !input.config.stick_gait.enabled
+        || !scheme::is_controllers()
+        || firm_ragdoll::owns_legs()
+        || input.strafe_state
+    {
+        return GaitMode::Releases;
+    }
+    match input.case {
+        Case::StuntStanding => GaitMode::Runs,
+        Case::OnFoot => match (target, reason) {
+            (IkState::Walk | IkState::Settle, _) => GaitMode::Runs,
+            (IkState::Unchanged, Some(StandDown::NoEstimate)) => GaitMode::Runs,
+            (IkState::Idle, _) => GaitMode::HandsToStanding,
+            _ => GaitMode::Releases,
+        },
+        _ => GaitMode::Releases,
+    }
+}
+
+/// The stick locomotion's velocity while it drives the body this tick.
+fn commanded(input: &GateInput<'_>) -> Option<Vec2> {
+    input
+        .locomotion
+        .velocity
+        .filter(|_| input.locomotion.fresh(input.now))
+}
+
+/// `pose` turned by the gait's `draw` about the vertical through its hips.
+fn turned(pose: &RigPose, draw: &GaitDraw) -> RigPose {
+    let mut turned = *pose;
+    turned.rotate_about(RigBone::Hips, draw.turn, draw.pivot);
+    if turned.is_finite() { turned } else { *pose }
 }
 
 /// The chest heading the torso's solve twists toward this tick, model space, and the yaw's clamp of
@@ -1107,6 +1227,16 @@ struct RicoMeasures {
 }
 
 impl RicoMeasures {
+    /// The feet's measures the stick gait places its feet by.
+    fn foot(&self) -> FootMeasures {
+        FootMeasures {
+            toe_ahead_m: self.foot,
+            toe_height_m: self.toe_height,
+            ankle_height_m: self.ankle_height,
+            thigh_m: self.thigh,
+        }
+    }
+
     fn of(rig: &Rig) -> Self {
         let at = |bone: RigBone| rig.reference[bone.index()].translation;
         let thigh = at(RigBone::LeftUpLeg).distance(at(RigBone::LeftLeg));
@@ -1154,6 +1284,10 @@ static SETTLE_STATES: LazyLock<StateSet> = LazyLock::new(|| {
         "S_LAND_IDLE_180R",
     ])
 });
+
+/// The aim strafe of Rico's base graph (`docs/engine/character/animation-graph.md`), whose
+/// directional clips the stick gait leaves alone.
+static STRAFE_STATES: LazyLock<StateSet> = LazyLock::new(|| StateSet::new(["S_MOVE_AIM_STRAFE"]));
 
 /// How often the standing body's state is logged while it lasts.
 const STANDING_LOG: Duration = Duration::from_secs(10);

@@ -6,7 +6,9 @@ use jc3vr_body::{
     controllers::{
         aim::{sights::table::SIGHTS, tuning_file::AIM},
         body::{
-            ik_body::tuning::IK_BODY, procedural::tuning::PROCEDURAL, rig::tuning::RIG,
+            ik_body::{gait::tuning::STICK_GAIT, tuning::IK_BODY},
+            procedural::tuning::PROCEDURAL,
+            rig::tuning::RIG,
             tuning::BODY,
         },
         fingers::tuning::FINGERS_TUNING,
@@ -98,6 +100,7 @@ static FILES: &[&dyn AnyDataFile] = &[
     &HAPTICS,
     &BODY,
     &IK_BODY,
+    &STICK_GAIT,
     &HUD,
     &HAND_ANCHORED,
     &WORLD_MARKERS,

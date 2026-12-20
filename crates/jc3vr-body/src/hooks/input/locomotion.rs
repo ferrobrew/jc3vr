@@ -1,7 +1,8 @@
 //! The on-foot locomotion task detours: the task counters, the jump's aim-facing suppression, the
 //! idle fidget hold, the fall steering, the orientation, displacement, start, and speed overrides
 //! that pin the body to the camera or the headpose's heading, and the eased speed of the walk on a
-//! vehicle's roof.
+//! vehicle's roof. The speed target's detour ([`crate::hooks::input::target_speeds`]) rides in this
+//! library.
 //!
 //! The on-foot locomotion tasks choose between run/steer (the body rotates toward the movement
 //! direction) and aim-relative strafe (the body faces the aim reference, the directional keys
@@ -32,7 +33,10 @@ use crate::{
         acts::{ActId, Guard, Owner, flush, submit},
         body_frame,
     },
-    hooks::input::tuning::{INPUT_HOOKS, RoofTuning},
+    hooks::input::{
+        backward_cap, target_speeds,
+        tuning::{INPUT_HOOKS, RoofTuning},
+    },
 };
 
 pub fn hook_library() -> HookLibrary {
@@ -50,6 +54,7 @@ pub fn hook_library() -> HookLibrary {
         .with_static_binder(&EVALUATE_CHARACTER_SPEED_BINDER)
         .with_static_binder(&GET_AIM_MOVE_ANGLE_BINDER)
         .with_static_binder(&MOVEMENT_STUNTING_TASK_UPDATE_BINDER)
+        .with_static_binder(&target_speeds::SETUP_TARGET_SPEEDS_BINDER)
 }
 
 /// A speed eased toward a target at an acceleration and a deceleration, as the physics proxy eases
@@ -467,6 +472,11 @@ static REAL_MOVE_DIR: Mutex<Option<glam::Vec3>> = Mutex::new(None);
 /// `SetupTargetDir` re-writes the previous direction below the deadzone, so the blackboard
 /// direction is always a unit vector and carries no held/released information.
 fn move_input_magnitude() -> Option<f32> {
+    move_stick().map(|stick| stick.length())
+}
+
+/// The move stick as the local player's action map holds it, `(right, forward)`.
+pub(crate) fn move_stick() -> Option<glam::Vec2> {
     unsafe {
         let map = LocalPlayerActionMap::get()?;
         let mut value = |action: Action| {
@@ -476,7 +486,7 @@ fn move_input_magnitude() -> Option<f32> {
         };
         let x = value(Action::MOVE_RIGHT) - value(Action::MOVE_LEFT);
         let y = value(Action::MOVE_FORWARD) - value(Action::MOVE_BACKWARD);
-        Some(glam::Vec2::new(x, y).length())
+        Some(glam::Vec2::new(x, y))
     }
 }
 
@@ -631,6 +641,9 @@ fn floor_to_target(character: *mut Character, speed: f32) -> f32 {
 /// The stunting task stands Rico still whenever the speed target reads zero, whatever this returns
 /// ([`NStateTask_MovementStuntingTask::Update`](jc3gi::input::locomotion::NStateTask_MovementStuntingTask::Update)),
 /// so the ramp stops with it.
+///
+/// The roof's clips are the on-foot ones, so the speed is held to the backward cap as on the
+/// ground ([`backward_cap::capped_on_roof`]) before it is eased.
 fn roof_speed(character: *mut Character, speed: f32, dt: f32) -> f32 {
     let Some(character) = (unsafe { character.as_mut() }) else {
         return speed;
@@ -644,7 +657,13 @@ fn roof_speed(character: *mut Character, speed: f32, dt: f32) -> f32 {
     let moving = move_input_magnitude()
         .is_some_and(|magnitude| magnitude >= tuning.locomotion.input_deadzone);
     LOCOMOTION_COUNTS.roof_ramps.bump();
-    ramp.step(if moving { speed } else { 0.0 }, dt, &tuning.roof)
+    let speed = if moving {
+        // SAFETY: the stunting task's local character, on the thread running it.
+        unsafe { backward_cap::capped_on_roof(character, speed) }
+    } else {
+        0.0
+    };
+    ramp.step(speed, dt, &tuning.roof)
 }
 
 /// The local player's eased speed on a vehicle's roof, stopped whenever his speed is evaluated

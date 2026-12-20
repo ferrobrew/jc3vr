@@ -44,4 +44,9 @@ pub(crate) struct SolveInput {
     /// added, `0..=1`: on foot, where the gait clips lean the whole torso forward and the swing
     /// would otherwise bend the chest back over a tilted pelvis.
     pub(crate) delean: f32,
+    /// The furthest the chest twists from the clip's own chest, radians, in place of
+    /// `torso.chest_turn_limit_deg` where it is smaller: while the stick gait turns the hips and
+    /// legs toward the travel, the chest turns back toward the player's torso only so far, and the
+    /// head makes up the rest.
+    pub(crate) chest_limit: Option<f32>,
 }

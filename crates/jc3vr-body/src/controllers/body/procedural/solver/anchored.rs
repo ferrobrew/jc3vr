@@ -76,6 +76,10 @@ pub(crate) fn solve_anchored(input: &SolveInput, config: &ProceduralTuning) -> R
             * (animated.position(RigBone::Neck) - animated.position(RigBone::Head));
 
     let limit = torso.chest_turn_limit_deg.max(0.0).to_radians();
+    let limit = input
+        .chest_limit
+        .filter(|limit| limit.is_finite())
+        .map_or(limit, |gait| limit.min(gait.max(0.0)));
     let clip_chest = line_yaw(
         animated.position(RigBone::LeftShoulder),
         animated.position(RigBone::RightShoulder),
@@ -268,6 +272,7 @@ mod tests {
             head_rotation: Quat::IDENTITY,
             torso_yaw: Some(0.0),
             delean: 0.0,
+            chest_limit: None,
         };
         (input, *PROCEDURAL.get())
     }

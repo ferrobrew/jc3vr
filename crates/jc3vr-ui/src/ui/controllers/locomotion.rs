@@ -1,15 +1,21 @@
 //! The stick locomotion: its status rows, the stick and the movement task's velocities, the on-foot
 //! view anchor's height smoothing, neutral head, pitch ride, and swing with the canopy, the blackout
-//! of an eye inside Rico's body, and the arm strokes in water.
+//! of an eye inside Rico's body, the stick gait and the backward cap, and the arm strokes in water.
 
 use egui::Ui;
-use jc3vr_body::controllers::locomotion::{
-    LocomotionFrame,
-    anchor::{AnchorStatus, HeldSource, remeasure},
-    config::{NearFieldConfig, RideConfig, SkipsConfig},
-    eye_in_body,
-    ride::RideGroup,
-    strokes::StrokeStatus,
+use jc3vr_body::{
+    controllers::{
+        body::ik_body::{self, StickGaitConfig},
+        locomotion::{
+            LocomotionFrame,
+            anchor::{AnchorStatus, HeldSource, remeasure},
+            config::{NearFieldConfig, RideConfig, SkipsConfig},
+            eye_in_body,
+            ride::RideGroup,
+            strokes::StrokeStatus,
+        },
+    },
+    hooks::input::backward_cap,
 };
 use jc3vr_core::published::Stamp;
 
@@ -70,6 +76,65 @@ pub(super) fn ride_settings(ui: &mut Ui, ride: &mut RideConfig) {
             "Under the canopy, bank and pitch the view with Rico's body as the game swings it, \
              with your own head turning on top, rather than holding the view level.",
         );
+}
+
+/// The stick gait's switches.
+pub(super) fn stick_gait_settings(ui: &mut Ui, gait: &mut StickGaitConfig) {
+    ui.checkbox(&mut gait.enabled, "Step the legs with the stick")
+        .on_hover_text(
+            "Turn Rico's legs toward where the stick moves him and step them sideways and \
+             backward, rather than playing the forward walk or run under a body sliding another \
+             way.",
+        );
+    ui.checkbox(&mut gait.backward_cap, "Hold the backward speed to a jog")
+        .on_hover_text(
+            "Ease the stick's speed down to a jog as it points backward from Rico's facing, so \
+             that the stepped legs keep up and the feet do not slide. Needs the stepped legs.",
+        );
+}
+
+/// The stick gait's and the backward cap's state.
+pub(super) fn stick_gait_readout(ui: &mut Ui) {
+    let gait = ik_body::gait_status();
+    let now = Stamp::now();
+    let running = gait.fresh(now);
+    ui.label(format!(
+        "Stick gait {}{} · weight {:.2} · {} band · held by the {} · {:.2} m/s, travel {:+.0}°",
+        if running {
+            gait.mode.label()
+        } else {
+            "not running"
+        },
+        if gait.on_roof { " on a roof" } else { "" },
+        gait.weight,
+        gait.band.map_or("no", |band| band.label()),
+        gait.holder.map_or("game", |holder| holder.label()),
+        gait.speed_mps,
+        gait.travel_deg,
+    ));
+    ui.label(format!(
+        "Legs turned {:+.0}° · chest {:+.0}° · neck {:+.0}° · steps {} (leash {}) · the \
+         stepper took the feet {} times · landings on probed ground {}/{}",
+        gait.legs_turn_deg,
+        gait.chest_deg,
+        gait.neck_deg,
+        gait.steps,
+        gait.leash_steps,
+        gait.engagements,
+        u8::from(gait.probed[0]),
+        u8::from(gait.probed[1]),
+    ));
+    let cap = backward_cap::status();
+    ui.label(format!(
+        "Backward cap: travel {:+.0}° · share {:.2} · the game's {:.2} m/s held to {:.2} m/s{} · \
+         spells {}",
+        cap.travel_deg,
+        cap.share,
+        cap.game_mps,
+        cap.capped_mps,
+        if cap.on_roof { " on a roof" } else { "" },
+        cap.spells,
+    ));
 }
 
 /// The switch of the blackout of an eye inside Rico's body.

@@ -14,6 +14,8 @@
 //!   casts [`brace`] makes where the probes cast.
 //! - [`effectors`]: the HumanIK targets that hold the seeded pelvis and place the feet, owned
 //!   against the game's locomotion IK task.
+//! - [`gait`]: the stick gait, which turns the legs toward the stick's travel and steps them
+//!   sideways and backward on the walk and on a vehicle's roof ([`body_rig::stick_gait`]).
 //! - [`solved`]: at the end of the pass, the step the solve ran at and how far the solved hips and
 //!   ankles stand from their targets.
 //! - [`probe`]: the feet's ground probes, cast where the head probe casts.
@@ -32,6 +34,7 @@ pub(crate) mod climb;
 pub mod config;
 pub(crate) mod effectors;
 pub mod fk;
+pub mod gait;
 pub mod gate;
 pub mod onset;
 pub(crate) mod probe;
@@ -46,12 +49,13 @@ use jc3vr_core::published::Stamp;
 use parking_lot::Mutex;
 
 pub use crate::controllers::body::ik_body::{
-    config::IkBodyConfig,
+    config::{IkBodyConfig, StickGaitConfig},
+    gait::{GaitMode, GaitStatus},
     gate::{IkStatus, StandDown},
 };
 pub(crate) use crate::controllers::body::ik_body::{
     effectors::queue,
-    gate::{GateInput, is_settle_state, prepare},
+    gate::{GateInput, is_settle_state, is_strafe_state, prepare},
     solved::{after_solve, latch_solve_step},
 };
 use crate::{
@@ -93,6 +97,11 @@ pub(crate) fn root_target() -> Option<Vec2> {
 /// The last gate's status.
 pub fn status() -> IkStatus {
     STATE.lock().status
+}
+
+/// The stick gait's status at the last gate.
+pub fn gait_status() -> GaitStatus {
+    STATE.lock().gait.status
 }
 
 /// Advance the FK pelvis by one rendered frame: the root's frame half calls it before the grounded

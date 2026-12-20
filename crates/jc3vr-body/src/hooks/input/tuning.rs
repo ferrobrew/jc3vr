@@ -3,6 +3,7 @@
 //! opening's dive; and from
 //! `data/parachute/alignment.toml` ([`PARACHUTE_ALIGNMENT`]), the parachute's yaw alignment.
 
+use body_rig::stick_gait::BackwardCap;
 use jc3vr_core::{
     config::{Invalid, positive, range},
     data::Data,
@@ -30,6 +31,11 @@ pub struct InputHooksTuning {
     pub air: AirTuning,
     pub locomotion: LocomotionTuning,
     pub roof: RoofTuning,
+    /// How far the stick's speed is held back as its travel turns backward, so that the stick
+    /// gait's stepper, not the run clip, holds the feet at every backward speed.
+    ///
+    /// The backward cap ([`crate::hooks::input::locomotion`]).
+    pub backward_cap: BackwardCap,
     pub swim: SwimTuning,
     pub wingsuit_opening: WingsuitOpeningTuning,
 }
@@ -52,6 +58,10 @@ impl Data for InputHooksTuning {
         range("locomotion.input_deadzone", l.input_deadzone, 0.0, 1.0)?;
         positive("roof.accel_mps2", self.roof.accel_mps2, 100.0)?;
         positive("roof.decel_mps2", self.roof.decel_mps2, 100.0)?;
+        let c = &self.backward_cap;
+        positive("backward_cap.speed_mps", c.speed_mps, 20.0)?;
+        range("backward_cap.from_deg", c.from_deg, 0.0, 180.0)?;
+        range("backward_cap.full_deg", c.full_deg, c.from_deg, 180.0)?;
         let s = &self.swim;
         positive("swim.turn_rate_deg_s", s.turn_rate_deg_s, 3_600.0)?;
         range("swim.pitch_deadzone_deg", s.pitch_deadzone_deg, 0.0, 90.0)?;

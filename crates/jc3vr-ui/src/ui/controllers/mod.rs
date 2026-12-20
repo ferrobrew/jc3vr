@@ -101,6 +101,7 @@ pub(crate) fn controls(id: FeatureId) -> Option<FeatureBody> {
             locomotion::skips_settings(ui, &mut c.locomotion.skips);
             locomotion::ride_settings(ui, &mut c.locomotion.ride);
             locomotion::near_field_settings(ui, &mut c.locomotion.near_field);
+            locomotion::stick_gait_settings(ui, &mut c.body.ik.stick_gait);
         },
         FeatureId::BodyFit => |ui, _| {
             let mut c = CONTROLLERS_CONFIG.edit();
@@ -237,6 +238,8 @@ pub(crate) fn status(id: FeatureId) -> Option<FeatureBody> {
             let stick = controller_locomotion::status();
             let anchor = controller_locomotion::anchor::status();
             locomotion::locomotion_readout(ui, &stick, &anchor);
+            ui.separator();
+            locomotion::stick_gait_readout(ui);
             ui.separator();
             locomotion::strokes_readout(ui, &controller_locomotion::strokes::status());
         },

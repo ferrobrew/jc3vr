@@ -22,9 +22,14 @@
 //! or a settle's, which stands on the clip's feet) is held where the clip has it: by the game's own
 //! target where the locomotion task queued one, solved now with the legs, or else by one at the
 //! clip's ankle and toe. Otherwise the clip's leg would hang from the moved pelvis, into the ground.
+//!
+//! While the stick gait turns the legs ([`crate::controllers::body::ik_body::gait`]), the game's
+//! own ankle and toe targets, which it placed under the clip's legs before the gait turned them,
+//! are turned with the posture, so they stay under the turned legs with the height the game gave
+//! them; and each foot the gait's stepper holds is placed at its ankle, toe, and knee hint.
 
 use body_rig::math::angle::forward;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use jc3gi::{
     animation::ik::{HumanIK, Pass, SolveStep},
     types::math::Vector3,
@@ -33,8 +38,10 @@ use jc3gi::{
 use crate::controllers::body::{
     ik_body::{
         STATE,
+        gait::GaitFoot,
+        gate::ClipFoot,
         solved::{Applied, AppliedTarget},
-        tuning::{Gains, IK_BODY},
+        tuning::{EffectorsTuning, Gains, IK_BODY},
     },
     procedural::{
         rig::{Rig, RigBone},
@@ -78,9 +85,44 @@ pub(crate) unsafe fn queue(hik: &mut HumanIK, rig: &Rig, pose: &RigPose) -> usiz
         (RigBone::LeftFoot, RigBone::LeftToeBase, RigBone::LeftLeg),
         (RigBone::RightFoot, RigBone::RightToeBase, RigBone::RightLeg),
     ];
+    // The turn of the gait's posture, which the game's own foot targets turn with.
+    let turn = targets
+        .gait
+        .map(|gait| (gait.turn, gait.pivot))
+        .filter(|(turn, _)| *turn != Quat::IDENTITY);
     for (i, (ankle, toe, knee)) in feet.into_iter().enumerate() {
         let foot = gains.foot;
         let hint = gains.knee_hint;
+        let stepped = targets
+            .gait
+            .and_then(|gait| gait.feet[i])
+            .filter(|step| step.weight > 0.0);
+        // A foot the standing body has planted at full weight is its own; one the stepper holds
+        // is the gait's until then.
+        let planted = w.feet >= 1.0 && targets.planted[i] && targets.feet[i].is_some();
+        if let Some(step) = stepped.filter(|_| !planted) {
+            let placed = unsafe { writer.step(step, [ankle, toe, knee], gains) };
+            applied.ankles[i] = placed.ankle;
+            queued += placed.queued;
+            continue;
+        }
+        if let Some((turn, pivot)) = turn
+            && !(w.feet > 0.0 && targets.feet[i].is_some())
+            && targets.braces[i].is_none()
+            && !(w.air_legs > 0.0 && targets.air_ankles.is_some())
+        {
+            // The game's own targets were placed under the unturned clip; a foot with no target
+            // of the IK body's own keeps the game's, turned with the posture.
+            let ankle_at = unsafe { writer.turn_game(ankle, turn, pivot) };
+            queued += usize::from(ankle_at.is_some());
+            queued += usize::from(unsafe { writer.turn_game(toe, turn, pivot) }.is_some());
+            if ankle_at.is_some() {
+                applied.ankles[i] = ankle_at;
+                if targets.clip_feet.is_none() {
+                    continue;
+                }
+            }
+        }
         if w.feet > 0.0
             && let Some((brace, share)) = targets.braces[i]
         {
@@ -129,6 +171,11 @@ pub(crate) unsafe fn queue(hik: &mut HumanIK, rig: &Rig, pose: &RigPose) -> usiz
         } else if w.feet > 0.0
             && let Some(clip) = targets.clip_feet
         {
+            let turned = |at: Vec3| turn.map_or(at, |(turn, pivot)| pivot + turn * (at - pivot));
+            let clip = clip.map(|foot| ClipFoot {
+                ankle: turned(foot.ankle),
+                toe: turned(foot.toe),
+            });
             let held = unsafe { writer.hold_on_clip(ankle, clip[i].ankle, w.feet, foot) };
             applied.ankles[i] = held.map(|held| held.target);
             queued += usize::from(held.is_some_and(|held| held.queued));
@@ -152,6 +199,14 @@ pub(crate) unsafe fn queue(hik: &mut HumanIK, rig: &Rig, pose: &RigPose) -> usiz
 /// mask leaves out the lower body: only the full body's mask holds both the legs and the hands'
 /// pull stages, so only it outranks the hands without dropping their pull.
 pub(crate) const SOLVE_STEP: SolveStep = SolveStep::FULL_BODY;
+
+/// The targets of a foot the gait's stepper holds: the ankle's, if queued, and how many were
+/// queued.
+#[derive(Debug, Copy, Clone, PartialEq)]
+struct Stepped {
+    ankle: Option<AppliedTarget>,
+    queued: usize,
+}
 
 /// The target a foot is held on the clip's place by, and whether it was queued here rather than
 /// left as the game queued it.
@@ -250,6 +305,63 @@ impl Writer<'_> {
                 queued: true,
             }),
         }
+    }
+
+    /// Place the ankle, toe, and knee hint (`bones`, in that order) of a foot the gait's stepper
+    /// holds at `step`'s targets and weight, with the feet's gains.
+    unsafe fn step(
+        &mut self,
+        step: GaitFoot,
+        bones: [RigBone; 3],
+        gains: &EffectorsTuning,
+    ) -> Stepped {
+        let [ankle, toe, knee] = bones;
+        let at = unsafe { self.place(ankle, step.ankle, step.weight, gains.foot) };
+        let toe_at = unsafe { self.place(toe, step.toe, step.weight, gains.foot) };
+        let knee_at = unsafe { self.place(knee, step.knee, step.weight, gains.knee_hint) };
+        Stepped {
+            ankle: at,
+            queued: [at, toe_at, knee_at].iter().flatten().count(),
+        }
+    }
+
+    /// Turn the game's live target on `bone`'s effector by `turn` about the vertical through
+    /// `pivot`, keeping its reach and pull. Returns the target it queued, if the game had one.
+    unsafe fn turn_game(
+        &mut self,
+        bone: RigBone,
+        turn: Quat,
+        pivot: Vec3,
+    ) -> Option<AppliedTarget> {
+        let skeleton_bone = u32::try_from(self.rig.skeleton_index(bone)).ok()?;
+        let effector = unsafe { self.effector(bone) }?;
+        let slot = effector as usize;
+        let game = unsafe { live_position(self.hik, effector) }?;
+        let at = pivot + turn * (game - pivot);
+        if !at.is_finite() {
+            return None;
+        }
+        let (reach, pull) = (self.hik.m_TargetReachT[slot], self.hik.m_TargetPull[slot]);
+        unsafe {
+            self.hik.AddEffectorTargetPosition(
+                effector,
+                &Vector3 {
+                    data: [at.x, at.y, at.z],
+                },
+                SOLVE_STEP,
+                Pass::MAIN,
+                false,
+                INTERPOLATION_RATE,
+                false,
+                BLEND_OUT_RATE,
+            );
+        }
+        self.hik.m_TargetReachT[slot] = reach;
+        self.hik.m_TargetPull[slot] = pull;
+        Some(AppliedTarget {
+            bone: skeleton_bone,
+            at,
+        })
     }
 
     /// Queue a zero rotation offset on `bone`'s effector, holding it as the seeded pose stands, in

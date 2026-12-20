@@ -4,14 +4,43 @@ use body_rig::contact::ContactTuning;
 use jc3vr_core::config::Invalid;
 use serde::{Deserialize, Serialize};
 
-/// The IK-first on-foot body's settings: whether it gives the firm ragdoll its muscle target, and
-/// the feet's contact tuning, which `tracking-synth rig-eval --contact` replays.
+/// The IK-first on-foot body's settings: whether it gives the firm ragdoll its muscle target, the
+/// feet's contact tuning, which `tracking-synth rig-eval --contact` replays, and the stick gait's
+/// switches.
 #[derive(Debug, Copy, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct IkBodyConfig {
     /// Give the firm ragdoll the drawn upper body and the IK body's legs as its muscle target.
     pub ragdoll_target: bool,
     pub contact: ContactTuning,
+    pub stick_gait: StickGaitConfig,
+}
+
+/// The stick gait's switches (`docs/mod/body/ik-body.md`, "The stick gait").
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StickGaitConfig {
+    /// Turn Rico's legs toward the stick's travel and step them sideways and backward, rather than
+    /// playing the forward walk or run under a body sliding another way.
+    pub enabled: bool,
+    /// Hold the stick's backward speed to a jog the gait's stepper plants cleanly, eased in as the
+    /// travel turns backward from Rico's facing.
+    pub backward_cap: bool,
+}
+
+impl StickGaitConfig {
+    pub const fn new() -> Self {
+        Self {
+            enabled: true,
+            backward_cap: true,
+        }
+    }
+}
+
+impl Default for StickGaitConfig {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl IkBodyConfig {
@@ -19,6 +48,7 @@ impl IkBodyConfig {
         Self {
             ragdoll_target: true,
             contact: ContactTuning::new(),
+            stick_gait: StickGaitConfig::new(),
         }
     }
 

@@ -3,9 +3,11 @@
 //! libraries around it.
 
 pub mod air;
+pub mod backward_cap;
 pub mod locomotion;
 pub mod parachute;
 pub mod swim;
+pub mod target_speeds;
 pub mod tuning;
 pub mod wingsuit;
 pub mod wingsuit_opening;
