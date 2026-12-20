@@ -37,7 +37,9 @@ A draw is the player's when its render info is one the character hook published 
 
 - the player character's model slots ([`AnimatedModel::m_ModelInstances`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::character::AnimatedModel##field-m_ModelInstances)), as the head hide uses;
 - the model slots of the wingsuit and parachute objects the inventory holds ([`Inventory::m_Wingsuit`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::inventory::Inventory##field-m_Wingsuit), [`Inventory::m_Parachute`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::inventory::Inventory##field-m_Parachute)), each a [`SkeletalAnimatedObject`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/skeletal_animated_object::SkeletalAnimatedObject) with an animated model of its own;
-- each inventory weapon's guns and model parts.
+- the boost wingsuit's guns ([`WingsuitObject::m_Weapons`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/skeletal_animated_object::WingsuitObject##field-m_Weapons)), each a weapon of its own, empty for a wingsuit without guns;
+- each weapon's guns and model parts, for the inventory's weapons and the wingsuit's guns alike;
+- the grappling device on the forearm, which the hook ([`Inventory::m_GrapplingHook`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::inventory::Inventory##field-m_GrapplingHook)) holds no field for: the rigid objects among the hook's children ([`GameObject::m_Children`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/game::GameObject##field-m_Children)), each drawn from its own model instance through character blocks.
 
 The body crate's character hook publishes them on the game thread (`hooks::character::carried`), and the render crate's draws read them, so the render hooks name no crate of the gameplay stack. The test is pointer identity, so another character's geometry, the world's, and a vehicle's are never stippled.
 
@@ -53,13 +55,16 @@ The near-field hide (`controllers::locomotion::near_field`) collapses the neck, 
 
 `stereo.near_stipple` turns it on and off (on by default, VR only), from the debug UI's stereo section. The capture harness's `[visual_overrides] near_stipple = "disabled"` leaves it out of every mode of a scene.
 
-The harness cannot pose the controllers or stage the wingsuit, so it checks the stipple with its camera pushed against the player's body from above. Four things are verified there:
+The harness cannot pose the controllers or stage the wingsuit, so it checks the stipple with its camera pushed against the player's body from above, and 15 cm outside the grappling device on his left forearm. Five things are verified there:
 
 - The draw census shows the player's character, skin, and general draws, and their prepass draws, bound to unregistered shaders (the variants), and every other draw to the engine's. A world prop 15 cm from the camera stays solid.
 - The player's gear within the band shows the 4×4 screen door, with the ground drawn through it and no holes.
 - Every pixel the depth buffer keeps within the band sits on a tile cell whose threshold is below the share its depth gives, and within `stippled_within_m` only the four cells of the minimum share survive. With the stipple left out, tens of thousands of pixels break that. Since the depth buffer holds only the pixels the prepass and the colour pass both kept, this also shows the two passes drop the same pixels.
 - The images match between single-pass and multipass in both eyes, to the multipass repeat's noise.
+- Beside the forearm, the grappling device fills the top half of the view without the stipple. With it, the device is a screen door over the torso and the sky behind it, and its pixels within `stippled_within_m` survive only on the four cells of the minimum share.
 
 The player's idle pose drifts between experiments of one staging, so an image with the stipple and one without it are not of the same pose; the pattern check reads one image alone.
+
+The boost wingsuit's guns cannot be staged either. They are weapons, published by the same walk as the inventory's, so their coverage rests on that walk and needs a headset to see.
 
 The wing membrane's render-block type is not confirmed. A skeletal animated object marks its general blocks skinned, which suggests the general block, and both the general and the character blocks open the scope, so either way the membrane is covered. That, and the band's feel, need a headset.

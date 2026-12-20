@@ -23,9 +23,9 @@ pub fn publish_player_rbi_infos(infos: &[usize; PLAYER_MODEL_SLOTS]) {
 }
 
 /// Publish the `CRBIInfo` pointers of the model instances the local player carries, from the
-/// character hook: the wingsuit's and the parachute's models, and the inventory's weapons, their
-/// guns and their parts.
-/// Pointers past [`CARRIED_INFO_SLOTS`] are dropped, and the call reports how many it kept.
+/// character hook: the wingsuit's and the parachute's models, the guns and parts of the inventory's
+/// weapons and of the boost wingsuit's guns, and the grappling device on the forearm. Pointers past
+/// [`CARRIED_INFO_SLOTS`] are dropped, and the call reports how many it kept.
 pub fn publish_player_carried_infos(infos: impl IntoIterator<Item = usize>) -> usize {
     let mut len = 0;
     for info in infos {
