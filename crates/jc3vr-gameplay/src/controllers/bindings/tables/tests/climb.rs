@@ -116,3 +116,34 @@ fn the_move_stick_is_held_back_under_the_climb_and_the_turn_is_not() {
         );
     }
 }
+
+#[test]
+fn a_jump_that_pushes_off_a_wall_falls_with_the_stick_live_and_waits_for_a_fresh_press() {
+    let pressed = |a: ButtonControl| {
+        controls(Hand::Right, move |dom, off| {
+            off.stick = Vec2::new(0.0, 0.9);
+            dom.a = a;
+        })
+    };
+    let mut b = Bindings::new();
+    b.set_climbing(true);
+    // With only a wall in hand the press goes to the climb, which pushes off it.
+    let step = b.sim_step(ON_FOOT, &pressed(down()), DT);
+    assert!(step.climb_jump);
+    // The climb lets go on its next step and the game starts its fall, the button still down:
+    // neither the jump nor the parachute, and the stick steers the fall at once.
+    b.set_climbing(false);
+    let step = b.sim_step(FALLING, &pressed(held()), DT);
+    assert!(!step.climb_jump);
+    for action in JUMPS {
+        assert_eq!(player(&step, action), None, "{action:?}");
+    }
+    assert!(
+        player(&step, MOVE_FORWARD).is_some(),
+        "the stick reaches the fall"
+    );
+    // Released in the fall, a fresh press opens the parachute.
+    let _ = b.sim_step(FALLING, &pressed(up()), DT);
+    let step = b.sim_step(FALLING, &pressed(down()), DT);
+    assert_eq!(player(&step, OPEN_PARACHUTE), Some(Want::Hold(1.0)));
+}

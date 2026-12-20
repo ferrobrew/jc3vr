@@ -29,6 +29,11 @@ pub struct PhysicalHandsConfig {
     /// player stands on it instead of sinking through (see
     /// [`carry_collision`](crate::controllers::physical_hands::carry_collision)). On by default.
     pub landing_release: bool,
+    /// Whether a jump pressed while the hands climb a wall, with no ledge's top in hand, pushes the
+    /// player off it: the hands let go and the player springs out from the wall and up, into the
+    /// game's own fall (see [`climb`](crate::controllers::physical_hands::climb)). Off, the press
+    /// does nothing. On by default.
+    pub climb_push_off: bool,
 }
 
 impl PhysicalHandsConfig {
@@ -37,6 +42,7 @@ impl PhysicalHandsConfig {
             collider_view: ColliderViewConfig::new(),
             grab_view: GrabViewConfig::new(),
             landing_release: true,
+            climb_push_off: true,
         }
     }
 }

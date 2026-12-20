@@ -246,7 +246,8 @@ pub(crate) enum MantleStart {
     Climb,
     /// The hands, on the top, drew back toward the body, as a climber pulls himself over.
     PullOver,
-    /// The player pressed jump with a hand on the top ([`climb_jump`]).
+    /// The player pressed jump with a hand on the top
+    /// ([`climb_jump`](crate::controllers::physical_hands::climb::jump::climb_jump)).
     Jump,
 }
 
@@ -298,71 +299,6 @@ pub(crate) fn pull_over(grip: Vec3, palm: Vec3, top: Vec3, feet: Vec3) -> f32 {
     let back = Vec2::new(grip.x - palm.x, grip.z - palm.z);
     let pull = back.dot(over);
     if pull.is_finite() { pull } else { 0.0 }
-}
-
-/// What the climb knows when a jump is pressed under it.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub(crate) struct JumpCheck {
-    /// Whether the mantle already carries the body over a ledge.
-    pub(crate) mantling: bool,
-    /// The highest gripped ledge's top, where it is now, while a hand grips one.
-    pub(crate) top: Option<Vec3>,
-    /// The feet, game space.
-    pub(crate) feet: Vec3,
-}
-
-/// Why a jump pressed under the climb did not start the mantle.
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub(crate) enum JumpRefusal {
-    /// The mantle already carries the body over.
-    Mantling,
-    /// No hand grips a ledge's top: the hands hold a wall's face, an underside, or a top gripped
-    /// while standing beside it, which is no ledge ([`is_ledge`]).
-    NoLedge,
-    /// The feet are further below the gripped top than the arms carry a body over it from.
-    TooLow,
-    /// The feet are right under the gripped top, with no way over it.
-    NoWayOver,
-    /// The climb ended before its next step took the jump.
-    Ended,
-}
-
-impl JumpRefusal {
-    pub(crate) const fn label(self) -> &'static str {
-        match self {
-            JumpRefusal::Mantling => "the mantle already carries the body over",
-            JumpRefusal::NoLedge => "no hand grips a ledge's top",
-            JumpRefusal::TooLow => "the feet are too far below the gripped top",
-            JumpRefusal::NoWayOver => "the feet are right under the gripped top",
-            JumpRefusal::Ended => "the climb ended before the jump reached it",
-        }
-    }
-}
-
-/// What a jump pressed while the hands climb does: the climb holds the game's jump back, so the
-/// press either starts the mantle over the highest gripped ledge's top or does nothing.
-///
-/// The jump mantles from as low as the hands' pull over the top does (`pull_start_m`, the chest at
-/// the edge), but needs neither the pull nor the climb's rise, and the feet may still stand where
-/// the climb started: the press is the player's deliberate ask, and a floor or a low table gripped
-/// while standing is never a ledge ([`is_ledge`]). Without a ledge's top in hand the jump does
-/// nothing, so that it never starts the game's jump under the climb.
-pub(crate) fn climb_jump(check: &JumpCheck, tuning: &MantleTuning) -> Result<Mantle, JumpRefusal> {
-    if check.mantling {
-        return Err(JumpRefusal::Mantling);
-    }
-    let Some(top) = check.top.filter(|top| top.is_finite()) else {
-        return Err(JumpRefusal::NoLedge);
-    };
-    if check.feet.y < top.y - tuning.pull_start_m {
-        return Err(JumpRefusal::TooLow);
-    }
-    check
-        .feet
-        .is_finite()
-        .then(|| Mantle::start(top, check.feet))
-        .flatten()
-        .ok_or(JumpRefusal::NoWayOver)
 }
 
 /// What the mantle does this step.
@@ -750,65 +686,6 @@ mod tests {
         assert!(pull_over(grip, Vec3::new(0.0, 1.0, -0.7), top, feet) < 0.0);
         // Feet right under the top give no way over.
         assert_eq!(pull_over(grip, palm, Vec3::new(0.0, 10.0, 0.0), feet), 0.0);
-    }
-
-    #[test]
-    fn a_jump_with_a_ledges_top_in_hand_mantles_over_it() {
-        let tuning = mantle_tuning();
-        let top = Vec3::new(0.0, 10.0, -1.0);
-        let jump = |top, feet| {
-            climb_jump(
-                &JumpCheck {
-                    mantling: false,
-                    top,
-                    feet,
-                },
-                &tuning,
-            )
-        };
-        // The 18 December roof: feet 0.955 m below the top, the body still, the arms not drawn in.
-        let feet = Vec3::new(0.0, 10.0 - 0.955, 0.0);
-        assert_eq!(jump(Some(top), feet), Ok(Mantle::start(top, feet).unwrap()));
-        // From as low as the pull over the top starts it, and no lower.
-        assert!(jump(Some(top), Vec3::new(0.0, 8.66, 0.0)).is_ok());
-        assert_eq!(
-            jump(Some(top), Vec3::new(0.0, 8.6, 0.0)),
-            Err(JumpRefusal::TooLow)
-        );
-        // Feet already above the top still go over it.
-        assert!(jump(Some(top), Vec3::new(0.0, 10.2, 0.0)).is_ok());
-    }
-
-    #[test]
-    fn a_jump_without_a_ledge_or_a_way_over_does_nothing() {
-        let tuning = mantle_tuning();
-        let feet = Vec3::new(0.0, 9.0, 0.0);
-        let jump = |mantling, top| {
-            climb_jump(
-                &JumpCheck {
-                    mantling,
-                    top,
-                    feet,
-                },
-                &tuning,
-            )
-        };
-        // Only a wall's face in hand.
-        assert_eq!(jump(false, None), Err(JumpRefusal::NoLedge));
-        assert_eq!(
-            jump(false, Some(Vec3::new(f32::NAN, 10.0, -1.0))),
-            Err(JumpRefusal::NoLedge)
-        );
-        // Already going over.
-        assert_eq!(
-            jump(true, Some(Vec3::new(0.0, 10.0, -1.0))),
-            Err(JumpRefusal::Mantling)
-        );
-        // Right under the top.
-        assert_eq!(
-            jump(false, Some(Vec3::new(0.0, 10.0, 0.0))),
-            Err(JumpRefusal::NoWayOver)
-        );
     }
 
     #[test]

@@ -20,10 +20,11 @@ use parking_lot::Mutex;
 use crate::controllers::physical_hands::{
     climb::{
         engine,
+        jump::{ClimbJump, JumpCheck, JumpRefusal, PushOffTuning, climb_jump},
         native::Context,
         solve::{
-            JumpCheck, JumpRefusal, Mantle, MantleCheck, MantleMotion, MantleStart, MantleTuning,
-            carried, carried_turn, climb_jump, mantle_starts, pull_over,
+            Mantle, MantleCheck, MantleMotion, MantleStart, MantleTuning, carried, carried_turn,
+            mantle_starts, pull_over,
         },
         tuning::CLIMB,
         types::{ClimbHandStatus, ClimbStatus, Hold, Landing},
@@ -95,8 +96,8 @@ pub fn reach_hold(hand: Hand) -> Option<Hold> {
 /// grip the surface in reach, and a released grip asks it to let go. Called from the input tick
 /// after the tables, with each hand's held grip and the grab volume its press latched, and whether
 /// a jump was pressed while the climb held the player ([`climbing`]): the bindings held that jump
-/// back from the game, and the next step decides whether it starts the mantle
-/// ([`climb_jump`]).
+/// back from the game, and the next step decides whether it starts the mantle or pushes off the
+/// wall ([`climb_jump`]).
 pub fn finish_tick(held: [bool; 2], grabs: [Option<GrabVolume>; 2], jump: bool) {
     crate::controllers::physical_hands::climb::native::observe(unsafe { engine::gate_context() });
     let mut state = STATE.lock();
@@ -282,6 +283,8 @@ pub(super) struct MantleTick<'a> {
     pub supported: bool,
     pub stands: bool,
     pub tuning: &'a MantleTuning,
+    /// How a jump with only a wall in hand pushes off it.
+    pub push_off: PushOffTuning,
     pub max_steps: u32,
     pub(crate) max_carry_speed_mps: f32,
     pub context: Option<Context>,
@@ -299,6 +302,9 @@ pub(super) enum MantleStep {
     Move(ClimbMotion),
     Completed(Option<(Hold, Landing)>),
     Cancelled(&'static str),
+    /// A jump pushes the body off the wall the hands hold: let go, the body leaving at this
+    /// velocity relative to what the hands gripped.
+    PushOff(Vec3),
 }
 
 pub(super) struct State {
@@ -338,7 +344,7 @@ pub(super) struct State {
     /// Whether the game held the player in a stunt position on the last step.
     pub(super) held_by_game: bool,
     /// A jump pressed while the climb held the player, which the next step decides on
-    /// ([`climb_jump`]).
+    /// ([`climb_jump`]): the mantle, a push off the wall, or nothing.
     pub(super) jump: bool,
     pub(super) status: ClimbStatus,
 }
@@ -357,25 +363,48 @@ impl State {
         self.mantle_frame.is_none_or(|frame| valid(frame.owner))
     }
 
+    /// The mantle's part of the step, with the jump pressed under the climb, which may start the
+    /// mantle or push off the wall instead ([`climb_jump`]). `body` reads a gripped body's
+    /// validity and frame now.
     pub(super) fn step_mantle(
         &mut self,
         tick: MantleTick<'_>,
         mut body: impl FnMut(Hold) -> (bool, Option<BodyFrame>),
     ) -> MantleStep {
-        let mut jump = None;
-        if self.mantle.is_none()
-            && let Some(grip) = self.ledge_grip()
-        {
-            let (valid, frame) = body(grip.hold);
-            if !valid {
-                return MantleStep::Cancelled("the mantle's body changed");
+        // The highest gripped ledge's top, where its body has carried it, while no mantle is under
+        // way.
+        let ledge = match self.ledge_grip().filter(|_| self.mantle.is_none()) {
+            Some(grip) => {
+                let (valid, frame) = body(grip.hold);
+                if !valid {
+                    return MantleStep::Cancelled("the mantle's body changed");
+                }
+                let top = grip
+                    .frame
+                    .zip(frame)
+                    .map_or(grip.hold.point, |(from, now)| {
+                        carried(from, now.transform, grip.hold.point)
+                    });
+                Some((grip, frame, top))
             }
-            let top = grip
-                .frame
-                .zip(frame)
-                .map_or(grip.hold.point, |(from, now)| {
-                    carried(from, now.transform, grip.hold.point)
-                });
+            None => None,
+        };
+        let jump = std::mem::take(&mut self.jump).then(|| {
+            let check = JumpCheck {
+                mantling: self.mantle.is_some(),
+                top: ledge.map(|(_, _, top)| top),
+                feet: tick.feet,
+                walls: self.walls(&mut body),
+            };
+            (
+                climb_jump(&check, tick.tuning, &tick.push_off),
+                ledge.map_or(f32::NAN, |(_, _, top)| top.y - tick.feet.y),
+            )
+        });
+        if let Some((Ok(ClimbJump::PushOff(velocity)), _)) = jump {
+            return MantleStep::PushOff(velocity);
+        }
+        if let Some((grip, frame, top)) = ledge {
             let pull_over_m = self.ledge_pull_over(top, tick.feet);
             let check = MantleCheck {
                 feet_y: tick.feet.y,
@@ -385,16 +414,8 @@ impl State {
                 supported: tick.supported,
                 pull_over_m,
             };
-            jump = std::mem::take(&mut self.jump).then(|| {
-                let check = JumpCheck {
-                    mantling: false,
-                    top: Some(top),
-                    feet: tick.feet,
-                };
-                (climb_jump(&check, tick.tuning), top.y - tick.feet.y)
-            });
             let started = match jump {
-                Some((Ok(mantle), _)) => Some((MantleStart::Jump, mantle)),
+                Some((Ok(ClimbJump::Mantle(mantle)), _)) => Some((MantleStart::Jump, mantle)),
                 _ => mantle_starts(&check, tick.tuning).zip(Mantle::start(top, tick.feet)),
             };
             if let Some((start, mantle)) = started {
@@ -415,13 +436,6 @@ impl State {
                 self.mantle_steps = 0;
                 self.status.mantles += 1;
             }
-        } else if std::mem::take(&mut self.jump) {
-            let check = JumpCheck {
-                mantling: self.mantle.is_some(),
-                top: None,
-                feet: tick.feet,
-            };
-            jump = Some((climb_jump(&check, tick.tuning), f32::NAN));
         }
         if let Some((Err(refusal), feet_below_top_m)) = jump
             && (refusal == JumpRefusal::Mantling || self.mantle.is_none())
@@ -515,6 +529,21 @@ impl State {
             .filter(|g| g.ledge)
             .max_by(|a, b| a.hold.point.y.total_cmp(&b.hold.point.y))
             .copied()
+    }
+
+    /// The normal of each surface a hand grips that is no ledge's top, toward the hand, as the
+    /// surface faces now: a moving body's turned with it since the hand took hold, and none for a
+    /// moving body `body` finds gone.
+    fn walls(&self, body: &mut impl FnMut(Hold) -> (bool, Option<BodyFrame>)) -> [Option<Vec3>; 2] {
+        self.grips.map(|grip| {
+            let grip = grip.filter(|g| !g.ledge)?;
+            let Some(from) = grip.frame else {
+                return Some(grip.hold.normal);
+            };
+            let (valid, now) = body(grip.hold);
+            let now = now.filter(|_| valid)?;
+            Some(carried_turn(from, now.transform) * grip.hold.normal)
+        })
     }
 
     /// The step's part while the game holds the player in a stunt position: each grip holds its
@@ -652,9 +681,11 @@ impl State {
                 moving_grips: 0,
                 releases: 0,
                 mantles: 0,
+                push_offs: 0,
                 drops: 0,
                 last_drop: None,
                 last_fling_mps: None,
+                last_push_off_mps: None,
                 last_error: None,
             },
         }

@@ -39,6 +39,13 @@ fling_smoothing_s = 0.08
 # until the player stands on something or grips again.
 fling_carry_s = 0.2
 
+# How fast a jump pushes the body straight out from a wall the hands hold without a ledge's top,
+# level, metres per second.
+push_off_out_mps = 4.0
+
+# How fast a jump's push off a wall carries the body up, metres per second.
+push_off_up_mps = 3.0
+
 # How far below the gripped top the feet may be for the mantle to start, metres.
 mantle_start_m = 1.05
 

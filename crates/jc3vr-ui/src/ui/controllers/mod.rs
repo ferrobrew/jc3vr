@@ -73,6 +73,8 @@ pub(crate) fn controls(id: FeatureId) -> Option<FeatureBody> {
             physical_hands::physical_hands_settings(ui);
             ui.separator();
             glass::glass_settings(ui, &mut CONTROLLERS_CONFIG.edit().glass);
+            ui.separator();
+            climb::climb_settings(ui, &mut CONTROLLERS_CONFIG.edit().physical_hands);
         },
         FeatureId::Aim => |ui, _| {
             let mut c = CONTROLLERS_CONFIG.edit();

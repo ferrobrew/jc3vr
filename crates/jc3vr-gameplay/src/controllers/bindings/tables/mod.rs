@@ -34,8 +34,9 @@
 //!
 //! While the hand climb holds the player ([`Bindings::set_climbing`]), the jump and the move stick
 //! do not reach the game, whose jump, walk, and run states would start under the climb: a jump's
-//! press goes to the climb instead ([`Step::climb_jump`]), which mantles with a ledge's top in hand,
-//! and the move action reads at rest. A jump held back stays so until its button is released.
+//! press goes to the climb instead ([`Step::climb_jump`]), which mantles with a ledge's top in hand
+//! and pushes off a wall without one, and the move action reads at rest. A jump held back stays so
+//! until its button is released, so a push off a wall falls without the game's jump or parachute.
 //!
 //! The tables themselves are declared once, in [`declare`](mod@declare), over the vocabulary of
 //! [`sink`]. [`Bindings::step`] evaluates them against the tick's intents, and [`describe`] reads
@@ -124,8 +125,8 @@ pub struct Step {
     /// The grapple's button fired the seat grapple this tick ([`jc3vr_grapple::grapple::seat`]).
     pub(crate) grapple_seat_fire: Option<SeatRequest>,
     /// The jump was pressed while the hand climb held the player: the tables held it back from the
-    /// game, and the climb takes it, to mantle if a hand grips a ledge's top
-    /// ([`jc3vr_physical::controllers::physical_hands::climb::finish_tick`]).
+    /// game, and the climb takes it, to mantle if a hand grips a ledge's top and to push off the
+    /// wall if none does ([`jc3vr_physical::controllers::physical_hands::climb::finish_tick`]).
     pub(crate) climb_jump: bool,
 }
 
@@ -221,10 +222,10 @@ impl Bindings {
 
     /// Update the climb's hold on the jump for this tick's intents, and return whether the jump was
     /// pressed under the climb. While the hand climb holds the player, every jump is held back from
-    /// the game and a press goes to the climb, which mantles with a ledge's top in hand and
-    /// otherwise does nothing. A hand whose jump was held, or not observed, on the climb's last tick
-    /// stays held back until an observed reading has it up, so a press on the wall never jumps once
-    /// the climb lets go or the mantle lands.
+    /// the game and a press goes to the climb, which mantles with a ledge's top in hand and pushes
+    /// off the wall without one. A hand whose jump was held, or not observed, on the climb's last
+    /// tick stays held back until an observed reading has it up, so a press on the wall never jumps
+    /// or opens the parachute once the climb lets go, the push falls, or the mantle lands.
     fn step_climb(&mut self, intents: &Intents) -> bool {
         let jump = OnFootAction::Jump.id();
         let mut pressed = false;

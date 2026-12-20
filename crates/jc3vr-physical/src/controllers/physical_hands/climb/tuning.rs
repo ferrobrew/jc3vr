@@ -85,6 +85,15 @@ pub struct HandClimbTuning {
     /// How long a fling keeps carrying the body after the release, seconds, as a throw under
     /// gravity, until the player stands on something or grips again.
     pub(crate) fling_carry_s: f32,
+    /// How fast a jump pushes the body straight out from a wall the hands hold without a ledge's
+    /// top, level, metres per second.
+    ///
+    /// The push lets go of the wall, and the body leaves this fast out along the gripped faces'
+    /// normal and [`HandClimbTuning::push_off_up_mps`] up, with a moving body's motion added, into
+    /// the game's own fall, carried for [`HandClimbTuning::fling_carry_s`] as a fling is.
+    pub(crate) push_off_out_mps: f32,
+    /// How fast a jump's push off a wall carries the body up, metres per second.
+    pub(crate) push_off_up_mps: f32,
     /// How far below the gripped top the feet may be for the mantle to start, metres.
     pub(crate) mantle_start_m: f32,
     /// How far above the gripped top the mantle lifts the feet before it carries the body over,
@@ -184,6 +193,8 @@ impl HandClimbTuning {
         nonnegative("climb.max_fling_speed_mps", self.max_fling_speed_mps, 100.0)?;
         nonnegative("climb.fling_smoothing_s", self.fling_smoothing_s, 10.0)?;
         nonnegative("climb.fling_carry_s", self.fling_carry_s, 10.0)?;
+        nonnegative("climb.push_off_out_mps", self.push_off_out_mps, 20.0)?;
+        nonnegative("climb.push_off_up_mps", self.push_off_up_mps, 20.0)?;
         nonnegative("climb.mantle_start_m", self.mantle_start_m, 10.0)?;
         nonnegative("climb.mantle_clearance_m", self.mantle_clearance_m, 2.0)?;
         range(

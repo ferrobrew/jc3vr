@@ -63,11 +63,15 @@ pub struct ClimbStatus {
     pub moving_grips: u64,
     pub releases: u64,
     pub mantles: u64,
+    /// Jumps that pushed the body off a wall.
+    pub push_offs: u64,
     /// Grips ended against the player's wish.
     pub drops: u64,
     pub last_drop: Option<&'static str>,
     /// The speed of the last fling, metres per second.
     pub last_fling_mps: Option<f32>,
+    /// The speed of the last push off a wall, metres per second.
+    pub last_push_off_mps: Option<f32>,
     pub last_error: Option<String>,
 }
 

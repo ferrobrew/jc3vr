@@ -1,8 +1,21 @@
-//! Hand climbing: what each hand reaches and grips, and how the body is moved.
+//! Hand climbing: the push off a wall's switch, what each hand reaches and grips, and how the body
+//! is moved.
 
 use egui::Ui;
 use jc3vr_input::frame::Hand;
-use jc3vr_physical::controllers::physical_hands::climb::{ClimbStatus, Hold};
+use jc3vr_physical::controllers::physical_hands::{
+    PhysicalHandsConfig,
+    climb::{ClimbStatus, Hold},
+};
+
+pub(super) fn climb_settings(ui: &mut Ui, c: &mut PhysicalHandsConfig) {
+    ui.checkbox(&mut c.climb_push_off, "Jump pushes off a climbed wall")
+        .on_hover_text(
+            "With only a wall's face in hand, a jump lets go and springs Rico out from the wall and \
+             up, into the game's own fall. With a ledge's top in hand a jump mantles over it \
+             either way; off, a jump with only a wall in hand does nothing.",
+        );
+}
 
 pub(super) fn climb_readout(ui: &mut Ui, status: &ClimbStatus) {
     ui.label(format!(
@@ -23,10 +36,11 @@ pub(super) fn climb_readout(ui: &mut Ui, status: &ClimbStatus) {
         }
     ));
     ui.label(format!(
-        "{} grips · {} releases · {} mantles · {} dropped{}",
+        "{} grips · {} releases · {} mantles · {} pushed off · {} dropped{}",
         status.grips,
         status.releases,
         status.mantles,
+        status.push_offs,
         status.drops,
         status
             .last_drop
@@ -34,6 +48,9 @@ pub(super) fn climb_readout(ui: &mut Ui, status: &ClimbStatus) {
     ));
     if let Some(speed) = status.last_fling_mps {
         ui.label(format!("Last fling: {speed:.2} m/s"));
+    }
+    if let Some(speed) = status.last_push_off_mps {
+        ui.label(format!("Last push off a wall: {speed:.2} m/s"));
     }
     ui.columns(2, |columns| {
         for hand in Hand::BOTH {

@@ -8,6 +8,8 @@
 //! - [`tuning`]: the tuning, with the push-up's;
 //! - [`solve`]: the motion, pure: where the gripping hands would have the body, the velocity that
 //!   takes it there, the fling a release keeps, and the mantle over a ledge;
+//! - [`jump`]: what a jump pressed under the climb does, pure: the mantle over a gripped ledge's
+//!   top, or a push off the wall the hands hold;
 //! - [`engine`]: the identity and motion of the gripped bodies, the native gate's context, and
 //!   whether the player is in the air;
 //! - [`native`]: the refusal of the game's automatic stunt-area entry while the hands climb, and
@@ -25,17 +27,20 @@
 //!    surface ([`reach_hold`], offered to the grip as a fallback target), and for a release where
 //!    the grip lets go, and passes on a jump pressed while the climb holds the player
 //!    ([`climbing`]), which the bindings hold back from the game, as they hold back the move stick.
+//!    The press starts the mantle with a ledge's top in hand, and pushes off a wall without one.
 //! 3. The hand bodies' pre-simulation step ([`step::step`]) takes and ends the grips, pins each
 //!    gripping hand's body where it took hold, and moves the player: the velocity that carries the
 //!    body to where the gripping hands would have it, and a support on the gripped surface, so
 //!    that the game keeps the player on foot instead of starting a fall. A release keeps the
 //!    climbing speed, and a mantle, which the climb's rise, the hands' pull over a ledge's top, or
-//!    a jump starts, carries the body over the ledge and lets go once it stands there.
+//!    a jump starts, carries the body over the ledge and lets go once it stands there. A jump's
+//!    push off a wall lets go at once, the body leaving the wall as a release's fling does.
 //!
 //! The grips are taken and the player moved only in the pre-simulation step, on the thread that
 //! steps the world, outside the step. The other halves share a leaf lock of their own.
 
 pub mod engine;
+mod jump;
 pub(crate) mod lifetime;
 pub(crate) mod native;
 mod observe;

@@ -14,14 +14,17 @@ use jc3vr_view::headpose::teleport;
 
 use crate::controllers::physical_hands::{
     climb::{
-        engine, native,
+        engine,
+        jump::PushOffTuning,
+        native,
         solve::{
-            Follow, MantleTuning, PullTuning, body_target, carry_velocity, climb_velocity,
-            fling_carry, is_ledge, slope_follow, smooth_motion,
+            Follow, MantleTuning, PullTuning, body_target, carried_turn, carry_velocity,
+            climb_velocity, fling_carry, is_ledge, slope_follow, smooth_motion,
         },
         state::{Carry, Event, Grip, LOG_PERIOD, MantleStep, MantleTick, Request, STATE},
         tuning::CLIMB,
     },
+    config::PHYSICAL_HANDS_CONFIG,
     physics::{self, drive::Goal},
     stunt,
 };
@@ -36,6 +39,12 @@ use crate::controllers::physical_hands::{
 /// updates (the pre-simulation callback).
 pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
     let climb = &CLIMB.get().climb;
+    let push_off = PushOffTuning {
+        enabled: PHYSICAL_HANDS_CONFIG.query(|config| config.climb_push_off),
+        out_mps: climb.push_off_out_mps,
+        up_mps: climb.push_off_up_mps,
+        min_face_level: climb.min_face_level,
+    };
     let context = unsafe { engine::gate_context() };
     native::observe(context);
     let mut state = STATE.lock();
@@ -232,12 +241,7 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
                 Ok(()) => {
                     state.status.last_fling_mps = Some(kept.length());
                     state.carry = Some(Carry { kept, steps: 0 });
-                    let max = climb.max_fling_speed_mps;
-                    let share = if max > 0.0 {
-                        (kept.length() / max).min(1.0)
-                    } else {
-                        0.0
-                    };
+                    let share = fling_share(kept.length(), climb.max_fling_speed_mps);
                     state.events.push((hand, Event::Flung(share)));
                     tracing::info!(
                         speed_mps = kept.length(),
@@ -309,6 +313,9 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
             grip.palm = palms[grip.hand.index()].unwrap_or(grip.palm);
             // SAFETY: forwarded from the caller.
             if let Some(carried) = unsafe { grip.carried() } {
+                if let Some(from) = grip.frame {
+                    grip.hold.normal = carried_turn(from, carried.frame) * grip.hold.normal;
+                }
                 grip.hold.point = carried.point;
                 grip.pin = carried.pin;
                 grip.frame = Some(carried.frame);
@@ -360,6 +367,7 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
             supported: support.is_some(),
             stands,
             tuning: &mantle_tuning,
+            push_off,
             max_steps: climb.max_mantle_steps,
             max_carry_speed_mps: climb.max_carry_speed_mps,
             context,
@@ -393,6 +401,43 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
         }
         MantleStep::Cancelled(reason) => {
             state.drop_all(reason);
+            state.finish_climb();
+            return [None; 2];
+        }
+        MantleStep::PushOff(push) => {
+            // The push is relative to what the hands held: a moving body's motion carries on in
+            // it, as in a release's fling, and the carry keeps it through the game's first steps
+            // of the fall.
+            let kept = push + carry;
+            let share = fling_share(push.length(), climb.max_fling_speed_mps);
+            for hand in Hand::BOTH {
+                if state.grips[hand.index()].take().is_some() {
+                    state.events.push((hand, Event::Flung(share)));
+                }
+            }
+            state.status.push_offs += 1;
+            // SAFETY: forwarded from the caller.
+            match unsafe { proxy::set_proxy_velocity(kept, step_s) } {
+                Ok(()) => {
+                    state.status.last_push_off_mps = Some(kept.length());
+                    state.carry = Some(Carry { kept, steps: 0 });
+                    tracing::info!(
+                        velocity = ?kept,
+                        speed_mps = kept.length(),
+                        push = ?push,
+                        carried = ?carry,
+                        feet = ?place.feet,
+                        "hand climbing: a jump pushed off the wall"
+                    );
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        error = %e,
+                        "hand climbing: a jump let go of the wall, but its push could not move the body"
+                    );
+                    state.status.last_error = Some(e.to_string());
+                }
+            }
             state.finish_climb();
             return [None; 2];
         }
@@ -452,4 +497,14 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
             orientation,
         })
     })
+}
+
+/// The share of the fastest fling, `max_mps`, that a body leaving at `speed_mps` pulses the hands
+/// with, `0..=1`.
+fn fling_share(speed_mps: f32, max_mps: f32) -> f32 {
+    if max_mps > 0.0 && speed_mps.is_finite() {
+        (speed_mps / max_mps).clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
 }

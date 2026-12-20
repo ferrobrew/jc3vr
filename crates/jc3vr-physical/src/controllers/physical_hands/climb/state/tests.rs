@@ -58,12 +58,22 @@ fn tuning() -> MantleTuning {
     }
 }
 
+fn push_off() -> PushOffTuning {
+    PushOffTuning {
+        enabled: true,
+        out_mps: 4.0,
+        up_mps: 3.0,
+        min_face_level: 0.5,
+    }
+}
+
 fn tick(tuning: &MantleTuning, feet: Vec3) -> MantleTick<'_> {
     MantleTick {
         feet,
         supported: false,
         stands: false,
         tuning,
+        push_off: push_off(),
         max_steps: CLIMB.get().climb.max_mantle_steps,
         max_carry_speed_mps: 50.0,
         context: Some(context()),
@@ -257,26 +267,104 @@ fn a_jump_with_a_ledges_top_in_hand_starts_the_mantle_without_a_pull_or_a_rise()
     assert_eq!(state.status.mantles, 1);
 }
 
-#[test]
-fn a_jump_with_only_a_wall_in_hand_or_too_far_below_the_top_does_nothing() {
-    let mut body = |_| (true, Some(frame(Affine3A::IDENTITY)));
-    let mut wall = grip(Hand::Right, 10, 1.0);
+fn wall(hand: Hand, normal: Vec3, frame: Option<Affine3A>) -> Grip {
+    let mut wall = grip(hand, 10, 1.0);
     wall.ledge = false;
-    wall.hold.normal = Vec3::Z;
-    let low = grip(Hand::Right, 10, 1.0);
-    for (held, feet_y) in [(wall, 0.5), (low, 0.2)] {
-        let mut state = State::new();
-        state.grips = [None, Some(held)];
-        state.climbing = true;
-        state.jump = true;
-        assert!(matches!(
-            state.step_mantle(tick(&tuning(), Vec3::new(0.0, feet_y, 1.0)), &mut body),
-            MantleStep::Inactive
-        ));
-        assert!(!state.jump, "the step spends the jump");
-        assert!(state.mantle.is_none());
-        assert_eq!(state.status.mantles, 0);
-    }
+    wall.hold.normal = normal;
+    wall.hold.moving = frame.is_some();
+    wall.frame = frame;
+    wall
+}
+
+#[test]
+fn a_jump_with_only_a_wall_in_hand_pushes_off_it() {
+    let mut body = |_| (true, Some(frame(Affine3A::IDENTITY)));
+    let mut state = State::new();
+    state.grips = [None, Some(wall(Hand::Right, Vec3::Z, None))];
+    state.climbing = true;
+    let feet = Vec3::new(0.0, 0.5, 1.0);
+    assert!(matches!(
+        state.step_mantle(tick(&tuning(), feet), &mut body),
+        MantleStep::Inactive
+    ));
+    state.jump = true;
+    let MantleStep::PushOff(velocity) = state.step_mantle(tick(&tuning(), feet), &mut body) else {
+        panic!("the jump must push off the wall");
+    };
+    assert!(!state.jump, "the step spends the jump");
+    assert!(
+        velocity.abs_diff_eq(Vec3::new(0.0, 3.0, 4.0), 1e-5),
+        "{velocity}"
+    );
+    assert!(state.mantle.is_none());
+    assert_eq!(state.status.mantles, 0);
+    // Switched off, the press is spent and nothing happens.
+    state.jump = true;
+    let tuning = tuning();
+    let off = MantleTick {
+        push_off: PushOffTuning {
+            enabled: false,
+            ..push_off()
+        },
+        ..tick(&tuning, feet)
+    };
+    assert!(matches!(
+        state.step_mantle(off, &mut body),
+        MantleStep::Inactive
+    ));
+    assert!(!state.jump);
+}
+
+#[test]
+fn a_push_off_a_moving_wall_leaves_along_the_wall_as_it_faces_now() {
+    // A truck's side faced +Z when the hand took hold, and the truck has since turned a quarter
+    // turn about the vertical, so it faces +X.
+    let turned = Affine3A::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    let mut state = State::new();
+    state.grips = [
+        Some(wall(Hand::Left, Vec3::Z, Some(Affine3A::IDENTITY))),
+        None,
+    ];
+    state.climbing = true;
+    state.jump = true;
+    let MantleStep::PushOff(velocity) = state
+        .step_mantle(tick(&tuning(), Vec3::new(0.0, 0.5, 1.0)), |_| {
+            (true, Some(frame(turned)))
+        })
+    else {
+        panic!("the jump must push off the wall");
+    };
+    assert!(
+        velocity.abs_diff_eq(Vec3::new(4.0, 3.0, 0.0), 1e-5),
+        "{velocity}"
+    );
+    // A moving wall whose body is gone gives no way off, and the press is spent.
+    state.jump = true;
+    assert!(matches!(
+        state.step_mantle(tick(&tuning(), Vec3::new(0.0, 0.5, 1.0)), |_| (false, None)),
+        MantleStep::Inactive
+    ));
+    assert!(!state.jump);
+}
+
+#[test]
+fn a_jump_too_far_below_a_ledges_top_does_nothing_even_with_a_wall_in_hand() {
+    let mut body = |_| (true, Some(frame(Affine3A::IDENTITY)));
+    let mut state = State::new();
+    state.grips = [
+        Some(wall(Hand::Left, Vec3::Z, None)),
+        Some(grip(Hand::Right, 10, 1.0)),
+    ];
+    state.climbing = true;
+    state.jump = true;
+    // The feet 0.8 m below the top, past the pull's 0.6 m: a hang the press cannot mantle from.
+    assert!(matches!(
+        state.step_mantle(tick(&tuning(), Vec3::new(0.0, 0.2, 1.0)), &mut body),
+        MantleStep::Inactive
+    ));
+    assert!(!state.jump, "the step spends the jump");
+    assert!(state.mantle.is_none());
+    assert_eq!(state.status.mantles, 0);
 }
 
 #[test]
