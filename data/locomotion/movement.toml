@@ -153,7 +153,7 @@ max_rate_deg_s = 540.0
 
 # How much of Rico's pitch the view takes once he lies in a crash's ragdoll or its get-up's pose
 # matching, from 0 to 1, in place of the share while he is thrown about.
-lying_share = 0.5
+lying_share = 0.25
 
 # How long the share takes to ease from the share while he is thrown about to the share while he
 # lies, and back, seconds.
