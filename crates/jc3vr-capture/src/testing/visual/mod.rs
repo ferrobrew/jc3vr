@@ -686,14 +686,15 @@ fn apply_profile(config: &mut impl Parts, mode: Mode) {
     post_fx.skip_histogram = true;
     // Every mode states single-pass explicitly: the isolated eyes and multipass turn the group off,
     // whatever the defaults are, and single-pass turns it on over the default production switches.
-    // The sun-shadow switches are put back at the shipped values too, so an override of them lasts
-    // exactly as long as the configuration that names it.
+    // The sun-shadow switches and the near-eye stipple are put back at the shipped values too, so an
+    // override of them lasts exactly as long as the configuration that names it.
     let shipped = StereoConfig::new();
     let stereo = config.part_mut(&STEREO_CONFIG);
     stereo.single_pass = SinglePassConfig::new();
     stereo.shadow_anchor_to_fit = shipped.shadow_anchor_to_fit;
     stereo.shadow_fit_unpadded = shipped.shadow_fit_unpadded;
     stereo.shadow_update_every_frame = shipped.shadow_update_every_frame;
+    stereo.near_stipple = shipped.near_stipple;
     set_single_pass_feature(config, mode == Mode::SinglePass);
 }
 

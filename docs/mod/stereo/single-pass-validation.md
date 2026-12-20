@@ -79,7 +79,7 @@ All amplitudes at zero frame a staged location at the game's own camera. Motion 
 
 ### Leaving a source out
 
-`fsr_hybrid_velocity = "disabled"` in `[visual_overrides]` leaves out FSR's hybrid motion vectors in every mode. The render passes have no such override, because skipping a pass is not a clean subtraction under single-pass (a consumer still reads what it would have written); multipass is the reference instead.
+`fsr_hybrid_velocity = "disabled"` in `[visual_overrides]` leaves out FSR's hybrid motion vectors in every mode, and `near_stipple = "disabled"` the near-eye stipple of the player's geometry ([near-stipple.md](../rendering/near-stipple.md)), which the capture profile otherwise leaves at its shipped value. The render passes have no such override, because skipping a pass is not a clean subtraction under single-pass (a consumer still reads what it would have written); multipass is the reference instead.
 
 ### A headset-like rig
 

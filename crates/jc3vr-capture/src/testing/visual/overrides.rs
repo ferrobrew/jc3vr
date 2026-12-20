@@ -217,6 +217,9 @@ pub struct VisualOverrides {
     /// FSR's sharpening pass.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) fsr_sharpen: Option<CorrectionOverride>,
+    /// The near-eye stipple of the player's geometry (`stereo.near_stipple`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) near_stipple: Option<CorrectionOverride>,
     /// FSR's sharpening pass, turned on at this strength.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) fsr_sharpness: Option<SharpnessOverride>,
@@ -263,6 +266,7 @@ pub struct VisualOverridesTable {
     fsr_jitter: Option<CorrectionOverride>,
     anti_aliasing: Option<CorrectionOverride>,
     fsr_sharpen: Option<CorrectionOverride>,
+    near_stipple: Option<CorrectionOverride>,
     fsr_sharpness: Option<SharpnessOverride>,
     taa_history_weight: Option<TaaTuningOverride>,
     taa_clip_gamma_rest: Option<TaaTuningOverride>,
@@ -358,6 +362,7 @@ impl TryFrom<VisualOverridesTable> for VisualOverrides {
             fsr_jitter: table.fsr_jitter,
             anti_aliasing: table.anti_aliasing,
             fsr_sharpen: table.fsr_sharpen,
+            near_stipple: table.near_stipple,
             fsr_sharpness: table.fsr_sharpness,
             taa_history_weight: table.taa_history_weight,
             taa_clip_gamma_rest: table.taa_clip_gamma_rest,
@@ -375,6 +380,7 @@ impl TryFrom<VisualOverridesTable> for VisualOverrides {
             && overrides.fsr_jitter.is_none()
             && overrides.anti_aliasing.is_none()
             && overrides.fsr_sharpen.is_none()
+            && overrides.near_stipple.is_none()
             && overrides.fsr_sharpness.is_none()
             && overrides.taa_history_weight.is_none()
             && overrides.taa_clip_gamma_rest.is_none()
@@ -451,6 +457,9 @@ impl VisualOverrides {
         }
         if let Some(CorrectionOverride::Disabled) = self.fsr_sharpen {
             config.part_mut(&FSR_CONFIG).sharpen = false;
+        }
+        if let Some(CorrectionOverride::Disabled) = self.near_stipple {
+            config.part_mut(&STEREO_CONFIG).near_stipple = false;
         }
         if let Some(scale) = self.resolution_scale {
             config.part_mut(&VR_CONFIG).resolution_scale = scale.scale();

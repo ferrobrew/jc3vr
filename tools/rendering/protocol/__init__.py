@@ -273,7 +273,7 @@ def shadow_switches(value, context="shadows") -> tuple[tuple[str, bool], ...]:
 
 # Sources left out in every mode, to attribute a difference to one.
 DISABLING_OVERRIDES = ("fsr_mv_correction", "fsr_hybrid_velocity", "fsr_jitter", "anti_aliasing",
-                       "fsr_sharpen")
+                       "fsr_sharpen", "near_stipple")
 # Settings the capture profile turns off or pins, put back at the mod's shipped value in every mode.
 # Mirrors `VisualOverrides::shipped` in `crates/jc3vr-capture/src/testing/visual/overrides.rs`.
 SHIPPED_OVERRIDES = ("fsr", "taa", "foveation", "auto_exposure", "screen_fade", "player_damage")
@@ -309,6 +309,8 @@ class VisualOverrides:
     anti_aliasing: str | None = None
     # FSR's sharpening pass left out in every mode.
     fsr_sharpen: str | None = None
+    # The near-eye stipple of the player's geometry left out in every mode.
+    near_stipple: str | None = None
     # FSR's sharpening pass turned on in every mode at this strength, within [0, 1], to three decimals.
     fsr_sharpness: float | None = None
     # The mod's temporal resolve's history share and clip box at rest, within [0, 4], to three
