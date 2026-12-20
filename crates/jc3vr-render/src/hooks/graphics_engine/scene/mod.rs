@@ -5,6 +5,9 @@ use re_utilities::hook_library::HookLibrary;
 
 // The VR two-eye cull-frustum widening (`GetBFBCFrustumParamsForCameraAndTime`).
 pub(crate) mod culling;
+// The near-eye stipple of the player's own geometry: the stippled pixel-shader variants and the
+// fragment-program bind that swaps them in.
+pub(crate) mod near_stipple;
 // The character render blocks' head hide and palette edit.
 pub mod render_block;
 // The terrain detail block's per-eye re-issue and the detail-tessellation budget fix (black cliff-wall
@@ -21,6 +24,7 @@ pub(crate) mod water;
 pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new()
         .with_hook_library(render_block::hook_library())
+        .with_hook_library(near_stipple::hook_library())
         .with_hook_library(culling::hook_library())
         .with_hook_library(terrain::hook_library())
         .with_hook_library(terrain_cull::hook_library())

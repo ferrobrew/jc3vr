@@ -63,7 +63,7 @@ use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::{
-    hooks::graphics_engine::ss_decal,
+    hooks::graphics_engine::{near_stipple, ss_decal},
     probes::registered,
     stereo::{
         single_pass::{
@@ -520,6 +520,18 @@ fn create_fragment_program(
         );
     }
     drop(identity);
+    // The near-eye stipple builds its variant of a shader from the bytecode it was created from, the
+    // rewrites above included, the first time the player's geometry draws with it.
+    if !jc3vr_core::is_shutting_down()
+        && let Some(p) = unsafe { params.as_ref() }
+        && !p.m_Code.is_null()
+        && let Ok(size) = usize::try_from(p.m_Size)
+        && let Some(shader) = unsafe { result.as_ref() }.and_then(|p| p.m_Program.as_ref())
+    {
+        near_stipple::remember(shader, unsafe {
+            std::slice::from_raw_parts(p.m_Code, size)
+        });
+    }
     let engine_code = saved
         .as_ref()
         .map(|&(code, size, _)| (code, size))

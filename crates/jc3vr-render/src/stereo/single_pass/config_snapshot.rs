@@ -1,6 +1,7 @@
 //! The stereo config snapshot: the flags the render path reads, sampled off the mutex-guarded
 //! configuration and held in an atomic bitfield. Every draw-path read of the stereo settings goes
-//! through it: the single-pass switches, the master switch, and the sun-shadow fit switches.
+//! through it: the single-pass switches, the master switch, the sun-shadow fit switches, and the
+//! near-eye stipple's switch.
 //!
 //! Two snapshots, for one reason. Every gate in the feature is consulted from viewport, draw, and
 //! render-block detours, so reading the configuration behind its mutex would cost a lock per draw
@@ -64,6 +65,12 @@ impl ConfigFlags {
     /// [`StereoConfig::shadow_anchor_to_fit`](jc3vr_view::stereo::config::StereoConfig::shadow_anchor_to_fit).
     pub(crate) fn shadow_anchor_to_fit(self) -> bool {
         self.0 & SHADOW_ANCHOR_TO_FIT_BIT != 0
+    }
+
+    /// [`StereoConfig::near_stipple`](jc3vr_view::stereo::config::StereoConfig::near_stipple), taken
+    /// together with a running VR session.
+    pub(crate) fn near_stipple(self) -> bool {
+        self.0 & NEAR_STIPPLE_BIT != 0
     }
 
     /// The stereo layout these flags ask for, as [`layout`] publishes it.
@@ -162,6 +169,7 @@ fn store_config_flags() -> u64 {
             | bit(c.shadow_update_every_frame, SHADOW_UPDATE_EVERY_FRAME_BIT)
             | bit(c.shadow_fit_unpadded, SHADOW_FIT_UNPADDED_BIT)
             | bit(c.shadow_anchor_to_fit, SHADOW_ANCHOR_TO_FIT_BIT)
+            | bit(c.near_stipple && session_live, NEAR_STIPPLE_BIT)
     }) | CONFIG_FLAGS_VALID;
     CONFIG_FLAGS.store(snapshot, Ordering::Relaxed);
     layout::publish_frame_layout(ConfigFlags(snapshot).layout());
@@ -174,10 +182,11 @@ const CONFIGURED_BIT: u64 = SINGLE_PASS_BIT << 1;
 const SHADOW_UPDATE_EVERY_FRAME_BIT: u64 = SINGLE_PASS_BIT << 2;
 const SHADOW_FIT_UNPADDED_BIT: u64 = SINGLE_PASS_BIT << 3;
 const SHADOW_ANCHOR_TO_FIT_BIT: u64 = SINGLE_PASS_BIT << 4;
+const NEAR_STIPPLE_BIT: u64 = SINGLE_PASS_BIT << 5;
 /// Marks [`CONFIG_FLAGS`] as having been sampled at least once, so a zero snapshot before the first
 /// frame is not mistaken for "everything off".
 const CONFIG_FLAGS_VALID: u64 = 1 << 63;
-const _: () = assert!(SHADOW_ANCHOR_TO_FIT_BIT < CONFIG_FLAGS_VALID);
+const _: () = assert!(NEAR_STIPPLE_BIT < CONFIG_FLAGS_VALID);
 static CONFIG_FLAGS: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {

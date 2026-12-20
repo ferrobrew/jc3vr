@@ -57,6 +57,7 @@ jc3vr is a total VR conversion for Just Cause 3, rebuilding it as a first-person
 - View-relative stick locomotion with stair smoothing, physical crouching with overhead clearance checks, and physical arm-stroke swimming with head-pitch diving.
 - Legs that follow the stick's direction: Rico's hips and legs turn toward where he moves, and his feet step sideways and backward without sliding, on the ground and on a vehicle's roof.
 - Roomscale head-to-wall push-back and per-eye comfort fades when the head enters geometry.
+- Rico's own body, wingsuit, parachute pack, and weapons dissolve into a see-through screen door as they come within a hand's breadth of the eyes, so a wing or an arm swept across the view reads as too close instead of filling it.
 
 ## Spatial HUD, controls, and comfort
 

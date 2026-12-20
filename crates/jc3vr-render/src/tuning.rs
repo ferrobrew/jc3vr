@@ -2,7 +2,7 @@
 //! lens's source staleness, the temporal resolve's weights, clipping, and rejection, the camera-cut test FSR
 //! and the temporal resolve reset on, the cull camera's size-cull field of view, the spawn and
 //! terrain detail budgets' scales, the ambient occlusion's working scale, the menu blur's far focus,
-//! and the diagnostic log intervals.
+//! the near-eye stipple's band, and the diagnostic log intervals.
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
@@ -38,6 +38,9 @@ pub struct RenderTuning {
     pub(crate) fog_volume: FogVolumeTuning,
     /// The blur behind the in-game menus.
     pub(crate) menu_blur: MenuBlurTuning,
+    /// How the player's own body, wingsuit, and weapons turn see-through when they come too close
+    /// to the eyes.
+    pub(crate) near_stipple: NearStippleTuning,
     /// How often the diagnostic log lines are written.
     pub(crate) diagnostics: DiagnosticsTuning,
 }
@@ -105,6 +108,30 @@ impl Data for RenderTuning {
             self.menu_blur.far_focus_m,
             0.01,
             100.0,
+        )?;
+        range(
+            "near_stipple.stippled_within_m",
+            self.near_stipple.stippled_within_m,
+            0.0,
+            1.0,
+        )?;
+        range(
+            "near_stipple.opaque_from_m",
+            self.near_stipple.opaque_from_m,
+            0.01,
+            2.0,
+        )?;
+        if self.near_stipple.opaque_from_m <= self.near_stipple.stippled_within_m {
+            return Err(Invalid(format!(
+                "near_stipple.opaque_from_m ({}) must be beyond near_stipple.stippled_within_m ({})",
+                self.near_stipple.opaque_from_m, self.near_stipple.stippled_within_m
+            )));
+        }
+        range(
+            "near_stipple.min_coverage",
+            self.near_stipple.min_coverage,
+            0.0,
+            1.0,
         )?;
         positive(
             "diagnostics.cb13_interval_s",
@@ -277,6 +304,34 @@ pub(crate) struct MenuBlurTuning {
     ///
     /// A menu whose own far focus lies farther (the pause menu's) is held to it.
     pub(crate) far_focus_m: f32,
+}
+
+/// How the player's own body, wingsuit, and weapons turn see-through when they come too close to
+/// the eyes.
+///
+/// The near-eye stipple's band (see [`crate::hooks::graphics_engine::near_stipple`]): a screen door
+/// over the player's geometry by its depth from each eye, along the eye's view axis. Changing a value
+/// rebuilds the stippled shaders as the player's geometry next draws with them.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NearStippleTuning {
+    /// How close to the eye the player's geometry starts to turn see-through, metres. Higher starts
+    /// the fade on a hand held up to look at, lower keeps it solid until it is nearly at the eyes.
+    ///
+    /// The depth from the eye beyond which every pixel is drawn.
+    pub(crate) opaque_from_m: f32,
+    /// How close to the eye the player's geometry is as see-through as it gets, metres. Below
+    /// `opaque_from_m`.
+    ///
+    /// The depth from the eye within which only `min_coverage` of the pixels are drawn; the share
+    /// drawn falls linearly from all of them at `opaque_from_m`.
+    pub(crate) stippled_within_m: f32,
+    /// How much of the player's geometry still shows at its closest, as a fraction. Lower sees more
+    /// of the world through it; zero hides it entirely there.
+    ///
+    /// The share of the pixels the screen door keeps within `stippled_within_m`, in sixteenths of
+    /// its 4x4 tile.
+    pub(crate) min_coverage: f32,
 }
 
 /// How often the diagnostic log lines are written.

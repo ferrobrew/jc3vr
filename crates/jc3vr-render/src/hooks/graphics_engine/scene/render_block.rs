@@ -1,6 +1,8 @@
 //! Character render-block detours: hide the local player's head from every non-shadow pass
 //! (issue #19), collapse the near-field torso and harness with it while the camera's eye is inside
-//! them, and re-pose the controller-driven hands at render time.
+//! them, and re-pose the controller-driven hands at render time. The character, skin, and general
+//! blocks' draws also open the near-eye stipple's scope for the player's geometry
+//! ([`near_stipple`]): the general block draws the wingsuit's models and the weapons'.
 //!
 //! A character model is one render block per material, and the same block objects are drawn for
 //! every pass — shadow, depth prepass, GBuffer — branching internally on
@@ -43,7 +45,7 @@ use jc3gi::{
         graphics_engine::{HContext_t, RenderContext},
         render_block::{
             Matrix3x4, RBIInfo, RenderBlockCharacter, RenderBlockCharacterSkin,
-            RenderBlockLightGlow, SkinBatch,
+            RenderBlockGeneralMkIII, RenderBlockLightGlow, SkinBatch,
         },
         render_pass::RenderStatus,
     },
@@ -58,6 +60,8 @@ use jc3vr_view::{
 };
 use re_utilities::hook_library::HookLibrary;
 
+use crate::hooks::graphics_engine::near_stipple;
+
 pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new()
         .with_static_binder(&RENDER_BLOCK_CHARACTER_DRAW_BINDER)
@@ -67,6 +71,8 @@ pub(super) fn hook_library() -> HookLibrary {
         .with_static_binder(&RENDER_BLOCK_CHARACTER_SET_MATRIX_PALETTE_BINDER)
         .with_static_binder(&RENDER_BLOCK_CHARACTER_SKIN_SET_MATRIX_PALETTE_BINDER)
         .with_static_binder(&RENDER_BLOCK_LIGHT_GLOW_DRAW_BINDER)
+        .with_static_binder(&RENDER_BLOCK_GENERAL_MK_III_DRAW_BINDER)
+        .with_static_binder(&RENDER_BLOCK_GENERAL_MK_III_DRAW_Z_BINDER)
 }
 
 #[detour(
@@ -78,6 +84,7 @@ fn render_block_character_draw(
     info: *const RBIInfo,
 ) {
     unsafe { begin_player_draw(rc, info) };
+    let _stipple = unsafe { near_stipple::begin(rc, info) };
     RENDER_BLOCK_CHARACTER_DRAW
         .get()
         .unwrap()
@@ -94,6 +101,7 @@ fn render_block_character_draw_z(
     info: *const RBIInfo,
 ) {
     unsafe { begin_player_draw(rc, info) };
+    let _stipple = unsafe { near_stipple::begin(rc, info) };
     RENDER_BLOCK_CHARACTER_DRAW_Z
         .get()
         .unwrap()
@@ -110,6 +118,7 @@ fn render_block_character_skin_draw(
     info: *const RBIInfo,
 ) {
     unsafe { begin_player_draw(rc, info) };
+    let _stipple = unsafe { near_stipple::begin(rc, info) };
     RENDER_BLOCK_CHARACTER_SKIN_DRAW
         .get()
         .unwrap()
@@ -126,11 +135,44 @@ fn render_block_character_skin_draw_z(
     info: *const RBIInfo,
 ) {
     unsafe { begin_player_draw(rc, info) };
+    let _stipple = unsafe { near_stipple::begin(rc, info) };
     RENDER_BLOCK_CHARACTER_SKIN_DRAW_Z
         .get()
         .unwrap()
         .call(this, rc, info);
     end_player_draw();
+}
+
+// RenderBlockGeneralMkIII::Draw / DrawZ -- the general model block, which draws the wingsuit's
+// models and the weapons' among most of the world's. Only the near-eye stipple's scope wraps them.
+#[detour(
+    address = jc3gi::graphics_engine::render_block::RenderBlockGeneralMkIII::Draw_ADDRESS
+)]
+fn render_block_general_mk_iii_draw(
+    this: *const RenderBlockGeneralMkIII,
+    rc: *mut RenderContext,
+    info: *const RBIInfo,
+) {
+    let _stipple = unsafe { near_stipple::begin(rc, info) };
+    RENDER_BLOCK_GENERAL_MK_III_DRAW
+        .get()
+        .unwrap()
+        .call(this, rc, info);
+}
+
+#[detour(
+    address = jc3gi::graphics_engine::render_block::RenderBlockGeneralMkIII::DrawZ_ADDRESS
+)]
+fn render_block_general_mk_iii_draw_z(
+    this: *const RenderBlockGeneralMkIII,
+    rc: *mut RenderContext,
+    info: *const RBIInfo,
+) {
+    let _stipple = unsafe { near_stipple::begin(rc, info) };
+    RENDER_BLOCK_GENERAL_MK_III_DRAW_Z
+        .get()
+        .unwrap()
+        .call(this, rc, info);
 }
 
 #[detour(

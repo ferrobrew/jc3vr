@@ -7,6 +7,7 @@ The mod edits some of the game's shaders as the engine creates them. The edits a
 `crates/jc3vr-render/src/hooks/graphics_engine/shader.rs` detours the four `Graphics::Create*Program` functions. Each hook reads the DXBC from the params (`m_Code`, `m_Size`), builds a patched copy when a patch applies, points the params at the copy for the call to the original, and restores the caller's pointer and size afterwards. The D3D `Create*Shader` call copies the bytecode ([shaders.md](../../engine/rendering/shaders.md#how-the-engine-creates-shaders)), so the copy only has to outlive that call. `m_Size` moves with `m_Code` because some rewrites grow the blob.
 
 - `CreateFragmentProgram` applies the sun-shadow PCF hash patch (below) and the single-pass pixel-shader rewrites ([single-pass-per-eye-inputs.md](../stereo/single-pass-per-eye-inputs.md)). Later rewrites read buffers that earlier ones declare, so they run in a fixed order, which the `shader.rs` module docs list.
+- After the create, `CreateFragmentProgram` keeps the bytecode the shader was created from as private data on it, for the near-eye stipple's variant of it ([near-stipple.md](near-stipple.md)).
 - `CreateVertexProgram` applies the single-pass vertex-shader transform ([single-pass-stereo.md](../stereo/single-pass-stereo.md#the-vertex-shader-transform)).
 - `CreateHullProgram` and `CreateDomainProgram` apply the single-pass terrain rewrites ([single-pass-stereo.md](../stereo/single-pass-stereo.md#the-terrain-tessellation-path)).
 

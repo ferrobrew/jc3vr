@@ -56,6 +56,16 @@ pub(super) fn section(ui: &mut egui::Ui, cfg: &mut impl Parts) {
         "Fits the sun-shadow cascades to the union of the two eyes' fields of view instead of the \
          padded cull frustum, for finer shadow texels. Off for an A/B.",
     );
+    ui.checkbox(
+        &mut cfg.part_mut(&STEREO_CONFIG).near_stipple,
+        "Stipple the player's geometry near the eyes",
+    )
+    .on_hover_text(
+        "Turns the player's body, wingsuit, and weapons into a see-through screen door where they \
+         come too close to an eye, so a wing or an arm across the view reads as too close instead \
+         of filling it. The band is data (Tools > Data files, `render/render.toml`, \
+         `near_stipple`). Off for an A/B.",
+    );
     ui.horizontal(|ui| {
         if ui.button("Reload shaders").clicked() {
             shader::request_reload();

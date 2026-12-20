@@ -711,6 +711,7 @@ pub(crate) fn uninstall_com_detours() -> bool {
     ambient_occlusion::release();
     ao_volumes::release();
     crate::hooks::graphics_engine::ss_decal::release();
+    crate::hooks::graphics_engine::near_stipple::release();
     screen_space_reflection::release();
     eye_camera::release();
     for shader in std::mem::take(&mut *PATCHED_VS.lock()) {

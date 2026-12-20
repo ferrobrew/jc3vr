@@ -114,6 +114,7 @@ const MOD_SHADERS: &[(&str, &[(&str, &str)])] = &[
             ("overlay_ps", "ps_5_0"),
             ("scope_lens_vs", "vs_5_0"),
             ("scope_lens_ps", "ps_5_0"),
+            ("near_stipple_depth_ps", "ps_5_0"),
         ],
     ),
     (

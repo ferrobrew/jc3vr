@@ -50,6 +50,11 @@ pub struct StereoConfig {
     /// material shaders subtract the render camera's position before applying it, so any gap
     /// between the two shifts every shadow by that gap in the world.
     pub shadow_anchor_to_fit: bool,
+    /// Stipple the player's own geometry (the body, the wingsuit, and the weapons the inventory
+    /// holds) where it comes too close to an eye: a screen door fades it from opaque to mostly see
+    /// through over a band of depth from the eye, so a wing or an arm across the view reads as too
+    /// close instead of filling it. The band is data (`render/render.toml`, `near_stipple`). VR only.
+    pub near_stipple: bool,
 }
 impl StereoConfig {
     pub const fn new() -> Self {
@@ -58,6 +63,7 @@ impl StereoConfig {
             shadow_update_every_frame: false,
             shadow_fit_unpadded: true,
             shadow_anchor_to_fit: true,
+            near_stipple: true,
         }
     }
 }

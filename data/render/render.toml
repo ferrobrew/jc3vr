@@ -75,14 +75,31 @@ resolution = 0.5
 # Lower blurs the ground at the player's feet too; higher keeps more of the near world sharp.
 far_focus_m = 0.5
 
+# How the player's own body, wingsuit, and weapons turn see-through when they come too close to the
+# eyes.
+[near_stipple]
+# How close to the eye the player's geometry starts to turn see-through, metres. Higher starts the
+# fade on a hand held up to look at, lower keeps it solid until it is nearly at the eyes.
+opaque_from_m = 0.25
+
+# How close to the eye the player's geometry is as see-through as it gets, metres. Below
+# `opaque_from_m`.
+stippled_within_m = 0.1
+
+# How much of the player's geometry still shows at its closest, as a fraction. Lower sees more of
+# the world through it; zero hides it entirely there.
+min_coverage = 0.25
+
 # How often the diagnostic log lines are written.
 [diagnostics]
 # How often the single-pass eye-matrix diagnostic is logged, seconds. Raising it gives fewer log
 # lines; lowering it tracks the headset's cant and eye offsets more closely.
 cb13_interval_s = 10.0
+
 # How often the shadow-cascade refit summary is logged, seconds. Raising it gives fewer log lines;
 # lowering it resolves individual refits more finely.
 shadow_refit_interval_s = 30.0
+
 # How often the single-pass draw split's summaries (each pass range's draw counts and the
 # already-instanced draws) are logged for one frame, seconds. Raising it gives fewer log lines;
 # lowering it samples the draw counts more often.
