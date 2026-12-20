@@ -81,6 +81,10 @@ pub struct RideConfig {
     /// about his feet, so the eyes ride the swing, rather than straight above his feet (see
     /// [`crate::controllers::locomotion::swing`]).
     pub canopy_swing: bool,
+    /// Under the canopy, turn the view's frame with the root's tilt as the game swings and banks
+    /// Rico, so the canopy's bank and pitch are felt in the view, with the player's own head turned
+    /// on top of it.
+    pub canopy_tilt: bool,
 }
 
 impl RideConfig {
@@ -88,6 +92,7 @@ impl RideConfig {
         Self {
             enabled: true,
             canopy_swing: true,
+            canopy_tilt: true,
         }
     }
 }

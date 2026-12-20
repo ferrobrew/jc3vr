@@ -32,7 +32,10 @@ use crate::{
                 is_lying, ride_angle, ride_group,
             },
             status as locomotion_status,
-            swing::{self, CanopySwing, swings, swung_up},
+            swing::{
+                self, BankPitch, CanopySwing, bank_and_pitch, swings, swung_up, tilt_rotation,
+                turn_rate,
+            },
             tuning::LOCOMOTION,
             view::{
                 Eligibility, Handover, HeightFilter, LockHold, Neutral, NeutralCapture, blend,
@@ -95,6 +98,12 @@ pub struct AnchorStatus {
     pub swing: f32,
     /// The root's tilt from upright, degrees.
     pub root_tilt_deg: f32,
+    /// How much of the root's tilt the view's frame takes, from 0 to 1: the canopy's tilt.
+    pub tilt: f32,
+    /// The bank the view's frame takes with the canopy, degrees, positive banking right.
+    pub view_bank_deg: f32,
+    /// The pitch the view's frame takes with the canopy, degrees, positive pitching down.
+    pub view_pitch_deg: f32,
 }
 
 /// The last tick's status.
@@ -195,8 +204,13 @@ pub(crate) unsafe fn stabilize(
     let world_t0 = Mat4::from(character.m_WorldMatrixT0);
     let world_t1 = Mat4::from(character.m_WorldMatrixT1);
     // Read before the anchor's own lock: the view's heading and the switches take theirs.
-    let (ride_enabled, swing_enabled) =
-        LOCOMOTION_CONFIG.query(|config| (config.ride.enabled, config.ride.canopy_swing));
+    let (ride_enabled, swing_enabled, tilt_enabled) = LOCOMOTION_CONFIG.query(|config| {
+        (
+            config.ride.enabled,
+            config.ride.canopy_swing,
+            config.ride.canopy_tilt,
+        )
+    });
     let view_yaw = view_heading();
 
     let mut state = STATE.lock();
@@ -310,6 +324,9 @@ pub(crate) unsafe fn stabilize(
         ride_share: 0.0,
         swing: swing_weight,
         root_tilt_deg: swing::tilt(root_up).to_degrees(),
+        tilt: 0.0,
+        view_bank_deg: 0.0,
+        view_pitch_deg: 0.0,
     };
     let stable = weight > 0.0;
     if stable != state.stable {
@@ -365,8 +382,8 @@ pub(crate) unsafe fn stabilize(
                 root_rotation * (torso.right_leg - torso.left_leg),
             )
         });
-        let view_right =
-            Quat::from_rotation_y(view_yaw.unwrap_or(heading(root_rotation))) * Vec3::X;
+        let view_yaw = view_yaw.unwrap_or(heading(root_rotation));
+        let view_right = Quat::from_rotation_y(view_yaw) * Vec3::X;
         let ride_tuning = &LOCOMOTION.get().ride;
         // Once a thrown body lies with its head in its shoulders, the view takes less of its pitch,
         // eased in and out.
@@ -380,7 +397,31 @@ pub(crate) unsafe fn stabilize(
             None => Some(0.0),
         };
         let ride_angle_now = state.ride.step(target, dt, ride_tuning);
-        let ride = Quat::from_axis_angle(view_right, -ride_angle_now);
+        // Under the canopy the view's frame takes the root's tilt as well, its bank and its pitch,
+        // by its own share, as the least detachment from the swinging body. A held frame shows
+        // every change of the tilt, so its share eases whenever the view is held at all, and
+        // changes at once only where the frame is the root's own.
+        let tilt_tuning = &LOCOMOTION.get().canopy_tilt;
+        let tilts = tilt_enabled && swings(case, opening);
+        let tilt_eases = weight > 0.0;
+        let tilt_weight =
+            state
+                .tilt
+                .step(tilts, tilt_eases, dt, tilt_tuning.share, tilt_tuning.ease_s);
+        let canopy_tilt = tilt_rotation(root_up, tilt_weight);
+        let view_tilt = bank_and_pitch(canopy_tilt, view_yaw);
+        let tilt_rate = turn_rate(state.last_tilt, canopy_tilt, dt);
+        state.tilt_spell.step(TiltTick {
+            active: tilts || tilt_weight > 0.0,
+            weight: tilt_weight,
+            tilt: view_tilt,
+            rate: tilt_rate,
+            eased: tilt_eases,
+            dt,
+            case,
+        });
+        state.last_tilt = canopy_tilt;
+        let ride = (canopy_tilt * Quat::from_axis_angle(view_right, -ride_angle_now)).normalize();
         state.spell.step(RideTick {
             group,
             body,
@@ -424,7 +465,7 @@ pub(crate) unsafe fn stabilize(
                     "head={} case={} eligible={eligible} measured={measured} \
                      opening={opening} weight={weight:.2} escaped={escaped} \
                      escape_distance_m={distance:.3} torso_weight={:.2} recovery_cut={cut} \
-                     ride={} ride_deg={:.1} swing={swing_weight:.2}",
+                     ride={} ride_deg={:.1} swing={swing_weight:.2} tilt={tilt_weight:.2}",
                     camera_head.label(),
                     case.map_or("none", Case::label),
                     torso_weight(),
@@ -461,6 +502,9 @@ pub(crate) unsafe fn stabilize(
         state.status.ride_share = group.map_or(0.0, |group| {
             group.share(body.map_or(0.0, |body| body.pitch), lying, ride_tuning)
         });
+        state.status.tilt = tilt_weight;
+        state.status.view_bank_deg = view_tilt.bank.to_degrees();
+        state.status.view_pitch_deg = view_tilt.pitch.to_degrees();
         // The headset's view takes only the camera's anchors: the body's pose and IK keep the
         // animated head, so the head bone stays on the animation while the view does not bob.
         // Under the neck model the eyes hang from the neutral head as the body's head target
@@ -504,9 +548,9 @@ pub(crate) struct Stabilized {
     pub camera: Option<Anchors>,
     /// The root-held anchor's weight against the animated head, from zero to one.
     pub weight: f32,
-    /// The pitch the held view rides with Rico's body, a world-space rotation about the view's
-    /// level right axis, which the camera's frame takes by [`weight`](Self::weight). The identity
-    /// outside the headset.
+    /// The turn the held view rides with Rico's body, a world-space rotation the camera's frame
+    /// takes by [`weight`](Self::weight): the body's pitch about the view's level right axis and,
+    /// under the canopy, the root's tilt. The identity outside the headset.
     pub(crate) ride: Quat,
     /// Whether the case may carry Rico's head down to the ground ([`Case::head_may_lie`]), where
     /// the view's floor applies. Always outside the headset's cases.
@@ -561,6 +605,12 @@ struct State {
     swing: CanopySwing,
     /// The swing's spell, for its log lines.
     swing_spell: SwingSpell,
+    /// How much of the root's tilt the view's frame takes with the canopy.
+    tilt: CanopySwing,
+    /// The tilt the view's frame took last tick, for its rate.
+    last_tilt: Quat,
+    /// The tilt's spell, for its log lines.
+    tilt_spell: TiltSpell,
     status: AnchorStatus,
 }
 
@@ -585,6 +635,9 @@ static STATE: Mutex<State> = Mutex::new(State {
     spell: RideSpell::new(),
     swing: CanopySwing::new(),
     swing_spell: SwingSpell::new(),
+    tilt: CanopySwing::new(),
+    last_tilt: Quat::IDENTITY,
+    tilt_spell: TiltSpell::new(),
     status: AnchorStatus {
         weight: 0.0,
         eligible: false,
@@ -602,6 +655,9 @@ static STATE: Mutex<State> = Mutex::new(State {
         ride_share: 0.0,
         swing: 0.0,
         root_tilt_deg: 0.0,
+        tilt: 0.0,
+        view_bank_deg: 0.0,
+        view_pitch_deg: 0.0,
     },
 });
 
@@ -801,6 +857,102 @@ impl SwingSpell {
             }
             if offset_m.is_finite() && offset_m > self.peak_offset_m {
                 self.peak_offset_m = offset_m;
+            }
+        }
+    }
+}
+
+/// A spell of the view's frame tilting with the canopy, for the log: its start, with the case and
+/// the bank and pitch it takes, and its end, with its length, the largest bank and pitch, and the
+/// fastest the frame turned.
+#[derive(Debug, Copy, Clone, PartialEq)]
+struct TiltSpell {
+    active: bool,
+    seconds: f32,
+    /// The largest bank and pitch, radians, each by magnitude.
+    peak: BankPitch,
+    /// The fastest the frame's tilt turned, radians per second.
+    peak_rate: f32,
+}
+
+/// One tick of the view's tilt with the canopy, for its spell.
+#[derive(Debug, Copy, Clone, PartialEq)]
+struct TiltTick {
+    /// Whether the view tilts with the canopy, or its tilt is still going.
+    active: bool,
+    /// The tilt's weight.
+    weight: f32,
+    /// The bank and pitch the frame takes.
+    tilt: BankPitch,
+    /// How fast the frame's tilt turned this tick, radians per second.
+    rate: f32,
+    /// Whether a change of the tilt eases rather than happening at once.
+    eased: bool,
+    dt: f32,
+    case: Option<Case>,
+}
+
+impl TiltSpell {
+    const fn new() -> Self {
+        Self {
+            active: false,
+            seconds: 0.0,
+            peak: BankPitch {
+                bank: 0.0,
+                pitch: 0.0,
+            },
+            peak_rate: 0.0,
+        }
+    }
+
+    /// Fold in one tick of the tilt, and log a spell's start and end.
+    fn step(&mut self, tick: TiltTick) {
+        let TiltTick {
+            active,
+            weight,
+            tilt,
+            rate,
+            eased,
+            dt,
+            case,
+        } = tick;
+        if active != self.active {
+            if active {
+                *self = Self::new();
+                report("view", None, "the view tilts with the canopy", || {
+                    Some(format!(
+                        "case={} bank_deg={:.1} pitch_deg={:.1} tilt={weight:.2} eased={eased}",
+                        case.map_or("none", Case::label),
+                        tilt.bank.to_degrees(),
+                        tilt.pitch.to_degrees(),
+                    ))
+                });
+            } else {
+                let spell = *self;
+                report("view", None, "the view's tilt with the canopy ends", || {
+                    Some(format!(
+                        "seconds={:.2} peak_bank_deg={:.1} peak_pitch_deg={:.1} \
+                         peak_rate_deg_s={:.0} eased={eased} case={}",
+                        spell.seconds,
+                        spell.peak.bank.to_degrees(),
+                        spell.peak.pitch.to_degrees(),
+                        spell.peak_rate.to_degrees(),
+                        case.map_or("none", Case::label),
+                    ))
+                });
+            }
+            self.active = active;
+        }
+        if self.active {
+            self.seconds += if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+            if tilt.bank.abs() > self.peak.bank.abs() {
+                self.peak.bank = tilt.bank;
+            }
+            if tilt.pitch.abs() > self.peak.pitch.abs() {
+                self.peak.pitch = tilt.pitch;
+            }
+            if rate.is_finite() && rate > self.peak_rate {
+                self.peak_rate = rate;
             }
         }
     }

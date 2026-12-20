@@ -368,6 +368,35 @@ fn the_ride_comes_in_with_the_camera_weight() {
 }
 
 #[test]
+fn a_tilt_in_the_ride_banks_the_frame_onto_the_roots_up_and_keeps_its_heading() {
+    let heading = -0.9;
+    // The root banked and pitched as a canopy tilts it; the tilt is the turn of the world's up
+    // onto the root's.
+    let root =
+        Quat::from_rotation_y(heading) * Quat::from_rotation_z(0.5) * Quat::from_rotation_x(-0.2);
+    let root_up = root * Vec3::Y;
+    let tilt = Quat::from_rotation_arc(Vec3::Y, root_up);
+    let mut geometry = held(heading, 0.0, 1.0, tilt);
+    geometry.root = Mat4::from_quat(root);
+    let frame = geometry.view_frame();
+    assert!(
+        (frame * Vec3::Y - root_up).length() < 1e-4,
+        "{}",
+        frame * Vec3::Y
+    );
+    assert!(
+        (super::heading(frame) - super::heading(root)).abs() < 0.05,
+        "the tilt keeps the held heading"
+    );
+    // The tracked head turns on top: a look to the left stays a look to the left of the tilted
+    // frame.
+    let look = Quat::from_rotation_y(0.4);
+    let eyes = frame * look;
+    assert!((eyes * Vec3::Y - root_up).length() < 1e-4);
+    assert!(((frame.inverse() * eyes).angle_between(look)) < 1e-5);
+}
+
+#[test]
 fn a_ride_that_is_not_a_rotation_is_invalid() {
     let mut geometry = held(0.0, 0.0, 1.0, Quat::IDENTITY);
     assert!(geometry.valid());

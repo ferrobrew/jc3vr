@@ -39,9 +39,10 @@ pub struct Geometry {
     /// frame turns toward the root's upright heading by this much (see
     /// [`view_frame`](Self::view_frame)).
     pub camera_weight: f32,
-    /// The pitch the held view rides with Rico's body, a world-space rotation about the view's
-    /// level right axis that turns the upright frame the camera's weight hands over to. The
-    /// identity unless the game's animation pitches the body under a held view.
+    /// The turn the held view rides with Rico's body, a world-space rotation that turns the upright
+    /// frame the camera's weight hands over to: the body's pitch about the view's level right axis
+    /// where the game's animation pitches the body under a held view, and under the canopy the
+    /// root's tilt, its bank and its pitch with no change of heading. The identity elsewhere.
     pub camera_ride: Quat,
     /// The lowest the view's head may stand, world height: the ground under Rico plus a clearance,
     /// so a clip or a ragdoll that lays his head on or into the ground never takes the camera
@@ -72,11 +73,11 @@ impl Geometry {
     }
 
     /// The frame the view composes the tracked head onto: the root, turned toward its upright
-    /// heading, pitched by the body's ride, by [`camera_weight`](Self::camera_weight). A clip's
+    /// heading, turned by the body's ride, by [`camera_weight`](Self::camera_weight). A clip's
     /// head frame never turns the view, so a deployment or an entry that pitches Rico's head leaves
     /// the player's head angle alone, and while the view hangs from the root-held head a root the
-    /// physics tilts (a ragdoll's) does not turn it either; only the body's pitch the view rides
-    /// ([`camera_ride`](Self::camera_ride)) does.
+    /// physics tilts (a ragdoll's) does not turn it either; only the ride
+    /// ([`camera_ride`](Self::camera_ride)) does: the body's pitch, and the canopy's tilt.
     pub(crate) fn view_frame(self) -> Quat {
         let (_, root, _) = self.root.to_scale_rotation_translation();
         toward_held(root, root, self.camera_ride, self.camera_weight)
@@ -84,7 +85,7 @@ impl Geometry {
 
     /// The frame the camera's eye arm turns with: the root with the animated head frame, turned
     /// toward the held frame as [`view_frame`](Self::view_frame) is, so the arm stays at rest under
-    /// a root-held view and turns with the pitch it rides, keeping the eyes in front of the face.
+    /// a root-held view and turns with the ride, keeping the eyes in front of the face.
     pub(crate) fn arm_frame(self) -> Quat {
         let (_, root, _) = self.root.to_scale_rotation_translation();
         toward_held(
@@ -130,7 +131,7 @@ impl Geometry {
 }
 
 /// `frame` turned by `weight`, clamped to one, toward the held frame: the upright heading of
-/// `root`, pitched by the world-space `ride`.
+/// `root`, turned by the world-space `ride`.
 fn toward_held(frame: Quat, root: Quat, ride: Quat, weight: f32) -> Quat {
     if weight > 0.0 {
         frame.slerp(ride * Quat::from_rotation_y(heading(root)), weight.min(1.0))

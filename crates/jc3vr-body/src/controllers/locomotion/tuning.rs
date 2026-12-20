@@ -1,7 +1,7 @@
 //! The locomotion's tuning, read from the shipped `data/locomotion/movement.toml` ([`LOCOMOTION`]): the
 //! stick's integrator and its stillness thresholds, the act filter's watchdog, the stable view
-//! anchor, its height smoothing, the held view's head follow, pitch ride, and swing with the canopy,
-//! the near-field hide, the blackout of an eye inside the body, and the arm strokes.
+//! anchor, its height smoothing, the held view's head follow, pitch ride, and swing and tilt with
+//! the canopy, the near-field hide, the blackout of an eye inside the body, and the arm strokes.
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
@@ -35,6 +35,7 @@ pub struct LocomotionTuning {
     pub follow: FollowTuning,
     pub(crate) ride: RideTuning,
     pub(crate) canopy_swing: CanopySwingTuning,
+    pub(crate) canopy_tilt: CanopyTiltTuning,
     pub near_field: NearFieldTuning,
     pub(crate) eye_in_body: EyeInBodyTuning,
     pub strokes: StrokeTuning,
@@ -104,6 +105,10 @@ impl Data for LocomotionTuning {
         let c = &self.canopy_swing;
         range("canopy_swing.share", c.share, 0.0, 1.0)?;
         nonnegative("canopy_swing.ease_s", c.ease_s, 10.0)?;
+
+        let t = &self.canopy_tilt;
+        range("canopy_tilt.share", t.share, 0.0, 1.0)?;
+        nonnegative("canopy_tilt.ease_s", t.ease_s, 10.0)?;
 
         let n = &self.near_field;
         positive("near_field.hide_m", n.hide_m, 1.0)?;
@@ -372,12 +377,32 @@ pub(crate) struct CanopySwingTuning {
     /// swinging head; at 0 they stay straight above his feet while his body swings beneath them.
     ///
     /// The share of the turn from the world's up to the root's own up that the held head stands
-    /// along. The view's frame keeps the player's own pitch, heading, and roll either way.
+    /// along. The view's frame takes the tilt by its own share ([`CanopyTiltTuning`]).
     pub(crate) share: f32,
     /// How long the swing takes to come in as the canopy opens and to go as it closes, seconds.
     ///
     /// It eases only while the view hangs from the head over the root: where the view follows
     /// Rico's head (an opening, a ragdoll) the swing changes at once, unseen.
+    pub(crate) ease_s: f32,
+}
+
+/// How the view tilts with Rico under the canopy, banking and pitching as the game tilts his body.
+///
+/// The view's frame turned by the root's tilt under the parachute, with no change of heading
+/// ([`crate::controllers::locomotion::swing::tilt_rotation`]). The player's own head turns on top.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CanopyTiltTuning {
+    /// How much of the canopy's bank and pitch the view takes, from 0 to 1. At 1 the view leans
+    /// with Rico's body; at 0 it stays level while his body swings beneath it.
+    ///
+    /// The share of the turn from the world's up to the root's own up that the view's frame takes.
+    pub(crate) share: f32,
+    /// How long the tilt takes to come into the view as the canopy opens and to leave it as the
+    /// canopy closes, seconds.
+    ///
+    /// A held frame shows every change, so it eases wherever the view is held, and changes at once
+    /// only where the view's frame is the root's own.
     pub(crate) ease_s: f32,
 }
 

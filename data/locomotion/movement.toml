@@ -168,6 +168,16 @@ share = 1.0
 # How long the swing takes to come in as the canopy opens and to go as it closes, seconds.
 ease_s = 0.25
 
+# How the view tilts with Rico under the canopy, banking and pitching as the game tilts his body.
+[canopy_tilt]
+# How much of the canopy's bank and pitch the view takes, from 0 to 1. At 1 the view leans with
+# Rico's body; at 0 it stays level while his body swings beneath it.
+share = 1.0
+
+# How long the tilt takes to come into the view as the canopy opens and to leave it as the canopy
+# closes, seconds.
+ease_s = 0.25
+
 # When the camera's eye comes inside Rico's body: the near-field hide of the torso in the colour
 # passes, and the diagnostic that records it.
 [near_field]

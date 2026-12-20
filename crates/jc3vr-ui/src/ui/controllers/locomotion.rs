@@ -63,7 +63,12 @@ pub(super) fn ride_settings(ui: &mut Ui, ride: &mut RideConfig) {
     ui.checkbox(&mut ride.canopy_swing, "Swing the view with the canopy")
         .on_hover_text(
             "Under the canopy, keep the eyes at Rico's head as the game swings his body about his \
-             feet, rather than straight above his feet. The view's own turn stays yours.",
+             feet, rather than straight above his feet.",
+        );
+    ui.checkbox(&mut ride.canopy_tilt, "Tilt the view with the canopy")
+        .on_hover_text(
+            "Under the canopy, bank and pitch the view with Rico's body as the game swings it, \
+             with your own head turning on top, rather than holding the view level.",
         );
 }
 
@@ -135,6 +140,10 @@ pub(super) fn locomotion_readout(ui: &mut Ui, stick: &LocomotionFrame, anchor: &
     ui.label(format!(
         "Canopy swing {:.2} · root tilt {:.0}°",
         anchor.swing, anchor.root_tilt_deg,
+    ));
+    ui.label(format!(
+        "Canopy tilt {:.2} · view bank {:+.0}° · pitch {:+.0}°",
+        anchor.tilt, anchor.view_bank_deg, anchor.view_pitch_deg,
     ));
     let eye = eye_in_body::status();
     ui.label(format!(
