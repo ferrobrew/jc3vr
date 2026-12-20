@@ -54,12 +54,12 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | --- | --- |
 | [body-estimator.md](mod/body/body-estimator.md) | Learned full-body estimation (EgoPoser) from head and wrist tracking on the CPU and D3D11 compute shaders. |
 | [rig.md](mod/body/rig.md) | Grounded body rig, geometric pelvis solver, lean/crouch/step classification, step commit, root arbitration, and two-layer yaw follow. |
-| [ik-body.md](mod/body/ik-body.md) | Estimate-driven on-foot lower body, foot contact and swing solver, moving Havok supports, wall-climb foot bracing, and ragdoll muscle targets. |
+| [ik-body.md](mod/body/ik-body.md) | Estimate-driven on-foot lower body, foot contact and swing solver, moving Havok supports, the stick gait's turned legs and sideways and backward steps, wall-climb foot bracing, and ragdoll muscle targets. |
 | [procedural-body.md](mod/body/procedural-body.md) | Procedural spine, neck, clavicle, and arm shaping through HumanIK and the 16-state animation handover table. |
 | [procedural-states.md](mod/body/procedural-states.md) | Procedural torso behaviour in vehicle seats, stunt positions, wingsuit, parachute, water, and the body mirror overlay. |
 | [unarmed-body.md](mod/body/unarmed-body.md) | Stripping canned upper-body weapon animations on foot so controllers alone place the arms and firearms. |
 | [head-and-body.md](mod/body/head-and-body.md) | Head and body yaw relationship, head pose publication, and collapsing the head bone in colour passes while keeping its shadow. |
-| [locomotion.md](mod/body/locomotion.md) | View-relative stick locomotion, steady on-foot view anchoring, and stair/ledge smoothing. |
+| [locomotion.md](mod/body/locomotion.md) | View-relative stick locomotion, the backward speed cap, steady on-foot view anchoring, and stair/ledge smoothing. |
 | [act-arbiter.md](mod/body/act-arbiter.md) | Central arbiter that drops, replaces, or queues local-player animation acts to stop vanilla turns and holsters fighting the VR rig. |
 | [physics-substrate.md](mod/body/physics-substrate.md) | Shared Havok physics layer for body reads/writes, proxy velocity drive, rig-jump classification (`RigWatch`), and throw release velocities. |
 | [attachments.md](mod/body/attachments.md) | Body socket interaction targets and pouch markers in the body mirror. |
@@ -163,7 +163,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | [character/skeleton.md](engine/character/skeleton.md) | Pose producer, skeleton hierarchy, Joint API, and where bone transforms can be overridden. |
 | [character/humanik.md](engine/character/humanik.md) | HumanIK solver, pose-finalization pass order, effectors, and external target injection. |
 | [character/animation-layers.md](engine/character/animation-layers.md) | Animation layers, pose job stacking, and state tasks during pose finalization. |
-| [character/animation-graph.md](engine/character/animation-graph.md) | Decoded animation state-machine format, modifier-chosen on-foot idle stances, and how Rico's graphs handle weapons. |
+| [character/animation-graph.md](engine/character/animation-graph.md) | Decoded animation state-machine format, modifier-chosen on-foot idle stances, the move states' playback rate, and how Rico's graphs handle weapons. |
 | [character/weapon-attachment-and-arm-ik.md](engine/character/weapon-attachment-and-arm-ik.md) | Weapon-to-hand attachment, dual-wield attach bones, muzzle effects, secondary hand pass, and per-arm aim IK. |
 | [character/root-motion-and-proxy.md](engine/character/root-motion-and-proxy.md) | Root motion extraction, character collision proxy and ground support, scene queries, teleports, and seat poses. |
 | [character/state-signals.md](engine/character/state-signals.md) | Per-tick character state signals, UI and pause signals, and hit reactions. |

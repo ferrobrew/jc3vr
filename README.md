@@ -55,6 +55,7 @@ jc3vr is a total VR conversion for Just Cause 3, rebuilding it as a first-person
     - The live VR body pose drives the ragdoll while hanging from a grapple line or parachute canopy.
 - Three-step pause-menu body calibration measuring standing height, seated height, and T-pose arm span to scale limb and torso segments to the player's proportions, alongside automatic standing-versus-seated posture detection.
 - View-relative stick locomotion with stair smoothing, physical crouching with overhead clearance checks, and physical arm-stroke swimming with head-pitch diving.
+- Legs that follow the stick's direction: Rico's hips and legs turn toward where he moves, and his feet step sideways and backward without sliding, on the ground and on a vehicle's roof.
 - Roomscale head-to-wall push-back and per-eye comfort fades when the head enters geometry.
 
 ## Spatial HUD, controls, and comfort
