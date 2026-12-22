@@ -112,6 +112,8 @@ pub(super) struct Tick<'a> {
     /// ([`jc3vr_body::controllers::locomotion::anchor::AnchorStatus::airborne`]).
     pub airborne: bool,
     pub ready: bool,
+    /// Rico is in a ragdoll, by the character's own signal or in the state that carries none
+    /// ([`covering`]).
     pub ragdoll: bool,
     /// Rico tumbles through the air in the ragdoll that takes the suit's opening ([`tumbling`]).
     pub tumbling: bool,
@@ -138,12 +140,25 @@ pub(super) struct DeployReading {
 /// still decides whether a press recovers, so an early press is refused and retried.
 pub(super) fn tumbling(game: &GameTick<'_>) -> bool {
     static TUMBLES: LazyLock<StateSet> = LazyLock::new(|| StateSet::new(["S_FLAILING_RAGDOLL"]));
+    in_state(game, &TUMBLES)
+}
+
+/// Whether the local character is in the covering ragdoll that follows a fast impact. It carries
+/// none of the character's own ragdoll signals, so the mode reads it as a fall, but it takes no
+/// press of the suit's opening.
+pub(super) fn covering(game: &GameTick<'_>) -> bool {
+    static COVERS: LazyLock<StateSet> = LazyLock::new(|| StateSet::new(["S_RAGDOLL_COVERING"]));
+    in_state(game, &COVERS)
+}
+
+/// Whether the local character's body rule system is in one of `states`.
+fn in_state(game: &GameTick<'_>, states: &StateSet) -> bool {
     let Some(player) = LocalPlayer::get(game) else {
         return false;
     };
     // SAFETY: the binding game stage runs on the game thread at a serial point of the frame, where
     // the live local character's rule systems are readable through the tick's invariant.
-    unsafe { active_state_type_id(player.character()) }.is_some_and(|state| TUMBLES.contains(state))
+    unsafe { active_state_type_id(player.character()) }.is_some_and(|state| states.contains(state))
 }
 
 /// Read the local character's vertical speed and height for [`DeployReading`], or `None` when the

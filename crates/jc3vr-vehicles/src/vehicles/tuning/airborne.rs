@@ -71,6 +71,13 @@ pub struct WingsuitGesturesTuning {
     /// A wrist tucked within this distance of its shoulder also counts as drawn in without
     /// lowering the arm, as a share of the arm span.
     pub withdraw_reach_span: f32,
+    /// How far in past its own shoulder, toward the other one, a wrist may be and still count as
+    /// drawn in after Rico is thrown into a tumble, as a share of the arm span. The shoulders are
+    /// about 0.24 apart, so arms hugged across the chest count.
+    pub tumble_cross_span: f32,
+    /// How far from its own shoulder a wrist may be and still count as drawn in after Rico is
+    /// thrown into a tumble, without lowering the arm, as a share of the arm span.
+    pub tumble_reach_span: f32,
     /// How far inside the arms-spread pose a braking player's arms may come before the brake lets
     /// go, as a share of the arm span.
     pub pose_hysteresis_span: f32,
@@ -314,6 +321,19 @@ impl WingsuitGesturesTuning {
         ] {
             nonnegative(&format!("wingsuit_gestures.{name}"), span, 2.0)?;
         }
+        // What counts as drawn in elsewhere counts in a tumble too.
+        range(
+            "wingsuit_gestures.tumble_cross_span",
+            self.tumble_cross_span,
+            self.withdraw_lateral_span,
+            2.0,
+        )?;
+        range(
+            "wingsuit_gestures.tumble_reach_span",
+            self.tumble_reach_span,
+            self.withdraw_reach_span,
+            2.0,
+        )?;
         for (name, angle) in [
             ("flight_angle_deg", self.flight_angle_deg),
             ("flight_roll_deg", self.flight_roll_deg),

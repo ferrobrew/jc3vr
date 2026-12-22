@@ -55,6 +55,15 @@ withdraw_lowered_span = 0.18
 # arm, as a share of the arm span.
 withdraw_reach_span = 0.24
 
+# How far in past its own shoulder, toward the other one, a wrist may be and still count as drawn in
+# after Rico is thrown into a tumble, as a share of the arm span. The shoulders are about 0.24
+# apart, so arms hugged across the chest count.
+tumble_cross_span = 0.30
+
+# How far from its own shoulder a wrist may be and still count as drawn in after Rico is thrown into
+# a tumble, without lowering the arm, as a share of the arm span.
+tumble_reach_span = 0.28
+
 # How far inside the arms-spread pose a braking player's arms may come before the brake lets go, as
 # a share of the arm span.
 pose_hysteresis_span = 0.03

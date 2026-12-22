@@ -337,6 +337,105 @@ fn a_tumble_needs_the_arms_drawn_in_before_the_spread_deploys() {
     assert_eq!(deploys(&h.hold(FLIGHT, 6)), 1);
 }
 
+/// Forearms crossed over the chest, each hand at the other arm: the wrists are 0.05 of the span past
+/// a midline 0.12 from each shoulder.
+const HUGGED: FlightPose = FlightPose {
+    lateral: [-0.17; 2],
+    reach: [0.22; 2],
+    height: [-0.08; 2],
+    angle_deg: [140.0; 2],
+    palm_roll_deg: [0.0; 2],
+};
+
+#[test]
+fn arms_hugged_across_the_chest_arm_a_tumble() {
+    // One hand at each other shoulder reaches furthest.
+    let deepest = FlightPose {
+        lateral: [-0.24; 2],
+        reach: [0.26; 2],
+        height: [-0.03; 2],
+        ..HUGGED
+    };
+    for hug in [HUGGED, deepest, FOLDED] {
+        let mut h = History::new(GROUND);
+        h.tumbling = true;
+        h.hold(FLUNG, 5);
+        h.hold(hug, 4);
+        assert_eq!(h.state.phase(), GesturePhase::AwaitingFlight, "{hug:?}");
+        assert_eq!(deploys(&h.hold(FLIGHT, 6)), 1, "{hug:?}");
+    }
+    // Arms held out ahead of the chest, or crossed further than a hug, are not drawn in.
+    for other in [
+        FLUNG,
+        FlightPose {
+            lateral: [0.0; 2],
+            reach: [0.36; 2],
+            height: [0.0; 2],
+            ..HUGGED
+        },
+        FlightPose {
+            lateral: [-0.34; 2],
+            ..HUGGED
+        },
+    ] {
+        let mut h = History::new(GROUND);
+        h.tumbling = true;
+        h.hold(other, 10);
+        assert_eq!(h.state.phase(), GesturePhase::AwaitingNeutral, "{other:?}");
+    }
+    // In the suit, and in a fall out of it, a hug is not the withdrawal.
+    assert!(!HUGGED.withdrawn(config()));
+    let mut h = History::new(SUIT);
+    h.arm();
+    assert!(h.hold(HUGGED, 20).iter().all(|c| c.transition.is_none()));
+}
+
+#[test]
+fn a_tumble_that_levels_out_into_a_fall_is_not_a_fresh_start() {
+    // The arms still spread from the throw do not open the suit in the fall the tumble becomes.
+    let mut h = History::new(GROUND);
+    h.tumbling = true;
+    h.hold(FLIGHT, 10);
+    // The mode settles for a few ticks with gameplay suspended.
+    h.tumbling = false;
+    h.gameplay = false;
+    h.hold(FLIGHT, 3);
+    h.gameplay = true;
+    h.mode = FALLING;
+    assert_eq!(deploys(&h.hold(FLIGHT, 20)), 0);
+    assert_eq!(h.state.phase(), GesturePhase::AwaitingNeutral);
+    h.hold(HUGGED, 4);
+    assert_eq!(deploys(&h.hold(FLIGHT, 6)), 1);
+}
+
+#[test]
+fn arms_drawn_in_before_a_tumble_levels_out_still_count_after_it() {
+    let mut h = History::new(GROUND);
+    h.tumbling = true;
+    h.hold(HUGGED, 5);
+    h.tumbling = false;
+    h.gameplay = false;
+    h.hold(HUGGED, 3);
+    h.gameplay = true;
+    h.mode = FALLING;
+    assert_eq!(deploys(&h.hold(FLIGHT, 6)), 1);
+}
+
+#[test]
+fn standing_up_after_a_tumble_makes_the_next_fall_a_fresh_start() {
+    let mut h = History::new(GROUND);
+    h.tumbling = true;
+    h.hold(FLIGHT, 10);
+    // The slowed ragdoll suspends the gestures, and the get-up ends in standing.
+    h.tumbling = false;
+    h.gameplay = false;
+    h.hold(FLIGHT, 5);
+    h.gameplay = true;
+    h.hold(FLIGHT, 2);
+    h.mode = FALLING;
+    assert_eq!(deploys(&h.hold(FLIGHT, 6)), 1);
+}
+
 #[test]
 fn spread_arms_in_a_tumble_deploy_and_retry_as_in_a_fall() {
     let mut h = History::new(GROUND);

@@ -7,7 +7,10 @@
 //! on a grapple line that can yield to deployment. A fall's start is a fresh start; a fall out of
 //! the suit and a tumble need the neutral first, and a canopy the player opened needs another pose
 //! before the spread, so the arms that closed the suit, opened the canopy, or were spread as Rico
-//! was thrown do not open the suit. Out of a tumble, the recovery is the arms drawn in, then spread.
+//! was thrown do not open the suit. Out of a tumble, the recovery is the arms drawn in, then spread,
+//! also once the tumble has levelled out into a fall. A player who is thrown about hugs themselves
+//! rather than tucking each hand at its own shoulder, so there arms hugged to the chest or crossed
+//! over it are drawn in too.
 //!
 //! The arms are measured against the way the player's body faces, which a player in flight shows
 //! with the line between their hands rather than with their head: a flier looks around, down, and
@@ -415,6 +418,18 @@ impl FlightPose {
                     || self.reach[i] <= config.withdraw_reach_span)
         })
     }
+
+    /// Whether both arms are drawn in as a player who is thrown about draws them in: as
+    /// [`Self::withdrawn`], or hugged to the chest, with the wrists past the midline toward the
+    /// other shoulder.
+    fn hugged(self, config: &WingsuitGesturesTuning) -> bool {
+        (0..2).all(|i| {
+            self.lateral[i] >= -config.tumble_cross_span
+                && self.lateral[i] <= config.withdraw_lateral_span
+                && (self.height[i] <= -config.withdraw_lowered_span
+                    || self.reach[i] <= config.tumble_reach_span)
+        })
+    }
 }
 
 /// Pure observation. `gameplay` excludes menus, focus loss, action-set waits, and recovery masks.
@@ -450,6 +465,9 @@ pub struct WingsuitGestures {
     /// the fall came out of the suit or the canopy was opened by the player, where another pose
     /// sets it.
     ready: bool,
+    /// Rico was thrown into a tumble and has stood, sat, flown, or hung under a canopy at no time
+    /// since, so a fall now is the tumble levelled out and not a fresh start.
+    thrown: bool,
     /// Whether this active grapple has already supplied a fresh deployment intent.
     grapple_intent: bool,
     /// A canopy request seen before the canopy stage was observed. The canopy's entry consumes it
@@ -569,7 +587,7 @@ impl WingsuitGestures {
         if input.canopy_requested {
             self.note_canopy_request();
         }
-        self.enter(stage, input.mode);
+        self.enter(stage, &input);
         let new_epoch = previous.is_none_or(|(last, _)| last.epoch != input.sample.epoch);
         if new_epoch {
             self.retry_at_ns = None;
@@ -677,10 +695,10 @@ impl WingsuitGestures {
         // included, the arms drawn in or lowered arm it, so recovering from a tumble is the
         // physical act of closing the arms and spreading them again, whatever they did as Rico
         // was thrown.
-        let neutral_pose = if stage == Stage::Parachute {
-            !flight
-        } else {
-            withdrawn
+        let neutral_pose = match stage {
+            Stage::Parachute => !flight,
+            _ if self.thrown => pose.hugged(config),
+            _ => withdrawn,
         };
         if !self.ready
             && self
@@ -690,10 +708,10 @@ impl WingsuitGestures {
             self.ready = true;
         }
         // A fall's start is a fresh start: arms spread as the player steps off, or still spread
-        // under a canopy they cut, deploy the suit. Only a fall out of the suit needs the neutral
-        // first, so arms spread as the suit closes do not open it again. In the suit, the flight
-        // pose alone arms: a player who opened the suit with the button often has their arms
-        // spread already, and the suit's own entry is the fresh start.
+        // under a canopy they cut, deploy the suit. Only a fall out of the suit or a tumble needs
+        // the neutral first, so arms spread as the suit closes do not open it again. In the suit,
+        // the flight pose alone arms: a player who opened the suit with the button often has their
+        // arms spread already, and the suit's own entry is the fresh start.
         let retry = self.retry_at_ns.is_none_or(|at| input.sample.time_ns >= at);
         if self.flight.update(
             (self.ready || in_suit) && flying,
@@ -760,18 +778,35 @@ impl WingsuitGestures {
     }
 
     /// Track the stage outside menus, and start each fall or canopy afresh. A menu over a fall
-    /// leaves the fall's start where it was. A tumble starts unarmed.
+    /// leaves the fall's start where it was. A tumble starts unarmed, and a fall it levels out into
+    /// goes on where the tumble was: armed if the arms were drawn in, and not otherwise. Between the
+    /// two the mode detector settles for a few ticks with gameplay suspended, which end nothing.
     ///
     /// A canopy the player requested starts unarmed, so opening it with the arms spread does not
     /// immediately reopen the suit; any pose but the flight pose arms it. A canopy the game
     /// entered on its own is a fresh start, as a fall is. The request is remembered until the
     /// canopy stage is entered, since the mode detector reports the canopy a few ticks after the
     /// request.
-    fn enter(&mut self, stage: Stage, mode: Mode) {
-        if mode == Mode::Ui || self.stage == Some(stage) {
+    fn enter(&mut self, stage: Stage, input: &GestureInput) {
+        if input.mode == Mode::Ui {
             return;
         }
+        if stage == Stage::Other && self.thrown {
+            if !input.gameplay {
+                return;
+            }
+            self.thrown = false;
+        }
+        if self.stage == Some(stage) {
+            return;
+        }
+        match stage {
+            Stage::Tumble => self.thrown = true,
+            Stage::Suit | Stage::Parachute => self.thrown = false,
+            Stage::Fall | Stage::Other => {}
+        }
         self.ready = match stage {
+            Stage::Fall if self.thrown => self.ready,
             Stage::Fall => {
                 // A request from the canopy or the suit cannot belong to this fall; one from a
                 // vehicle can, since a bail can pass through a fall before its canopy shows.
