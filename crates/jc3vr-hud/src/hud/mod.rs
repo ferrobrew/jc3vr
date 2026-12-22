@@ -336,8 +336,8 @@ pub fn draw_quad(context: &ID3D11DeviceContext, device: &Device, target: &Textur
         return;
     }
     // A load that has ended leaves the loading screen drawn into the UI for its timed close; the
-    // world is already back, so the panel shows nothing until the screen is gone.
-    if room::loading_screen_lingers() {
+    // world is already back, so the panel shows nothing until the screen is gone, for a moment at most.
+    if room::held_off_for_load() {
         room::hold_off(&mut hud, context, eye);
         return;
     }

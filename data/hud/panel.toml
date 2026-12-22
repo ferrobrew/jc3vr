@@ -63,6 +63,10 @@ menu_cut_deg_per_s = 720.0
 # second.
 menu_cut_mps = 5.0
 
+# The longest the panel is held off at the end of a load, waiting for the loading screen to close,
+# seconds. Past it the panel comes back with whatever the game still draws.
+load_hold_max_s = 2.0
+
 # The darkening the pause menu lays over the scene.
 [screen_dim]
 # How long the scene stays dark after the pause menu last asked for it, milliseconds.

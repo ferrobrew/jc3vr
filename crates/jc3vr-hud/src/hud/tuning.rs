@@ -263,6 +263,12 @@ pub(crate) struct RoomPanelTuning {
     /// A camera move faster than this between frames is a cut, not a step of the head, metres
     /// per second.
     pub(crate) menu_cut_mps: f32,
+    /// The longest the panel is held off at the end of a load, waiting for the loading screen to
+    /// close, seconds. Past it the panel comes back with whatever the game still draws.
+    ///
+    /// The game's own close takes a quarter of a second and the movie's unload; one that never
+    /// finishes would otherwise keep the panel, and every menu on it, hidden.
+    pub(crate) load_hold_max_s: f32,
 }
 
 impl RoomPanelTuning {
@@ -282,6 +288,7 @@ impl RoomPanelTuning {
             100_000.0,
         )?;
         positive("room_panel.menu_cut_mps", self.menu_cut_mps, 1000.0)?;
+        positive("room_panel.load_hold_max_s", self.load_hold_max_s, 30.0)?;
         crate::hud::config::dimension("room_panel.texture_width_px", self.texture_width_px)
     }
 }

@@ -14,12 +14,12 @@
 //! ([`MenuSettle`]); the floating panel then latches in front of the settled view. And when a load
 //! ends in play, the game keeps drawing the loading screen for its timed close
 //! ([`LoadUI::m_DeactivateTime`]), which the floating panel would show over the world, so the
-//! panel is held off until the loading screen is gone ([`loading_screen_lingers`]).
+//! panel is held off until the loading screen is gone, or for at most the tuning's
+//! `room_panel.load_hold_max_s` ([`held_off_for_load`]).
 
 use std::{
     ptr::addr_of,
-    sync::atomic::{AtomicBool, Ordering},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use glam::{Quat, Vec3};
@@ -52,42 +52,61 @@ use crate::hud::{
 /// The room panel's source, which the HUD registers with the view crate.
 pub(crate) static SOURCE: RoomSource = RoomSource { request };
 
-/// Whether the loading screen is still drawn in play: a load that has ended arms the screen's timed
-/// close, and until it runs out, and while the screen's movie unloads, the game draws the loading
-/// movie into the UI the floating panel shows. A loading screen the mission system holds in play
-/// has no timed close and is not counted. Any thread; the fields are read as plain values, so a
-/// frame's lag is the worst a torn read costs.
-pub(crate) fn loading_screen_lingers() -> bool {
+/// Whether the panel is held off this frame because a load that has ended still draws its loading
+/// screen, which it does until the screen's timed close runs out and its movie unloads. The hold ends
+/// when the screen is gone, or after the tuning's `room_panel.load_hold_max_s`, so a close that never
+/// finishes cannot keep the panel hidden. Called from the post-draw; logs each change.
+pub(super) fn held_off_for_load() -> bool {
+    let max = Duration::from_secs_f32(HUD.get().room_panel.load_hold_max_s);
+    let close_s = loading_screen_close();
+    let mut hold = LOAD_HOLD.lock();
+    let was_holding = hold.holds();
+    let step = hold.step(close_s.is_some(), Instant::now(), max);
+    let holding = hold.holds();
+    match step {
+        LoadStep::Began => tracing::info!(
+            target: "hud",
+            close_s,
+            "hud: the loading screen is still drawn in play; the panel is held off until it is gone"
+        ),
+        LoadStep::Ended { held } => tracing::info!(
+            target: "hud",
+            held_s = held.as_secs_f32(),
+            "hud: the loading screen is gone; the panel is back"
+        ),
+        LoadStep::RanOut { held } => tracing::warn!(
+            target: "hud",
+            held_s = held.as_secs_f32(),
+            close_s,
+            "hud: the loading screen did not close within the hold; the panel is back over it"
+        ),
+        LoadStep::Unchanged => {}
+    }
+    if was_holding != holding {
+        note_panel("loading screen", || format!("holds={holding}"));
+    }
+    holding
+}
+
+/// The time left on the timed close of a loading screen that is still drawn in play, or `None` while
+/// there is none. A loading screen the mission system holds in play has no timed close and is not
+/// counted. Any thread; the fields are read as plain values, so a frame's lag is the worst a torn read
+/// costs.
+fn loading_screen_close() -> Option<f32> {
     if !in_gameplay() {
-        return false;
+        return None;
     }
     // SAFETY: the loading screen is the game's singleton or absent. Its state is read as its
     // integer, so a value outside the enum cannot be observed as one.
-    let Some((current, close_s)) = (unsafe {
+    let (current, close_s) = unsafe {
         LoadUI::get().map(|load| {
             (
                 addr_of!(load.base.m_Current).cast::<i32>().read_volatile(),
                 addr_of!(load.m_DeactivateTime).read_volatile(),
             )
         })
-    }) else {
-        return false;
-    };
-    let lingers = lingering(current, close_s);
-    if LINGERING.swap(lingers, Ordering::Relaxed) != lingers {
-        if lingers {
-            tracing::info!(
-                target: "hud",
-                close_s,
-                "hud: the loading screen is still drawn in play; the panel is held off until it \
-                 is gone"
-            );
-        } else {
-            tracing::info!(target: "hud", "hud: the loading screen is gone; the panel is back");
-        }
-        note_panel("loading screen", || format!("lingers={lingers}"));
-    }
-    lingers
+    }?;
+    lingering(current, close_s).then_some(close_s)
 }
 
 /// Whether a loading screen in the state `current`, with `close_s` left on its timed close, is the
@@ -307,8 +326,76 @@ static MENU_SETTLE: Mutex<SettleClock> = Mutex::new(SettleClock {
     last_update: None,
 });
 
-/// Whether the panel was last held off for a lingering loading screen, so each change logs once.
-static LINGERING: AtomicBool = AtomicBool::new(false);
+/// The hold of the panel at the end of a load, from the frame the loading screen is first seen
+/// lingering in play until it is gone or the hold runs out. It runs once for each screen: one that ran
+/// out does not hold again until the screen has gone.
+#[derive(Debug, Default)]
+struct LoadHold {
+    /// When the screen was first seen lingering; `None` while it does not.
+    since: Option<Instant>,
+    /// Whether the hold for this screen has run out.
+    ran_out: bool,
+}
+
+/// What a step of the hold changed.
+#[derive(Copy, Clone, Debug, PartialEq)]
+enum LoadStep {
+    Unchanged,
+    Began,
+    /// The screen went after the panel was held off for `held`.
+    Ended {
+        held: Duration,
+    },
+    /// The hold reached its limit with the screen still there.
+    RanOut {
+        held: Duration,
+    },
+}
+
+impl LoadHold {
+    const fn new() -> Self {
+        Self {
+            since: None,
+            ran_out: false,
+        }
+    }
+
+    /// Whether the panel is held off.
+    fn holds(&self) -> bool {
+        self.since.is_some() && !self.ran_out
+    }
+
+    /// Advance to `now`, while `lingers` says whether the loading screen is still drawn in play.
+    fn step(&mut self, lingers: bool, now: Instant, max: Duration) -> LoadStep {
+        match (self.since, lingers) {
+            (None, false) => LoadStep::Unchanged,
+            (None, true) => {
+                self.since = Some(now);
+                LoadStep::Began
+            }
+            (Some(since), false) => {
+                let ran_out = std::mem::take(self).ran_out;
+                if ran_out {
+                    LoadStep::Unchanged
+                } else {
+                    LoadStep::Ended {
+                        held: now.saturating_duration_since(since),
+                    }
+                }
+            }
+            (Some(since), true) => {
+                let held = now.saturating_duration_since(since);
+                if self.ran_out || held < max {
+                    return LoadStep::Unchanged;
+                }
+                self.ran_out = true;
+                LoadStep::RanOut { held }
+            }
+        }
+    }
+}
+
+static LOAD_HOLD: Mutex<LoadHold> = Mutex::new(LoadHold::new());
 
 /// The post-draw for a frame that holds the panel in the room: on the first UI eye, copy the HUD's
 /// texture into the quad's image; on every eye, draw the panel into the eye image through that
@@ -337,7 +424,7 @@ pub(super) fn draw(
 }
 
 /// The post-draw for a frame whose UI still holds a load's leftover loading screen
-/// ([`loading_screen_lingers`]): nothing of the panel is drawn, and its texture is cleared for the
+/// ([`held_off_for_load`]): nothing of the panel is drawn, and its texture is cleared for the
 /// next frame. The caller holds the engine context mutex.
 pub(super) fn hold_off(hud: &mut HudState, context: &ID3D11DeviceContext, eye: usize) {
     if first_ui_eye(eye) {
@@ -490,6 +577,57 @@ mod tests {
             Step::Holding,
             "a new stay holds again"
         );
+    }
+
+    /// Step `hold` at 75 Hz for `seconds` with the screen lingering throughout, returning how many
+    /// frames the panel was held off and every change.
+    fn linger(hold: &mut LoadHold, from: Instant, seconds: f32) -> (u32, Vec<LoadStep>) {
+        let (mut held, mut steps) = (0, Vec::new());
+        for frame in 0..(seconds / DT) as u32 {
+            let now = from + Duration::from_secs_f32(DT) * frame;
+            let step = hold.step(true, now, Duration::from_secs(2));
+            held += u32::from(hold.holds());
+            if step != LoadStep::Unchanged {
+                steps.push(step);
+            }
+        }
+        (held, steps)
+    }
+
+    /// A close that never finishes gives the panel back at the limit, for good, where a normal one
+    /// holds it off until the screen is gone.
+    #[test]
+    fn a_loading_screen_that_never_closes_gives_the_panel_back() {
+        let start = Instant::now();
+        let mut hold = LoadHold::new();
+        let (held, steps) = linger(&mut hold, start, 30.0);
+        assert!((149..=152).contains(&held), "{held}");
+        assert!(
+            matches!(steps[..], [LoadStep::Began, LoadStep::RanOut { .. }]),
+            "{steps:?}"
+        );
+        assert!(!hold.holds());
+
+        // The next load holds again.
+        let later = start + Duration::from_secs(31);
+        assert_eq!(
+            hold.step(false, later, Duration::from_secs(2)),
+            LoadStep::Unchanged
+        );
+        let (held, steps) = linger(&mut hold, later, 0.3);
+        assert_eq!((held, &steps[..]), (22, &[LoadStep::Began][..]));
+        let gone = hold.step(
+            false,
+            later + Duration::from_millis(300),
+            Duration::from_secs(2),
+        );
+        assert_eq!(
+            gone,
+            LoadStep::Ended {
+                held: Duration::from_millis(300)
+            }
+        );
+        assert!(!hold.holds());
     }
 
     #[test]
