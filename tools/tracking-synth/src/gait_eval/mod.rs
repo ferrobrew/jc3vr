@@ -9,6 +9,7 @@
 //! - [`synthetic`] drives the gait with synthetic travel.
 //! - [`measure`] measures the feet's slide and spread, the twist, the stepper's stride, and the
 //!   continuity, by band and speed.
+//! - [`reach`] holds the stepper's feet to the drawn legs' length.
 //! - [`report`] writes the measures as Markdown and the replayed frames as CSV.
 //! - [`export`] writes a replayed stretch as a Rerun recording, with the `rerun` feature.
 
@@ -17,6 +18,7 @@ pub mod clip;
 #[cfg(feature = "rerun")]
 pub mod export;
 pub mod measure;
+pub mod reach;
 pub mod report;
 pub mod samples;
 pub mod synthetic;
@@ -86,7 +88,13 @@ pub fn evaluate(recording: &Recording, options: GaitEvalOptions) -> GaitEval {
     let replays: Vec<Replay> = found
         .into_iter()
         .map(|window| {
-            let rows = windows::replay(&samples, &velocities, &window, &options.tuning);
+            let rows = windows::replay(
+                &samples,
+                &velocities,
+                &window,
+                &options.tuning,
+                options.cap.as_ref(),
+            );
             take.add(&rows, &options.tuning);
             Replay { window, rows }
         })

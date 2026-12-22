@@ -15,6 +15,7 @@
 //! - [`contact`]: the IK body's feet, planted, swinging, or unsupported, and the rules that step
 //!   them.
 //! - [`brace`]: the IK body's feet braced on the face while the hands climb.
+//! - [`leg`]: how far a leg reaches, and how far the pelvis comes down for the feet.
 //! - [`ik_weight`]: the IK body's weight per state and channel, and its blend.
 //! - [`stick_gait`]: the legs under stick locomotion: their turn toward the travel and the
 //!   stepper that takes the feet sideways and backward.
@@ -35,6 +36,7 @@ pub mod estimate;
 pub mod fk;
 pub mod height;
 pub mod ik_weight;
+pub mod leg;
 pub mod math;
 pub mod pelvis;
 pub mod rig;

@@ -7,14 +7,25 @@
 //! - [`stepper`]: ankle targets that step the legs in any direction against their forward, phased
 //!   by the distance travelled.
 //! - [`tuning`]: the bands' edges, the turn's follow, and the stepper's stride.
-//! - [`cap`]: the stick's speed held to what the stepper plants cleanly as the travel turns
-//!   backward.
+//! - [`cap`]: the stick's speed held to a jog the stepper steps as the stick is pushed backward.
 //!
 //! [`StickGait`] runs them together. Near forward the game's forward clip keeps the feet, its legs
 //! turned to the travel; once the travel is far enough from the turned legs' forward (sideways and
 //! backward at a walk), the stepper takes the feet where the clip left them, and when it is no
 //! longer wanted it hands each foot back on a swing that lands on the clip's ankle. At a run the
-//! legs turn toward the travel as far as `run_reach_deg` and the clip keeps the feet.
+//! legs turn toward the travel as far as `run_reach_deg` and the clip keeps the feet; backward,
+//! where the cap leaves no run, the legs keep the walk's turn at every speed.
+//!
+//! The legs' turn is an offset from Rico's facing, but the legs are swung in the world: a frame's
+//! change of the facing alone (the body turning under a glance) is taken out of the offset before
+//! the turn follows its target, so the legs stay on the travel while the body comes round to it.
+//! A turn the facing and the travel share (the stick turning the whole view) carries the legs with
+//! it.
+//!
+//! Where the caller gives the legs ([`Legs`]), the stepper's stride and landings are held to what
+//! they reach, and the gait says how far the pelvis comes down for the stepper's feet
+//! ([`GaitOutput::pelvis_drop_m`]). A target beyond its leg is not a planted foot: the drawn foot
+//! hangs at the leg's end and is dragged along by the hip.
 //!
 //! Headings follow [`crate::math::angle`]; the gait works in whatever frame its inputs share, with
 //! +Y up.
@@ -24,22 +35,41 @@ pub mod stepper;
 pub mod tuning;
 pub mod turn;
 
-use glam::{Quat, Vec2, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3};
 
 pub use crate::stick_gait::{
     cap::BackwardCap,
-    stepper::{Landing, StepCause, StepContext, StepOutput, Stepper},
+    stepper::{Landing, LegReach, StepCause, StepContext, StepOutput, Stepper},
     tuning::{GaitTuning, StepperTuning},
     turn::{Band, Twist},
 };
 use crate::{
+    leg::pelvis_drop,
     math::{
         Side,
         angle::{direction, wrap, yaw_of_flat},
         smooth::critically_damped,
     },
-    stick_gait::turn::legs_turn,
+    stick_gait::turn::{legs_turn, most_turn},
 };
+
+/// Rico's legs as the clip's posture stands them, before the gait turns it.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Legs {
+    /// The hip joints, by [`Side::index`].
+    pub hips: [Vec3; 2],
+    /// How far a hip reaches its ankle with the knee straight, metres.
+    pub leg_m: f32,
+}
+
+/// The stick as the backward cap reads it.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Capped {
+    /// The cap the stick's speed is held to.
+    pub cap: BackwardCap,
+    /// The heading of the frame the stick is turned by.
+    pub stick_forward: f32,
+}
 
 /// What the gait is given each frame.
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -54,9 +84,15 @@ pub struct GaitFrame {
     pub facing: f32,
     /// The head's heading.
     pub head: f32,
+    /// The backward cap and the frame it reads the stick in, while the cap holds the stick's
+    /// speed; without it a backward run turns the legs as any run does.
+    pub capped: Option<Capped>,
     /// The ankles as the game's clip posed them this frame, by [`Side::index`], with the legs
     /// facing Rico's facing.
     pub clip_ankles: [Vec3; 2],
+    /// Rico's legs, for how far the stepper may stride; without them nothing bounds the stride and
+    /// the pelvis does not come down.
+    pub legs: Option<Legs>,
     /// Where another holder draws the feet, by [`Side::index`], while it still holds them: the
     /// stepper takes the feet from there rather than from the clip's ankles, so that taking them
     /// from a standing body does not move them.
@@ -130,11 +166,27 @@ pub struct GaitOutput {
     pub ankles: [Vec3; 2],
     /// The way each knee points, a horizontal unit vector, by [`Side::index`].
     pub knees: [Vec3; 2],
+    /// How far the pelvis comes down for the feet the stepper holds to be within their legs'
+    /// reach, metres.
+    pub pelvis_drop_m: f32,
     /// Whether the stepper took or began giving back the feet this frame.
     pub handover: Option<Handover>,
 }
 
 impl GaitOutput {
+    /// Carry the frame's result into another frame, as [`StickGait::carry`] carries the gait.
+    pub fn carry(&mut self, carry: &Mat4, turn: f32) {
+        self.legs = wrap(self.legs + turn);
+        let point = |at: Vec3| carry.transform_point3(at);
+        self.ankles = self.ankles.map(point);
+        self.clip_ankles = self.clip_ankles.map(point);
+        self.knees = self.knees.map(|way| carry.transform_vector3(way));
+        if let Some(step) = &mut self.stepper {
+            step.ankles = step.ankles.map(point);
+            step.targets = step.targets.map(point);
+        }
+    }
+
     /// Who holds the feet.
     pub fn holder(&self) -> Holder {
         match self.stepper_feet {
@@ -151,8 +203,14 @@ pub struct StickGait {
     /// The legs' turn from the facing, and how fast it turns.
     turn: f32,
     turn_rate: f32,
+    /// The last frame's facing.
+    facing: Option<f32>,
     /// The last travel's heading.
     travel: Option<f32>,
+    /// How far below the legs' full reach the stepper's stride has the hips, metres, eased, and how
+    /// fast it changes.
+    crouch_m: f32,
+    crouch_rate: f32,
     /// The stepper, from when it takes the feet until it has handed both back.
     stepper: Option<Stepper>,
     /// Whether the stepper should hold the feet; while it runs and this is clear, it hands them
@@ -165,9 +223,23 @@ impl StickGait {
         StickGait {
             turn: 0.0,
             turn_rate: 0.0,
+            facing: None,
             travel: None,
+            crouch_m: 0.0,
+            crouch_rate: 0.0,
             stepper: None,
             engaged: false,
+        }
+    }
+
+    /// Carry the gait's state into another frame, both as they stand now: `carry` takes a point of
+    /// the old frame to the new, and turns a heading by `turn` radians. The legs keep where they
+    /// face and stand.
+    pub fn carry(&mut self, carry: &Mat4, turn: f32) {
+        self.facing = self.facing.map(|heading| wrap(heading + turn));
+        self.travel = self.travel.map(|heading| wrap(heading + turn));
+        if let Some(stepper) = &mut self.stepper {
+            stepper.carry(carry);
         }
     }
 
@@ -181,15 +253,31 @@ impl StickGait {
         let dt = frame.dt_s.max(0.0);
         let speed = frame.velocity.length();
         let moving = speed > tuning.stand_mps;
+        let mut travel_turned = 0.0;
         if moving && let Some(heading) = yaw_of_flat(frame.velocity) {
+            travel_turned = self.travel.map_or(0.0, |last| wrap(heading - last));
             self.travel = Some(heading);
         }
         let travel = self
             .travel
             .map_or(0.0, |heading| wrap(heading - frame.facing));
+        // The legs stay where they face in the world while the body turns over them, unless the
+        // travel turns with it. They follow the facing no further round than they ever turn.
+        let facing_turned = self
+            .facing
+            .replace(frame.facing)
+            .map_or(0.0, |last| wrap(frame.facing - last));
+        let most = most_turn(tuning);
+        self.turn = (self.turn - facing_turned + shared_turn(facing_turned, travel_turned))
+            .clamp(-most, most);
 
         let target = if moving {
-            legs_turn(travel, speed, self.turn, tuning)
+            let backpedal = frame.capped.map_or(0.0, |capped| {
+                self.travel.map_or(0.0, |heading| {
+                    capped.cap.backpedal(heading - capped.stick_forward)
+                })
+            });
+            legs_turn(travel, speed, self.turn, backpedal, tuning)
         } else {
             0.0
         };
@@ -220,6 +308,10 @@ impl StickGait {
             moving,
             handback: None,
             ground: frame.ground,
+            reach: frame.legs.map(|legs| LegReach {
+                leg_m: legs.leg_m,
+                hip_half_m: (legs.hips[1] - legs.hips[0]).length() * 0.5,
+            }),
         };
 
         // Against the legs' target turn rather than their turn so far: a travel the turned legs
@@ -285,6 +377,7 @@ impl StickGait {
             }),
             None => clip_ankles,
         };
+        let pelvis_drop_m = self.pelvis_drop(frame, &context, turned, stepper.as_ref(), tuning);
         let out = tuning.stepper.knee_out_deg.to_radians();
         let knees = Side::BOTH.map(|side| direction(legs - side.across() * out));
 
@@ -301,8 +394,66 @@ impl StickGait {
             clip_ankles,
             ankles,
             knees,
+            pelvis_drop_m,
             handover,
         }
+    }
+
+    /// How far the pelvis comes down for the feet the stepper holds.
+    ///
+    /// The stride asks for one hip height throughout, eased in and out as the stepper takes and
+    /// gives back the feet, rather than the height each foot needs at each moment: the feet stand
+    /// furthest from the hips only as they land and lift, and hips that came down for just those
+    /// moments would dip sharply twice a cycle. A foot that stands further than the stride's own
+    /// (a turn or a change of direction left it there) still brings the hips down as far as it
+    /// needs, within `max_drop_m`.
+    fn pelvis_drop(
+        &mut self,
+        frame: &GaitFrame,
+        context: &StepContext,
+        turned: Quat,
+        stepper: Option<&StepOutput>,
+        tuning: &GaitTuning,
+    ) -> f32 {
+        let held = stepper.map_or([None; 2], |step| {
+            Side::BOTH.map(|side| {
+                let i = side.index();
+                (!step.handed[i]).then_some(step.ankles[i])
+            })
+        });
+        let wanted = stepper
+            .filter(|_| self.engaged)
+            .map_or(0.0, |step| step.crouch_m);
+        let (crouch, rate) = critically_damped(
+            self.crouch_m,
+            self.crouch_rate,
+            wanted,
+            tuning.stepper.crouch_ease_s,
+            context.dt_s,
+        );
+        (self.crouch_m, self.crouch_rate) = (crouch.max(0.0), rate);
+        let Some(legs) = frame.legs else {
+            return 0.0;
+        };
+        let hips = legs
+            .hips
+            .map(|hip| frame.root + turned * (hip - frame.root));
+        let stepper_tuning = &tuning.stepper;
+        let full = legs.leg_m * stepper_tuning.reach_share;
+        let needed = pelvis_drop(hips, held, full, stepper_tuning.max_drop_m);
+        let over = (hips[0].y + hips[1].y) * 0.5 - frame.root.y - stepper_tuning.ankle_height_m;
+        let stride = (over - (full - self.crouch_m)).clamp(0.0, self.crouch_m);
+        needed.max(stride).min(stepper_tuning.max_drop_m)
+    }
+}
+
+/// The part of a frame's turn of the facing, `facing`, that the travel's turn `travel` shares:
+/// the smaller of the two where they turn the same way, and none otherwise.
+fn shared_turn(facing: f32, travel: f32) -> f32 {
+    if facing * travel <= 0.0 {
+        0.0
+    } else {
+        facing.signum() * facing.abs().min(travel.abs())
     }
 }
 

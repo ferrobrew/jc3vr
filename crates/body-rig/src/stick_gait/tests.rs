@@ -7,7 +7,8 @@ use test_case::test_case;
 use super::*;
 use crate::{
     math::angle::{forward, right},
-    stick_gait::turn::{run_turn, walk_turn},
+    stick_gait::turn::{legs_turn, run_turn, walk_turn},
+    yaw::{YawFollow, YawInput, YawTuning},
 };
 
 const DT: f32 = 1.0 / 60.0;
@@ -117,6 +118,7 @@ fn walk(travel: f32, speed: f32, seconds: f32, stand_s: f32) -> (Stepper, Walked
         moving: true,
         handback: None,
         ground: [None; 2],
+        reach: None,
     };
     let start = [Vec3::new(-half, 0.0, 0.0), Vec3::new(half, 0.0, 0.0)];
     let mut stepper = Stepper::new(start, &context, &tuning);
@@ -239,6 +241,8 @@ fn drive(speed: f32, from_deg: f32, to_deg: f32, seconds: f32) -> Vec<GaitOutput
                     velocity,
                     facing: 0.0,
                     head: 0.0,
+                    capped: None,
+                    legs: None,
                     clip_ankles: [root - Vec3::X * 0.12, root + Vec3::X * 0.12],
                     held: None,
                     ground: [None; 2],
@@ -300,6 +304,8 @@ fn handing_back_into_a_run_never_crosses_the_feet() {
                 velocity,
                 facing: 0.0,
                 head: 0.0,
+                capped: None,
+                legs: None,
                 clip_ankles: [root - Vec3::X * 0.12, root + Vec3::X * 0.12],
                 held: None,
                 ground: [None; 2],
@@ -344,6 +350,8 @@ fn passing_a_foot_between_the_clip_and_the_stepper_never_jumps_it() {
                 velocity,
                 facing: 0.0,
                 head: 0.0,
+                capped: None,
+                legs: None,
                 clip_ankles: [
                     root - Vec3::X * 0.12 + swing + Vec3::Y * 0.08,
                     root + Vec3::X * 0.12 - swing + Vec3::Y * 0.08,
@@ -447,6 +455,8 @@ fn a_stop_settles_the_stepper_and_hands_the_feet_back() {
                 velocity,
                 facing: 0.0,
                 head: 0.0,
+                capped: None,
+                legs: None,
                 clip_ankles: [root - Vec3::X * 0.12, root + Vec3::X * 0.12],
                 held: None,
                 ground: [None; 2],
@@ -483,6 +493,8 @@ fn held_through_a_stop_the_feet_settle_under_the_body_and_stay_the_stepper_s() {
                 facing: 0.0,
                 head: 0.0,
                 // The stop clip's feet stand well apart from where the stepper's settle.
+                capped: None,
+                legs: None,
                 clip_ankles: [root - Vec3::X * 0.4, root + Vec3::X * 0.4],
                 held: None,
                 ground: [None; 2],
@@ -544,6 +556,8 @@ fn a_hand_back_at_speed_lifts_the_feet_one_close_behind_the_other() {
                 velocity,
                 facing: 0.0,
                 head: 0.0,
+                capped: None,
+                legs: None,
                 clip_ankles: [
                     root - Vec3::X * 0.12 + lift(0.0),
                     root + Vec3::X * 0.12 + lift(0.5),
@@ -591,6 +605,7 @@ fn a_landing_stands_on_the_ground_under_it() {
         moving: true,
         handback: None,
         ground: [Some(0.25), Some(-0.1)],
+        reach: None,
     };
     let half = tuning.stance_width_m * 0.5;
     let mut stepper = Stepper::new(
@@ -670,6 +685,8 @@ fn the_defaults_mirror_the_shipped_files() {
         .try_into()
         .unwrap();
     assert_eq!(cap, BackwardCap::new());
+    // The stepper, not the run clip, holds the feet at the cap's speed.
+    assert!(cap.speed_mps < gait.stepper_max_mps);
 }
 
 proptest! {
@@ -686,5 +703,409 @@ proptest! {
         let (_, walked, _) = walk(travel, speed, 3.0, 1.0);
         prop_assert!(walked.closest_m >= tuning.min_gap_m - 1.0e-3, "{}", walked.closest_m);
         prop_assert!(walked.planted_slide_m < 1.0e-5);
+    }
+}
+
+/// Rico's leg, hip to ankle with the knee straight, and his hips' half-width and usual height over
+/// the root under the walk clip, metres.
+const LEG_M: f32 = 0.88;
+const HIP_HALF_M: f32 = 0.091;
+const HIP_M: f32 = 0.905;
+/// The clip's ankles' height over the root as they stand, metres.
+const ANKLE_M: f32 = 0.09;
+
+/// Travel, a heading, and speed, at a time.
+type Travel<'a> = &'a dyn Fn(f32) -> (f32, f32);
+
+/// What a gait driven on known legs did.
+#[derive(Debug, Default)]
+struct Strode {
+    outputs: Vec<GaitOutput>,
+    /// Steps a second, from `from_s` on.
+    steps_hz: f32,
+    /// The most a planted foot's target stood past the leg's length from its lowered hip, metres.
+    beyond_m: f32,
+}
+
+/// Drive the gait at `hz` frames a second for `seconds` along `travel`, facing ahead with the stick
+/// turned by the facing, on Rico's legs with his hips `hip_m` over the root, measuring from
+/// `from_s` on.
+fn stride(hz: f32, seconds: f32, from_s: f32, hip_m: f32, travel: Travel<'_>) -> Strode {
+    let tuning = tuning();
+    let mut gait = StickGait::new();
+    let mut root = Vec3::ZERO;
+    let mut strode = Strode::default();
+    let mut steps = 0;
+    for frame in 0..(seconds * hz) as usize {
+        let time = frame as f32 / hz;
+        let (heading, speed) = travel(time);
+        let velocity = velocity(heading, speed);
+        root += Vec3::new(velocity.x, 0.0, velocity.y) / hz;
+        let hips = [-HIP_HALF_M, HIP_HALF_M].map(|x| root + Vec3::new(x, hip_m, 0.0));
+        let out = gait.advance(
+            &GaitFrame {
+                dt_s: 1.0 / hz,
+                root,
+                velocity,
+                facing: 0.0,
+                head: 0.0,
+                capped: Some(Capped {
+                    cap: BackwardCap::new(),
+                    stick_forward: 0.0,
+                }),
+                clip_ankles: [-0.12, 0.12].map(|x| root + Vec3::new(x, ANKLE_M, 0.0)),
+                legs: Some(Legs { hips, leg_m: LEG_M }),
+                held: None,
+                ground: [None; 2],
+                hold_at_stop: false,
+            },
+            &tuning,
+        );
+        if let Some(step) = out.stepper
+            && time >= from_s
+        {
+            steps += step.landed.iter().flatten().count();
+            let turned = Quat::from_rotation_y(out.clip_turn);
+            for side in Side::BOTH {
+                let i = side.index();
+                if step.planted[i] {
+                    let hip = root + turned * (hips[i] - root) + Vec3::NEG_Y * out.pelvis_drop_m;
+                    strode.beyond_m = strode.beyond_m.max(hip.distance(out.ankles[i]) - LEG_M);
+                }
+            }
+        }
+        strode.outputs.push(out);
+    }
+    strode.steps_hz = steps as f32 / (seconds - from_s);
+    strode
+}
+
+#[test_case(1.28, 1.8, 2.3; "a walk")]
+#[test_case(2.0, 2.5, 3.0; "a slow jog")]
+#[test_case(2.5, 2.7, 3.3; "the cap s jog")]
+fn backward_the_stepper_steps_as_quickly_as_a_person_does(speed: f32, least: f32, most: f32) {
+    for hz in [30.0, 90.0] {
+        let strode = stride(hz, 12.0, 2.0, HIP_M, &|_| (PI, speed));
+        assert!(
+            (least..=most).contains(&strode.steps_hz),
+            "{} steps a second at {speed} m/s and {hz} frames a second",
+            strode.steps_hz
+        );
+    }
+}
+
+#[test]
+fn speeding_up_from_a_stand_leaves_no_foot_out_of_reach() {
+    for heading in [PI, 0.75 * PI, PI / 2.0] {
+        for hz in [30.0, 90.0] {
+            let top = if heading > 2.0 { 2.5 } else { 1.5 };
+            let strode = stride(hz, 3.0, 0.0, HIP_M, &|time| {
+                (heading, (time * 10.0).min(top))
+            });
+            assert!(strode.beyond_m <= 0.0, "{} m past the leg", strode.beyond_m);
+        }
+    }
+}
+
+#[test]
+fn the_hips_come_down_for_the_stride_without_dipping_each_step() {
+    let strode = stride(90.0, 6.0, 0.0, 0.93, &|time| {
+        (PI, if (1.0..4.0).contains(&time) { 2.0 } else { 0.0 })
+    });
+    let drops: Vec<f32> = strode.outputs.iter().map(|out| out.pelvis_drop_m).collect();
+    let most = drops.iter().copied().fold(0.0, f32::max);
+    assert!(most > 0.03, "the hips came down {most}");
+    // Settled into the stride, one height holds.
+    let steady = &drops[(2.5 * 90.0) as usize..(3.9 * 90.0) as usize];
+    let spread = steady.iter().copied().fold(0.0, f32::max)
+        - steady.iter().copied().fold(f32::INFINITY, f32::min);
+    assert!(spread < 0.01, "the hips bob by {spread}");
+    for pair in drops.windows(2) {
+        assert!((pair[1] - pair[0]).abs() < 0.02, "the hips jump: {pair:?}");
+    }
+    assert!(*drops.last().unwrap() < 1.0e-3);
+}
+
+#[test]
+fn a_foot_stepping_down_lands_nearer_the_body() {
+    let landing = |drop_m: f32| {
+        let tuning = StepperTuning::new();
+        let mut context = StepContext {
+            dt_s: DT,
+            root: Vec3::ZERO,
+            velocity: velocity(PI, 2.0),
+            legs: 0.0,
+            moving: true,
+            handback: None,
+            ground: [Some(-drop_m); 2],
+            reach: Some(LegReach {
+                leg_m: LEG_M,
+                hip_half_m: HIP_HALF_M,
+            }),
+        };
+        let feet = [-0.14, 0.14].map(|x| Vec3::new(x, 0.09, 0.0));
+        let mut stepper = Stepper::new(feet, &context, &tuning);
+        let mut furthest = 0.0f32;
+        for _ in 0..180 {
+            context.root += Vec3::Z * 2.0 * DT;
+            let out = stepper.advance(&context, &tuning);
+            for side in Side::BOTH {
+                let i = side.index();
+                if out.landed[i].is_some() {
+                    furthest = furthest.max(out.ankles[i].z - context.root.z);
+                }
+            }
+        }
+        furthest
+    };
+    let (level, down) = (landing(0.0), landing(0.06));
+    assert!(down < level - 0.05, "{down} against {level}");
+}
+
+#[test]
+fn backward_the_legs_keep_the_walk_s_turn_at_every_speed() {
+    let tuning = tuning();
+    let cap = BackwardCap::new();
+    for travel_deg in [cap.full_deg, 150.0, 170.0, 180.0] {
+        let travel = travel_deg.to_radians();
+        for speed in [0.8, 1.9, 2.5, 5.5] {
+            let turn = legs_turn(travel, speed, 0.0, cap.backpedal(travel), &tuning);
+            assert!((turn - walk_turn(travel, &tuning)).abs() < 1.0e-5);
+        }
+    }
+    // Sideways, a run still faces its travel.
+    let side = PI / 2.0;
+    let turn = legs_turn(side, 5.5, 0.0, cap.backpedal(side), &tuning);
+    assert!((turn - side).abs() < 1.0e-5);
+    // Between the two the turn has no jump, at the speeds the cap leaves.
+    let at = |deg: f32| {
+        let travel = deg.to_radians();
+        legs_turn(
+            travel,
+            cap.capped(5.5, travel),
+            0.0,
+            cap.backpedal(travel),
+            &tuning,
+        )
+    };
+    for step in 0..1799 {
+        let deg = step as f32 * 0.1;
+        let moved = (at(deg + 0.1) - at(deg)).abs().to_degrees();
+        assert!(moved < 3.0, "{moved} degrees in a tenth at {deg}");
+    }
+}
+
+/// The legs' heading at its furthest from the way the body started, and from the travel, degrees,
+/// as the player walks ahead at a run and looks `look_deg` aside over a quarter second, the rig's
+/// facing following: with the stick turned by the head, or keeping its way in the world.
+fn glance(hz: f32, look_deg: f32, by_head: bool) -> (f32, f32) {
+    let tuning = tuning();
+    let dt = 1.0 / hz;
+    let (mut yaw, mut gait) = (YawFollow::new(), StickGait::new());
+    let mut root = Vec3::ZERO;
+    let (mut furthest, mut past) = (0.0f32, 0.0f32);
+    for frame in 0..(3.0 * hz) as usize {
+        let time = frame as f32 * dt;
+        let head = look_deg.to_radians() * ((time - 1.0) / 0.25).clamp(0.0, 1.0);
+        let facing = yaw.update(
+            &YawInput {
+                head_yaw: head,
+                head_pitch: 0.0,
+                hands: None,
+                moving: true,
+                dt,
+            },
+            &YawTuning::new(),
+        );
+        let travel = if by_head { head } else { 0.0 };
+        let velocity = velocity(travel, 5.5);
+        root += Vec3::new(velocity.x, 0.0, velocity.y) * dt;
+        let out = gait.advance(
+            &GaitFrame {
+                dt_s: dt,
+                root,
+                velocity,
+                facing,
+                head,
+                capped: None,
+                clip_ankles: [root - Vec3::X * 0.12, root + Vec3::X * 0.12],
+                legs: None,
+                held: None,
+                ground: [None; 2],
+                hold_at_stop: false,
+            },
+            &tuning,
+        );
+        furthest = furthest.max(out.legs.to_degrees());
+        past = past.max((out.legs - travel).to_degrees());
+    }
+    (furthest, past)
+}
+
+#[test_case(20.0)]
+#[test_case(30.0)]
+#[test_case(45.0)]
+#[test_case(60.0)]
+fn a_glance_on_a_walk_does_not_swing_the_legs_past_the_travel(look_deg: f32) {
+    for hz in [30.0, 90.0] {
+        let (furthest, past) = glance(hz, look_deg, true);
+        assert!(
+            furthest <= look_deg + 1.0,
+            "{furthest} for a {look_deg} look"
+        );
+        assert!(past <= 1.0, "{past} past the travel");
+        // With the travel keeping its way, the body turns over legs that do not move.
+        let (furthest, _) = glance(hz, look_deg, false);
+        assert!(furthest <= 1.0, "{furthest} with the travel straight on");
+    }
+}
+
+#[test]
+fn turning_the_whole_view_carries_the_legs_with_it() {
+    let tuning = tuning();
+    let mut gait = StickGait::new();
+    let mut root = Vec3::ZERO;
+    for frame in 0..90 {
+        let heading = (120.0 * frame as f32 / 30.0).to_radians();
+        let velocity = velocity(heading, 5.5);
+        root += Vec3::new(velocity.x, 0.0, velocity.y) / 30.0;
+        let out = gait.advance(
+            &GaitFrame {
+                dt_s: 1.0 / 30.0,
+                root,
+                velocity,
+                facing: wrap(heading),
+                head: wrap(heading),
+                capped: None,
+                clip_ankles: [root - Vec3::X * 0.12, root + Vec3::X * 0.12],
+                legs: None,
+                held: None,
+                ground: [None; 2],
+                hold_at_stop: false,
+            },
+            &tuning,
+        );
+        assert!(
+            out.clip_turn.abs() < 1.0f32.to_radians(),
+            "the legs trail by {} degrees",
+            out.clip_turn.to_degrees()
+        );
+    }
+}
+
+#[test]
+fn a_glance_on_a_sideways_run_keeps_the_legs_on_the_travel() {
+    // The stick held square to the left at a run, by the head's heading; the head looks a further
+    // 40 degrees left, so the travel stands 130 degrees off a facing that has not followed.
+    let tuning = tuning();
+    let mut gait = StickGait::new();
+    let mut root = Vec3::ZERO;
+    let cap = BackwardCap::new();
+    let mut least = f32::INFINITY;
+    for frame in 0..90 {
+        let head = 40.0f32.to_radians() * ((frame as f32 / 30.0 - 1.0) / 0.25).clamp(0.0, 1.0);
+        let travel = head + PI / 2.0;
+        assert_eq!(cap.capped(5.5, travel - head), 5.5);
+        let velocity = velocity(travel, 5.5);
+        root += Vec3::new(velocity.x, 0.0, velocity.y) / 30.0;
+        let out = gait.advance(
+            &GaitFrame {
+                dt_s: 1.0 / 30.0,
+                root,
+                velocity,
+                facing: 0.0,
+                head,
+                capped: Some(Capped {
+                    cap,
+                    stick_forward: head,
+                }),
+                clip_ankles: [root - Vec3::X * 0.12, root + Vec3::X * 0.12],
+                legs: None,
+                held: None,
+                ground: [None; 2],
+                hold_at_stop: false,
+            },
+            &tuning,
+        );
+        if frame > 20 {
+            least = least.min(out.clip_turn.to_degrees());
+        }
+    }
+    assert!(
+        least >= tuning.run_reach_deg - 1.0,
+        "the legs swung back to {least} degrees"
+    );
+}
+
+#[test]
+fn stepping_onto_another_support_leaves_the_feet_where_they_are() {
+    let strode = |carried: bool| {
+        let tuning = tuning();
+        let mut gait = StickGait::new();
+        // A deck turned and set off from the world, both at rest.
+        let deck =
+            Mat4::from_rotation_translation(Quat::from_rotation_y(0.7), Vec3::new(4.0, 0.0, -3.0));
+        let turn = -0.7;
+        let to_deck = deck.inverse();
+        let mut root = Vec3::ZERO;
+        let mut feet = Vec::new();
+        for frame in 0..120 {
+            let on_deck = carried && frame >= 60;
+            if carried && frame == 60 {
+                gait.carry(&to_deck, turn);
+            }
+            let heading = 0.9 * PI;
+            let travel = velocity(heading, 1.4);
+            root += Vec3::new(travel.x, 0.0, travel.y) / 30.0;
+            let (into, by) = if on_deck {
+                (to_deck, turn)
+            } else {
+                (Mat4::IDENTITY, 0.0)
+            };
+            let at = |p: Vec3| into.transform_point3(p);
+            let out = gait.advance(
+                &GaitFrame {
+                    dt_s: 1.0 / 30.0,
+                    root: at(root),
+                    velocity: velocity(heading + by, 1.4),
+                    facing: by,
+                    head: by,
+                    capped: None,
+                    clip_ankles: [-0.12, 0.12].map(|x| at(root + Vec3::X * x)),
+                    legs: None,
+                    held: None,
+                    ground: [None; 2],
+                    hold_at_stop: false,
+                },
+                &tuning,
+            );
+            feet.push(
+                out.ankles
+                    .map(|ankle| into.inverse().transform_point3(ankle)),
+            );
+        }
+        feet
+    };
+    for (frame, (still, carried)) in strode(false).iter().zip(strode(true)).enumerate() {
+        for side in Side::BOTH {
+            let i = side.index();
+            let moved = still[i].distance(carried[i]);
+            assert!(moved < 1.0e-3, "a foot moved {moved} at frame {frame}");
+        }
+    }
+}
+
+proptest! {
+    #[test]
+    fn a_planted_foot_is_always_within_its_leg(
+        travel in -PI..PI,
+        speed in 0.3f32..3.4,
+        hip_m in 0.82f32..0.96,
+        slow in proptest::bool::ANY,
+    ) {
+        let hz = if slow { 30.0 } else { 90.0 };
+        let cap = BackwardCap::new();
+        let strode = stride(hz, 4.0, 0.0, hip_m, &|_| (travel, cap.capped(speed, travel)));
+        prop_assert!(strode.beyond_m <= 0.0, "{} m past the leg", strode.beyond_m);
     }
 }

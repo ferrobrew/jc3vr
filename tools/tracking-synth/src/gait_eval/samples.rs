@@ -21,12 +21,17 @@ pub struct Sample {
     pub head: Option<f32>,
     /// The drawn ankles (`LeftFoot`, `RightFoot`), world.
     pub ankles: [Vec3; 2],
-    /// The drawn hips (`LeftUpLeg`, `RightUpLeg`), world, when the pose has them.
+    /// The drawn pelvis (`Hips`), world, when the pose has it.
+    pub pelvis: Option<Vec3>,
+    /// The drawn hip joints (`LeftUpLeg`, `RightUpLeg`), world, when the pose has them.
     pub hips: Option<[Vec3; 2]>,
+    /// How far each hip reaches its ankle with the knee straight, metres: the thigh and the shin as
+    /// drawn (`LeftLeg` and `RightLeg` between the hip and the ankle).
+    pub legs_m: Option<[f32; 2]>,
     /// The stick locomotion's velocity, world `(x, z)` metres per second.
     pub stick: Vec2,
-    /// Whether Rico is on foot and supported, with the root's hook running and the animation not
-    /// carrying the body.
+    /// Whether Rico is on foot and supported, not jumping, with the root's hook running and the
+    /// animation not carrying the body.
     pub on_foot: bool,
     /// The head's position in the cockpit frame, metres.
     pub head_cockpit: Option<Vec3>,
@@ -43,6 +48,11 @@ pub fn load(recording: &Recording) -> Vec<Sample> {
         bone("LeftUpLeg"),
         bone("RightUpLeg"),
     ) else {
+        return Vec::new();
+    };
+    let (Some(pelvis), Some(left_knee), Some(right_knee)) =
+        (bone("Hips"), bone("LeftLeg"), bone("RightLeg"))
+    else {
         return Vec::new();
     };
 
@@ -64,6 +74,11 @@ pub fn load(recording: &Recording) -> Vec<Sample> {
                     state.head_cockpit = Some(view.head_cockpit);
                 }
             }
+            // The hand-over table's case leaves the ground with the jump itself, a few ticks before
+            // the root's support does; the live gait lets go on it.
+            EventKind::IkBody(sample) => {
+                state.off_foot = !ON_FOOT_CASES.contains(&sample.case.as_ref());
+            }
             EventKind::Pose(pose) if pose.stage == PoseStage::Final => {
                 let character = pose.character;
                 let world = |index: usize| {
@@ -77,15 +92,25 @@ pub fn load(recording: &Recording) -> Vec<Sample> {
                     continue;
                 };
                 let hips = world(left_hip).zip(world(right_hip)).map(|(l, r)| [l, r]);
+                let leg = |hip: usize, knee: usize, ankle: Vec3| {
+                    let (hip, knee) = (world(hip)?, world(knee)?);
+                    Some(hip.distance(knee) + knee.distance(ankle))
+                };
+                let legs_m = leg(left_hip, left_knee, left)
+                    .zip(leg(right_hip, right_knee, right))
+                    .map(|(l, r)| [l, r]);
                 samples.push(Sample {
                     time_s,
                     root: character.position,
                     facing: heading(character.orientation),
                     head: state.head,
                     ankles: [left, right],
+                    pelvis: world(pelvis),
                     hips,
+                    legs_m,
                     stick: state.stick,
                     on_foot: state.on_foot_mode
+                        && !state.off_foot
                         && state.supported
                         && !state.authored
                         && time_s - state.root_s < ROOT_FRESH_S,
@@ -125,9 +150,14 @@ pub fn velocities(samples: &[Sample], half_s: f64) -> Vec<Vec2> {
 /// How recently the root's hook must have run for Rico to count as on foot, seconds.
 const ROOT_FRESH_S: f64 = 0.1;
 
+/// The hand-over table's cases the live gait runs in, by label.
+const ON_FOOT_CASES: [&str; 2] = ["on foot", "standing on a vehicle"];
+
 #[derive(Debug, Default)]
 struct State {
     on_foot_mode: bool,
+    /// Whether the hand-over table's last case, where the take records it, was not on foot.
+    off_foot: bool,
     supported: bool,
     authored: bool,
     stick: Vec2,

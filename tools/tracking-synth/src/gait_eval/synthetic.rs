@@ -5,13 +5,14 @@
 
 use body_rig::{
     math::angle::forward,
-    stick_gait::{BackwardCap, GaitFrame, GaitTuning, StickGait},
+    stick_gait::{BackwardCap, Capped, GaitFrame, GaitTuning, Legs, StickGait, turn::run_share},
 };
 use glam::{Vec2, Vec3};
 
 use crate::gait_eval::{
     clip::ClipModel,
     measure::{Measures, Row, Zone},
+    reach::{DrawnLegs, LEG_M, model_hips},
 };
 
 /// The directions a case travels, degrees from the facing, to the left; the right mirrors them.
@@ -108,6 +109,7 @@ fn drive(
             root += Vec3::new(velocity.x, 0.0, velocity.y) * DT_S;
             clip.advance(speed, DT_S, tuning);
             let today = clip.ankles(root, FACING, speed, tuning);
+            let hips = model_hips(root, FACING, run_share(speed, tuning));
             let output = gait.advance(
                 &GaitFrame {
                     dt_s: DT_S,
@@ -115,14 +117,19 @@ fn drive(
                     velocity,
                     facing: FACING,
                     head: FACING,
+                    capped: cap.map(|cap| Capped {
+                        cap: *cap,
+                        stick_forward: FACING,
+                    }),
                     clip_ankles: today,
+                    legs: Some(Legs { hips, leg_m: LEG_M }),
                     held: None,
                     ground: [None; 2],
                     hold_at_stop: false,
                 },
                 tuning,
             );
-            Row {
+            Row::reaching(Row {
                 time_s: f64::from(time),
                 zone,
                 root,
@@ -130,9 +137,11 @@ fn drive(
                 facing: FACING,
                 head: FACING,
                 today,
-                hips: None,
+                hips,
+                legs: DrawnLegs::of(hips, [LEG_M; 2], root, &output),
                 output,
-            }
+                reached: output.ankles,
+            })
         })
         .collect()
 }

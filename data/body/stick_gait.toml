@@ -16,15 +16,15 @@ walk_to_mps = 1.6
 # From this speed the legs turn as at a run: toward the travel, as far as `run_reach_deg`.
 run_from_mps = 2.4
 
-# The furthest the legs turn from the facing at a run.
-run_reach_deg = 115.0
+# The furthest the legs turn from the facing at a run: square to it, which faces a sideways run.
+run_reach_deg = 90.0
 
 # At a run, a travel past the reach within this of straight back keeps the legs on the side they
 # turned to, rather than following the travel's side across the back.
 run_back_hold_deg = 20.0
 
 # The furthest the chest turns from the legs.
-torso_limit_deg = 45.0
+torso_limit_deg = 70.0
 
 # The furthest the head comfortably turns from the chest.
 neck_limit_deg = 70.0
@@ -46,7 +46,7 @@ engage_deg = 15.0
 release_deg = 8.0
 
 # The stepper takes the feet only below this speed; above it the clip keeps them, turned.
-stepper_max_mps = 2.8
+stepper_max_mps = 3.5
 
 # The side-stepper's stride.
 [gait.stepper]
@@ -57,16 +57,43 @@ stance_width_m = 0.28
 min_gap_m = 0.14
 
 # The stride's rate at a standstill, cycles (two steps) per second.
-cycle_base_hz = 0.9
+cycle_base_hz = 0.46
 
 # How much the stride's rate rises with speed, cycles per second per metre per second.
-cycle_per_mps = 0.6
+cycle_per_mps = 0.42
 
 # The fastest stride, cycles per second.
 cycle_max_hz = 2.4
 
-# The share of each cycle a foot spends in the air.
-swing_share = 0.35
+# The share of each cycle a foot spends in the air at a walk.
+swing_share = 0.38
+
+# The share of each cycle a foot spends in the air at a jog: at a half, one foot lifts as the other
+# lands, and above it both are in the air for a moment.
+jog_swing_share = 0.5
+
+# While a walk steps no quicker than this, in cycles per second, the feet spend a walk's share of
+# the cycle in the air.
+jog_from_hz = 1.05
+
+# Where a walk would have to step this quickly or quicker, in cycles per second, the feet spend a
+# jog's share of the cycle in the air.
+jog_full_hz = 1.8
+
+# How far below their full height the hips come at a stride's ends, which sets how far a foot may
+# stand from its hip: deeper allows a longer stride and slower steps.
+stride_crouch_m = 0.115
+
+# The share of the leg's straight length the stepper's feet are kept within, so the knee keeps a
+# little bend.
+reach_share = 0.99
+
+# How long the hips take to come down for the stride as the stepper takes the feet, and to rise
+# again as it gives them back, seconds.
+crouch_ease_s = 0.2
+
+# The furthest the pelvis comes down for the stepper's feet, however far one was left behind.
+max_drop_m = 0.2
 
 # Sideways, the share of a cycle by which the trailing foot follows the leading one: below a half,
 # the trailing foot closes up soon after the leading one lands, a step-together. Forward and
@@ -81,6 +108,9 @@ lead_across = 0.2
 # as it can, and lands by the turn's end, but takes at least this share of a swing.
 late_swing_min_share = 0.3
 
+# The quickest a step goes however far the body has left the other foot behind, seconds.
+swing_min_s = 0.15
+
 # How high a full step lifts the ankle.
 lift_m = 0.1
 
@@ -88,14 +118,14 @@ lift_m = 0.1
 lift_full_step_m = 0.3
 
 # The ankle's height over the ground when the foot stands.
-ankle_height_m = 0.08
+ankle_height_m = 0.09
 
 # A foot the stepper takes this far or more above standing height is in the air, and finishes a
 # swing rather than standing where it is.
 airborne_m = 0.05
 
 # A planted foot further than this from where it belongs steps at once, whatever the phase.
-leash_m = 0.55
+leash_m = 0.5
 
 # Once the body stands, a foot further than this from where it belongs steps back under it.
 settle_m = 0.08
@@ -144,3 +174,7 @@ probe_within_m = 0.2
 
 # How far a step's landing moves before its ground is probed again, metres.
 probe_every_m = 0.1
+
+# How long the probe of the floor under Rico waits for its answer, while the game's walk holds the
+# feet, before it asks again where he has come to, seconds.
+probe_under_s = 0.2

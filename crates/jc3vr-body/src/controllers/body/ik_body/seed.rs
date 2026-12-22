@@ -13,6 +13,7 @@
 use body_rig::{
     fk::FkBody,
     ik_weight::{IkWeights, blend_rotation},
+    leg,
     math::angle::{wrap, yaw_of},
 };
 use glam::{Mat3, Quat, Vec3};
@@ -153,29 +154,10 @@ pub(crate) fn seed(
     if pose.is_finite() { pose } else { *animated }
 }
 
-/// How far the hips at `hips` must come down for every planted ankle in `ankles` to stand within
-/// `leg` metres of its hip, at most `max` metres.
+/// How far the hips at `hips` must come down for every planted ankle in `ankles` to stand within the
+/// reach of a leg `leg` metres long ([`leg::pelvis_drop`]), at most `max` metres.
 pub(crate) fn pelvis_drop(hips: [Vec3; 2], ankles: [Option<Vec3>; 2], leg: f32, max: f32) -> f32 {
-    let reach = leg * IK_BODY.get().seed.reach_share;
-    let mut drop = 0.0f32;
-    for (hip, ankle) in hips.iter().zip(ankles) {
-        let Some(ankle) = ankle else {
-            continue;
-        };
-        let offset = *hip - ankle;
-        let across = glam::Vec2::new(offset.x, offset.z).length();
-        if across >= reach || !across.is_finite() {
-            drop = drop.max(max);
-            continue;
-        }
-        let height = (reach * reach - across * across).sqrt();
-        drop = drop.max(offset.y - height);
-    }
-    if drop.is_finite() {
-        drop.clamp(0.0, max.max(0.0))
-    } else {
-        0.0
-    }
+    leg::pelvis_drop(hips, ankles, leg * IK_BODY.get().seed.reach_share, max)
 }
 
 /// The legs in the air: each ankle and knee of `body` drawn `relax` of the way toward a light air

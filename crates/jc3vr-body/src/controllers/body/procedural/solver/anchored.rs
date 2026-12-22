@@ -75,22 +75,7 @@ pub(crate) fn solve_anchored(input: &SolveInput, config: &ProceduralTuning) -> R
         + input.head_rotation
             * (animated.position(RigBone::Neck) - animated.position(RigBone::Head));
 
-    let limit = torso.chest_turn_limit_deg.max(0.0).to_radians();
-    let limit = input
-        .chest_limit
-        .filter(|limit| limit.is_finite())
-        .map_or(limit, |gait| limit.min(gait.max(0.0)));
-    let clip_chest = line_yaw(
-        animated.position(RigBone::LeftShoulder),
-        animated.position(RigBone::RightShoulder),
-    )
-    .unwrap_or(0.0);
-    let yaw = input
-        .torso_yaw
-        .filter(|y| y.is_finite())
-        .map_or(0.0, |torso| wrap(torso - clip_chest))
-        .clamp(-limit, limit)
-        * share;
+    let yaw = chest_twist(input, torso).taken * share;
     if yaw.abs() > 1e-5 {
         for (bone, bone_share) in SPINE.iter().zip(torso.twist_shares) {
             let pivot = pose.position(*bone);
@@ -146,6 +131,39 @@ pub(crate) fn solve_anchored(input: &SolveInput, config: &ProceduralTuning) -> R
     }
 
     if pose.is_finite() { pose } else { animated }
+}
+
+/// The chest's twist about the spine toward the player's torso.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct ChestTwist {
+    /// The twist the spine takes, radians, before it yields to a spine far from upright.
+    pub taken: f32,
+    /// How much further the player's torso faces than the spine takes the chest, radians.
+    pub short: f32,
+}
+
+/// The twist that faces the chest of `input.animated` with the player's torso, held within the
+/// torso's limit and the gait's.
+pub(crate) fn chest_twist(input: &SolveInput, torso: &TorsoTuning) -> ChestTwist {
+    let limit = torso.chest_turn_limit_deg.max(0.0).to_radians();
+    let limit = input
+        .chest_limit
+        .filter(|limit| limit.is_finite())
+        .map_or(limit, |gait| limit.min(gait.max(0.0)));
+    let clip_chest = line_yaw(
+        input.animated.position(RigBone::LeftShoulder),
+        input.animated.position(RigBone::RightShoulder),
+    )
+    .unwrap_or(0.0);
+    let wanted = input
+        .torso_yaw
+        .filter(|y| y.is_finite())
+        .map_or(0.0, |torso| wrap(torso - clip_chest));
+    let taken = wanted.clamp(-limit, limit);
+    ChestTwist {
+        taken,
+        short: wanted - taken,
+    }
 }
 
 /// Swing the spine back about its base `base` until none of the chest's points within
@@ -285,6 +303,34 @@ mod tests {
             .rotate_about(RigBone::Hips, Quat::from_rotation_z(angle), hips);
         input.head = input.animated.position(RigBone::Head);
         input.eye = input.head + Vec3::new(0.0, 0.08, -0.1);
+    }
+
+    #[test]
+    fn the_chest_stops_short_of_the_player_s_by_what_the_gait_s_limit_leaves() {
+        // A sideways run: the gait turns the posture 90 degrees and holds the chest to 70.
+        let (mut input, config) = setup();
+        let hips = input.animated.position(RigBone::Hips);
+        input.animated.rotate_about(
+            RigBone::Hips,
+            Quat::from_rotation_y(90f32.to_radians()),
+            hips,
+        );
+        input.chest_limit = Some(70f32.to_radians());
+        let twist = chest_twist(&input, &config.torso);
+        assert!((twist.taken.to_degrees() + 70.0).abs() < 0.01);
+        assert!((twist.short.to_degrees() + 20.0).abs() < 0.01);
+        let solved = solve_anchored(&input, &config);
+        let chest = line_yaw(
+            solved.position(RigBone::LeftShoulder),
+            solved.position(RigBone::RightShoulder),
+        )
+        .unwrap();
+        assert!((chest + twist.short).to_degrees().abs() < 3.0, "{chest}");
+        // A turn within the limit leaves the chest on the player's.
+        input.chest_limit = Some(100f32.to_radians());
+        let mut wide = config;
+        wide.torso.chest_turn_limit_deg = 100.0;
+        assert_eq!(chest_twist(&input, &wide.torso).short, 0.0);
     }
 
     #[test]

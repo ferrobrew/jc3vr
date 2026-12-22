@@ -42,8 +42,7 @@ pub(crate) fn setup_target_speeds(character: *mut Character) {
     if speed <= 0.0 {
         return;
     }
-    // SAFETY: as above.
-    let Some(capped) = (unsafe { backward_cap::capped_target(character, speed, on_roof) }) else {
+    let Some(capped) = backward_cap::capped_target(speed, on_roof) else {
         return;
     };
     if capped < speed {

@@ -41,18 +41,22 @@ accel_mps2 = 9.5
 # second.
 decel_mps2 = 13.0
 
-# How far the stick's speed is held back as its travel turns backward, so that the stick gait's
-# stepper, not the run clip, holds the feet at every backward speed.
+# How far the stick's speed is held back as it is pushed backward, so that the stick gait's stepper,
+# not the run clip, holds the feet at every backward speed.
 [backward_cap]
-# The fastest Rico moves straight back, metres per second: a jog the stepper plants cleanly.
-speed_mps = 1.9
+# The fastest Rico moves straight back, metres per second: a jog the legs step backward.
+speed_mps = 2.5
 
-# Travel within this of the facing keeps the game's speed, degrees.
+# The stick pushed within this of straight ahead keeps the game's speed, degrees.
 from_deg = 100.0
 
-# Travel this far or further from the facing is held to `speed_mps` in full, degrees; between the
-# two the hold eases in.
+# The stick pushed this far or further from straight ahead is held to `speed_mps` in full, degrees;
+# between the two the hold eases in.
 full_deg = 130.0
+
+# How far into the ease the legs start to swing from facing a run's travel to facing away from it,
+# from 0 to 1.
+backpedal_from = 0.65
 
 # How the swimming Rico turns toward the stick and the view, and how looking up or down dives and
 # surfaces underwater.

@@ -4,21 +4,24 @@
 use body_rig::math::angle::{heading, yaw_of};
 use glam::Vec3;
 use jc3gi::state::StateBitFlag;
-use jc3vr_body::controllers::{
-    aim::sights,
-    body_frame, grab,
-    grab::Provided,
-    hands,
-    hands::ActiveHands,
-    haptics, intent,
-    intent::{
-        config::{long_press_s, trigger_deadzone},
-        controls::{ButtonControl, Controls, GrappleContext},
+use jc3vr_body::{
+    controllers::{
+        aim::sights,
+        body_frame, grab,
+        grab::Provided,
+        hands,
+        hands::ActiveHands,
+        haptics, intent,
+        intent::{
+            config::{long_press_s, trigger_deadzone},
+            controls::{ButtonControl, Controls, GrappleContext},
+        },
+        locomotion::config::LocomotionDirection,
+        mode,
+        mode::{Mode, VehicleClass},
+        physics::{local_player::LocalPlayer, release},
     },
-    locomotion::config::LocomotionDirection,
-    mode,
-    mode::{Mode, VehicleClass},
-    physics::{local_player::LocalPlayer, release},
+    hooks::input::backward_cap,
 };
 use jc3vr_grapple::{
     controllers::{
@@ -88,6 +91,7 @@ pub(super) fn offers(live: &mut Live<'_, '_>, filtered: &Filtered, routed: &Rout
         LocomotionDirection::Head => 0.0,
         LocomotionDirection::OffHand => off_hand_rotation(frame, live.dominant.other()),
     };
+    backward_cap::note_stick_turn(move_rotation);
     let (start, vehicle) = if live.in_menu {
         weapons::stand_down(game, StandDown::Menu);
         (

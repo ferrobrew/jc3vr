@@ -24,11 +24,13 @@ pub struct GaitTuning {
     pub walk_to_mps: f32,
     /// From this speed the legs turn as at a run: toward the travel, as far as `run_reach_deg`.
     pub run_from_mps: f32,
-    /// The furthest the legs turn from the facing at a run.
+    /// The furthest the legs turn from the facing at a run: square to it, which faces a sideways
+    /// run.
     ///
-    /// The chest turns from the legs toward the head as far as `torso_limit_deg`, and the head
-    /// makes up the rest, so a reach past the sum of the two limits asks the neck to turn further
-    /// than it can.
+    /// The chest turns from the legs toward the player's torso as far as `torso_limit_deg`, and the
+    /// head makes up the rest. What this leaves past that limit is how far the drawn chest, and the
+    /// guns on its back, stand round from the player's own. A travel further round than this slides
+    /// by the difference until the backward cap hands the feet to the stepper.
     pub run_reach_deg: f32,
     /// At a run, a travel past the reach within this of straight back keeps the legs on the side
     /// they turned to, rather than following the travel's side across the back.
@@ -55,7 +57,9 @@ pub struct GaitTuning {
     ///
     /// Keep it above `run_from_mps`, so that by the time the clip takes the feet back the legs
     /// face as at a run: between the two the legs swing from the walk's turn to the run's, and a
-    /// clip played over them meanwhile would slide.
+    /// clip played over them meanwhile would slide. Keep it well above the backward cap's speed
+    /// (`backward_cap.speed_mps`) too, so that the stepper already has the feet while the legs
+    /// swing round to step backward.
     pub stepper_max_mps: f32,
     /// The side-stepper's stride.
     pub stepper: StepperTuning,
@@ -68,16 +72,16 @@ impl GaitTuning {
             back_deg: 135.0,
             walk_to_mps: 1.6,
             run_from_mps: 2.4,
-            run_reach_deg: 115.0,
+            run_reach_deg: 90.0,
             run_back_hold_deg: 20.0,
-            torso_limit_deg: 45.0,
+            torso_limit_deg: 70.0,
             neck_limit_deg: 70.0,
             stand_mps: 0.2,
             leg_follow_s: 0.15,
             leg_slew_deg_s: 360.0,
             engage_deg: 15.0,
             release_deg: 8.0,
-            stepper_max_mps: 2.8,
+            stepper_max_mps: 3.5,
             stepper: StepperTuning::new(),
         }
     }
@@ -107,13 +111,38 @@ pub struct StepperTuning {
     /// leading one, and a landing is held this far out regardless.
     pub min_gap_m: f32,
     /// The stride's rate at a standstill, cycles (two steps) per second.
+    ///
+    /// With `cycle_per_mps`, what a person takes: about two steps a second at a walk and three at a
+    /// backward jog. The legs' reach shortens a stride it cannot make, and the steps come quicker.
     pub cycle_base_hz: f32,
     /// How much the stride's rate rises with speed, cycles per second per metre per second.
     pub cycle_per_mps: f32,
     /// The fastest stride, cycles per second.
     pub cycle_max_hz: f32,
-    /// The share of each cycle a foot spends in the air.
+    /// The share of each cycle a foot spends in the air at a walk.
     pub swing_share: f32,
+    /// The share of each cycle a foot spends in the air at a jog: at a half, one foot lifts as the
+    /// other lands, and above it both are in the air for a moment.
+    pub jog_swing_share: f32,
+    /// While a walk steps no quicker than this, in cycles per second, the feet spend a walk's share
+    /// of the cycle in the air.
+    pub jog_from_hz: f32,
+    /// Where a walk would have to step this quickly or quicker, in cycles per second, the feet spend
+    /// a jog's share of the cycle in the air.
+    pub jog_full_hz: f32,
+    /// How far below their full height the hips come at a stride's ends, which sets how far a foot
+    /// may stand from its hip: deeper allows a longer stride and slower steps.
+    ///
+    /// Full height is the hip joint straight over the ankle on a straight leg.
+    pub stride_crouch_m: f32,
+    /// The share of the leg's straight length the stepper's feet are kept within, so the knee keeps
+    /// a little bend.
+    pub reach_share: f32,
+    /// How long the hips take to come down for the stride as the stepper takes the feet, and to
+    /// rise again as it gives them back, seconds.
+    pub crouch_ease_s: f32,
+    /// The furthest the pelvis comes down for the stepper's feet, however far one was left behind.
+    pub max_drop_m: f32,
     /// Sideways, the share of a cycle by which the trailing foot follows the leading one: below a
     /// half, the trailing foot closes up soon after the leading one lands, a step-together.
     /// Forward and backward the feet alternate evenly.
@@ -124,6 +153,8 @@ pub struct StepperTuning {
     /// A foot that could not lift at the start of its turn (the other was still in the air) lifts
     /// as soon as it can, and lands by the turn's end, but takes at least this share of a swing.
     pub late_swing_min_share: f32,
+    /// The quickest a step goes however far the body has left the other foot behind, seconds.
+    pub swing_min_s: f32,
     /// How high a full step lifts the ankle.
     pub lift_m: f32,
     /// A step this long or longer lifts the ankle the full `lift_m`; a shorter one lifts it less.
@@ -160,18 +191,26 @@ impl StepperTuning {
         Self {
             stance_width_m: 0.28,
             min_gap_m: 0.14,
-            cycle_base_hz: 0.9,
-            cycle_per_mps: 0.6,
+            cycle_base_hz: 0.46,
+            cycle_per_mps: 0.42,
             cycle_max_hz: 2.4,
-            swing_share: 0.35,
+            swing_share: 0.38,
+            jog_swing_share: 0.5,
+            jog_from_hz: 1.05,
+            jog_full_hz: 1.8,
+            stride_crouch_m: 0.115,
+            reach_share: 0.99,
+            crouch_ease_s: 0.2,
+            max_drop_m: 0.2,
             side_lag: 0.4,
             lead_across: 0.2,
             late_swing_min_share: 0.3,
+            swing_min_s: 0.15,
             lift_m: 0.1,
             lift_full_step_m: 0.3,
-            ankle_height_m: 0.08,
+            ankle_height_m: 0.09,
             airborne_m: 0.05,
-            leash_m: 0.55,
+            leash_m: 0.5,
             settle_m: 0.08,
             settle_step_s: 0.3,
             handback_step_s: 0.22,

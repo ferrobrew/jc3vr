@@ -35,7 +35,7 @@ use crate::controllers::{
             climb::{ClimbFeet, ClimbLegs, ModelBrace},
             config::IkBodyConfig,
             fk::{self, FkPose},
-            gait::{FootMeasures, GaitDraw, GaitInput, GaitMode, LiveGait, Support},
+            gait::{FootMeasures, GaitDraw, GaitInput, GaitMode, LiveGait, Support, publish_turn},
             onset::{Motion, WalkOnset},
             probe,
             seed::{self, ChestHold, ModelBody, Proportions},
@@ -701,8 +701,8 @@ pub(crate) struct GateInput<'a> {
     /// torso is procedural, so the IK hands back with it.
     pub(crate) torso_target: f32,
     pub config: IkBodyConfig,
-    /// The vehicle Rico stands on, whose frame the stick gait runs in.
-    pub(crate) support: Option<Support>,
+    /// The vehicle whose roof Rico stands on, if he does: the stick gait runs in its frame.
+    pub(crate) roof: Option<Support>,
     pub dt: f32,
     pub now: Stamp,
 }
@@ -805,6 +805,7 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
         state.end_episode(input.now);
     }
     let gait_mode = gait_mode(input, target, reason);
+    let support = state.gait.support(input.roof, input.now);
     let rico = RicoMeasures::of(input.rig);
     let Some(fk) = fk.filter(|_| weights.max() > 0.0) else {
         state.climb.stop(input.now);
@@ -816,8 +817,9 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
         let gait = state.gait.step(&GaitInput {
             mode: gait_mode,
             world: input.world,
-            support: input.support,
+            support,
             commanded: commanded(input),
+            capped: input.config.stick_gait.backward_cap,
             posture: input.animated,
             held: None,
             planted: [false; 2],
@@ -826,6 +828,7 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
             dt: input.dt,
             now: input.now,
         });
+        publish_turn(gait.as_ref(), input.now);
         state.targets = gait.map(|draw| Targets {
             weights,
             feet: [None; 2],
@@ -857,8 +860,10 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
         if !state.in_idle {
             state.begin_episode(input.now);
         }
-        let drawn = state.gait.drawn(input.world, input.support);
+        let drawn = state.gait.drawn(input.world, support);
         feet = state.step_contacts(input, &geometry, &fk, drawn);
+        let carrier = state.contacts.carrier();
+        state.gait.note_carrier(carrier);
     } else if climbing || weights.feet <= 0.0 || target == IkState::Settle {
         // A settle stands on the clip's own feet, and the idle after it plants afresh.
         state.drop_contacts();
@@ -919,8 +924,9 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
     let gait = state.gait.step(&GaitInput {
         mode: gait_mode,
         world: input.world,
-        support: input.support,
+        support,
         commanded: commanded(input),
+        capped: input.config.stick_gait.backward_cap,
         posture: &pose,
         held,
         planted: planted_full,
@@ -929,6 +935,7 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
         dt: input.dt,
         now: input.now,
     });
+    publish_turn(gait.as_ref(), input.now);
     let pose = gait.map_or(pose, |draw| turned(&pose, &draw));
     state.status.pelvis_drop_m = drop * weights.feet;
     state.status.max_drop_m = state.status.max_drop_m.max(state.status.pelvis_drop_m);
@@ -1041,10 +1048,12 @@ fn commanded(input: &GateInput<'_>) -> Option<Vec2> {
         .filter(|_| input.locomotion.fresh(input.now))
 }
 
-/// `pose` turned by the gait's `draw` about the vertical through its hips.
+/// `pose` turned by the gait's `draw` about the vertical through its hips, and lowered for the feet
+/// its stepper holds.
 fn turned(pose: &RigPose, draw: &GaitDraw) -> RigPose {
     let mut turned = *pose;
     turned.rotate_about(RigBone::Hips, draw.turn, draw.pivot);
+    turned.translate(RigBone::Hips, Vec3::NEG_Y * draw.drop_m);
     if turned.is_finite() { turned } else { *pose }
 }
 
@@ -1234,6 +1243,7 @@ impl RicoMeasures {
             toe_height_m: self.toe_height,
             ankle_height_m: self.ankle_height,
             thigh_m: self.thigh,
+            leg_m: self.leg,
         }
     }
 

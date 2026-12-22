@@ -60,6 +60,12 @@ pub struct LiveTuning {
     pub(crate) probe_within_m: f32,
     /// How far a step's landing moves before its ground is probed again, metres.
     pub(crate) probe_every_m: f32,
+    /// How long the probe of the floor under Rico waits for its answer, while the game's walk holds
+    /// the feet, before it asks again where he has come to, seconds.
+    ///
+    /// The answer names what he stands on, so that a moving deck carries the feet from the first
+    /// step planted on it.
+    pub(crate) probe_under_s: f32,
 }
 
 impl LiveTuning {
@@ -69,7 +75,8 @@ impl LiveTuning {
         positive("live.max_travel_mps", self.max_travel_mps, 200.0)?;
         nonnegative("live.seed_hold_s", self.seed_hold_s, 5.0)?;
         positive("live.probe_within_m", self.probe_within_m, 2.0)?;
-        positive("live.probe_every_m", self.probe_every_m, 2.0)
+        positive("live.probe_every_m", self.probe_every_m, 2.0)?;
+        positive("live.probe_under_s", self.probe_under_s, 2.0)
     }
 }
 
@@ -107,6 +114,24 @@ fn validate_stepper(s: &StepperTuning) -> Result<(), Invalid> {
         10.0,
     )?;
     range("gait.stepper.swing_share", s.swing_share, 0.05, 0.5)?;
+    range(
+        "gait.stepper.jog_swing_share",
+        s.jog_swing_share,
+        s.swing_share,
+        0.7,
+    )?;
+    nonnegative("gait.stepper.jog_from_hz", s.jog_from_hz, 10.0)?;
+    range(
+        "gait.stepper.jog_full_hz",
+        s.jog_full_hz,
+        s.jog_from_hz,
+        10.0,
+    )?;
+    range("gait.stepper.stride_crouch_m", s.stride_crouch_m, 0.01, 0.4)?;
+    range("gait.stepper.reach_share", s.reach_share, 0.5, 1.0)?;
+    positive("gait.stepper.crouch_ease_s", s.crouch_ease_s, 5.0)?;
+    nonnegative("gait.stepper.max_drop_m", s.max_drop_m, 0.5)?;
+    positive("gait.stepper.swing_min_s", s.swing_min_s, 1.0)?;
     range("gait.stepper.side_lag", s.side_lag, 0.0, 0.5)?;
     range("gait.stepper.lead_across", s.lead_across, 0.0, 1.0)?;
     range(

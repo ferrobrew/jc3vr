@@ -9,14 +9,10 @@
 use std::{fmt, path::Path};
 
 use body_rig::{
-    math::{
-        Side,
-        angle::{direction, right},
-        two_bone::middle_joint,
-    },
+    math::{Side, angle::direction, two_bone::middle_joint},
     stick_gait::{Handover, Holder},
 };
-use glam::{Quat, Vec3};
+use glam::Vec3;
 use rerun::{
     Arrows3D, Color, LineStrips3D, Points3D, RecordingStream, RecordingStreamBuilder, Rgba32,
     Scalars, TextDocument, TextLog, ViewCoordinates,
@@ -79,7 +75,8 @@ pub fn export(eval: &GaitEval, from_s: f64, to_s: f64, out: &Path) -> Result<(),
             "# The stick gait, t {from_s:.2} to {to_s:.2}\n\n\
              `world` is the game's world, Y up, less the origin ({:.0}, {:.0}, {:.0}).\n\n\
              - Red: today's ankles and legs, the forward clip as drawn.\n\
-             - Green: the proposed ankles and a two-bone sketch of the proposed legs.\n\
+             - Green: the proposed ankles as the drawn legs place them, and a two-bone sketch of \
+             the proposed legs. Orange: the stepper's targets.\n\
              - Arrows: the facing (grey), the proposed legs (green), the travel (yellow), and the \
              head (blue).\n\
              - `gait/*`: the travel and the legs' turn from the facing, the twist and the neck's \
@@ -99,16 +96,13 @@ const TIMELINE: &str = "recording";
 
 const TODAY: Color = Color(Rgba32::from_rgb(230, 70, 60));
 const PROPOSED: Color = Color(Rgba32::from_rgb(70, 210, 90));
+const TARGET: Color = Color(Rgba32::from_rgb(250, 150, 40));
 const FACING: Color = Color(Rgba32::from_rgb(170, 170, 170));
 const TRAVEL: Color = Color(Rgba32::from_rgb(240, 210, 60));
 const HEAD: Color = Color(Rgba32::from_rgb(80, 140, 255));
 
-/// The sketch's thigh and shin, metres, and the hips' height and half-width when the pose has
-/// none.
-const THIGH_M: f32 = 0.46;
-const SHIN_M: f32 = 0.44;
-const HIP_HEIGHT_M: f32 = 0.95;
-const HIP_HALF_M: f32 = 0.1;
+/// The sketch's thigh, as a share of the leg.
+const THIGH_SHARE: f32 = 0.51;
 
 fn log_row(
     rec: &RecordingStream,
@@ -153,35 +147,36 @@ fn log_row(
             .with_radii([0.035])
             .with_colors([TODAY]),
     )?;
-    if let Some(hips) = row.hips {
-        rec.log(
-            "world/today/legs",
-            &LineStrips3D::new(
-                Side::BOTH.map(|side| [at(hips[side.index()]), at(row.today[side.index()])]),
-            )
-            .with_colors([TODAY]),
-        )?;
-    }
+    rec.log(
+        "world/today/legs",
+        &LineStrips3D::new(
+            Side::BOTH.map(|side| [at(row.hips[side.index()]), at(row.today[side.index()])]),
+        )
+        .with_colors([TODAY]),
+    )?;
 
-    let turned = Quat::from_rotation_y(output.clip_turn);
-    let hips = match row.hips {
-        Some(hips) => hips.map(|hip| row.root + turned * (hip - row.root)),
-        None => Side::BOTH.map(|side| {
-            let across = right(output.legs) * (side.across() * HIP_HALF_M);
-            row.root + Vec3::new(across.x, HIP_HEIGHT_M, across.y)
-        }),
-    };
+    let hips = row.legs.hips;
     let legs = Side::BOTH.map(|side| {
         let i = side.index();
-        let knee = middle_joint(hips[i], output.ankles[i], THIGH_M, SHIN_M, output.knees[i])
-            .unwrap_or((hips[i] + output.ankles[i]) * 0.5);
-        [at(hips[i]), at(knee), at(output.ankles[i])]
+        let (thigh, shin) = (
+            row.legs.legs_m[i] * THIGH_SHARE,
+            row.legs.legs_m[i] * (1.0 - THIGH_SHARE),
+        );
+        let knee = middle_joint(hips[i], row.reached[i], thigh, shin, output.knees[i])
+            .unwrap_or((hips[i] + row.reached[i]) * 0.5);
+        [at(hips[i]), at(knee), at(row.reached[i])]
     });
     rec.log(
         "world/proposed/ankles",
-        &Points3D::new(output.ankles.map(at))
+        &Points3D::new(row.reached.map(at))
             .with_radii([0.035])
             .with_colors([PROPOSED]),
+    )?;
+    rec.log(
+        "world/proposed/targets",
+        &Points3D::new(output.ankles.map(at))
+            .with_radii([0.02])
+            .with_colors([TARGET]),
     )?;
     rec.log(
         "world/proposed/legs",

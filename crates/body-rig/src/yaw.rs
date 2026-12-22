@@ -56,7 +56,10 @@ pub struct YawTuning {
     /// How far the head may be held from the legs, while the body moves, before they turn: a
     /// walking body faces where it looks sooner.
     ///
-    /// The head held this far from the legs for the moving sustain time turns them.
+    /// The head held this far from the legs for the moving sustain time turns them. The stick
+    /// walks Rico the way the head faces, but the stick gait keeps his drawn legs on the walk
+    /// whatever his facing ([`crate::stick_gait`]), so this need not be narrow for their sake, and
+    /// each turn takes the holsters round with the facing.
     pub moving_deadzone_deg: f32,
     /// How long the head must stay past the moving angle, while the body moves, before the legs
     /// turn.
@@ -105,8 +108,8 @@ impl YawTuning {
             turn_deg: 60.0,
             sustain_deg: 40.0,
             sustain_s: 1.0,
-            moving_deadzone_deg: 10.0,
-            moving_sustain_s: 0.2,
+            moving_deadzone_deg: 25.0,
+            moving_sustain_s: 0.35,
             settle_deg: 5.0,
             slew_deg_s: 200.0,
             steady_deg: 6.0,

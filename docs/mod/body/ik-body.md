@@ -38,7 +38,7 @@ The gate cannot cast, so each landing's probe is posted to a mailbox and cast fr
 
 A probe names the body it lands on as the foot's support (`ik_body::support`): a static body is the world, and a moving one (a deck, a platform, a crate) is named by its Havok id and the lifetime stamp hand climbing keeps ([hand-climbing.md](../input/hand-climbing.md#moving-bodies)), so a reused id is a different support. The gate does not read the physics world, so the probe's update snapshots each support's transform and velocities, and the gate carries the snapshot forward to its own moment; a stale or changed body leaves its foot unsupported. Foot probes ignore only the character, so the vehicle carrying him can be a support.
 
-A planted foot and a swing are held in their support's frame and rebuilt each gate, so a deck carries the feet and a step taken on it lands on it. The rules read the body's travel relative to the support (`body_rig::contact::SupportFrame::carry`).
+A planted foot and a swing are held in their support's frame and rebuilt each gate, so a deck carries the feet and a step taken on it lands on it. The rules read the body's travel relative to the support (`body_rig::contact::SupportFrame::carry`). The stick gait's feet stand on the same supports ([The stick gait](#the-stick-gait)).
 
 ## The root
 
@@ -67,18 +67,70 @@ In the air the ankles are drawn toward a light air pose under the hips. The take
 
 Under stick locomotion the game plays the forward walk or run whatever the travel's direction against Rico's facing, which the view pins, so sideways and backward his feet slid at 1.3 to 2 times his speed. The stick gait (`ik_body::gait`, on the pure `body_rig::stick_gait`) turns his legs toward the travel and steps them itself where turning cannot help:
 
-- Near forward (within `gait.forward_deg` of the facing), and at a run in any direction, the clip keeps the feet with the pelvis and legs turned toward the travel, at a run as far as `gait.run_reach_deg`.
-- Sideways and backward at a walk and a jog (below `gait.stepper_max_mps`), a procedural stepper holds the feet: they step in the travel's direction against the legs, phased by the distance travelled, never crossing (`gait.stepper.min_gap_m` across, through the swing as at the landing), and a planted foot never moves. The legs turn continuously with the travel: toward it near forward, square to the view sideways, facing away from it backward.
+- Near forward (within `gait.forward_deg` of the facing), and at a run ahead or sideways, the clip keeps the feet with the pelvis and legs turned toward the travel, at a run as far as `gait.run_reach_deg`.
+- Sideways and backward at a walk and a jog (below `gait.stepper_max_mps`), a procedural stepper holds the feet: they step in the travel's direction against the legs, phased by the distance travelled, never crossing (`gait.stepper.min_gap_m` across, through the swing as at the landing). The legs turn continuously with the travel: toward it near forward, square to the view sideways, facing away from it backward.
+- Backward there is no run: the stick's speed is held to a jog ([locomotion.md](locomotion.md#the-backward-cap)), and the legs keep the walk's turn at every speed. Where the cap eases in, between a sideways run and a backward jog, the legs swing from the run's turn to the walk's (`backward_cap.backpedal_from` in `data/locomotion/input.toml`) as the hold brings the speed down to the stepper's.
 - The stepper takes the feet where they are drawn and hands each back on a swing that lands on the clip's ankle. At a walk the feet go one at a time, first one whose clip ankle stands clear of the other foot; from `gait.stepper.handback_together_mps` each goes as its clip foot lifts and the second no later than `gait.stepper.handback_stagger_s` after the first, so a sideways walk pushed into a run neither hops nor leaves a foot behind.
-- Backward, the stick's speed is held to a jog the stepper plants ([locomotion.md](locomotion.md#the-backward-cap)), so the legs never play the run clip turned only part of the way round.
 
-The gait runs at the solve gate on the walk and through a stop's settle (and on foot while the estimate is stale, and on a vehicle's roof); it reads the stick locomotion's velocity on the ground and the root's travel over the vehicle on a roof, Rico's facing, the head's heading, and the clip's ankles. Its turn is applied to the posture about the vertical through the hips before the torso is solved, which carries the clip's legs and the feet's own targets round: the game's ankle and toe targets ([`NLocoIKTask_Update`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/module/animation::arm_aim_ik##func-NLocoIKTask_Update)) are turned with it, keeping their heights, and each foot the stepper holds gets ankle, toe, and knee targets of its own (`ik_body::effectors`). The procedural torso then twists the chest back toward the player's torso no further than `gait.torso_limit_deg` from the turned hips, and the head makes up the rest.
+### The stride and the legs' reach
 
-On the ground each step's landing is probed through the feet's mailbox ([Feet](#feet)) and lands on the answer; on a roof it lands level with the root, on the stunt area, and the gait runs in the vehicle's frame, so a moving roof carries the planted feet. When Rico stops with the stepper holding the feet, the stepper settles them under the body and keeps them until the standing body has planted each one where it stands (`live.seed_hold_s` at most): the contact model takes the gait's feet as the clip's, so nothing steps back to the stop clip's feet. When the gait stops while Rico still moves (a jump, a weapon's act, the aim strafe, whose own clips step in every direction), the legs ease back to the game over `live.release_s`.
+A target further from its hip than the leg is long is not a planted foot: HumanIK straightens the leg toward it, and the foot hangs at the leg's end and is dragged along by the hip. So the stride is a person's (`gait.stepper.cycle_base_hz` and `cycle_per_mps`) only as far as Rico's legs reach. With the hips `gait.stepper.stride_crouch_m` below their full height a foot may stand 0.42 m from its hip, and a stride whose feet would stand further is shortened, so its steps come quicker. As a walk's steps would come too quick, each foot spends more of the cycle in the air (from `swing_share` toward `jog_swing_share`), which lengthens the stride the legs reach. Each landing is held within its leg's reach of where the hip will be, nearer for ground below the root's.
 
-The tuning is `data/body/stick_gait.toml`: `gait` is the pure core's, which `tracking-synth gait-eval` replays on the same defaults, and `live` the game's hand-overs and probes. The switch is `controllers.body.ik.stick_gait.enabled`, and the cap's `controllers.body.ik.stick_gait.backward_cap`, both on by default, in the debug UI's On foot feature, whose readout shows the gait's mode, the band, who holds the feet, the legs' turn, the chest's and the neck's shares of the twist, the steps, and the cap. The `ik body` log reports `stick gait: the stepper takes the feet` and `stick gait: the stepper hands the feet back` (with why), a band held for a moment, a start over, and every ten seconds a summary (`ik body: stick gait`, the time per band and holder, the steps and leash steps, the most twist, and the time the neck turned past `gait.neck_limit_deg`); each gate's frame is recorded as a `stick gait` diagnostic.
+| Travel | Speed | Steps a second |
+|---|---|---|
+| straight back | 1.28 m/s, the game's walk | 2.0 |
+| straight back | 1.4 m/s | 2.1 |
+| straight back | 2.0 m/s | 2.7 |
+| straight back | 2.4 m/s | 3.0 |
+| straight back | 2.5 m/s, the cap | 3.1 |
+| square to the side | 1.28 m/s | 2.8 to 2.9 |
+| square to the side | 1.4 m/s | 3.0 |
 
-Replayed over the 18 December take's stick windows (`tracking-synth gait-eval`, with the cap), the lower foot moves at a median 0.40 of the root's speed against 0.72 for the forward clip, and a planted foot the stepper holds never moves; the sideways and backward walks and the backward jog slide at 0.00 against 2.3 to 2.7 today, the sideways jog at 0.56 against 1.61 (hand-overs included), and the sideways run at 0.50 against 1.03. The feet cross in 2 frames the clip's feet do not, by under a millimetre. Unverified in the headset: how a stride of 0.8 m at 1.4 m/s reads as a sidestep, and whether HumanIK keeps the knees straight under hips turned 90 degrees and more from the clip's legs.
+Those are the core's, driven at a steady speed at 30 and 90 frames a second. Sideways the feet do not pass each other, so the stride the legs reach is about 0.9 m against 1.6 m backward, and three steps a second carries Rico no faster than about 1.4 m/s.
+
+The gait also brings the pelvis down for the feet it holds (`GaitOutput::pelvis_drop_m`), after the standing body's own drop: to one height that keeps the whole stride within reach, eased over `gait.stepper.crouch_ease_s`, rather than dipping at each landing, and further, up to `gait.stepper.max_drop_m`, for a foot that a turn or a change of direction left behind. The game's own hips target comes down with it (`ik_body::effectors`), or the solve would raise the hips back.
+
+### In the game
+
+The gait runs at the solve gate on the walk and through a stop's settle (and on foot while the estimate is stale, and on a vehicle's roof); it reads the stick locomotion's velocity on foot and the root's travel over the vehicle on a roof, Rico's facing, the head's heading, the heading the stick is turned by, and the clip's hips and ankles. Its turn is applied to the posture about the vertical through the hips before the torso is solved, which carries the clip's legs and the feet's own targets round: the game's ankle and toe targets ([`NLocoIKTask_Update`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/module/animation::arm_aim_ik##func-NLocoIKTask_Update)) are turned with it, keeping their heights, and each foot the stepper holds gets ankle, toe, and knee targets of its own (`ik_body::effectors`).
+
+The turn is an offset from Rico's facing, but the legs follow their target in the world. The rig turns the facing to a head held aside at `yaw.slew_deg_s`, faster than the legs' spring follows, so each frame's change of the facing alone is taken out of the offset first: the body comes round over legs that stay on the travel. A turn the facing and the travel share, as when the stick turns the whole view, carries the legs with it. Since the legs stay on the walk whatever the facing, the rig's moving deadzone (`yaw.moving_deadzone_deg`) does not have to be narrow for their sake.
+
+The gait runs in the frame of what Rico stands on: the world, the vehicle whose roof he walks, or a moving body his ground probes found under him ([Moving supports](#moving-supports)), so a deck or a truck's bed carries the planted feet. On foot each step's landing is probed through the feet's mailbox ([Feet](#feet)) and lands on the answer, which names the support; while the clip holds the feet, the floor under the root is probed instead, so the support is known before a foot is planted on it. The standing body's support carries over when he sets off. Stepping onto or off a moving body carries the gait's state into the new frame, so the feet stay where they are in the world. On a roof a step lands level with the root, on the stunt area.
+
+When Rico stops with the stepper holding the feet, the stepper settles them under the body and keeps them until the standing body has planted each one where it stands (`live.seed_hold_s` at most): the contact model takes the gait's feet as the clip's, so nothing steps back to the stop clip's feet. When the gait stops while Rico still moves (a jump, a weapon's act), the legs ease back to the game over `live.release_s`.
+
+### What the turned body carries
+
+The procedural torso twists the chest back toward the player's torso no further than `gait.torso_limit_deg` from the turned hips, and the head makes up the rest. At the full `gait.run_reach_deg` of a sideways run the drawn chest so stops 20 degrees short of the player's.
+
+What the player reaches for stays on their own body, not on the turned one (`ik_body::gait::drawn_turn`):
+
+- The hip sockets and the belt pouch have the hips' turn taken back out, for the volumes and for the guns drawn in the holsters alike (`weapons::docks::place_waist`), so the two never disagree. The gun hangs beside the player's hip rather than on the turned thigh, about 10 cm off it at 90 degrees. Left on the thigh, the right hip's pistol would stand 0.27 m from the player's own hip, behind them.
+- The chest pouches have the chest's shortfall taken back out, and their models are drawn at their volumes.
+- The back's sockets ride the drawn back with their guns, 0.09 to 0.10 m round from the player's own at the most, within the sockets' reach (`volumes.sockets.shoulder_radius_m`).
+
+A longer reach would face a travel past square better, and carry the back's guns further round: at 115 degrees with the chest held to 45, 0.31 to 0.34 m.
+
+### Tuning, switches, and logs
+
+The tuning is `data/body/stick_gait.toml`: `gait` is the pure core's, which `tracking-synth gait-eval` replays on the same defaults, and `live` the game's hand-overs and probes. The switch is `controllers.body.ik.stick_gait.enabled`, and the cap's `controllers.body.ik.stick_gait.backward_cap`, both on by default, in the debug UI's On foot feature, whose readout shows the gait's mode and what Rico stands on, the band, who holds the feet, the legs' turn, the chest's and the neck's shares of the twist, the steps, the pelvis's drop, how far each planted foot stood from its target after the last solve, and the cap. With the cap off, a backward run turns the legs toward it as any run does, as far as the reach.
+
+The `ik body` log reports `stick gait: the stepper takes the feet` and `stick gait: the stepper hands the feet back` (with why), a band held for a moment, a change of support under the stepper's feet, a start over, and every ten seconds a summary (`ik body: stick gait`): the time per band and holder, the steps and leash steps, the most twist, the time the neck turned past `gait.neck_limit_deg`, and what the solves made of the planted feet (`planted_solves`, `planted_missed` past `check.ankle_gap_m`, `planted_beyond_leg` whose target stood past the leg's length, and `worst_ankle_gap_m`). The standing body's own warning waits longer than a step lasts, so it never covers these. Each gate's frame is recorded as a `stick gait` diagnostic.
+
+### What the replay measures
+
+`tracking-synth gait-eval` replays the gait over a take's stick windows, with the root and the drawn feet moved as the cap would have moved them. Its slide is measured on the reachable foot (`gait_eval::reach`): the stepper's target held to the leg's length from the hip as the gait turns and lowers it. The target itself never moves while planted, so its own slide says nothing. Nothing in the replay was drawn by the game: it does not model HumanIK's residual within the leg's reach, and it plants every foot at the root's height, so on a slope it overstates the misses.
+
+Over the 18 December take, for the frames the stepper holds:
+
+- **Backward jog (27 s).** A planted target stands out of its leg's reach in 2% of frames, at most 0.20 m off, all of them on two climbs of a steep slope. The planted foot's speed is 0.00 m/s at the 95th percentile and 0.14 m/s at the 99th. The steps come at 3.4 a second, quicker than a steady jog's, from the changes of speed and direction. The pelvis comes down a median 5 cm.
+- **Sideways jog (16 s).** The stepper holds the feet 56% of the time and no target is out of reach. With the hand-overs and the clip's share, the lower foot moves at a median 0.41 of the root's speed against 1.59 for the forward clip.
+- **Sideways run (18 s).** The turned clip's feet slide at 0.45 of the root's speed, the forward run's own level (0.42), against 1.02 unturned.
+
+At a full push between the side and the back the design is at its weakest. The run's reach stops at 90 degrees, so the clip's feet slide by a rising share of the speed as the stick passes it: 0.17 at 100 degrees, 0.35 at 110, and 0.48 at 118. From about 119 to 126 degrees the stepper has the feet while the legs swing through square to the travel, at 2.6 to 3.4 m/s, and takes 4.4 to 5.4 steps a second.
+
+Unverified in the headset: how any of it looks; whether HumanIK reaches the targets the legs can (the log's `planted_missed`); whether it keeps the knees straight under hips turned 90 degrees from the clip's legs; how a chest twisted 70 degrees over the hips reads; and the feet on a moving deck.
 
 ## Feet on the face
 

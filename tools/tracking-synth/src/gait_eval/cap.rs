@@ -22,8 +22,10 @@ pub fn apply(samples: &[Sample], cap: &BackwardCap) -> Vec<Sample> {
         if !sample.on_foot || speed <= 0.0 || !speed.is_finite() {
             return 1.0;
         }
+        // The take's stick was turned by the head's heading, so the cap reads its angle from there.
+        let forward = sample.head.unwrap_or(sample.facing);
         yaw_of_flat(sample.stick).map_or(1.0, |heading| {
-            cap.capped(speed, wrap(heading - sample.facing)) / speed
+            cap.capped(speed, wrap(heading - forward)) / speed
         })
     };
     let mut offset = Vec3::ZERO;
@@ -33,13 +35,14 @@ pub fn apply(samples: &[Sample], cap: &BackwardCap) -> Vec<Sample> {
         .map(|(i, sample)| {
             if i > 0 {
                 let step = sample.root - samples[i - 1].root;
-                let flat = Vec3::new(step.x, 0.0, step.z);
-                offset += flat * (0.5 * (share(&samples[i - 1]) + share(sample)) - 1.0);
+                // The step along the ground, its rise with it: a held body climbs a slope slower.
+                offset += step * (0.5 * (share(&samples[i - 1]) + share(sample)) - 1.0);
             }
             Sample {
                 root: sample.root + offset,
                 stick: sample.stick * share(sample),
                 ankles: sample.ankles.map(|ankle| ankle + offset),
+                pelvis: sample.pelvis.map(|pelvis| pelvis + offset),
                 hips: sample.hips.map(|hips| hips.map(|hip| hip + offset)),
                 ..sample.clone()
             }

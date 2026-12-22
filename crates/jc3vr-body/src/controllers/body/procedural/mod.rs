@@ -76,7 +76,7 @@ use crate::{
         body::{
             config::BODY_REMAP_CONFIG,
             firm_ragdoll,
-            ik_body::{self, GateInput},
+            ik_body::{self, GateInput, gait::publish_chest},
             procedural::{
                 authority::{Case, WeightFollower, classify_locked, relaxes_legs},
                 gate_state::{STATE, State, relaxed_legs},
@@ -84,7 +84,7 @@ use crate::{
                 rig::{Rig, RigBone},
                 solver::{
                     SolveInput,
-                    anchored::{clear_clavicle_offset, solve_anchored, upright_share},
+                    anchored::{chest_twist, clear_clavicle_offset, solve_anchored, upright_share},
                     arms::{TorsoKeepOut, arm_bones},
                     clavicles::{self, ClavicleTurn},
                     pose::RigPose,
@@ -357,13 +357,13 @@ unsafe fn run_gate(character: &mut Character, dt: f32) -> bool {
         }
     }
     // On a vehicle's roof the stick gait runs in the vehicle's frame, so a moving roof carries the
-    // feet it plants.
-    let support = (case == Case::StuntStanding)
+    // feet it plants. A moving body he stands on otherwise, the gait finds with its ground probes.
+    let roof = (case == Case::StuntStanding)
         // SAFETY: the live local character at its pose gate, on the thread running it.
         .then(|| unsafe { character.GetVehiclePtr().as_ref() })
         .flatten()
         .map(|vehicle| ik_body::gait::Support {
-            id: std::ptr::from_ref(vehicle) as usize,
+            on: ik_body::gait::StandsOn::Roof(std::ptr::from_ref(vehicle) as usize),
             transform: Mat4::from(vehicle.m_WorldMatrixT1),
         });
     let stance_authorized = case == Case::OnFoot && idle && locomotion.fresh(now);
@@ -397,7 +397,7 @@ unsafe fn run_gate(character: &mut Character, dt: f32) -> bool {
         world,
         torso_target: target,
         config: ik_config,
-        support,
+        roof,
         dt,
         now,
     });
@@ -586,6 +586,11 @@ unsafe fn pose_torso(
             config.torso.delean_blend_s,
             config.torso.delean_blend_s,
         );
+    // The chest twists back from hips the gait turned only so far: what is left of the way to the
+    // player's torso is taken back out of the pouches on it.
+    if gate.chest_limit.is_some() {
+        publish_chest(-chest_twist(&input, &config.torso).short);
+    }
     let mut solved = solve_anchored(&input, config);
     if matches!(
         gate.case,

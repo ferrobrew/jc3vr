@@ -1,7 +1,12 @@
 //! The stick's backward speed held to a jog (`docs/mod/body/locomotion.md`, "The backward cap"):
-//! as the stick's travel turns backward from Rico's facing, the speed the game asks for is eased
-//! down to the input tuning's `backward_cap.speed_mps` ([`body_rig::stick_gait::BackwardCap`]), so
-//! that the stick gait's stepper, not the run clip, holds the feet at every backward speed.
+//! as the stick is pushed backward, the speed the game asks for is eased down to the input tuning's
+//! `backward_cap.speed_mps` ([`body_rig::stick_gait::BackwardCap`]), so that the stick gait's
+//! stepper, not the run clip, holds the feet at every backward speed.
+//!
+//! The angle is the stick's own, from the forward of the frame it is turned by: the head's heading,
+//! or the off hand's where the player moves by its pointing ([`note_stick_turn`]). Rico's facing
+//! does not come into it, so a glance during a strafe, which turns the travel against his facing
+//! until the body follows, does not slow it.
 //!
 //! The cap acts where the stick's speed reaches the game. On the ground that is the speed target
 //! the on-foot input writes ([`crate::hooks::input::target_speeds`]): the stick locomotion's
@@ -9,18 +14,16 @@
 //! it. On a vehicle's roof the stunting task moves Rico by the evaluated speed itself, so the
 //! roof's eased speed is capped as well ([`capped_on_roof`]).
 //!
-//! The cap acts only where the gait runs: under the controller scheme, with the gait and the cap
-//! switched on, and while the slide carries Rico along the stick (not while he really aims, where
-//! the game's own aim strafe plays its directional clips).
+//! The cap acts under the controller scheme with the gait and the cap switched on, in combat as
+//! anywhere: under that scheme the game never takes Rico into its aim strafe
+//! ([`crate::controllers::aim_state`]).
 
-use body_rig::math::angle::{wrap, yaw_of};
-use glam::{Mat4, Vec2, Vec3};
-use jc3gi::{
-    camera::game_camera_manager::GameCameraManager,
-    character::character::{AimState, Character},
-    types::math::Matrix4,
-};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use body_rig::math::angle::{head_heading, wrap, yaw_of, yaw_of_flat};
+use glam::{Vec2, Vec3};
 use jc3vr_core::published::Stamp;
+use jc3vr_view::headpose;
 use parking_lot::Mutex;
 
 use crate::{
@@ -32,7 +35,7 @@ use crate::{
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
 pub struct BackwardCapStatus {
     pub at: Option<Stamp>,
-    /// The stick's travel from Rico's facing, degrees.
+    /// The stick's angle from straight ahead in its own frame, degrees.
     pub travel_deg: f32,
     /// How much of the hold the travel takes, `0..=1`.
     pub share: f32,
@@ -50,47 +53,43 @@ pub fn status() -> BackwardCapStatus {
     STATE.lock().status
 }
 
+/// Note how far the bindings turned the move stick into the head's frame this tick, radians, as
+/// [`Controls::move_rotation`](crate::controllers::intent::controls::Controls::move_rotation): zero
+/// where the player moves by the head's heading, and the off hand's heading from the head's where
+/// they move by its pointing.
+pub fn note_stick_turn(turn: f32) {
+    let turn = if turn.is_finite() { turn } else { 0.0 };
+    STICK_TURN.store(turn.to_bits(), Ordering::Relaxed);
+}
+
+/// The world heading of the frame the player's stick is turned by: straight ahead on the stick
+/// moves Rico this way. `None` while the head's heading is not known.
+pub(crate) fn stick_forward() -> Option<f32> {
+    let head = headpose::query().orientation;
+    let heading = yaw_of(head * Vec3::NEG_Z).or_else(|| head_heading(head))?;
+    Some(wrap(heading + stick_turn()))
+}
+
 /// `speed`, the local player's speed target as the on-foot input wrote it, on a vehicle's roof or
 /// not as `on_roof` says, held to the backward cap; `None` where the cap does not act.
-///
-/// # Safety
-///
-/// As [`capped_on_roof`].
-pub(crate) unsafe fn capped_target(
-    character: &Character,
-    speed: f32,
-    on_roof: bool,
-) -> Option<f32> {
-    unsafe { cap(character, speed, on_roof) }
+pub(crate) fn capped_target(speed: f32, on_roof: bool) -> Option<f32> {
+    cap(speed, on_roof)
 }
 
 /// `speed`, the local player's speed on a vehicle's roof before it is eased, held to the backward
 /// cap.
-///
-/// # Safety
-///
-/// `character` must be the live local character, on the thread running its state machines.
-pub(crate) unsafe fn capped_on_roof(character: &Character, speed: f32) -> f32 {
-    unsafe { cap(character, speed, true) }.unwrap_or(speed)
+pub(crate) fn capped_on_roof(speed: f32) -> f32 {
+    cap(speed, true).unwrap_or(speed)
 }
 
-/// `speed` held to the backward cap for the stick's travel against `character`'s facing, or `None`
-/// where the cap does not act; and the cap's spell noted.
-///
-/// # Safety
-///
-/// As [`capped_on_roof`].
-unsafe fn cap(character: &Character, speed: f32, on_roof: bool) -> Option<f32> {
+/// `speed` held to the backward cap for the stick's angle, or `None` where the cap does not act;
+/// and the cap's spell noted.
+fn cap(speed: f32, on_roof: bool) -> Option<f32> {
     let now = Stamp::now();
     let gait = BODY_REMAP_CONFIG.query(|c| c.ik.stick_gait);
-    let travel = (gait.enabled
-        && gait.backward_cap
-        && scheme::is_controllers()
-        && !character
-            .m_AimFlags
-            .intersects(AimState::m_AimingWeapon | AimState::m_AimingGrapple))
-    .then(|| unsafe { travel(character) })
-    .flatten();
+    let travel = (gait.enabled && gait.backward_cap && scheme::is_controllers())
+        .then(|| travel(move_stick()?, stick_turn()))
+        .flatten();
     let mut state = STATE.lock();
     let Some(travel) = travel else {
         state.end(now);
@@ -111,29 +110,19 @@ unsafe fn cap(character: &Character, speed: f32, on_roof: bool) -> Option<f32> {
     Some(capped)
 }
 
-/// The stick's travel from `character`'s facing, radians, while the stick is pushed: the stick
-/// turned into the world by the camera's input frame, which the game turns it by, against Rico's
-/// forward.
-///
-/// # Safety
-///
-/// As [`capped_on_roof`].
-unsafe fn travel(character: &Character) -> Option<f32> {
-    let stick = move_stick()?;
+/// The angle of `stick`, `(right, forward)` as the game reads it, from straight ahead in the frame
+/// the player pushes it in, radians to the left, while it is pushed: the game's stick is the
+/// player's turned `turn` into the head's frame.
+fn travel(stick: Vec2, turn: f32) -> Option<f32> {
     if !stick.is_finite() || stick.length() < INPUT_HOOKS.get().locomotion.input_deadzone {
         return None;
     }
-    let camera = unsafe { GameCameraManager::get() }?;
-    let mut matrix = Matrix4::default();
-    unsafe { camera.GetInputMatrix(&mut matrix) };
-    let view = -Mat4::from(matrix).z_axis.truncate();
-    let forward = Vec2::new(view.x, view.z).try_normalize()?;
-    // The engine's world is right-handed with +Y up: the right of `forward` is `(-z, x)`.
-    let right = Vec2::new(-forward.y, forward.x);
-    let world = right * stick.x + forward * stick.y;
-    let facing = Mat4::from(character.m_WorldMatrixT1).transform_vector3(Vec3::NEG_Z);
-    let travel = yaw_of(Vec3::new(world.x, 0.0, world.y))?;
-    Some(wrap(travel - yaw_of(facing)?))
+    // A heading's flat vector is `(right, back)`.
+    Some(wrap(yaw_of_flat(Vec2::new(stick.x, -stick.y))? - turn))
+}
+
+fn stick_turn() -> f32 {
+    f32::from_bits(STICK_TURN.load(Ordering::Relaxed))
 }
 
 /// One tick of the cap.
@@ -201,8 +190,8 @@ impl State {
                     "the backward cap holds the stick's speed",
                     || {
                         Some(format!(
-                            "travel {:.0} deg from the facing, the game's {:.2} m/s held to {:.2} \
-                             m/s{}",
+                            "the stick {:.0} deg from straight ahead, the game's {:.2} m/s held to \
+                             {:.2} m/s{}",
                             tick.travel.to_degrees(),
                             tick.game_mps,
                             tick.capped_mps,
@@ -222,7 +211,8 @@ impl State {
         };
         report("locomotion", None, "the backward cap lets go", || {
             Some(format!(
-                "held for {:.2} s, down to {:.2} m/s at most {:.0} deg from the facing",
+                "held for {:.2} s, down to {:.2} m/s with the stick at most {:.0} deg from \
+                 straight ahead",
                 spell
                     .last_held
                     .saturating_duration_since(spell.began)
@@ -245,6 +235,9 @@ const HOLD_EPSILON_MPS: f32 = 1.0e-3;
 /// at the ease's edge is one spell in the log.
 const SPELL_GAP_S: f32 = 0.5;
 
+/// [`note_stick_turn`]'s last turn, as its bits.
+static STICK_TURN: AtomicU32 = AtomicU32::new(0);
+
 static STATE: Mutex<State> = Mutex::new(State {
     status: BackwardCapStatus {
         at: None,
@@ -265,6 +258,7 @@ mod tests {
     use body_rig::stick_gait::BackwardCap;
 
     use super::*;
+    use crate::controllers::intent::controls::rotate_stick;
 
     fn tick(travel_deg: f32, game_mps: f32) -> Tick {
         let cap = BackwardCap::new();
@@ -303,6 +297,27 @@ mod tests {
         state.note(tick(170.0, 1.3), later);
         assert!(state.spell.is_none());
         assert_eq!(state.status.spells, 1);
+    }
+
+    #[test]
+    fn the_angle_is_the_player_s_own_push_however_the_head_or_the_hand_turns() {
+        // The player pushes 90 degrees left, square to the side.
+        let push = Vec2::new(-1.0, 0.0);
+        // Moving by the head, a glance turns the frame with the stick in it: nothing to take out.
+        let by_head = travel(push, 0.0).unwrap();
+        assert!((by_head.to_degrees() - 90.0).abs() < 1.0e-3);
+        // Moving by the off hand, a glance changes how far the bindings turn the stick into the
+        // head's frame, and the game's stick with it.
+        for glance_deg in [-60.0f32, 0.0, 30.0, 75.0] {
+            let turn = glance_deg.to_radians();
+            let by_hand = travel(rotate_stick(push, turn), turn).unwrap();
+            assert!(
+                (by_hand.to_degrees() - 90.0).abs() < 1.0e-3,
+                "{glance_deg}: {by_hand}"
+            );
+        }
+        assert_eq!(travel(Vec2::ZERO, 0.0), None);
+        assert_eq!(travel(Vec2::NAN, 0.0), None);
     }
 
     #[test]

@@ -412,7 +412,7 @@ mod tests {
     /// direction: on 18 December the legs walked 20 to 30 degrees off it for over a second, inside
     /// the moving deadzone, and never turned.
     #[test]
-    fn a_stick_walk_turns_the_legs_to_a_head_twenty_degrees_off() {
+    fn a_stick_walk_turns_the_facing_to_a_head_held_aside_and_not_to_a_glance() {
         let yaw = RIG.get().yaw;
         let dt = 1.0 / 90.0;
         let input = |head_deg: f32, moving| YawInput {
@@ -422,17 +422,22 @@ mod tests {
             moving,
             dt,
         };
-        let mut follow = YawFollow::new();
-        follow.update(&input(0.0, false), &yaw);
-        let mut legs = 0.0;
-        for _ in 0..(0.6 / dt) as usize {
-            legs = follow.update(&input(20.0, true), &yaw);
-        }
-        assert!(
-            (20.0 - legs.to_degrees()).abs() <= yaw.settle_deg,
-            "{}",
-            legs.to_degrees()
-        );
+        let walk = |head_deg: f32, seconds: f32| {
+            let mut follow = YawFollow::new();
+            follow.update(&input(0.0, false), &yaw);
+            let mut facing = 0.0;
+            for _ in 0..(seconds / dt) as usize {
+                facing = follow.update(&input(head_deg, true), &yaw);
+            }
+            facing.to_degrees()
+        };
+        // Held aside, the facing comes round to it.
+        let facing = walk(35.0, 1.0);
+        assert!((35.0 - facing).abs() <= yaw.settle_deg, "{facing}");
+        // A look part of the way, or a brief one further, leaves the hips and what hangs on them
+        // where they are: the stick gait keeps the legs on the walk meanwhile.
+        assert_eq!(walk(20.0, 1.0), 0.0);
+        assert_eq!(walk(35.0, 0.25), 0.0);
     }
 
     #[test]

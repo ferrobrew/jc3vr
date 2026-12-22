@@ -14,6 +14,8 @@ use body_rig::{
 };
 use glam::{Vec2, Vec3};
 
+use crate::gait_eval::reach::DrawnLegs;
+
 /// Where a row lies in its stretch.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Zone {
@@ -47,9 +49,29 @@ pub struct Row {
     pub head: f32,
     /// Today's ankles: the forward clip's, its legs on the facing.
     pub today: [Vec3; 2],
-    /// Today's hips, when known.
-    pub hips: Option<[Vec3; 2]>,
+    /// Today's hips.
+    pub hips: [Vec3; 2],
+    /// The legs as the proposed gait draws them.
+    pub legs: DrawnLegs,
     pub output: GaitOutput,
+    /// The proposed ankles as the drawn legs place them: the stepper's held to the leg's length from
+    /// the drawn hip, and the turned clip's as they are.
+    pub reached: [Vec3; 2],
+}
+
+impl Row {
+    /// `row` with its feet held to its legs' reach.
+    pub fn reaching(mut row: Row) -> Row {
+        row.reached = Side::BOTH.map(|side| {
+            let i = side.index();
+            if row.output.stepper_feet[i] {
+                row.legs.reached(side, row.output.ankles[i])
+            } else {
+                row.output.ankles[i]
+            }
+        });
+        row
+    }
 }
 
 /// The root's speed, in three classes.
@@ -118,8 +140,19 @@ pub struct Bucket {
     pub step_m: Vec<f32>,
     /// Landings forced by the leash rather than the phase.
     pub leashed: usize,
-    /// A stepper-held planted foot's speed over the ground, metres per second.
+    /// A stepper-held planted foot's speed over the ground, metres per second: its target's, which
+    /// never moves, and the foot's as the drawn leg places it.
+    pub planted_target_mps: Vec<f32>,
     pub planted_mps: Vec<f32>,
+    /// How far each stepper-held planted foot stands off its target as the drawn leg places it,
+    /// metres.
+    pub gap_m: Vec<f32>,
+    /// How far each stepper-held foot's target stands from the root across the ground, metres.
+    pub from_root_m: Vec<f32>,
+    /// How far the gait lowers the pelvis for the stepper's feet, metres.
+    pub drop_m: Vec<f32>,
+    /// Today's hips' height over the root, metres.
+    pub hip_m: Vec<f32>,
 }
 
 /// How smoothly the feet and the legs move.
@@ -204,7 +237,8 @@ impl Measures {
                 Side::BOTH.map(|side| flat(to[side.index()] - from[side.index()]).length() / dt)
             };
             let today = feet_mps(a.today, b.today);
-            let proposed = feet_mps(a.output.ankles, b.output.ankles);
+            let targets = feet_mps(a.output.ankles, b.output.ankles);
+            let proposed = feet_mps(a.reached, b.reached);
 
             let near = |times: &[f64], before: f64, after: f64| {
                 times
@@ -257,10 +291,13 @@ impl Measures {
                     .lower_proposed
                     .push(proposed[lower(a.output.ankles)] / root_mps);
             }
+            bucket
+                .hip_m
+                .push((b.hips[0].y + b.hips[1].y) * 0.5 - b.root.y);
             bucket.spread_today.push(spread(b.today, b.facing));
             bucket
                 .spread_proposed
-                .push(spread(b.output.ankles, b.output.legs));
+                .push(spread(b.reached, b.output.legs));
             bucket
                 .twist_deg
                 .push(b.output.twist.total.abs().to_degrees());
@@ -281,9 +318,15 @@ impl Measures {
                 for side in Side::BOTH {
                     let i = side.index();
                     if step_a.planted[i] && step_b.planted[i] {
+                        bucket.planted_target_mps.push(targets[i]);
                         bucket.planted_mps.push(proposed[i]);
+                        bucket.gap_m.push(b.output.ankles[i].distance(b.reached[i]));
+                        bucket
+                            .from_root_m
+                            .push(flat(b.output.ankles[i] - b.root).length());
                     }
                 }
+                bucket.drop_m.push(b.output.pelvis_drop_m);
                 for landing in step_b.landed.iter().flatten() {
                     bucket.landings += 1;
                     bucket.step_m.push(landing.length_m);
@@ -315,7 +358,12 @@ impl Measures {
             all.landings += bucket.landings;
             all.step_m.extend(&bucket.step_m);
             all.leashed += bucket.leashed;
+            all.planted_target_mps.extend(&bucket.planted_target_mps);
             all.planted_mps.extend(&bucket.planted_mps);
+            all.gap_m.extend(&bucket.gap_m);
+            all.from_root_m.extend(&bucket.from_root_m);
+            all.drop_m.extend(&bucket.drop_m);
+            all.hip_m.extend(&bucket.hip_m);
         }
         all
     }

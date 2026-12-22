@@ -1,11 +1,12 @@
 //! The take's stick windows, found as the round-2 research found them, and the gait replayed over
 //! each from a lead-in before it to a tail after it.
 
-use body_rig::stick_gait::{GaitFrame, GaitTuning, StickGait};
+use body_rig::stick_gait::{BackwardCap, Capped, GaitFrame, GaitTuning, Legs, StickGait};
 use glam::{Vec2, Vec3};
 
 use crate::gait_eval::{
     measure::{Row, Zone},
+    reach::{DrawnLegs, LEG_M, model_hips},
     samples::Sample,
 };
 
@@ -83,12 +84,14 @@ pub fn find(samples: &[Sample], lead_s: f64, tail_s: f64) -> Vec<Window> {
 
 /// The gait replayed over a window's samples. The gait travels by the stick locomotion's velocity
 /// while Rico is on foot, as the live gait does on the ground, and by the root's velocity from
-/// `velocities` otherwise; the rows carry the root's.
+/// `velocities` otherwise; the rows carry the root's. `cap` is the backward cap the travel was held
+/// to, if any; the stick is turned by the head's heading, as the take's was.
 pub fn replay(
     samples: &[Sample],
     velocities: &[Vec2],
     window: &Window,
     tuning: &GaitTuning,
+    cap: Option<&BackwardCap>,
 ) -> Vec<Row> {
     let mut gait = StickGait::new();
     (window.from..=window.to)
@@ -100,10 +103,18 @@ pub fn replay(
                 (sample.time_s - samples[i - 1].time_s).clamp(0.0, MAX_DT_S) as f32
             };
             let head = sample.head.unwrap_or(sample.facing);
+            // As the live gait does, the gait's root is the floor point under the pelvis.
+            let root = sample.pelvis.map_or(sample.root, |pelvis| {
+                Vec3::new(pelvis.x, sample.root.y, pelvis.z)
+            });
+            let hips = sample
+                .hips
+                .unwrap_or_else(|| model_hips(root, sample.facing, 0.0));
+            let legs_m = sample.legs_m.unwrap_or([LEG_M; 2]);
             let output = gait.advance(
                 &GaitFrame {
                     dt_s,
-                    root: sample.root,
+                    root,
                     velocity: if sample.on_foot && sample.stick.is_finite() {
                         sample.stick
                     } else {
@@ -111,7 +122,15 @@ pub fn replay(
                     },
                     facing: sample.facing,
                     head,
+                    capped: cap.map(|cap| Capped {
+                        cap: *cap,
+                        stick_forward: head,
+                    }),
                     clip_ankles: sample.ankles,
+                    legs: Some(Legs {
+                        hips,
+                        leg_m: legs_m[0].min(legs_m[1]),
+                    }),
                     held: None,
                     ground: [None; 2],
                     // As the live gate does where the IK body takes the standing body after a stop.
@@ -126,7 +145,7 @@ pub fn replay(
             } else {
                 Zone::Window
             };
-            Row {
+            Row::reaching(Row {
                 time_s: sample.time_s,
                 zone,
                 root: sample.root,
@@ -134,9 +153,11 @@ pub fn replay(
                 facing: sample.facing,
                 head,
                 today: sample.ankles,
-                hips: sample.hips,
+                hips,
+                legs: DrawnLegs::of(hips, legs_m, root, &output),
                 output,
-            }
+                reached: output.ankles,
+            })
         })
         .collect()
 }

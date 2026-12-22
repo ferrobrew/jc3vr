@@ -88,8 +88,8 @@ pub(super) fn stick_gait_settings(ui: &mut Ui, gait: &mut StickGaitConfig) {
         );
     ui.checkbox(&mut gait.backward_cap, "Hold the backward speed to a jog")
         .on_hover_text(
-            "Ease the stick's speed down to a jog as it points backward from Rico's facing, so \
-             that the stepped legs keep up and the feet do not slide. Needs the stepped legs.",
+            "Ease the stick's speed down to a jog as it is pushed backward, so that the stepped \
+             legs keep up. Needs the stepped legs.",
         );
 }
 
@@ -99,13 +99,13 @@ pub(super) fn stick_gait_readout(ui: &mut Ui) {
     let now = Stamp::now();
     let running = gait.fresh(now);
     ui.label(format!(
-        "Stick gait {}{} · weight {:.2} · {} band · held by the {} · {:.2} m/s, travel {:+.0}°",
+        "Stick gait {} on {} · weight {:.2} · {} band · held by the {} · {:.2} m/s, travel {:+.0}°",
         if running {
             gait.mode.label()
         } else {
             "not running"
         },
-        if gait.on_roof { " on a roof" } else { "" },
+        gait.stands_on.label(),
         gait.weight,
         gait.band.map_or("no", |band| band.label()),
         gait.holder.map_or("game", |holder| holder.label()),
@@ -124,9 +124,16 @@ pub(super) fn stick_gait_readout(ui: &mut Ui) {
         u8::from(gait.probed[0]),
         u8::from(gait.probed[1]),
     ));
+    let gap = |gap: Option<f32>| gap.map_or("-".to_owned(), |m| format!("{:.0}", m * 100.0));
+    ui.label(format!(
+        "Pelvis down {:.0} cm for the steps · planted feet off their targets by {} and {} cm",
+        gait.drop_m * 100.0,
+        gap(gait.ankle_gap_m[0]),
+        gap(gait.ankle_gap_m[1]),
+    ));
     let cap = backward_cap::status();
     ui.label(format!(
-        "Backward cap: travel {:+.0}° · share {:.2} · the game's {:.2} m/s held to {:.2} m/s{} · \
+        "Backward cap: stick {:+.0}° · share {:.2} · the game's {:.2} m/s held to {:.2} m/s{} · \
          spells {}",
         cap.travel_deg,
         cap.share,

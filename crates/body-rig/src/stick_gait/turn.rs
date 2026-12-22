@@ -102,12 +102,27 @@ pub fn run_share(speed: f32, tuning: &GaitTuning) -> f32 {
 /// turn eased to the run's as the speed rises. `side` picks the side a run's reach turns to past it
 /// ([`run_turn`]).
 ///
+/// `backpedal` is how far the backward cap has the legs step backward rather than run
+/// ([`BackwardCap::backpedal`](crate::stick_gait::BackwardCap::backpedal)): at one the legs keep
+/// the walk's turn at any speed, so that a backward jog faces away from its travel and the stepper
+/// steps it, rather than swinging toward a travel no run plays.
+///
 /// The turn is an offset from the facing, not a heading: it eases between the two as plain
 /// numbers, so that the legs always swing round through the facing, never through its back.
-pub fn legs_turn(travel: f32, speed: f32, side: f32, tuning: &GaitTuning) -> f32 {
+pub fn legs_turn(travel: f32, speed: f32, side: f32, backpedal: f32, tuning: &GaitTuning) -> f32 {
     let walk = walk_turn(travel, tuning);
     let run = run_turn(travel, side, tuning);
-    walk + (run - walk) * run_share(speed, tuning)
+    walk + (run - walk) * run_share(speed, tuning) * (1.0 - backpedal.clamp(0.0, 1.0))
+}
+
+/// The furthest the legs turn from the facing at any speed and travel, radians.
+pub fn most_turn(tuning: &GaitTuning) -> f32 {
+    tuning
+        .run_reach_deg
+        .max(tuning.forward_deg)
+        .max(180.0 - tuning.back_deg)
+        .to_radians()
+        .min(PI)
 }
 
 /// The turn from the legs to the head, split between the chest and the neck.

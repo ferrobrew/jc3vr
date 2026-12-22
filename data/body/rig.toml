@@ -93,10 +93,10 @@ sustain_s = 1.0
 
 # How far the head may be held from the legs, while the body moves, before they turn: a walking body
 # faces where it looks sooner.
-moving_deadzone_deg = 10.0
+moving_deadzone_deg = 25.0
 
 # How long the head must stay past the moving angle, while the body moves, before the legs turn.
-moving_sustain_s = 0.2
+moving_sustain_s = 0.35
 
 # A turn of the legs stops once they are this close to the head.
 settle_deg = 5.0

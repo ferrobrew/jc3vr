@@ -658,8 +658,7 @@ fn roof_speed(character: *mut Character, speed: f32, dt: f32) -> f32 {
         .is_some_and(|magnitude| magnitude >= tuning.locomotion.input_deadzone);
     LOCOMOTION_COUNTS.roof_ramps.bump();
     let speed = if moving {
-        // SAFETY: the stunting task's local character, on the thread running it.
-        unsafe { backward_cap::capped_on_roof(character, speed) }
+        backward_cap::capped_on_roof(speed)
     } else {
         0.0
     };

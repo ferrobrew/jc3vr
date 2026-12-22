@@ -31,8 +31,8 @@ pub struct InputHooksTuning {
     pub air: AirTuning,
     pub locomotion: LocomotionTuning,
     pub roof: RoofTuning,
-    /// How far the stick's speed is held back as its travel turns backward, so that the stick
-    /// gait's stepper, not the run clip, holds the feet at every backward speed.
+    /// How far the stick's speed is held back as it is pushed backward, so that the stick gait's
+    /// stepper, not the run clip, holds the feet at every backward speed.
     ///
     /// The backward cap ([`crate::hooks::input::locomotion`]).
     pub backward_cap: BackwardCap,
@@ -62,6 +62,7 @@ impl Data for InputHooksTuning {
         positive("backward_cap.speed_mps", c.speed_mps, 20.0)?;
         range("backward_cap.from_deg", c.from_deg, 0.0, 180.0)?;
         range("backward_cap.full_deg", c.full_deg, c.from_deg, 180.0)?;
+        range("backward_cap.backpedal_from", c.backpedal_from, 0.0, 1.0)?;
         let s = &self.swim;
         positive("swim.turn_rate_deg_s", s.turn_rate_deg_s, 3_600.0)?;
         range("swim.pitch_deadzone_deg", s.pitch_deadzone_deg, 0.0, 90.0)?;

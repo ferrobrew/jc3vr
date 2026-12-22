@@ -1,6 +1,8 @@
 //! What the `MAIN` solve made of the IK body's targets, read at the end of the pose-finalization
 //! pass: the step the solve ran at, and how far the solved hips and ankles stand from the targets
-//! the IK body queued.
+//! the IK body queued. The feet the stick gait's stepper plants are measured apart from the standing
+//! body's: each stands for a third of a second, too short for the standing body's own warning, so
+//! the gait counts their misses in its summary.
 //!
 //! The pass's step does not outlive the solve ([`HumanIK::ResetSolveStep`]), and the post-solve
 //! target lists no longer hold a target its supplier stopped queuing ([`HumanIK::ClearTargets`]),
@@ -114,6 +116,10 @@ pub(crate) struct Applied {
     /// Whether each ankle's target is a planted foot's at the standing body's full weight: the
     /// ankles the check holds to their targets.
     pub planted: [bool; 2],
+    /// Whether each ankle's target is one the stick gait's stepper has planted at full weight, and
+    /// how far that target stands from its hip as a share of the leg.
+    pub stepped: [bool; 2],
+    pub stretch: [f32; 2],
 }
 
 impl Applied {
@@ -277,6 +283,7 @@ pub(crate) unsafe fn after_solve(character: &mut Character) {
         hold: Duration::from_secs_f32(check.ankle_gap_s),
     };
     let planted_gaps = [0, 1].map(|i| ankles[i].filter(|_| applied.is_some_and(|a| a.planted[i])));
+    let stepped_gaps = [0, 1].map(|i| ankles[i].filter(|_| applied.is_some_and(|a| a.stepped[i])));
     let findings = {
         let mut state = STATE.lock();
         let state = &mut *state;
@@ -284,6 +291,9 @@ pub(crate) unsafe fn after_solve(character: &mut Character) {
             state.status.solve_step = Some(step);
             state.status.hips_gap_m = hips;
             state.status.ankle_gap_m = ankles;
+            state
+                .gait
+                .note_solve(stepped_gaps, targets.stretch, check.ankle_gap_m);
             if state.in_idle {
                 let episode = &mut state.episode;
                 episode.worst_hips_gap_m = episode.worst_hips_gap_m.max(hips.unwrap_or(0.0));

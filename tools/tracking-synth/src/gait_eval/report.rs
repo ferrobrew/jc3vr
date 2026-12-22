@@ -21,7 +21,10 @@ pub fn write_markdown(
         out,
         "Recording `{}`: {} stick windows, replayed from {:.2} s before each to {:.2} s after. \
          \"Today\" is the forward clip as drawn (the recorded `LeftFoot` and `RightFoot`); \
-         \"proposed\" is the stick gait's ankles over the same root. Ratios are a foot's speed \
+         \"proposed\" is the stick gait's ankles over the same root, the stepper's held to the leg's \
+         length from the drawn hip (`gait_eval::reach`): the foot the leg can place, not the target \
+         the gait asks for. Nothing here was drawn by the game: HumanIK's own residual within the \
+         leg's reach is not modelled. Ratios are a foot's speed \
          over the ground against the root's. The synthetic cases use the clip model \
          (`gait_eval::clip`) for today's feet. As in the game, where the IK body takes the \
          standing body after a stop, the stepper keeps the feet it holds through a stop rather \
@@ -35,9 +38,9 @@ pub fn write_markdown(
         Some(cap) => writeln!(
             out,
             "The backward cap holds the travel, as the shipped game's speed target does: to {:.2} \
-             m/s past {:.0} degrees from the facing, eased in from {:.0} degrees. The take's root \
-             and drawn feet are moved along as the held speed would have moved them, so today's \
-             feet are the forward clip's at the held speed.\n",
+             m/s past {:.0} degrees from the head's heading, eased in from {:.0} degrees. The \
+             take's root and drawn feet are moved along as the held speed would have moved them, \
+             so today's feet are the forward clip's at the held speed.\n",
             cap.speed_mps, cap.full_deg, cap.from_deg,
         )?,
         None => writeln!(out, "No backward cap: the travel is the take's own.\n")?,
@@ -62,7 +65,7 @@ pub fn write_samples(eval: &GaitEval, out: &mut impl Write) -> std::io::Result<(
         "window,time_s,zone,speed_mps,travel_deg,band,clip_turn_deg,twist_deg,neck_deg,holder,\
          stepper_feet,today_lx,today_lz,today_rx,today_rz,today_ly,today_ry,lx,lz,rx,rz,ly,ry,\
          root_x,root_z,facing_deg,head_deg,handover,phase,lead,planted_l,planted_r,landed_l,\
-         landed_r"
+         landed_r,off_l,off_r,drop_m,hip_y"
     )?;
     for (index, replay) in eval.replays.iter().enumerate() {
         for row in &replay.rows {
@@ -91,7 +94,7 @@ pub fn write_samples(eval: &GaitEval, out: &mut impl Write) -> std::io::Result<(
                 out,
                 "{index},{:.4},{},{:.3},{:.1},{},{:.1},{:.1},{:.1},{},{},{:.3},{:.3},{:.3},{:.3},\
                  {:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.1},{:.1},{handover},\
-                 {stepper}",
+                 {stepper},{:.3},{:.3},{:.3},{:.3}",
                 row.time_s,
                 row.zone.label(),
                 o.speed,
@@ -118,6 +121,10 @@ pub fn write_samples(eval: &GaitEval, out: &mut impl Write) -> std::io::Result<(
                 row.root.z,
                 row.facing.to_degrees(),
                 row.head.to_degrees(),
+                p[0].distance(row.reached[0]),
+                p[1].distance(row.reached[1]),
+                o.pelvis_drop_m,
+                (row.hips[0].y + row.hips[1].y) * 0.5 - row.root.y,
             )?;
         }
     }
@@ -149,17 +156,18 @@ fn write_buckets(
         out,
         "The slower foot's speed over the ground against the root's, median and 90th percentile, \
          today and proposed; the lower foot's median (the round-2 research's measure); and, where \
-         the stepper holds the feet, a planted foot's 99th-percentile speed.\n"
+         the stepper holds the feet, a planted foot's 95th- and 99th-percentile speed as the leg \
+         places it.\n"
     )?;
     writeln!(
         out,
-        "| Band | Speed | Seconds | Slower today | Slower proposed | Lower today | Lower proposed | Planted (stepper) |"
+        "| Band | Speed | Seconds | Slower today | Slower proposed | Lower today | Lower proposed | Planted p95 / p99 (stepper) |"
     )?;
     writeln!(out, "|---|---|---|---|---|---|---|---|")?;
     let slide = |label: &str, bucket: &Bucket, out: &mut dyn Write| {
         writeln!(
             out,
-            "| {label} | {:.1} | {} / {} | {} / {} | {} | {} | {} m/s |",
+            "| {label} | {:.1} | {} / {} | {} / {} | {} | {} | {} / {} m/s |",
             bucket.seconds,
             num(quantile(&bucket.slower_today, 0.5), 2),
             num(quantile(&bucket.slower_today, 0.9), 2),
@@ -167,13 +175,54 @@ fn write_buckets(
             num(quantile(&bucket.slower_proposed, 0.9), 2),
             num(quantile(&bucket.lower_today, 0.5), 2),
             num(quantile(&bucket.lower_proposed, 0.5), 2),
-            num(quantile(&bucket.planted_mps, 0.99), 3),
+            num(quantile(&bucket.planted_mps, 0.95), 2),
+            num(quantile(&bucket.planted_mps, 0.99), 2),
         )
     };
     for (label, bucket) in &rows {
         slide(label, bucket, out)?;
     }
     slide("all | all", &overall, out)?;
+
+    writeln!(out, "\n### The legs' reach\n")?;
+    writeln!(
+        out,
+        "Where the stepper holds both feet: today's hips' height over the root (median); how far the \
+         gait lowers the pelvis for its feet (median, 95th percentile, most); how far a planted \
+         target stands from the root across the ground (median, 95th percentile, most); the share \
+         of planted frames whose target the leg does not reach by more than {:.0} cm; how far the \
+         foot stands off its target (median, 95th percentile, most); and a planted target's own \
+         99th-percentile speed.\n",
+        MISS_M * 100.0
+    )?;
+    writeln!(
+        out,
+        "| Band | Speed | Hips | Drop | Target from the root | Out of reach | Off the target | \
+         Target's speed |"
+    )?;
+    writeln!(out, "|---|---|---|---|---|---|---|---|")?;
+    let reach = |label: &str, bucket: &Bucket, out: &mut dyn Write| {
+        writeln!(
+            out,
+            "| {label} | {} m | {} / {} / {} m | {} / {} / {} m | {} | {} / {} / {} m | {} m/s |",
+            num(quantile(&bucket.hip_m, 0.5), 3),
+            num(quantile(&bucket.drop_m, 0.5), 3),
+            num(quantile(&bucket.drop_m, 0.95), 3),
+            num(quantile(&bucket.drop_m, 1.0), 3),
+            num(quantile(&bucket.from_root_m, 0.5), 2),
+            num(quantile(&bucket.from_root_m, 0.95), 2),
+            num(quantile(&bucket.from_root_m, 1.0), 2),
+            pct(share_below(&bucket.gap_m, MISS_M).map(|within| 1.0 - within)),
+            num(quantile(&bucket.gap_m, 0.5), 3),
+            num(quantile(&bucket.gap_m, 0.95), 3),
+            num(quantile(&bucket.gap_m, 1.0), 3),
+            num(quantile(&bucket.planted_target_mps, 0.99), 3),
+        )
+    };
+    for (label, bucket) in &rows {
+        reach(label, bucket, out)?;
+    }
+    reach("all | all", &overall, out)?;
 
     writeln!(out, "\n### The feet's spread across the legs\n")?;
     writeln!(
@@ -377,15 +426,19 @@ fn write_cases(eval: &GaitEval, out: &mut impl Write) -> std::io::Result<()> {
         out,
         "Each case stands, ramps up over 0.4 s, cruises for 4 s, ramps down, and stands; the \
          measures cover the cruise after its first half-second. Lower and slower foot: median \
-         ratio, today and proposed. Spread: the least across the legs, proposed. Twist and neck: the most, \
+         ratio, today and proposed. Off: how far a planted foot stands off its target as the leg \
+         places it, 95th percentile. Drop: the most the gait lowers the pelvis. Spread: the least across the legs, proposed. Twist and neck: the most, \
          degrees. Stepper: its share of the cruise, steps a second, and median step length. Start \
          and stop: the faster foot's most speed, proposed, metres per second.\n"
     )?;
     writeln!(
         out,
-        "| Travel | Speed | Lower today | Lower proposed | Slower today | Slower proposed | Least spread | Twist / neck | Stepper | Steps/s | Step | Start / stop |"
+        "| Travel | Speed | Lower today | Lower proposed | Slower today | Slower proposed | Least spread | Twist / neck | Stepper | Steps/s | Step | Off | Drop | Start / stop |"
     )?;
-    writeln!(out, "|---|---|---|---|---|---|---|---|---|---|---|---|")?;
+    writeln!(
+        out,
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+    )?;
     for case in &eval.cases {
         let all = case.measures.overall();
         let total: f64 = all.held_s.iter().sum();
@@ -393,7 +446,7 @@ fn write_cases(eval: &GaitEval, out: &mut impl Write) -> std::io::Result<()> {
         let most = |zone: &[Vec<f32>; 2]| quantile(&zone[1], 1.0);
         writeln!(
             out,
-            "| {:.0}° | {:.1} m/s | {} | {} | {} | {} | {} | {} / {} | {} | {} | {} | {} / {} |",
+            "| {:.0}° | {:.1} m/s | {} | {} | {} | {} | {} | {} / {} | {} | {} | {} | {} | {} | {} / {} |",
             case.travel_deg,
             case.speed,
             num(quantile(&all.lower_today, 0.5), 2),
@@ -409,6 +462,8 @@ fn write_cases(eval: &GaitEval, out: &mut impl Write) -> std::io::Result<()> {
                 2
             ),
             num(quantile(&all.step_m, 0.5), 2),
+            num(quantile(&all.gap_m, 0.95), 3),
+            num(quantile(&all.drop_m, 1.0), 3),
             num(
                 larger(most(&continuity.start), most(&continuity.handover)),
                 2
@@ -465,6 +520,9 @@ fn write_sweeps(eval: &GaitEval, tuning: &GaitTuning, out: &mut impl Write) -> s
     }
     writeln!(out)
 }
+
+/// A planted foot further than this from its target, as the leg places it, is out of reach, metres.
+const MISS_M: f32 = 0.01;
 
 /// Which feet the stepper holds: `l`, `r`, `lr`, or `-`.
 fn stepper_feet(feet: [bool; 2]) -> &'static str {

@@ -26,7 +26,9 @@
 //! While the stick gait turns the legs ([`crate::controllers::body::ik_body::gait`]), the game's
 //! own ankle and toe targets, which it placed under the clip's legs before the gait turned them,
 //! are turned with the posture, so they stay under the turned legs with the height the game gave
-//! them; and each foot the gait's stepper holds is placed at its ankle, toe, and knee hint.
+//! them; and each foot the gait's stepper holds is placed at its ankle, toe, and knee hint. The
+//! game's own hips target comes down with the hips the gait lowers for those feet, or the solve
+//! would raise them back out of the legs' reach.
 
 use body_rig::math::angle::forward;
 use glam::{Quat, Vec3};
@@ -68,6 +70,11 @@ pub(crate) unsafe fn queue(hik: &mut HumanIK, rig: &Rig, pose: &RigPose) -> usiz
     let mut queued = 0;
     let mut applied = Applied::default();
     let mut writer = Writer { hik, rig, pose };
+    if let Some(gait) = targets.gait.filter(|gait| gait.drop_m > 0.0) {
+        let lower = Vec3::NEG_Y * gait.drop_m;
+        queued +=
+            usize::from(unsafe { writer.move_game(RigBone::Hips, |hips| hips + lower) }.is_some());
+    }
     if w.pelvis_position > 0.0 {
         let hips = pose.position(RigBone::Hips);
         applied.hips = unsafe { writer.place(RigBone::Hips, hips, w.pelvis_position, gains.hips) };
@@ -103,6 +110,8 @@ pub(crate) unsafe fn queue(hik: &mut HumanIK, rig: &Rig, pose: &RigPose) -> usiz
         if let Some(step) = stepped.filter(|_| !planted) {
             let placed = unsafe { writer.step(step, [ankle, toe, knee], gains) };
             applied.ankles[i] = placed.ankle;
+            applied.stepped[i] = step.planted && step.weight >= 1.0;
+            applied.stretch[i] = step.stretch;
             queued += placed.queued;
             continue;
         }
@@ -113,9 +122,10 @@ pub(crate) unsafe fn queue(hik: &mut HumanIK, rig: &Rig, pose: &RigPose) -> usiz
         {
             // The game's own targets were placed under the unturned clip; a foot with no target
             // of the IK body's own keeps the game's, turned with the posture.
-            let ankle_at = unsafe { writer.turn_game(ankle, turn, pivot) };
+            let turned = |at: Vec3| pivot + turn * (at - pivot);
+            let ankle_at = unsafe { writer.move_game(ankle, turned) };
             queued += usize::from(ankle_at.is_some());
-            queued += usize::from(unsafe { writer.turn_game(toe, turn, pivot) }.is_some());
+            queued += usize::from(unsafe { writer.move_game(toe, turned) }.is_some());
             if ankle_at.is_some() {
                 applied.ankles[i] = ankle_at;
                 if targets.clip_feet.is_none() {
@@ -325,19 +335,17 @@ impl Writer<'_> {
         }
     }
 
-    /// Turn the game's live target on `bone`'s effector by `turn` about the vertical through
-    /// `pivot`, keeping its reach and pull. Returns the target it queued, if the game had one.
-    unsafe fn turn_game(
+    /// Move the game's live target on `bone`'s effector to where `moved` takes it, model space,
+    /// keeping its reach and pull. Returns the target it queued, if the game had one.
+    unsafe fn move_game(
         &mut self,
         bone: RigBone,
-        turn: Quat,
-        pivot: Vec3,
+        moved: impl FnOnce(Vec3) -> Vec3,
     ) -> Option<AppliedTarget> {
         let skeleton_bone = u32::try_from(self.rig.skeleton_index(bone)).ok()?;
         let effector = unsafe { self.effector(bone) }?;
         let slot = effector as usize;
-        let game = unsafe { live_position(self.hik, effector) }?;
-        let at = pivot + turn * (game - pivot);
+        let at = moved(unsafe { live_position(self.hik, effector) }?);
         if !at.is_finite() {
             return None;
         }
