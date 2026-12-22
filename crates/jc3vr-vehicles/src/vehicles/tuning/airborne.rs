@@ -190,7 +190,8 @@ pub struct ParachuteHandlesTuning {
     pub deadzone_m: f32,
 }
 
-/// How long the parachute's held handles and the game's canopy readings are trusted.
+/// How long the parachute's held handles and the game's canopy readings are trusted, and how a free
+/// handle's cord is drawn.
 ///
 /// The parachute's rig (see [`crate::vehicles::parachute::rig`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
@@ -201,6 +202,9 @@ pub struct ParachuteRigTuning {
     ///
     /// How old the rig's held handles and its native samples may be and still stand.
     pub stale_after_ms: u64,
+    /// How far the end of a free handle's cord is drawn after the handle, at most, metres, as the
+    /// game draws it for a handle in Rico's hand.
+    pub(crate) link_follow_m: f32,
 }
 
 impl ParachuteRigTuning {
@@ -210,7 +214,8 @@ impl ParachuteRigTuning {
     }
 
     pub(super) fn validate(&self) -> Result<(), Invalid> {
-        millis("parachute_rig.stale_after_ms", self.stale_after_ms, 10_000)
+        millis("parachute_rig.stale_after_ms", self.stale_after_ms, 10_000)?;
+        nonnegative("parachute_rig.link_follow_m", self.link_follow_m, 1.0)
     }
 }
 

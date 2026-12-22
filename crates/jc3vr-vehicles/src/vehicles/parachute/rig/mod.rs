@@ -5,7 +5,10 @@
 //! link positions compose through the parachute object's transform into where the rig has each
 //! handle, which the handles' take logs against the player's shoulder: the handles' grab targets
 //! hang from the player's body ([`crate::vehicles::parachute::handles::centres`]), not from the
-//! rig. Unheld props return to those joints before the callback ends; held props remain native.
+//! rig. So an unheld prop is drawn at its target, where the hand must go to take it, by the joint
+//! writes the game makes for a held one ([`HandleBones::place`]): the handle goes to the target on
+//! its cord, and the cord's link is drawn a little after it. Without a target, it returns to its
+//! link. Held props remain native.
 
 use std::{
     cell::RefCell,
@@ -36,11 +39,21 @@ pub(crate) fn hook_library() -> HookLibrary {
         .with_static_binder(&GET_BONE_MATRIX_BINDER)
 }
 
-/// Publish whether the handles act and which hands hold theirs, indexed by [`Hand::index`].
-pub(crate) fn publish(held: Option<[bool; 2]>) {
-    match held {
-        Some(held) => HOLDS.publish(held),
-        None => HOLDS.clear(),
+/// What the handle controls ask of the rig's props, by [`Hand::index`].
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Props {
+    /// Which hands hold their handle.
+    pub held: [bool; 2],
+    /// Where each free handle is to be taken, from the player character's root in world axes, so
+    /// that it moves with him between the input tick that placed it and the rig's sync.
+    pub free_from_root: [Option<Vec3>; 2],
+}
+
+/// Publish what the handle controls ask of the props, or that the handles do not act.
+pub(crate) fn publish(props: Option<Props>) {
+    match props {
+        Some(props) => PROPS.publish(props),
+        None => PROPS.clear(),
     }
 }
 
@@ -74,7 +87,7 @@ pub(crate) fn centres(active: bool, cockpit: &CockpitTransform) -> [Option<Vec3>
         })
 }
 
-/// Handles put back on their links since the payload loaded.
+/// Free handles drawn off the hands, at their targets or on their links, since the payload loaded.
 pub fn handles_unplaced() -> u64 {
     UNPLACED.get()
 }
@@ -95,11 +108,8 @@ fn sync_bones(
     let local = ik::local_character();
     let ours = local != 0 && owner as usize == local;
     let now = Stamp::now();
-    let unplace = if ours {
-        unplaced(HOLDS.fresh_at(now, stale_after()))
-    } else {
-        [false; 2]
-    };
+    let wanted = ours.then(|| PROPS.fresh_at(now, stale_after())).flatten();
+    let unplace = unplaced(wanted.map(|wanted| wanted.held));
     let request = ours
         .then(|| {
             let native = NATIVE.lock();
@@ -159,8 +169,21 @@ fn sync_bones(
         if unplace[i]
             && let (Some(bones), Some(joints)) = (bones[i], rests[i])
         {
+            // Rico's root as this sync has it, which the game places the held handles by too.
+            let target = wanted
+                .and_then(|wanted| wanted.free_from_root[i])
+                .and_then(|from| {
+                    let root = Mat4::from(unsafe { owner.as_ref() }?.m_WorldMatrixT1).w_axis;
+                    let target = world?.inverse().transform_point3(root.truncate() + from);
+                    target.is_finite().then_some(target)
+                });
             // SAFETY: the controller belongs to this sync and no borrow crosses the native call.
-            unsafe { bones.unplace(&mut *controller, joints) };
+            unsafe {
+                match target {
+                    Some(target) => bones.place(&mut *controller, joints, target),
+                    None => bones.unplace(&mut *controller, joints),
+                }
+            };
             UNPLACED.bump();
         }
     }
@@ -286,6 +309,48 @@ impl HandleBones {
         })
     }
 
+    /// Draw the free handle with its attach bone, the grip at the toggle's far end, at `target` in
+    /// the rig's space, turned as it rests, and its cord's link after it as the game draws a held
+    /// handle's ([`link_after`]).
+    ///
+    /// # Safety
+    /// The controller is live, and these copied joints belong to this invocation.
+    unsafe fn place(
+        self,
+        controller: &mut AnimationController,
+        before: HandleJoints,
+        target: Vec3,
+    ) {
+        let HandleJoints {
+            mut handle,
+            mut rotate,
+            mut link,
+        } = before;
+        let at = |joint: &Joint| Vec3::from_array(joint.m_Translation.data);
+        let moved = link_after(
+            at(&link),
+            at(&handle),
+            target,
+            PARACHUTE.get().parachute_rig.link_follow_m,
+        );
+        link.m_Translation.data = moved.to_array();
+        handle.m_Translation.data = target.to_array();
+        unsafe {
+            controller.SetJoint(self.link, &mut link);
+            controller.SetJoint(self.rotate, &mut rotate);
+            controller.SetJoint(self.handle, &mut handle);
+        }
+        // The attach bone hangs off the handle: with the handle at the target, how far it is from
+        // there is how far the handle must be moved back.
+        if let Some(attach) = self
+            .attach
+            .and_then(|attach| unsafe { model_joint(controller, attach) })
+        {
+            handle.m_Translation.data = (target + (target - attach)).to_array();
+            unsafe { controller.SetJoint(self.handle, &mut handle) };
+        }
+    }
+
     /// # Safety
     /// The controller is live, and these copied joints belong to this invocation.
     unsafe fn unplace(self, controller: &mut AnimationController, before: HandleJoints) {
@@ -301,6 +366,20 @@ impl HandleBones {
             controller.SetJoint(self.handle, &mut handle);
         }
     }
+}
+
+/// Where the cord's link at `link` is drawn for its handle placed at `placed`, whose rest is `rest`,
+/// all in the rig's space: toward the handle by up to `follow_m`, in proportion to how much further
+/// the handle is from the link than from its rest, as the game draws it for a held handle.
+fn link_after(link: Vec3, rest: Vec3, placed: Vec3, follow_m: f32) -> Vec3 {
+    let away = placed - link;
+    let from_rest = placed.distance(rest);
+    if from_rest <= f32::EPSILON {
+        return link;
+    }
+    let stretch = ((away.length() - from_rest) / from_rest).clamp(0.0, 1.0);
+    let moved = link + away.normalize_or_zero() * stretch * follow_m;
+    if moved.is_finite() { moved } else { link }
 }
 
 #[derive(Copy, Clone, Default)]
@@ -425,7 +504,7 @@ const BONE_NAMES: [[&str; 3]; 2] = [
 const ATTACH_NAMES: [&str; 2] = ["LeftHandleAttach", "RightHandleAttach"];
 const HAND_ATTACH_NAMES: [&str; 2] = ["LeftHandAttach2", "RightHandAttach2"];
 
-static HOLDS: Published<[bool; 2]> = Published::new(Stage::InputGame);
+static PROPS: Published<Props> = Published::new(Stage::InputGame);
 static UNPLACED: Counter = Counter::new();
 static SEQUENCE: AtomicU64 = AtomicU64::new(1);
 static NATIVE: Mutex<NativeState> = Mutex::new(NativeState {
@@ -494,6 +573,23 @@ mod tests {
             Vec3::from_array(captured.complete().unwrap().link.m_Translation.data),
             Vec3::new(1.0, 2.0, 3.0)
         );
+    }
+
+    #[test]
+    fn the_link_follows_a_handle_drawn_away_from_its_rest() {
+        let link = Vec3::new(0.2, 0.5, 0.2);
+        let rest = link - Vec3::Y * 0.1;
+        // At its rest, the handle leaves its link alone.
+        assert_eq!(link_after(link, rest, rest, 0.2), link);
+        let placed = Vec3::new(0.3, 0.1, -0.15);
+        let moved = link_after(link, rest, placed, 0.2);
+        let travelled = moved.distance(link);
+        assert!(travelled > 0.0 && travelled <= 0.2, "{travelled}");
+        assert!(moved.distance(placed) < link.distance(placed));
+        // Toward the handle, along the cord.
+        let along = (moved - link).normalize().dot((placed - link).normalize());
+        assert!((along - 1.0).abs() < 1e-5, "{along}");
+        assert_eq!(link_after(link, rest, Vec3::NAN, 0.2), link);
     }
 
     #[test]

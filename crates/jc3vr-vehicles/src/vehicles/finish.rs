@@ -17,6 +17,7 @@ use jc3vr_body::controllers::{
     },
     locomotion::axis_output::axis_wanted,
     mode::{Mode, VehicleClass},
+    physics::local_player::LocalPlayer,
 };
 use jc3vr_core::game_tick::GameTick;
 use jc3vr_input::{frame::Hand, haptics::cues::Event};
@@ -152,12 +153,19 @@ pub fn finish_tick(
             &mut handle_events,
         )
     });
-    // The rig's handles the hands do not hold are drawn on their cords, not in the hands.
-    parachute::rig::publish(
-        state
-            .handles_on
-            .then(|| state.handles.holds.map(|hold| hold.is_some())),
-    );
+    // The rig's handles the hands do not hold are drawn where the hands take them, not in the hands.
+    let root = LocalPlayer::get(game).map(|player| player.position());
+    parachute::rig::publish(state.handles_on.then(|| {
+        let xf = CockpitTransform::current(active.head.position, active.world_scale);
+        let centres = state.handle_places.map(|places| places.centres);
+        parachute::rig::Props {
+            held: state.handles.holds.map(|hold| hold.is_some()),
+            free_from_root: Hand::BOTH.map(|hand| {
+                let from = xf.point_to_world(centres?[hand.index()]) - root?;
+                from.is_finite().then_some(from)
+            }),
+        }
+    }));
     let blend = HANDS.get().anchor.blend_s;
     for hand in Hand::BOTH {
         let i = hand.index();

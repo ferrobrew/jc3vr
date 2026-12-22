@@ -236,7 +236,8 @@ impl Data for WingsuitFile {
 pub struct ParachuteFile {
     /// The parachute's steering handles above the shoulders.
     pub parachute_handles: ParachuteHandlesTuning,
-    /// How long the parachute's rig, as last seen, stays trusted.
+    /// How long the parachute's held handles and the game's canopy readings are trusted, and how a free
+    /// handle's cord is drawn.
     pub parachute_rig: ParachuteRigTuning,
     /// The ripcord at the hip that opens the parachute.
     pub ripcord: RipcordTuning,
