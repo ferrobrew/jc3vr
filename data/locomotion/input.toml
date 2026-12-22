@@ -1,11 +1,18 @@
 # How the game's own movement controls are adjusted for VR: speed carried into a fall, Rico turning
 # with the view on foot, and steering and diving while swimming.
 
-# How the speed of a grapple reel carries into the fall or wingsuit flight that follows it.
+# How the speed of a grapple release carries into the fall or wingsuit flight that follows it.
 [air]
-# How long the speed carried from a grapple reel takes to ease back to the game's usual top falling
-# speed and air drag, seconds.
-carry_s = 1.5
+# The share of its speed a carried fall loses to the air each second. Lower flies further and
+# flatter; zero loses none.
+drag_per_s = 0.25
+
+# How long the wingsuit takes to ease from the speed it opened at to its own top speed and drag,
+# seconds.
+suit_ease_s = 1.5
+
+# How many physics steps a release waits for its fall to begin before it carries nothing.
+pickup_steps = 15
 
 # How the move stick steers a fall that carries a grapple reel's speed.
 [air.steer]

@@ -42,7 +42,8 @@ pub struct InputHooksTuning {
 
 impl Data for InputHooksTuning {
     fn validate(&self) -> Result<(), Invalid> {
-        positive("air.carry_s", self.air.carry_s, 30.0)?;
+        range("air.drag_per_s", self.air.drag_per_s, 0.0, 10.0)?;
+        positive("air.suit_ease_s", self.air.suit_ease_s, 30.0)?;
         let a = &self.air.steer;
         positive("air.steer.turn_deg_s", a.turn_deg_s, 720.0)?;
         range("air.steer.accel_mps2", a.accel_mps2, 0.0, 50.0)?;
@@ -100,27 +101,40 @@ impl Data for ParachuteAlignmentFile {
     }
 }
 
-/// How the speed of a grapple reel carries into the fall or wingsuit flight that follows it.
+/// How the speed of a grapple release carries into the fall or wingsuit flight that follows it.
 ///
-/// The air physics' carried speed: the fall's speed cap is raised to the reel's speed and eased
-/// back to the game's own cap, and the fall's drag eases in from none over the same time. The
-/// carried fall's steering takes the game's fall steering's place for the same time.
+/// The carried fall ([`crate::hooks::input::air`]): the fall's speed caps stay above the speed it
+/// has, this drag takes the place of the game's, and the carried fall's steering takes the place of
+/// the game's fall steering, until the fall ends or its horizontal speed is down to the game's own
+/// top speed.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AirTuning {
-    /// How long the speed carried from a grapple reel takes to ease back to the game's usual top
-    /// falling speed and air drag, seconds.
-    pub(crate) carry_s: f32,
+    /// The share of its speed a carried fall loses to the air each second. Lower flies further and
+    /// flatter; zero loses none.
+    ///
+    /// Linear, against the whole velocity, as the game's own drag is: at 0.25 the speed halves in
+    /// 2.8 s, where the fall the game plays out of a reel loses about 1.5 of it a second and then
+    /// brakes at about 10 metres per second per second.
+    pub(crate) drag_per_s: f32,
+    /// How long the wingsuit takes to ease from the speed it opened at to its own top speed and
+    /// drag, seconds.
+    pub(crate) suit_ease_s: f32,
+    /// How many physics steps a release waits for its fall to begin before it carries nothing.
+    ///
+    /// The reel's state outlasts the release by a few steps. A release onto the ground has no fall,
+    /// and must not carry its speed into a later jump's.
+    pub(crate) pickup_steps: u64,
     /// How the move stick steers a fall that carries a grapple reel's speed.
     pub(crate) steer: AirSteerTuning,
 }
 
 /// How the move stick steers a fall that carries a grapple reel's speed.
 ///
-/// The carried fall's steering ([`crate::hooks::input::air`]): while a carry runs, it replaces the
-/// game's fall steering, which cuts the horizontal speed to its own top speed in one update while
-/// the stick is held. The stick turns the path toward its direction and adds or sheds a little
-/// speed along it, and the carried speed is never cut.
+/// The carried fall's steering ([`crate::hooks::input::air`]): while a fall is carried, it replaces
+/// the game's fall steering, which cuts the horizontal speed to its own top speed in one update
+/// while the stick is held and brakes it hard while the stick rests. The stick turns the path toward
+/// its direction and adds or sheds a little speed along it, and the carried speed is never cut.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AirSteerTuning {
