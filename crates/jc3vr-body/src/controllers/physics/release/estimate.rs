@@ -156,6 +156,9 @@ impl ReleaseTransport {
 pub enum ReleaseSource {
     /// The hand's timestamped history, with the rig's motion.
     TimestampedHandHistory,
+    /// The same, as the release leaves with it: a deliberate throw helped along already, or a
+    /// release that is none left as it is.
+    SettledHandHistory,
     /// The rig's motion alone: the hand's history was missing, stale, or untracked.
     RigTransportOnly,
     /// Nothing: the rig's motion was not fresh.
@@ -166,7 +169,7 @@ impl ReleaseSource {
     /// The source's name, as a recorded throw carries it.
     pub const fn label(self) -> &'static str {
         match self {
-            Self::TimestampedHandHistory => "timestamped hand history",
+            Self::TimestampedHandHistory | Self::SettledHandHistory => "timestamped hand history",
             Self::RigTransportOnly => "rig transport only",
             Self::UnavailableAtRelease => "unavailable at release",
         }
@@ -217,44 +220,43 @@ impl ReleaseMotion {
         }
     }
 
-    /// The motion a release requests: the hand's share helped along as a deliberate throw
-    /// ([`ThrowAssist`](crate::controllers::physics::tuning::ThrowAssist)), then held to the
-    /// tuning's `release.max_hand_mps` ([`Self::capped`]).
+    /// The motion a release requests: what it settled on, held to the tuning's
+    /// `release.max_hand_mps` ([`Self::capped`]). A motion not settled at its release
+    /// ([`settle`](crate::controllers::physics::release::settle)) has its hand's share helped along
+    /// by its own speed ([`ThrowAssist`](crate::controllers::physics::tuning::ThrowAssist)), since
+    /// it does not say how fast the grip moved.
     pub fn thrown(self) -> WorldMotion {
         let release = &PHYSICS.get().release;
-        let hand_mps = self.hand_speed_mps();
-        let factor = release.assist.factor(hand_mps);
-        let thrown = self.assisted(factor).capped(release.max_hand_mps);
-        if factor > 1.0 {
-            let thrown_mps =
-                (thrown.linear - self.inherited.linear).length() * self.time_scale.get();
-            tracing::info!(
-                target: "controllers",
-                hand_mps,
-                factor,
-                thrown_mps,
-                "release: a throw was helped along"
-            );
-        }
-        thrown
+        let factor = match self.source {
+            ReleaseSource::TimestampedHandHistory => release.assist.factor(self.hand_speed_mps()),
+            ReleaseSource::SettledHandHistory
+            | ReleaseSource::RigTransportOnly
+            | ReleaseSource::UnavailableAtRelease => 1.0,
+        };
+        self.with_share(self.share() * factor)
+            .capped(release.max_hand_mps)
+    }
+
+    /// The hand's own share of the linear motion, per game second.
+    pub(crate) fn share(&self) -> Vec3 {
+        self.world.linear - self.inherited.linear
     }
 
     /// The speed of the hand's own share of this release, per real second.
     pub fn hand_speed_mps(&self) -> f32 {
-        let share = (self.world.linear - self.inherited.linear).length() * self.time_scale.get();
+        let share = self.share().length() * self.time_scale.get();
         if share.is_finite() { share } else { 0.0 }
     }
 
-    /// This release with the hand's own share of the linear motion scaled by `factor`; the
-    /// player's movement and the spin are kept.
-    fn assisted(self, factor: f32) -> Self {
-        if !(factor.is_finite() && factor > 0.0) || factor == 1.0 {
+    /// This release with `share` as the hand's own share of the linear motion; the player's
+    /// movement and the spin are kept, and so is the motion for a share that is not finite.
+    pub(crate) fn with_share(self, share: Vec3) -> Self {
+        if !share.is_finite() {
             return self;
         }
-        let share = self.world.linear - self.inherited.linear;
         Self {
             world: WorldMotion {
-                linear: self.inherited.linear + share * factor,
+                linear: self.inherited.linear + share,
                 ..self.world
             },
             ..self
@@ -358,11 +360,21 @@ impl ReleaseInput<'_> {
     }
 }
 
+/// A release as the hand made it.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Estimate {
+    /// The motion of the released point.
+    pub motion: ReleaseMotion,
+    /// The grip's own velocity at its fastest moment, world space, per real second: without the
+    /// released point's lever on it, and without the player's movement. Zero without a hand history.
+    pub(crate) grip_mps: Vec3,
+}
+
 /// The release of the point `input.point_world`, in real time: the hand's history in the cockpit
 /// frame, read at its fastest moment ([`motion::release_velocity`]) at the point carried rigidly
 /// with the grip, so the hand's turn adds its lever; turned and scaled into the world; with the
 /// rig's motion at the point added once. The spin is the hand's.
-pub fn estimate(input: ReleaseInput<'_>) -> ReleaseMotion {
+pub fn estimate(input: ReleaseInput<'_>) -> Estimate {
     let max_age_s = PHYSICS.get().release.max_age_s;
     let Some(rig) = input.rig.filter(|rig| {
         rig.frame.valid()
@@ -370,7 +382,10 @@ pub fn estimate(input: ReleaseInput<'_>) -> ReleaseMotion {
             && rig.motion.angular.is_finite()
             && input.point_world.is_finite()
     }) else {
-        return ReleaseMotion::REST;
+        return Estimate {
+            motion: ReleaseMotion::REST,
+            grip_mps: Vec3::ZERO,
+        };
     };
     let inherited = WorldMotion {
         linear: rig.motion.linear
@@ -380,12 +395,15 @@ pub fn estimate(input: ReleaseInput<'_>) -> ReleaseMotion {
                 .cross(input.point_world - rig.frame.origin),
         angular: rig.motion.angular,
     };
-    let fallback = ReleaseMotion {
-        world: inherited,
-        inherited,
-        source: ReleaseSource::RigTransportOnly,
-        history_age_s: None,
-        time_scale: TimeScale::REAL,
+    let fallback = Estimate {
+        motion: ReleaseMotion {
+            world: inherited,
+            inherited,
+            source: ReleaseSource::RigTransportOnly,
+            history_age_s: None,
+            time_scale: TimeScale::REAL,
+        },
+        grip_mps: Vec3::ZERO,
     };
     let Some(controller) = input.controller else {
         return fallback;
@@ -458,12 +476,19 @@ pub fn estimate(input: ReleaseInput<'_>) -> ReleaseMotion {
     if !(world.linear.is_finite() && world.angular.is_finite()) {
         return fallback;
     }
-    ReleaseMotion {
-        world,
-        inherited,
-        source: ReleaseSource::TimestampedHandHistory,
-        history_age_s: Some(age_s),
-        time_scale: TimeScale::REAL,
+    let grip_mps = motion::release_velocity(&samples, release_s, Vec3::ZERO, RELEASE_ESTIMATE)
+        .map(|grip| rig.frame.rig.rotation * grip * rig.frame.scale)
+        .filter(|grip| grip.is_finite())
+        .unwrap_or(Vec3::ZERO);
+    Estimate {
+        motion: ReleaseMotion {
+            world,
+            inherited,
+            source: ReleaseSource::TimestampedHandHistory,
+            history_age_s: Some(age_s),
+            time_scale: TimeScale::REAL,
+        },
+        grip_mps,
     }
 }
 

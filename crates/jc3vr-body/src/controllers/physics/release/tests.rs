@@ -9,6 +9,10 @@ use tracking_format::event::WorldMotion;
 
 use super::*;
 
+fn motion_of(input: ReleaseInput<'_>) -> ReleaseMotion {
+    estimate(input).motion
+}
+
 fn controller(hand: Hand) -> ControllerContext {
     let mut hands: [HandFrame; 2] = Default::default();
     hands[hand.index()].active = true;
@@ -76,7 +80,7 @@ fn a_release_takes_the_hands_fastest_moment_with_the_rigs_motion_for_either_hand
             release_sample(1.0, Vec3::NEG_Z, Vec3::Y),
             release_sample(1.01, Vec3::splat(100.0), Vec3::splat(100.0)),
         ];
-        let release = estimate(ReleaseInput {
+        let release = motion_of(ReleaseInput {
             rig: Some(rig),
             controller: Some(&context),
             samples: &samples,
@@ -113,7 +117,7 @@ fn release_converts_point_motion_and_scale_once_and_rig_motion_once() {
     };
     let point = rig.frame.origin + rig.frame.rig.rotation * (Vec3::NEG_Z * 0.2);
     let sample = release_sample(1.0, Vec3::X * 2.0, Vec3::Y * 3.0);
-    let release = estimate(ReleaseInput {
+    let release = motion_of(ReleaseInput {
         rig: Some(rig),
         controller: Some(&context),
         samples: &[sample],
@@ -172,7 +176,7 @@ fn missing_or_stale_tracking_releases_with_transport_not_an_old_throw_peak() {
             ..context
         },
     ] {
-        let release = estimate(ReleaseInput {
+        let release = motion_of(ReleaseInput {
             rig: Some(rig),
             controller: Some(&invalid),
             samples: &samples,
@@ -199,7 +203,7 @@ fn acquisition_bound_excludes_the_previous_items_throw_and_slow_release_stays_sl
         release_sample(0.9, Vec3::Z * 20.0, Vec3::Y * 12.0),
         release_sample(1.0, Vec3::X * 0.1, Vec3::ZERO),
     ];
-    let release = estimate(ReleaseInput {
+    let release = motion_of(ReleaseInput {
         rig: Some(rig),
         controller: Some(&context),
         samples: &samples,
@@ -235,7 +239,7 @@ fn release_uses_position_and_orientation_differences_when_runtime_omits_velociti
             ..release_sample(1.0, Vec3::ZERO, Vec3::ZERO)
         },
     ];
-    let release = estimate(ReleaseInput {
+    let release = motion_of(ReleaseInput {
         rig: Some(rig),
         controller: Some(&context),
         samples: &samples,
@@ -268,7 +272,7 @@ fn a_missing_runtime_angular_velocity_still_moves_the_released_point() {
         },
     ];
     let lever = samples[1].orientation * (Vec3::NEG_Z * 0.2);
-    let release = estimate(ReleaseInput {
+    let release = motion_of(ReleaseInput {
         rig: Some(rig),
         controller: Some(&context),
         samples: &samples,
@@ -348,7 +352,7 @@ fn composed_head_shift_does_not_become_a_wrist_rotation_lever() {
     };
     let lever = sample.orientation * (Vec3::NEG_Z * 0.2);
     let point = origin + frame.rig.rotation * ((sample.position + lever) * frame.scale);
-    let release = estimate(ReleaseInput {
+    let release = motion_of(ReleaseInput {
         rig: Some(RigMotion {
             frame,
             motion: WorldMotion {
@@ -399,7 +403,7 @@ fn changing_composed_origin_transports_stationary_tracking_once() {
     };
     let lever = current.rig.rotation * sample.position;
     let context = controller(Hand::Left);
-    let release = estimate(ReleaseInput {
+    let release = motion_of(ReleaseInput {
         rig: Some(rig),
         controller: Some(&context),
         samples: &[sample],
@@ -471,7 +475,7 @@ fn second_input_tick_after_recenter_excludes_old_peak_and_coordinate_difference(
             ),
         ];
         let context = controller(Hand::Right);
-        let release = estimate(ReleaseInput {
+        let release = motion_of(ReleaseInput {
             rig: Some(rig),
             controller: Some(&context),
             samples: &samples,
@@ -483,7 +487,7 @@ fn second_input_tick_after_recenter_excludes_old_peak_and_coordinate_difference(
         assert_motion(release.world, Vec3::ZERO, Vec3::ZERO);
         assert_eq!(release.history_age_s, Some(0.0));
 
-        let acquired_later = estimate(ReleaseInput {
+        let acquired_later = motion_of(ReleaseInput {
             rig: Some(rig),
             controller: Some(&context),
             samples: &[
@@ -496,7 +500,7 @@ fn second_input_tick_after_recenter_excludes_old_peak_and_coordinate_difference(
         });
         assert_motion(acquired_later.world, Vec3::X * 0.1, Vec3::ZERO);
 
-        let no_current_samples = estimate(ReleaseInput {
+        let no_current_samples = motion_of(ReleaseInput {
             rig: Some(rig),
             controller: Some(&context),
             samples: &samples[..2],
@@ -526,7 +530,7 @@ fn missing_coordinate_boundary_time_waits_for_a_dated_sample() {
 #[test]
 fn an_unprimed_rig_or_bad_request_never_reuses_cached_motion() {
     let context = controller(Hand::Left);
-    let release = estimate(ReleaseInput {
+    let release = motion_of(ReleaseInput {
         rig: None,
         controller: Some(&context),
         samples: &[release_sample(1.0, Vec3::X * 40.0, Vec3::Y * 20.0)],
@@ -628,7 +632,7 @@ fn a_heavy_objects_centre_of_mass_leaves_with_the_hands_lever_and_spin() {
     // The grip moves forward and turns about up; the centre of mass sits half a metre to its right.
     let sample = release_sample(1.0, Vec3::NEG_Z * 2.0, Vec3::Y * 4.0);
     let centre = Vec3::X * 0.5;
-    let release = estimate(ReleaseInput {
+    let release = motion_of(ReleaseInput {
         rig: Some(rig),
         controller: Some(&context),
         samples: &[sample],
@@ -665,7 +669,7 @@ fn the_lever_is_measured_from_where_the_hand_held_the_point_not_from_its_newest_
     // The charge sits in the fist, 7.5 cm above the grip, read when the grip was 50 ms behind its
     // newest reading.
     let held = samples[4].position + Vec3::Y * 0.075;
-    let release = estimate(ReleaseInput {
+    let release = motion_of(ReleaseInput {
         rig: Some(rig),
         controller: Some(&context),
         samples: &samples,
@@ -736,7 +740,7 @@ fn a_snap_turn_leaves_the_rig_at_rest_for_its_tick_and_keeps_the_hands_history()
     assert_eq!(transport.history_after_s(), history);
     // So a throw on that tick takes the hand's own motion and no spin from the turn.
     let context = controller(Hand::Right);
-    let release = estimate(ReleaseInput {
+    let release = motion_of(ReleaseInput {
         rig: Some(rig),
         controller: Some(&context),
         samples: &[release_sample(1.0, Vec3::NEG_Z * 5.0, Vec3::ZERO)],
@@ -784,4 +788,111 @@ fn a_fast_smooth_turn_is_the_rigs_motion_and_a_game_turn_past_the_fallback_cuts(
     };
     assert_eq!(transport.update(Some(respawned), 0.02, Some(0.94)), None);
     assert_eq!(transport.history_after_s(), Some(0.94));
+}
+
+/// An estimate of a hand moving at `grip` that carries the released point at `point`, the player
+/// carried at `inherited`.
+fn estimated(grip: Vec3, point: Vec3, inherited: Vec3) -> Estimate {
+    let carried = WorldMotion {
+        linear: inherited,
+        angular: Vec3::ZERO,
+    };
+    Estimate {
+        motion: ReleaseMotion {
+            world: WorldMotion {
+                linear: point + inherited,
+                angular: Vec3::Y,
+            },
+            inherited: carried,
+            source: ReleaseSource::TimestampedHandHistory,
+            history_age_s: Some(0.0),
+            time_scale: TimeScale::REAL,
+        },
+        grip_mps: grip,
+    }
+}
+
+#[test]
+fn the_estimate_tells_the_grips_own_speed_from_a_long_objects_middle() {
+    let context = controller(Hand::Right);
+    let rig = RigMotion {
+        frame: release_frame(),
+        motion: WorldMotion {
+            linear: Vec3::X * 3.0,
+            angular: Vec3::ZERO,
+        },
+    };
+    // The jeep door at 312.45: the hand at 0.8 m/s, turning at 7.2 rad/s, its middle a metre off.
+    let sample = release_sample(1.0, Vec3::NEG_Z * 0.8, Vec3::Y * 7.2);
+    let estimate = estimate(ReleaseInput {
+        rig: Some(rig),
+        controller: Some(&context),
+        samples: &[sample],
+        since_s: 0.9,
+        history_after_s: None,
+        point_world: rig.frame.origin + Vec3::X,
+    });
+    assert!(estimate.motion.hand_speed_mps() > 7.0);
+    assert!((estimate.grip_mps.length() - 0.8).abs() < 1e-4);
+    // So it is no throw, whatever its middle does.
+    let (settled, help) = settle(estimate, TimeScale::REAL, Vec3::ZERO, false, |_| {
+        panic!("a hand barely moving aims nothing")
+    });
+    assert_eq!(help, None);
+    assert_eq!(settled.thrown().linear, estimate.motion.world.linear);
+}
+
+#[test]
+fn a_hinged_part_leaves_as_the_hand_moved_it_however_fast() {
+    let swung = estimated(Vec3::NEG_Z * 5.0, Vec3::NEG_Z * 6.0, Vec3::ZERO);
+    let (settled, help) = settle(swung, TimeScale::REAL, Vec3::ZERO, true, |_| {
+        panic!("a door is not aimed")
+    });
+    assert_eq!(help, None);
+    assert_eq!(settled.thrown(), swung.motion.world);
+    // The scope that marks it ends with the call it wraps.
+    let marked = holding_hinged([false, true], || {
+        HINGED.each_ref().map(|flag| flag.load(Ordering::Relaxed))
+    });
+    assert_eq!(marked, [false, true]);
+    assert!(HINGED.iter().all(|flag| !flag.load(Ordering::Relaxed)));
+}
+
+#[test]
+fn whatever_a_hand_throws_leaves_with_the_help_already_in_its_release() {
+    let assist = PHYSICS.get().release.assist;
+    let throw = Vec3::NEG_Z * (assist.full_mps + 0.5);
+    let (settled, help) = settle(
+        estimated(throw, throw, Vec3::X * 10.0),
+        TimeScale::REAL,
+        Vec3::ZERO,
+        false,
+        |_| None,
+    );
+    assert_eq!(help.map(|help| help.before), Some(throw));
+    let expected = Vec3::X * 10.0 + throw * assist.gain;
+    // A prop, a grenade, and a charge ask for `thrown`, and a gun caps the release itself.
+    assert!(settled.thrown().linear.distance(expected) < 1e-4);
+    let gun = settled.capped(PHYSICS.get().release.max_hand_mps);
+    assert_eq!(gun, settled.thrown());
+}
+
+#[test]
+fn an_aimed_throw_is_bounded_by_the_hands_own_speed_at_any_time_scale() {
+    let release = &PHYSICS.get().release;
+    let grip = Vec3::NEG_Z * 5.0;
+    for time_scale in [TimeScale::REAL, TimeScale::new(0.25)] {
+        let mut limit = 0.0;
+        let _ = settle(
+            estimated(grip, grip, Vec3::ZERO),
+            time_scale,
+            Vec3::ZERO,
+            false,
+            |throw| {
+                limit = throw.limit * time_scale.get();
+                None
+            },
+        );
+        assert!((limit - 5.0 * release.aim.gain).abs() < 1e-3, "{limit}");
+    }
 }

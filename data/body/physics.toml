@@ -35,3 +35,64 @@ from_mps = 2.5
 
 # The hand's speed from which a release is helped in full, metres per second.
 full_mps = 5.0
+
+# How a deliberate throw is bent toward what the player was looking at, so that it lands near it.
+# Angles are degrees.
+[release.aim]
+# The fastest an aimed throw may leave the hand, as a multiple of the hand's own speed.
+gain = 2.0
+
+# How long before the release the player's look is taken from, seconds: before the swing, which tips
+# the head up and turns it.
+gaze_before_s = 0.3
+
+# How far to the side of what the player looked at a throw may go and still be bent all the way to
+# it. An arm crossing the body throws well to the other side of what it aims at.
+aside_full_deg = 25.0
+
+# How far to the side of it a throw must go to be left alone.
+aside_none_deg = 45.0
+
+# The furthest target a throw is bent all the way to, metres.
+far_full_m = 12.0
+
+# The target distance from which a throw is left alone, metres.
+far_none_m = 20.0
+
+# The nearest target a throw is bent to, metres.
+near_m = 2.5
+
+# How far from the eyes the look starts, metres: past the hands and what they hold.
+look_from_m = 1.0
+
+# How far to either side of where the head points the look is searched for a target.
+fan_side_deg = 12.0
+
+# How far above where the head points it is searched.
+fan_up_deg = 12.0
+
+# How far below where the head points it is searched.
+fan_down_deg = 21.0
+
+# How far apart the look is searched. Each halving casts four times the rays.
+fan_step_deg = 3.0
+
+# How much a degree below where the head points counts against a target, as a share of a degree to
+# its side, `0..=1`.
+below_share = 0.5
+
+# How much a degree between a target and the way the hand threw counts against it, as a share of a
+# degree between it and where the head points, `0..=1`.
+aside_share = 0.5
+
+# How many degrees off where the head points a target counts as further off for each metre the throw
+# would miss it by.
+miss_deg_per_m = 4.0
+
+# How many degrees off where the head points the bare ground there counts as, so that something
+# standing within that is the target instead.
+ground_deg = 10.0
+
+# How level a surface may face and still stand up from the ground, as the most upward share of its
+# normal, `0..=1`.
+upright_max_normal_y = 0.6

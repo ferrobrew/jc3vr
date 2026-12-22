@@ -27,6 +27,7 @@ use jc3vr_body::controllers::{
     intent::config::{BINDINGS_CONFIG, BindingsConfig},
     locomotion::config::{LOCOMOTION_CONFIG, LocomotionConfig},
     overlay::config::{OVERLAY_CONFIG, OverlayConfig},
+    physics::release::config::{THROWS_CONFIG, ThrowsConfig},
     roomscale::config::{ROOMSCALE_CONFIG, RoomscaleConfig},
     scheme,
 };
@@ -70,6 +71,7 @@ pub static CONTROLLERS_CONFIG: ConfigSlot<ControllersConfig> = ConfigSlot::with(
             HAPTICS_CONFIG => haptics,
             GLASS_CONFIG => glass,
             GRAPPLE_CONFIG => grapple,
+            THROWS_CONFIG => throws,
         }))
         .validated(validate::reset_invalid),
 );
@@ -115,6 +117,8 @@ pub struct ControllersConfig {
     pub glass: GlassConfig,
     /// The grapple's swing boost and tether swing.
     pub grapple: GrappleConfig,
+    /// How what a hand throws is helped along.
+    pub throws: ThrowsConfig,
 }
 
 impl ControllersConfig {
@@ -146,6 +150,7 @@ impl ControllersConfig {
             haptics: HapticsConfig::new(),
             glass: GlassConfig::new(),
             grapple: GrappleConfig::new(),
+            throws: ThrowsConfig::new(),
         }
     }
 }

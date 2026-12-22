@@ -17,6 +17,7 @@ use jc3vr_body::controllers::{
     hands,
     hands::reach::{level_eyes, torso_heading},
     haptics,
+    physics::release,
 };
 use jc3vr_core::published::Stamp;
 use jc3vr_input::{
@@ -46,7 +47,7 @@ use crate::controllers::{
         query,
         state::{STATE, stand_down},
         status::{HandStatus, Idle},
-        tick::{declare_grips, deeper, free_hands, note_glass_stop},
+        tick::{declare_grips, deeper, free_hands, hinged_holds, note_glass_stop},
         touch::{Touch, impact_speed, pressure_haptics},
         tuning::PHYSICAL_HANDS,
     },
@@ -279,7 +280,9 @@ pub(super) unsafe fn run(owner: &Character, dt: f32) {
             orientation: xf.body,
         }),
     };
-    let mut outcome = unsafe { pickup::tick(&mut state.pickup, inputs, tuning) };
+    let mut outcome = release::holding_hinged(hinged_holds(&state.pickup), || unsafe {
+        pickup::tick(&mut state.pickup, inputs, tuning)
+    });
     scope(&mut state.pickup, vehicle);
     for hand in Hand::BOTH {
         let i = hand.index();

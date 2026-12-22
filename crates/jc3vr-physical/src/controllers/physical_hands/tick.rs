@@ -28,13 +28,14 @@ use jc3vr_body::controllers::{
         },
         tuning::FINGERS_TUNING,
     },
+    grab::PickupKind,
     hands,
     hands::reach::{level_eyes, torso_heading},
     haptics, held,
     held::HeldItem,
     mode,
     mode::{AirborneVariant, Detection, Mode, OnFootVariant},
-    physics::local_player::LocalPlayer,
+    physics::{local_player::LocalPlayer, release},
     scheme,
 };
 use jc3vr_core::{
@@ -597,7 +598,9 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
         }),
     };
     // SAFETY: the game tick, outside the physics step.
-    let outcome = unsafe { pickup::tick(&mut state.pickup, inputs, pickup_tuning) };
+    let outcome = release::holding_hinged(hinged_holds(&state.pickup), || unsafe {
+        pickup::tick(&mut state.pickup, inputs, pickup_tuning)
+    });
     let joined = outcome.joints;
     let pins = outcome.pins;
     let rests = outcome.rests;
@@ -697,6 +700,17 @@ fn with_hit_vehicles(near: &[NonZeroUsize], hit: &[NonZeroUsize]) -> Vec<NonZero
         }
     }
     vehicles
+}
+
+/// Which hands hold something hinged to the world or to a vehicle, which leaves the hand as it
+/// swings rather than as a throw.
+pub(super) fn hinged_holds(pickup: &pickup::PickupState) -> [bool; 2] {
+    Hand::BOTH.map(|hand| {
+        matches!(
+            pickup.held_kind(hand),
+            Some(PickupKind::Door | PickupKind::Hinged)
+        )
+    })
 }
 
 /// Of two offsets that carry a palm back out of what it pressed into, the longer.

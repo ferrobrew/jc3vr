@@ -263,7 +263,9 @@ impl SampleSource {
 impl From<ReleaseSource> for SampleSource {
     fn from(source: ReleaseSource) -> Self {
         match source {
-            ReleaseSource::TimestampedHandHistory => Self::TimestampedHandHistory,
+            ReleaseSource::TimestampedHandHistory | ReleaseSource::SettledHandHistory => {
+                Self::TimestampedHandHistory
+            }
             ReleaseSource::RigTransportOnly => Self::RigTransportOnly,
             ReleaseSource::UnavailableAtRelease => Self::UnavailableAtRelease,
         }

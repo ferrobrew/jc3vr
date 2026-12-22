@@ -32,6 +32,7 @@ mod settings;
 mod sights;
 mod stunt;
 mod summary;
+mod throws;
 mod torso;
 mod unarmed;
 mod vehicles;
@@ -75,6 +76,8 @@ pub(crate) fn controls(id: FeatureId) -> Option<FeatureBody> {
             glass::glass_settings(ui, &mut CONTROLLERS_CONFIG.edit().glass);
             ui.separator();
             climb::climb_settings(ui, &mut CONTROLLERS_CONFIG.edit().physical_hands);
+            ui.separator();
+            throws::throws_settings(ui, &mut CONTROLLERS_CONFIG.edit().throws);
         },
         FeatureId::Aim => |ui, _| {
             let mut c = CONTROLLERS_CONFIG.edit();

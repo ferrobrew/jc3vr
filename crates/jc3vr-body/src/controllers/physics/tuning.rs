@@ -45,7 +45,8 @@ impl Data for PhysicsTuning {
             0.0,
             1.0,
         )?;
-        self.release.assist.validate()
+        self.release.assist.validate()?;
+        self.release.aim.validate()
     }
 }
 
@@ -94,6 +95,9 @@ pub struct ReleaseTuning {
     pub(crate) lever_window_s: f32,
     /// How much a deliberate throw is helped along.
     pub assist: ThrowAssist,
+    /// How a deliberate throw is bent toward what the player was looking at, so that it lands near
+    /// it. Angles are degrees.
+    pub(crate) aim: ThrowAim,
 }
 
 /// How much a deliberate throw is helped along: a hand in VR feels no weight to throw against and
@@ -101,8 +105,9 @@ pub struct ReleaseTuning {
 /// of where the player aimed. A toss, a hand-over, or a drop is left as it is.
 ///
 /// The factor on the hand's share of a release, from one at [`from_mps`](Self::from_mps) to
-/// [`gain`](Self::gain) at [`full_mps`](Self::full_mps), per real second, before the cap on the
-/// hand's share.
+/// [`gain`](Self::gain) at [`full_mps`](Self::full_mps), before the cap on the hand's share. The
+/// speeds are the grip's own, per real second: a long object's middle swings far faster than the
+/// hand on its end, and a door barely pushed is no throw.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ThrowAssist {
@@ -115,18 +120,24 @@ pub struct ThrowAssist {
 }
 
 impl ThrowAssist {
-    /// The factor on a hand's share moving at `speed_mps`, per real second.
-    pub fn factor(&self, speed_mps: f32) -> f32 {
+    /// How much of a throw a release from a hand moving at `speed_mps`, per real second, is: zero
+    /// for a toss, one for a full throw.
+    pub fn effort(&self, speed_mps: f32) -> f32 {
         if !speed_mps.is_finite() || speed_mps <= self.from_mps {
-            return 1.0;
+            return 0.0;
         }
         let span = self.full_mps - self.from_mps;
-        let t = if span > f32::EPSILON {
+        if span > f32::EPSILON {
             ((speed_mps - self.from_mps) / span).clamp(0.0, 1.0)
         } else {
             1.0
-        };
-        1.0 + (self.gain - 1.0) * t
+        }
+    }
+
+    /// The factor on the hand's share of a release from a hand moving at `speed_mps`, per real
+    /// second.
+    pub fn factor(&self, speed_mps: f32) -> f32 {
+        1.0 + (self.gain - 1.0) * self.effort(speed_mps)
     }
 
     fn validate(&self) -> Result<(), Invalid> {
@@ -138,6 +149,120 @@ impl ThrowAssist {
             self.from_mps,
             100.0,
         )
+    }
+}
+
+/// How a deliberate throw is bent toward what the player was looking at, so that it lands near it.
+/// Angles are degrees.
+///
+/// See [`crate::controllers::physics::release`]. The switch is
+/// [`ThrowsConfig::aim_at_gaze`](crate::controllers::physics::release::ThrowsConfig::aim_at_gaze).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ThrowAim {
+    /// The fastest an aimed throw may leave the hand, as a multiple of the hand's own speed.
+    pub(crate) gain: f32,
+    /// How long before the release the player's look is taken from, seconds: before the swing, which
+    /// tips the head up and turns it.
+    pub(crate) gaze_before_s: f32,
+    /// How far to the side of what the player looked at a throw may go and still be bent all the
+    /// way to it. An arm crossing the body throws well to the other side of what it aims at.
+    pub(crate) aside_full_deg: f32,
+    /// How far to the side of it a throw must go to be left alone.
+    pub(crate) aside_none_deg: f32,
+    /// The furthest target a throw is bent all the way to, metres.
+    pub(crate) far_full_m: f32,
+    /// The target distance from which a throw is left alone, metres.
+    pub(crate) far_none_m: f32,
+    /// The nearest target a throw is bent to, metres.
+    pub(crate) near_m: f32,
+    /// How far from the eyes the look starts, metres: past the hands and what they hold.
+    pub(crate) look_from_m: f32,
+    /// How far to either side of where the head points the look is searched for a target.
+    pub(crate) fan_side_deg: f32,
+    /// How far above where the head points it is searched.
+    pub(crate) fan_up_deg: f32,
+    /// How far below where the head points it is searched.
+    pub(crate) fan_down_deg: f32,
+    /// How far apart the look is searched. Each halving casts four times the rays.
+    pub(crate) fan_step_deg: f32,
+    /// How much a degree below where the head points counts against a target, as a share of a degree
+    /// to its side, `0..=1`.
+    pub(crate) below_share: f32,
+    /// How much a degree between a target and the way the hand threw counts against it, as a share
+    /// of a degree between it and where the head points, `0..=1`.
+    pub(crate) aside_share: f32,
+    /// How many degrees off where the head points a target counts as further off for each metre the
+    /// throw would miss it by.
+    pub(crate) miss_deg_per_m: f32,
+    /// How many degrees off where the head points the bare ground there counts as, so that something
+    /// standing within that is the target instead.
+    pub(crate) ground_deg: f32,
+    /// How level a surface may face and still stand up from the ground, as the most upward share of
+    /// its normal, `0..=1`.
+    pub(crate) upright_max_normal_y: f32,
+}
+
+impl ThrowAim {
+    /// The share of the bend a throw `aside_deg` to the side of its target takes.
+    pub(crate) fn toward(&self, aside_deg: f32) -> f32 {
+        falling(aside_deg, self.aside_full_deg, self.aside_none_deg)
+    }
+
+    /// The share of the bend a throw at a target `distance_m` away takes.
+    pub(crate) fn near(&self, distance_m: f32) -> f32 {
+        falling(distance_m, self.far_full_m, self.far_none_m)
+    }
+
+    fn validate(&self) -> Result<(), Invalid> {
+        range("release.aim.gain", self.gain, 1.0, 5.0)?;
+        range("release.aim.gaze_before_s", self.gaze_before_s, 0.0, 2.0)?;
+        range(
+            "release.aim.aside_full_deg",
+            self.aside_full_deg,
+            0.0,
+            180.0,
+        )?;
+        range(
+            "release.aim.aside_none_deg",
+            self.aside_none_deg,
+            self.aside_full_deg,
+            180.0,
+        )?;
+        positive("release.aim.far_full_m", self.far_full_m, 100.0)?;
+        range(
+            "release.aim.far_none_m",
+            self.far_none_m,
+            self.far_full_m,
+            100.0,
+        )?;
+        nonnegative("release.aim.near_m", self.near_m, 100.0)?;
+        nonnegative("release.aim.look_from_m", self.look_from_m, 10.0)?;
+        range("release.aim.fan_side_deg", self.fan_side_deg, 0.0, 45.0)?;
+        range("release.aim.fan_up_deg", self.fan_up_deg, 0.0, 45.0)?;
+        range("release.aim.fan_down_deg", self.fan_down_deg, 0.0, 45.0)?;
+        range("release.aim.fan_step_deg", self.fan_step_deg, 1.0, 45.0)?;
+        range("release.aim.below_share", self.below_share, 0.0, 1.0)?;
+        range("release.aim.aside_share", self.aside_share, 0.0, 1.0)?;
+        nonnegative("release.aim.miss_deg_per_m", self.miss_deg_per_m, 90.0)?;
+        nonnegative("release.aim.ground_deg", self.ground_deg, 90.0)?;
+        range(
+            "release.aim.upright_max_normal_y",
+            self.upright_max_normal_y,
+            0.0,
+            1.0,
+        )
+    }
+}
+
+/// One up to `full`, zero from `none`, and between them in proportion.
+fn falling(value: f32, full: f32, none: f32) -> f32 {
+    if !value.is_finite() || value >= none {
+        0.0
+    } else if value <= full {
+        1.0
+    } else {
+        (none - value) / (none - full)
     }
 }
 

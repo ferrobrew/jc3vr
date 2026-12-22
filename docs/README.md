@@ -62,7 +62,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | [head-and-body.md](mod/body/head-and-body.md) | Head and body yaw relationship, head pose publication, and collapsing the head bone in colour passes while keeping its shadow. |
 | [locomotion.md](mod/body/locomotion.md) | View-relative stick locomotion, the backward speed cap, steady on-foot view anchoring, and stair/ledge smoothing. |
 | [act-arbiter.md](mod/body/act-arbiter.md) | Central arbiter that drops, replaces, or queues local-player animation acts to stop vanilla turns and holsters fighting the VR rig. |
-| [physics-substrate.md](mod/body/physics-substrate.md) | Shared Havok physics layer for body reads/writes, proxy velocity drive, rig-jump classification (`RigWatch`), and throw release velocities. |
+| [physics-substrate.md](mod/body/physics-substrate.md) | Shared Havok physics layer for body reads/writes, proxy velocity drive, rig-jump classification (`RigWatch`), and throw release velocities, with a deliberate throw helped toward what the player looks at. |
 | [attachments.md](mod/body/attachments.md) | Body socket interaction targets and pouch markers in the body mirror. |
 | [swimming.md](mod/body/swimming.md) | Right-stick swim heading, head-pitch diving, and physical arm-stroke paddle propulsion. |
 | [parachute.md](mod/body/parachute.md) | Suppressing head-look canopy steering, turning toward an active grapple line, and skipping the opening roll animation. |
