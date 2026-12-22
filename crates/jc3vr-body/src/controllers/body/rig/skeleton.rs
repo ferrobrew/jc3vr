@@ -3,6 +3,11 @@
 //! estimate, published for the debug UI and logged once a second. The IK body's check of its
 //! targets against the solved pose runs here too ([`ik_body::after_solve`]).
 //!
+//! While the stick gait turns Rico's legs toward the stick's travel, the drawn hips and, past the
+//! torso's limit, the drawn chest face away from the player's own. What the player reaches for on
+//! the body stays on their own, so the volumes' skeleton has the gait's turn taken back out
+//! ([`own_body`]); the divergence is measured on the skeleton as it is drawn.
+//!
 //! A read that is not a plausible body ([`frames::implausibility`]) does not take the volumes away:
 //! they ride the last plausible skeleton, in the character's model space, carried by the
 //! character's current transform, so they stay on the body as it moves ([`SkeletonMemory`]).
@@ -24,6 +29,7 @@ use parking_lot::Mutex;
 use crate::{
     controllers::body::{
         ik_body,
+        ik_body::gait::{DrawnTurn, drawn_turn},
         rig::{
             self,
             frames::{self, Divergence, Frames, Implausible, SkeletonLandmarks, divergence},
@@ -140,9 +146,13 @@ pub(crate) unsafe fn after_solve(character: *mut Character) {
         }
         _ => None,
     };
+    let own = skeleton.map(|skeleton| match drawn_turn() {
+        Some(turn) => own_body(&skeleton, &turn),
+        None => skeleton,
+    });
     let unusable = {
         let mut state = STATE.lock();
-        let unusable = state.memory.record(skeleton, world, now);
+        let unusable = state.memory.record(own, world, now);
         state.divergence = measured;
         let changed = state.unusable != unusable;
         state.unusable = unusable;
@@ -152,6 +162,19 @@ pub(crate) unsafe fn after_solve(character: *mut Character) {
         log_unusable(unusable);
     }
     log(measured);
+}
+
+/// `drawn`, the skeleton in model space, with the stick gait's turn of the hips and the chest taken
+/// back out: the hips and the chest where the player's own are.
+pub(crate) fn own_body(drawn: &SkeletonLandmarks, turn: &DrawnTurn) -> SkeletonLandmarks {
+    let hips = turn.hips_to_own();
+    let chest = turn.chest_to_own(drawn.chest());
+    SkeletonLandmarks {
+        head: drawn.head,
+        pelvis: hips.transform_point3(drawn.pelvis),
+        hips: drawn.hips.map(|hip| hips.transform_point3(hip)),
+        shoulders: drawn.shoulders.map(|joint| chest.transform_point3(joint)),
+    }
 }
 
 /// The shortest time between two log lines.
@@ -373,6 +396,33 @@ mod tests {
         SkeletonMemory {
             latest: None,
             last_good: None,
+        }
+    }
+
+    #[test]
+    fn a_body_the_gait_turned_is_put_back_on_the_player_s_own() {
+        // A sideways run: the hips turned 90 degrees and the chest 70 of the way back.
+        let own = standing();
+        let pivot = own.pelvis;
+        let turned = |p: Vec3, about: Vec3, deg: f32| {
+            about + Quat::from_rotation_y(deg.to_radians()) * (p - about)
+        };
+        let chest = own.chest();
+        let drawn = SkeletonLandmarks {
+            hips: own.hips.map(|p| turned(p, pivot, 90.0)),
+            shoulders: own.shoulders.map(|p| turned(p, chest, 20.0)),
+            ..own
+        };
+        assert!(drawn.hips[1].distance(own.hips[1]) > 0.1);
+        let turn = DrawnTurn {
+            hips: 90f32.to_radians(),
+            pivot,
+            chest: 20f32.to_radians(),
+        };
+        let back = own_body(&drawn, &turn);
+        for side in 0..2 {
+            assert!(back.hips[side].distance(own.hips[side]) < 1.0e-5);
+            assert!(back.shoulders[side].distance(own.shoulders[side]) < 1.0e-5);
         }
     }
 

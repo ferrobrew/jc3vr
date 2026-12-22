@@ -17,6 +17,14 @@
 //! A free socket that takes a held weapon also attracts a release of it from beyond its volume
 //! ([`attract`]), so a weapon let go of over the shoulder travels onto the back.
 //!
+//! The hip sockets are the player's own hips, not the drawn ones. While the stick gait turns Rico's
+//! legs toward the stick's travel ([`drawn_turn`]), their bones are taken back round to where they
+//! would be on legs facing with him, for the volumes and for the guns drawn on them alike
+//! ([`place_waist`]): a holster that went round with the legs would be behind the player in a
+//! sideways run. The gun then hangs beside the hip rather than on the turned thigh. The back's
+//! sockets ride the drawn chest, which stops short of the player's own by no more than the turn
+//! the gait's `torso_limit_deg` leaves.
+//!
 //! What each grab does is the table's decision ([`crate::controllers::loadout::grab`]). The points
 //! are read on the input tick from the guns' last placement, in the world, and carried into the
 //! cockpit frame the volumes live in ([`cockpit_frames`]).
@@ -32,7 +40,10 @@ use jc3gi::{
 };
 use jc3vr_body::controllers::{
     body,
-    body::rig::frames::Frames,
+    body::{
+        ik_body::gait::{DrawnTurn, drawn_turn},
+        rig::frames::Frames,
+    },
     hands,
     hands::{ActiveHands, grip, ik},
     held::native::{gun_count, gun_ptr},
@@ -135,7 +146,10 @@ pub(crate) unsafe fn socket_points(owner: &Character, inputs: &SocketInputs) -> 
             waist
                 .as_ref()
                 .and_then(|waist| waist[socket.index()])
-                .or_else(|| unsafe { bone_world(owner, to_world, socket) })
+                .or_else(|| {
+                    let drawn = unsafe { bone_world(owner, to_world, socket) }?;
+                    Some(own_hip(socket, to_world).map_or(drawn, |back| back * drawn))
+                })
         } else {
             None
         }
@@ -338,17 +352,26 @@ pub(crate) unsafe fn socket_points(owner: &Character, inputs: &SocketInputs) -> 
     sample
 }
 
+/// Move the guns docked on the hips from the drawn thighs to where the hip sockets are: the seated
+/// player's waist, or the player's own hips while the stick gait turns Rico's legs away from them.
+///
+/// # Safety
+///
+/// `owner` must be a live character, after its weapons' attachment transforms were updated, on the
+/// thread that updated them.
 pub(crate) unsafe fn place_waist(owner: &Character) {
     if ik::local_character() != owner as *const Character as usize {
         return;
     }
-    let Some(waist) = seated_waist(owner) else {
+    let character = Mat4::from(owner.m_WorldMatrixT1);
+    let waist = seated_waist(owner);
+    let turned = own_hip(Socket::Hip(Hand::Left), character);
+    if waist.is_none() && turned.is_none() {
         return;
-    };
+    }
     let Some(snapshot) = live::snapshot_now() else {
         return;
     };
-    let character = Mat4::from(owner.m_WorldMatrixT1);
     for (socket, weapon) in unsafe { socket_weapons(owner, &snapshot) } {
         let Socket::Hip(side) = socket else {
             continue;
@@ -358,20 +381,28 @@ pub(crate) unsafe fn place_waist(owner: &Character) {
         };
         for index in 0..unsafe { gun_count(weapon) } {
             let socket = Socket::Hip(if index == 0 { side } else { side.other() });
-            let Some(target) = waist[socket.index()] else {
-                continue;
-            };
-            let Some(native) = (unsafe { bone_world(owner, character, socket) }) else {
-                continue;
-            };
             let Some(mut gun) = (unsafe { gun_ptr(weapon, index) }) else {
                 continue;
             };
             let gun = unsafe { gun.as_mut() };
             let current = Mat4::from(gun.m_WorldMatrixT1);
             let copied = Mat4::from(gun.m_WorldMatrixT0) == current;
-            let grip = grips[index.min(grips.len() - 1)];
-            let delta = attachments::waist_relocation(native, target, grip);
+            let delta = match &waist {
+                Some(waist) => {
+                    let Some(target) = waist[socket.index()] else {
+                        continue;
+                    };
+                    let Some(native) = (unsafe { bone_world(owner, character, socket) }) else {
+                        continue;
+                    };
+                    let grip = grips[index.min(grips.len() - 1)];
+                    attachments::waist_relocation(native, target, grip)
+                }
+                None => match turned {
+                    Some(back) => back,
+                    None => continue,
+                },
+            };
             let placed = delta * current;
             if placed.is_finite() {
                 gun.m_WorldMatrixT1 = Matrix4::from(placed);
@@ -381,6 +412,23 @@ pub(crate) unsafe fn place_waist(owner: &Character) {
             }
         }
     }
+}
+
+/// The world-space turn that takes `socket`, a hip's, from the drawn legs to the player's own hips,
+/// for a character at `character` (model-to-world), while the stick gait turns the legs; `None` for
+/// the other sockets and while nothing turns them.
+fn own_hip(socket: Socket, character: Mat4) -> Option<Mat4> {
+    if !matches!(socket, Socket::Hip(_)) {
+        return None;
+    }
+    let back = to_own_hips(&drawn_turn()?, character);
+    back.is_finite().then_some(back)
+}
+
+/// The world-space turn that takes a point on legs the gait turned by `turn` to the player's own
+/// hips, for a character at `character` (model-to-world).
+fn to_own_hips(turn: &DrawnTurn, character: Mat4) -> Mat4 {
+    character * turn.hips_to_own() * character.inverse()
 }
 
 fn seated_waist(owner: &Character) -> Option<[Option<Mat4>; Socket::COUNT]> {
@@ -557,6 +605,34 @@ mod tests {
             Mat4::from_rotation_translation(Quat::from_rotation_y(-0.4), Vec3::new(1.0, 1.0, 1.0));
         let expected = moved.transform_point3(bone.inverse().transform_point3(grip));
         assert!(moved.transform_point3(local).distance(expected) < 1e-5);
+    }
+
+    #[test]
+    fn a_sideways_run_leaves_the_hip_sockets_where_the_player_s_hips_are() {
+        // Rico's holster bones in his reference pose, model space, from the session log.
+        let holsters = [
+            Vec3::new(-0.174, 0.924, -0.029),
+            Vec3::new(0.189, 0.768, -0.041),
+        ];
+        let pivot = Vec3::new(0.0, 1.03, 0.0);
+        let character =
+            Mat4::from_rotation_translation(Quat::from_rotation_y(0.8), Vec3::new(5.0, 2.0, -7.0));
+        for turned_deg in [-90.0f32, 45.0, 90.0] {
+            let turn = DrawnTurn {
+                hips: turned_deg.to_radians(),
+                pivot,
+                chest: 0.0,
+            };
+            for own in holsters {
+                let drawn = pivot + Quat::from_rotation_y(turn.hips) * (own - pivot);
+                if turned_deg.abs() == 90.0 {
+                    assert!(drawn.distance(own) > 0.24, "{}", drawn.distance(own));
+                }
+                let back = to_own_hips(&turn, character)
+                    .transform_point3(character.transform_point3(drawn));
+                assert!(back.distance(character.transform_point3(own)) < 1.0e-4);
+            }
+        }
     }
 
     #[test]
