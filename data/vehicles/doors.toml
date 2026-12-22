@@ -108,6 +108,17 @@ restore_rad_s = 1.0
 # closing, seconds.
 release_settle_s = 0.3
 
+# When an open door is held where it stands while Rico climbs in past it.
+[hinge.entry]
+# How far a door must stand open to be held rather than opened further by the game, degrees.
+min_open_deg = 30.0
+
+# How long after an entry is asked for the doors are held for it to begin, seconds.
+start_s = 0.6
+
+# How long Rico must be out of the entry before the doors are let go, seconds.
+settle_s = 0.15
+
 # How a palm pressing on a door, without gripping it, opens or pushes it.
 [pressure]
 # How far from the palm a door may be and still be pressed, metres.

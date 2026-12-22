@@ -40,6 +40,7 @@ pub mod tuning;
 use std::num::NonZeroUsize;
 
 use glam::{Mat4, Vec3};
+pub use hinge::entry::{expect as hold_for_entry, hook_library};
 use jc3gi::{physics::GameMaterialId, vehicle::vehicle::DoorSlot};
 use jc3vr_body::controllers::{
     grab::world_reach::{DoorTarget, Reach, TargetKind},

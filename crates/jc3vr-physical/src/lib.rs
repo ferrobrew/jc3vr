@@ -31,6 +31,7 @@
 //! - The hook libraries, which the composition enables in its order with the other layers':
 //!   [`controllers::physical_hands::impacts::hook_library`],
 //!   [`controllers::physical_hands::lifetime::hook_library`],
+//!   [`controllers::physical_hands::doors::hook_library`],
 //!   [`controllers::glass::hook_library`], and
 //!   [`controllers::physical_hands::human_hull::hook_library`].
 //! - The settings: [`controllers::physical_hands::config::PHYSICAL_HANDS_CONFIG`] and

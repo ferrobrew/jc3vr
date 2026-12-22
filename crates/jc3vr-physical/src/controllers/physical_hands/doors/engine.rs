@@ -19,7 +19,7 @@ use std::{ffi::CStr, fmt, mem::MaybeUninit, num::NonZeroUsize, ptr};
 
 use glam::{Mat4, Vec3};
 use jc3gi::{
-    physics::hknpBody,
+    physics::{CustomGroupCollisionFilter, hknpBody},
     types::math::Vector3,
     vehicle::{
         parts::{ConstraintInfo, PartEventReason, PartInstance},
@@ -292,12 +292,12 @@ pub(crate) unsafe fn unlatch(
 
 /// A loose door's hinge as its door entry keeps it.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub(crate) struct HingeRead {
+pub struct HingeRead {
     /// Whether the door is open and nothing is asked of it: no motor turns it, and no opening or
     /// closing request is pending.
     pub(crate) resting_open: bool,
     /// The hinge's travel from its smallest angle to its largest, radians.
-    pub(crate) range_rad: f32,
+    pub range_rad: f32,
     /// The door's own body and its owner.
     pub body: Option<(NonZeroUsize, u32)>,
 }
@@ -308,7 +308,7 @@ pub(crate) struct HingeRead {
 /// # Safety
 ///
 /// The game thread, outside the physics step; `vehicle` must be a live vehicle.
-pub(crate) unsafe fn hinge(vehicle: NonZeroUsize, part_index: u32) -> Option<HingeRead> {
+pub unsafe fn hinge(vehicle: NonZeroUsize, part_index: u32) -> Option<HingeRead> {
     let mut read = None;
     unsafe {
         each_door(vehicle, |info, _, part| {
@@ -325,6 +325,39 @@ pub(crate) unsafe fn hinge(vehicle: NonZeroUsize, part_index: u32) -> Option<Hin
         })
     };
     read
+}
+
+/// Move the own body of the loose door at part index `part_index` of `vehicle` to the collision
+/// layer `layer` (a [`PfxLayer`](jc3gi::physics::PfxLayer)), and return the layer it was in. `None`
+/// for a door without a body of its own. The raycast body beside it keeps its layer, so a hand still
+/// finds the door.
+///
+/// # Safety
+///
+/// The game thread, outside the physics step; `vehicle` must be a live vehicle.
+pub(crate) unsafe fn set_layer(vehicle: NonZeroUsize, part_index: u32, layer: u32) -> Option<u32> {
+    let mut before = None;
+    unsafe {
+        each_door(vehicle, |_, _, part| {
+            if part.m_PartInstanceIndex != part_index || !part.IsConstraintActive() {
+                return;
+            }
+            let Some(wrapper) = part.GetPfxVehiclePartIfAny().as_mut() else {
+                return;
+            };
+            // The world is lent for the read alone: the wrapper takes it again to refresh the
+            // body's collision.
+            before = World::get()
+                .and_then(|world| {
+                    Some(slot(world.world(), wrapper.m_BodyId)?.m_collisionFilterInfo)
+                })
+                .map(|filter| filter & CustomGroupCollisionFilter::LAYER_MASK);
+            if before.is_some() {
+                wrapper.SetCollisionLayer(layer);
+            }
+        })
+    };
+    before
 }
 
 /// A door's hinge limits, from the door controller's entry and from the part's physics prototype.
@@ -472,7 +505,7 @@ pub(crate) unsafe fn latch(vehicle: NonZeroUsize, part_index: u32) {
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle.
-pub(crate) unsafe fn open_angle(vehicle: NonZeroUsize, part_index: u32) -> f32 {
+pub unsafe fn open_angle(vehicle: NonZeroUsize, part_index: u32) -> f32 {
     let vehicle = unsafe { &mut *(vehicle.get() as *mut Vehicle) };
     let Some(pfx) = (unsafe { vehicle.m_PfxVehicle.as_mut() }) else {
         return 0.0;

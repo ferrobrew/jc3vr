@@ -173,6 +173,26 @@ pub(crate) struct HingeTuning {
     pub(crate) limit_margin_deg: f32,
     /// How an aircraft canopy stays open where it is left and gives way to a palm.
     pub canopy: CanopyTuning,
+    /// When an open door is held where it stands while Rico climbs in past it.
+    pub(crate) entry: EntryHoldTuning,
+}
+
+/// When an open door is held where it stands while Rico climbs in past it.
+///
+/// The hold of a vehicle's open doors through an entry (see
+/// [`crate::controllers::physical_hands::doors::hinge::entry`]). A drift from the pose is pulled
+/// back as a canopy's is.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EntryHoldTuning {
+    /// How far a door must stand open to be held rather than opened further by the game, degrees.
+    pub(crate) min_open_deg: f32,
+    /// How long after an entry is asked for the doors are held for it to begin, seconds.
+    pub(crate) start_s: f32,
+    /// How long Rico must be out of the entry before the doors are let go, seconds.
+    ///
+    /// An entry in several parts leaves the graph's entering state for a tick between them.
+    pub(crate) settle_s: f32,
 }
 
 /// How an aircraft canopy stays open where it is left and gives way to a palm.
@@ -365,7 +385,11 @@ impl HingeTuning {
         nonnegative("hinge.canopy.quiet_s", canopy.quiet_s, MAX_TIME_S)?;
         nonnegative("hinge.canopy.restore_per_s", canopy.restore_per_s, 1000.0)?;
         nonnegative("hinge.canopy.restore_mps", canopy.restore_mps, 100.0)?;
-        nonnegative("hinge.canopy.restore_rad_s", canopy.restore_rad_s, 100.0)
+        nonnegative("hinge.canopy.restore_rad_s", canopy.restore_rad_s, 100.0)?;
+        let entry = &self.entry;
+        range("hinge.entry.min_open_deg", entry.min_open_deg, 1.0, 90.0)?;
+        positive("hinge.entry.start_s", entry.start_s, MAX_TIME_S)?;
+        nonnegative("hinge.entry.settle_s", entry.settle_s, MAX_TIME_S)
     }
 }
 

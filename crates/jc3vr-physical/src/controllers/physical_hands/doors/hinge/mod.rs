@@ -17,9 +17,12 @@
 //! - a free door latches only when it swings shut faster than [`HingeTuning::latch_speed_deg_s`], or
 //!   when it rests shut for [`HingeTuning::settle_s`], through the controller's own merge
 //!   ([`engine::latch`]).
+//! - an open door of a vehicle Rico climbs into is held where it stands until he is in ([`entry`]).
 //!
 //! A door the game turns with its motor (an entry or exit animation, the AI, a script) is the
 //! game's again: it leaves the registry with the controller's latch restored.
+
+pub mod entry;
 
 use std::num::NonZeroUsize;
 
@@ -87,6 +90,9 @@ pub(crate) fn yield_support(vehicle: NonZeroUsize, part_index: u32) {
 ///
 /// The game thread, outside the physics step.
 pub(crate) unsafe fn tick(dt: f32, held: &[u32], active: bool, gravity_mps2: f32) {
+    let config = &DOORS.get().hinge;
+    // SAFETY: forwarded from the caller.
+    unsafe { entry::tick(dt, active, config, gravity_mps2) };
     let mut doors = OPENED.lock();
     if !active {
         for door in doors.drain(..) {
@@ -97,7 +103,6 @@ pub(crate) unsafe fn tick(dt: f32, held: &[u32], active: bool, gravity_mps2: f32
         }
         return;
     }
-    let config = &DOORS.get().hinge;
     doors.retain_mut(|door| unsafe { keep(door, dt, held, config, gravity_mps2) });
 }
 
@@ -434,6 +439,11 @@ static OPENED: Mutex<Vec<Opened>> = Mutex::new(Vec::new());
 unsafe fn keep(door: &mut Opened, dt: f32, held: &[u32], config: &HingeTuning, g: f32) -> bool {
     if !unsafe { vehicles::owns_body(door.vehicle, door.vehicle_body) } {
         return false;
+    }
+    if entry::holds(door.vehicle, door.part_index) {
+        door.angle_rad = None;
+        door.rested_s = 0.0;
+        return true;
     }
     let Some(hinge) = (unsafe { engine::hinge(door.vehicle, door.part_index) }) else {
         // Latched or broken off by something else; a part loosened again later, such as by a
