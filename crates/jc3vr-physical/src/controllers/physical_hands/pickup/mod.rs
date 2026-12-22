@@ -54,6 +54,8 @@ mod tick;
 mod transport;
 pub mod tuning;
 
+use std::num::NonZeroUsize;
+
 use diagnostics::InputContext;
 use glam::Vec3;
 use jc3gi::{
@@ -67,7 +69,7 @@ use jc3vr_body::controllers::{
         finish::FinishInputs,
         hold::{Desired, MapKind, Target, Want},
     },
-    physics::bodies,
+    physics::{bodies, vehicles},
 };
 use jc3vr_core::{game_tick::GameTick, published::Stamp};
 use jc3vr_input::{frame::Hand, haptics::cues::Event};
@@ -192,6 +194,33 @@ fn take_weapon(game: &GameTick<'_>, hand: Hand, reach: Reach) -> Result<(), Refu
     }
     let weapon = unsafe { &*(reach.object.get() as *const WeaponBase) };
     unsafe { held::pickup::take_ground(game, hand, weapon) }
+}
+
+/// Whether a hand holds a door of `vehicle`, latched or open.
+///
+/// # Safety
+///
+/// The game thread, outside the physics step.
+pub unsafe fn holds_door_of(vehicle: NonZeroUsize) -> bool {
+    let state = STATE.lock();
+    let latched = state
+        .pickup
+        .latches
+        .iter()
+        .flatten()
+        .any(|latch| latch.door.vehicle == vehicle);
+    latched
+        || state
+            .pickup
+            .held
+            .iter()
+            .flatten()
+            .filter(|held| held.kind == HeldKind::Door)
+            // The body's owner proves the door's object live before its vehicle is read.
+            .any(|held| unsafe {
+                bodies::owner_of(held.body) == Some(held.object)
+                    && vehicles::vehicle_of(held.object) == Some(vehicle)
+            })
 }
 
 /// Keep what the hands hold through a game menu: the grips are not read there, and a release is

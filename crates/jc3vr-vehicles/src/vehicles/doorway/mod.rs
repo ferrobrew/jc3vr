@@ -6,10 +6,21 @@
 //! With the door open or gone, the game takes the slot's entry without a door, and Rico climbs
 //! straight in (`docs/engine/gameplay/vehicle-doors.md`, "Entering through a doorway"). What a
 //! player in the headset lacks is a way in without the entry's button: here, a player on foot who
-//! stands in an open side door's doorway, looks in, and pushes the stick in for the tuning's
-//! `doorway.dwell_s` clicks the entry's action, once per visit to the doorway ([`geometry`]).
+//! stands in an open front door's doorway, against the vehicle's side, looks in, and pushes the
+//! stick in for the tuning's `doorway.dwell_s` clicks the entry's action, and again every
+//! `doorway.retry_s` while the push goes on ([`geometry`]). Whether Rico got in is read from his own
+//! body, not from the click.
 //!
-//! A doorway is where its door sat latched. While a side door of a vehicle near Rico is latched,
+//! The door must stand open far enough, with no hand on a door of the vehicle and no climb
+//! ([`Gates`]). Walking in never puts anyone out: a doorway to a taken seat refuses, and so does the
+//! passenger's while someone drives, since the game's entry there puts the driver out and moves Rico
+//! over. The entry's button still does both.
+//!
+//! Only the front doors are doorways ([`seat_of`]): the player's animation graph has an entry onto
+//! the driver's node and one onto the front passenger's, and none onto a rear or centre seat, so a
+//! press at a rear door climbs in at the front or not at all.
+//!
+//! A doorway is where its door sat latched. While a front door of a vehicle near Rico is latched,
 //! its box is kept in the vehicle's own space; once the door hangs open on its hinge or breaks off,
 //! that box is the doorway. A door never seen latched, opened before Rico came near, has no
 //! doorway. The vehicles near Rico are found by walking a slice of the world's dynamic bodies each
@@ -25,8 +36,9 @@ use std::num::NonZeroUsize;
 
 use glam::{Mat4, Vec3};
 use jc3gi::{
+    character::character::Character,
     input::input_action_map::Action,
-    vehicle::vehicle::{DoorSlot, Vehicle},
+    vehicle::vehicle::{DoorSlot, Seat, Vehicle},
 };
 use jc3vr_body::controllers::{
     hands::ActiveHands,
@@ -38,18 +50,22 @@ use jc3vr_body::controllers::{
     physics::{local_player::LocalPlayer, scan, vehicles, world::World},
 };
 use jc3vr_core::game_tick::GameTick;
-use jc3vr_physical::controllers::physical_hands::doors::{engine, slot_label};
+use jc3vr_physical::controllers::physical_hands::{
+    climb, doors,
+    doors::{engine, slot_label},
+    pickup,
+};
 use jc3vr_view::controllers::cockpit::CockpitTransform;
 use parking_lot::Mutex;
 
 use crate::vehicles::{
     config::VehicleSettings,
-    doorway::geometry::{Approach, Doorway, Dwell, Refusal, Stance, walks_in},
+    doorway::geometry::{Approach, Doorway, Gates, Refusal, Stance, Walk, walks_in},
     tuning::{DoorwayTuning, VEHICLES},
 };
 
 /// One input tick of the doorway entry: find the open doorways near Rico, and click the game's
-/// entry once he has walked into one for the dwell. `dt` is the tick's step, seconds.
+/// entry while he walks into one. `dt` is the tick's step, seconds.
 pub(crate) fn tick(
     game: &GameTick<'_>,
     mode: Mode,
@@ -60,9 +76,14 @@ pub(crate) fn tick(
     desired: &mut Vec<Desired>,
 ) {
     let mut state = STATE.lock();
+    let player = LocalPlayer::get(game);
+    if let Some(player) = &player {
+        // SAFETY: the live local player, on the game thread.
+        state.note_entry(unsafe { vehicle_of(player.character()) });
+    }
     let on = config.vehicles.doorway_entry.enabled && mode == Mode::OnFoot(OnFootVariant::Ground);
     let Some(position) = on
-        .then(|| LocalPlayer::get(game))
+        .then_some(player)
         .flatten()
         .map(|player| player.position())
         .filter(|p| p.is_finite())
@@ -79,34 +100,39 @@ pub(crate) fn tick(
         state.discover(position, tuning);
         state.nearest(position, facing, push, tuning)
     };
-    let walking = found.map(|f| walks_in(&f.stance, tuning));
-    let ask = state
-        .dwell
-        .step(found.is_some(), walking == Some(Ok(())), dt, tuning.dwell_s);
     let Some(found) = found else {
         state.leave();
         return;
     };
-    let visit = match state.visit {
-        Some(visit) if visit.vehicle == found.vehicle && visit.slot == found.slot => visit,
-        _ => {
-            state.leave();
-            Visit {
-                vehicle: found.vehicle,
-                slot: found.slot,
-                type_hash: found.type_hash,
-                refusal: None,
-                entered: false,
-            }
-        }
-    };
-    state.visit = Some(Visit {
-        refusal: walking.and_then(Result::err).or(visit.refusal),
-        entered: visit.entered || ask,
-        ..visit
+    if state
+        .visit
+        .is_none_or(|visit| visit.vehicle != found.vehicle || visit.slot != found.slot)
+    {
+        state.leave();
+        state.visit = Some(Visit {
+            vehicle: found.vehicle,
+            slot: found.slot,
+            type_hash: found.type_hash,
+            refusal: None,
+            asks: 0,
+        });
+    }
+    // SAFETY: as above; the vehicle was found live this tick.
+    let gates = unsafe { found.gates() };
+    let walking = gates
+        .check(tuning)
+        .and_then(|()| walks_in(&found.stance, tuning));
+    let ask = state.walk.step(walking.is_ok(), dt, tuning);
+    let asks = state.visit.as_mut().map_or(0, |visit| {
+        visit.refusal = walking.err().or(visit.refusal);
+        visit.asks += u32::from(ask);
+        visit.asks
     });
     drop(state);
     if ask {
+        // The clip carries Rico through the door, which must not swing on him.
+        // SAFETY: as above.
+        unsafe { doors::hold_for_entry(found.vehicle) };
         desired.push(Desired {
             target: Target {
                 map: MapKind::Player,
@@ -119,12 +145,14 @@ pub(crate) fn tick(
             target: "controllers",
             vehicle_type = format_args!("{:#010x}", found.type_hash),
             slot = slot_label(found.slot),
+            asks,
+            open_deg = gates.open_deg,
             outside_m = format_args!("{:.2}", s.outside_m),
             along_m = format_args!("{:.2}", s.along_m),
             facing_deg = format_args!("{:.0}", s.facing_deg),
             push_deg = format_args!("{:.0}", s.push_deg),
             push = format_args!("{:.2}", s.push),
-            "vehicles: walked into an open doorway: entering the vehicle"
+            "vehicles: walking into an open doorway: asking the game to enter"
         );
     }
 }
@@ -132,10 +160,50 @@ pub(crate) fn tick(
 /// The open doorway Rico stands in, the nearest to its face when he stands in more than one.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Found {
-    vehicle: usize,
+    vehicle: NonZeroUsize,
     slot: DoorSlot,
+    part_index: u32,
+    seat: DoorwaySeat,
     type_hash: u32,
     stance: Stance,
+}
+
+impl Found {
+    /// What besides Rico's stance keeps the doorway from being walked into now.
+    ///
+    /// # Safety
+    ///
+    /// The game thread, outside the physics step; the vehicle must be live.
+    unsafe fn gates(&self) -> Gates {
+        let vehicle = unsafe { &*(self.vehicle.get() as *const Vehicle) };
+        let hinge = unsafe { engine::hinge(self.vehicle, self.part_index) };
+        let occupied = |seat| !unsafe { vehicle.GetOccupant(seat) }.is_null();
+        Gates {
+            open_deg: hinge
+                .map(|_| unsafe { engine::open_angle(self.vehicle, self.part_index) }.to_degrees()),
+            range_deg: hinge.map_or(0.0, |hinge| hinge.range_rad.to_degrees()),
+            hand_on_door: unsafe { pickup::holds_door_of(self.vehicle) },
+            climbing: climb::climbing(),
+            seat_taken: occupied(self.seat.seat()),
+            driver_seated: occupied(Seat::EDriverSeat),
+        }
+    }
+}
+
+/// A seat a doorway leads the player to.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum DoorwaySeat {
+    Driver,
+    Passenger,
+}
+
+impl DoorwaySeat {
+    const fn seat(self) -> Seat {
+        match self {
+            DoorwaySeat::Driver => Seat::EDriverSeat,
+            DoorwaySeat::Passenger => Seat::EPassengerSeat,
+        }
+    }
 }
 
 /// A vehicle near Rico, by its body.
@@ -147,13 +215,14 @@ struct Tracked {
     reach_m: f32,
 }
 
-/// A side door's box as it sat latched, in its vehicle's space.
+/// A front door's box as it sat latched, in its vehicle's space.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Closed {
     vehicle: usize,
     body: u32,
     part_index: u32,
     slot: DoorSlot,
+    seat: DoorwaySeat,
     to_vehicle: Mat4,
     min: Vec3,
     max: Vec3,
@@ -162,13 +231,13 @@ struct Closed {
 /// One stay in a doorway, for its log line.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Visit {
-    vehicle: usize,
+    vehicle: NonZeroUsize,
     slot: DoorSlot,
     type_hash: u32,
     /// The last reason Rico did not walk in.
     refusal: Option<Refusal>,
-    /// Whether the entry was clicked.
-    entered: bool,
+    /// How often the entry was asked for.
+    asks: u32,
 }
 
 struct State {
@@ -178,27 +247,50 @@ struct State {
     next: u32,
     tracked: Vec<Tracked>,
     closed: Vec<Closed>,
-    dwell: Dwell,
+    walk: Walk,
     visit: Option<Visit>,
 }
 
 impl State {
-    /// Leave any doorway: the dwell starts over, and a visit that did not enter is logged with
+    /// Note the vehicle Rico is on or getting into, `in_vehicle`: a visit that asked for that one is
+    /// over, and the walk got him in.
+    fn note_entry(&mut self, in_vehicle: Option<NonZeroUsize>) {
+        let Some(visit) = self
+            .visit
+            .filter(|visit| visit.asks > 0 && in_vehicle == Some(visit.vehicle))
+        else {
+            return;
+        };
+        self.visit = None;
+        self.walk = Walk::default();
+        tracing::info!(
+            target: "controllers",
+            vehicle_type = format_args!("{:#010x}", visit.type_hash),
+            slot = slot_label(visit.slot),
+            asks = visit.asks,
+            "vehicles: Rico climbs in through the open doorway"
+        );
+    }
+
+    /// Leave any doorway: the walk starts over, and a visit that did not get Rico in is logged with
     /// why.
     fn leave(&mut self) {
-        self.dwell = Dwell::default();
+        self.walk = Walk::default();
         let Some(visit) = self.visit.take() else {
             return;
         };
-        if !visit.entered {
-            tracing::info!(
-                target: "controllers",
-                vehicle_type = format_args!("{:#010x}", visit.type_hash),
-                slot = slot_label(visit.slot),
-                why = visit.refusal.map_or("it was left at once", Refusal::label),
-                "vehicles: stood in an open doorway without entering"
-            );
-        }
+        tracing::info!(
+            target: "controllers",
+            vehicle_type = format_args!("{:#010x}", visit.type_hash),
+            slot = slot_label(visit.slot),
+            asks = visit.asks,
+            why = if visit.asks > 0 {
+                "the game did not take the entry"
+            } else {
+                visit.refusal.map_or("it was left at once", Refusal::label)
+            },
+            "vehicles: left an open doorway without entering"
+        );
     }
 
     /// Walk the next slice of the world's dynamic bodies for vehicles near `position`.
@@ -237,7 +329,7 @@ impl State {
         }
     }
 
-    /// Keep the vehicles still near `position` and their latched side doors' boxes, and return the
+    /// Keep the vehicles still near `position` and their latched front doors' boxes, and return the
     /// open doorway Rico stands in, looking along `facing` and pushed along `push`, world space.
     ///
     /// # Safety
@@ -275,7 +367,7 @@ impl State {
                     c.vehicle == vehicle.get() && c.body == body && c.part_index == part_index
                 }
             };
-            for door in doors.iter().filter(|d| is_side(d.slot)) {
+            for (door, seat) in doors.iter().filter_map(|d| Some((d, seat_of(d.slot)?))) {
                 let recorded = self.closed.iter().position(key(door.part_index));
                 match (door.latched, door.door_box) {
                     (true, Some(latched)) => {
@@ -284,6 +376,7 @@ impl State {
                             body,
                             part_index: door.part_index,
                             slot: door.slot,
+                            seat,
                             to_vehicle: to_vehicle * latched.to_world,
                             min: latched.min,
                             max: latched.max,
@@ -327,8 +420,10 @@ impl State {
                     continue;
                 }
                 found = Some(Found {
-                    vehicle: vehicle.get(),
+                    vehicle,
                     slot: closed.slot,
+                    part_index: closed.part_index,
+                    seat: closed.seat,
                     type_hash: unsafe { type_hash(vehicle) },
                     stance,
                 });
@@ -338,17 +433,26 @@ impl State {
     }
 }
 
-/// Whether `slot` is a door in a vehicle's side, which a character walks through.
-fn is_side(slot: DoorSlot) -> bool {
-    matches!(
-        slot,
-        DoorSlot::FRONT_LEFT
-            | DoorSlot::FRONT_RIGHT
-            | DoorSlot::REAR_LEFT
-            | DoorSlot::REAR_RIGHT
-            | DoorSlot::CENTER_LEFT
-            | DoorSlot::CENTER_RIGHT
-    )
+/// The seat the player's own entry through the door at `slot` leads to; `None` for a slot his
+/// animation graph has no entry for.
+const fn seat_of(slot: DoorSlot) -> Option<DoorwaySeat> {
+    match slot {
+        DoorSlot::FRONT_LEFT => Some(DoorwaySeat::Driver),
+        DoorSlot::FRONT_RIGHT => Some(DoorwaySeat::Passenger),
+        _ => None,
+    }
+}
+
+/// The vehicle `character` is on or getting into, by its interaction graph.
+///
+/// # Safety
+///
+/// `character` must be a live character, on the game thread.
+unsafe fn vehicle_of(character: &Character) -> Option<NonZeroUsize> {
+    if !unsafe { character.IsAttachedToVehicle() } {
+        return None;
+    }
+    NonZeroUsize::new(unsafe { character.GetVehiclePtr() } as usize)
 }
 
 /// The hash of the vehicle's type name ([`Vehicle::m_VehicleTypeNameHash`]), for the log.
@@ -365,7 +469,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     next: 0,
     tracked: Vec::new(),
     closed: Vec::new(),
-    dwell: Dwell::new(),
+    walk: Walk::new(),
     visit: None,
 });
 
@@ -376,12 +480,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_side_doors_are_doorways() {
-        assert!(is_side(DoorSlot::FRONT_RIGHT));
-        assert!(is_side(DoorSlot::CENTER_LEFT));
-        assert!(!is_side(DoorSlot::HOOD));
-        assert!(!is_side(DoorSlot::TRUNK));
-        assert!(!is_side(DoorSlot::FOLDING_WING));
+    fn a_doorway_leads_where_the_players_own_entry_does() {
+        assert_eq!(seat_of(DoorSlot::FRONT_LEFT), Some(DoorwaySeat::Driver));
+        assert_eq!(seat_of(DoorSlot::FRONT_RIGHT), Some(DoorwaySeat::Passenger));
+        for slot in [
+            DoorSlot::REAR_LEFT,
+            DoorSlot::REAR_RIGHT,
+            DoorSlot::CENTER_LEFT,
+            DoorSlot::CENTER_RIGHT,
+            DoorSlot::HOOD,
+            DoorSlot::TRUNK,
+            DoorSlot::FOLDING_WING,
+        ] {
+            assert_eq!(seat_of(slot), None, "{slot:?}");
+        }
     }
 
     #[test]

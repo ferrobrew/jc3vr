@@ -45,6 +45,7 @@ use glam::{Affine3A, Vec3};
 use jc3gi::{
     animation::rule_system::{StateMachineInstance, Transition, ValidateStuntPositionCondition},
     character::character::Character,
+    interaction::GRAPH_USER_INACTIVE,
     physics::PhysicsSystem,
 };
 use jc3vr_body::{
@@ -459,9 +460,6 @@ static DOOR_SIDE: LazyLock<[u32; 2]> = LazyLock::new(|| {
         hashlittle(b"S_GRAPPLE_REEL_TO_HELI_PASSENGER_SIDE"),
     ]
 });
-
-/// The interaction graph user's inactive state.
-const GRAPH_USER_INACTIVE: i32 = 0;
 
 #[cfg(test)]
 mod tests {

@@ -1,4 +1,4 @@
-//! A side door's doorway and whether Rico walks into it. Pure.
+//! A front door's doorway and whether Rico walks into it. Pure.
 //!
 //! Everything is in the vehicle's own space (+X right, +Y up, -Z forward), so a doorway found once
 //! stays put on a vehicle that moves.
@@ -7,7 +7,7 @@ use glam::{Mat4, Vec2, Vec3};
 
 use crate::vehicles::tuning::DoorwayTuning;
 
-/// A side door's opening, from the door's box as it sat latched.
+/// A door's opening, from the door's box as it sat latched.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct Doorway {
     /// The middle of the closed door.
@@ -48,9 +48,68 @@ pub(crate) struct Stance {
     pub(crate) push: f32,
 }
 
+/// What besides Rico's stance keeps a doorway from being walked into.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct Gates {
+    /// How far the door stands open, degrees; `None` for one that broke off.
+    pub(crate) open_deg: Option<f32>,
+    /// The door hinge's travel, degrees.
+    pub(crate) range_deg: f32,
+    /// Whether a hand holds a door of the vehicle.
+    pub(crate) hand_on_door: bool,
+    /// Whether the hands climb.
+    pub(crate) climbing: bool,
+    /// Whether someone sits in the seat the doorway leads to.
+    pub(crate) seat_taken: bool,
+    /// Whether someone sits in the driver's seat.
+    pub(crate) driver_seated: bool,
+}
+
+impl Gates {
+    /// Whether the doorway may be walked into, or the first reason it may not.
+    ///
+    /// The door must stand open the tuning's `min_open_deg`, or as far as its hinge lets it. A
+    /// doorway to a taken seat never enters, nor does the passenger's while someone drives: the
+    /// game's entry there puts the driver out and moves Rico over to their seat.
+    pub(crate) fn check(&self, tuning: &DoorwayTuning) -> Result<(), Refusal> {
+        let enough = tuning
+            .min_open_deg
+            .min(self.range_deg - tuning.stop_margin_deg);
+        if self
+            .open_deg
+            .is_some_and(|deg| deg.is_nan() || deg < enough)
+        {
+            return Err(Refusal::DoorNotOpen);
+        }
+        if self.hand_on_door {
+            return Err(Refusal::HandOnDoor);
+        }
+        if self.climbing {
+            return Err(Refusal::Climbing);
+        }
+        if self.seat_taken {
+            return Err(Refusal::SeatTaken);
+        }
+        if self.driver_seated {
+            return Err(Refusal::DriverSeated);
+        }
+        Ok(())
+    }
+}
+
 /// Why Rico, standing in a doorway, does not walk into it.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(crate) enum Refusal {
+    /// The door does not stand open far enough.
+    DoorNotOpen,
+    /// A hand holds a door of the vehicle.
+    HandOnDoor,
+    /// The hands climb.
+    Climbing,
+    /// Someone sits in the seat the doorway leads to.
+    SeatTaken,
+    /// Someone drives, and the doorway is the passenger's.
+    DriverSeated,
     /// The view looks too far from into the vehicle.
     FacingAway,
     /// The stick is not pushed far enough.
@@ -62,6 +121,11 @@ pub(crate) enum Refusal {
 impl Refusal {
     pub(crate) fn label(self) -> &'static str {
         match self {
+            Self::DoorNotOpen => "the door is not open far enough",
+            Self::HandOnDoor => "a hand holds a door of the vehicle",
+            Self::Climbing => "the hands climb",
+            Self::SeatTaken => "someone sits there",
+            Self::DriverSeated => "someone drives",
             Self::FacingAway => "the view looks away from the doorway",
             Self::NotPushing => "the stick is not pushed",
             Self::PushingAside => "the stick pushes past the doorway",
@@ -70,7 +134,7 @@ impl Refusal {
 }
 
 impl Doorway {
-    /// The doorway of a side door whose box `min`..`max` in its own space sits at `to_vehicle` in
+    /// The doorway of a door whose box `min`..`max` in its own space sits at `to_vehicle` in
     /// the vehicle's space while latched. Into the vehicle is across it, away from the side the box
     /// is on. `None` for a box that is not finite or sits on the vehicle's middle.
     pub(crate) fn of_closed_box(to_vehicle: Mat4, min: Vec3, max: Vec3) -> Option<Self> {
@@ -149,41 +213,41 @@ pub(crate) fn stick_push(facing: Vec3, stick: Vec2) -> Vec3 {
     forward * stick.y + right * stick.x
 }
 
-/// How long Rico has walked into a doorway, and whether the entry was asked for on this visit.
+/// How long Rico has walked into a doorway, and when the entry was last asked for on this visit.
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
-pub(crate) struct Dwell {
+pub(crate) struct Walk {
     held_s: f32,
-    spent: bool,
+    since_ask_s: Option<f32>,
 }
 
-impl Dwell {
+impl Walk {
     pub(crate) const fn new() -> Self {
         Self {
             held_s: 0.0,
-            spent: false,
+            since_ask_s: None,
         }
     }
 
-    /// Advance by `dt` seconds: `inside` whether Rico stands in a doorway at all, `walking_in`
-    /// whether he walks into it. True on the one tick the entry is asked for, once he has walked
-    /// in for `dwell_s`; a visit asks once, and the next visit begins when he leaves the doorway.
-    pub(crate) fn step(&mut self, inside: bool, walking_in: bool, dt: f32, dwell_s: f32) -> bool {
-        if !inside {
-            *self = Self::default();
-            return false;
+    /// Advance by `dt` seconds on a visit to a doorway, `walking_in` whether Rico walks into it.
+    /// True on a tick the entry is asked for: once he has walked in for the tuning's `dwell_s`, and
+    /// again every `retry_s` while he keeps on, since the game drops a press its entry conditions
+    /// refuse.
+    pub(crate) fn step(&mut self, walking_in: bool, dt: f32, tuning: &DoorwayTuning) -> bool {
+        let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+        if let Some(since) = self.since_ask_s.as_mut() {
+            *since += dt;
         }
-        if !walking_in || self.spent {
+        if !walking_in {
             self.held_s = 0.0;
             return false;
         }
-        if dt.is_finite() {
-            self.held_s += dt.max(0.0);
+        self.held_s += dt;
+        let asks = self.held_s >= tuning.dwell_s
+            && self.since_ask_s.is_none_or(|since| since >= tuning.retry_s);
+        if asks {
+            self.since_ask_s = Some(0.0);
         }
-        if self.held_s >= dwell_s {
-            self.spent = true;
-            return true;
-        }
-        false
+        asks
     }
 }
 
@@ -316,32 +380,131 @@ mod tests {
         assert_eq!(walks_in(&down, tuning()), Err(Refusal::FacingAway));
     }
 
+    fn walk_for(walk: &mut Walk, walking_in: bool, seconds: f32) -> u32 {
+        const DT: f32 = 1.0 / 60.0;
+        (0..(seconds / DT).round() as u32)
+            .map(|_| u32::from(walk.step(walking_in, DT, tuning())))
+            .sum()
+    }
+
     #[test]
-    fn a_visit_asks_once_after_the_dwell_and_again_only_after_leaving() {
-        let dwell_s = 0.2;
-        let dt = 0.05;
-        let mut dwell = Dwell::default();
-        let asks = |dwell: &mut Dwell, inside, walking| dwell.step(inside, walking, dt, dwell_s);
-        assert!(!asks(&mut dwell, true, true));
-        assert!(!asks(&mut dwell, true, true));
-        assert!(!asks(&mut dwell, true, true));
-        assert!(asks(&mut dwell, true, true));
-        // Standing on in the doorway asks no more.
-        for _ in 0..20 {
-            assert!(!asks(&mut dwell, true, true));
-        }
-        // Turning away resets the walk, and leaving begins a new visit.
-        assert!(!asks(&mut dwell, false, false));
-        for _ in 0..3 {
-            assert!(!asks(&mut dwell, true, true));
-        }
-        assert!(!asks(&mut dwell, true, false));
-        for _ in 0..3 {
-            assert!(!asks(&mut dwell, true, true));
-        }
-        assert!(asks(&mut dwell, true, true));
+    fn a_visit_asks_after_the_dwell_and_again_while_the_push_goes_on() {
+        let t = tuning();
+        let mut walk = Walk::default();
+        assert_eq!(walk_for(&mut walk, true, t.dwell_s * 0.8), 0);
+        assert_eq!(walk_for(&mut walk, true, t.dwell_s * 0.4), 1);
+        // The game dropped the press: held on, the push asks again at the retry's pace.
+        assert_eq!(walk_for(&mut walk, true, t.retry_s * 3.2), 3);
+        // Letting go of the stick asks nothing more.
+        assert_eq!(walk_for(&mut walk, false, t.retry_s * 3.0), 0);
+        assert_eq!(walk_for(&mut walk, true, t.dwell_s * 0.8), 0);
+        assert_eq!(walk_for(&mut walk, true, t.dwell_s * 0.4), 1);
         // A time step that is not finite counts as none.
-        let mut dwell = Dwell::default();
-        assert!(!dwell.step(true, true, f32::NAN, dwell_s));
+        assert!(!Walk::default().step(true, f32::NAN, tuning()));
+    }
+
+    #[test]
+    fn a_tap_of_the_stick_cannot_ask_faster_than_the_retry() {
+        let t = tuning();
+        let mut walk = Walk::default();
+        assert_eq!(walk_for(&mut walk, true, t.dwell_s * 1.2), 1);
+        walk.step(false, 1.0 / 60.0, t);
+        assert_eq!(walk_for(&mut walk, true, t.retry_s - t.dwell_s * 0.5), 0);
+    }
+
+    fn open() -> Gates {
+        Gates {
+            open_deg: Some(70.0),
+            range_deg: 80.0,
+            hand_on_door: false,
+            climbing: false,
+            seat_taken: false,
+            driver_seated: false,
+        }
+    }
+
+    #[test]
+    fn a_doorway_opens_once_its_door_stands_wide_enough() {
+        let t = tuning();
+        assert_eq!(open().check(t), Ok(()));
+        let ajar = Gates {
+            open_deg: Some(t.min_open_deg - 1.0),
+            ..open()
+        };
+        assert_eq!(ajar.check(t), Err(Refusal::DoorNotOpen));
+        // A door whose hinge stops short of that is open at its stop, and a door torn off always.
+        let short = Gates {
+            open_deg: Some(24.5),
+            range_deg: 25.0,
+            ..open()
+        };
+        assert_eq!(short.check(t), Ok(()));
+        let gone = Gates {
+            open_deg: None,
+            range_deg: 0.0,
+            ..open()
+        };
+        assert_eq!(gone.check(t), Ok(()));
+        let unread = Gates {
+            open_deg: Some(f32::NAN),
+            ..open()
+        };
+        assert_eq!(unread.check(t), Err(Refusal::DoorNotOpen));
+    }
+
+    #[test]
+    fn a_held_door_a_climb_and_a_taken_seat_keep_rico_out() {
+        let t = tuning();
+        for (gates, why) in [
+            (
+                Gates {
+                    hand_on_door: true,
+                    ..open()
+                },
+                Refusal::HandOnDoor,
+            ),
+            (
+                Gates {
+                    climbing: true,
+                    ..open()
+                },
+                Refusal::Climbing,
+            ),
+            (
+                Gates {
+                    seat_taken: true,
+                    ..open()
+                },
+                Refusal::SeatTaken,
+            ),
+            (
+                Gates {
+                    driver_seated: true,
+                    ..open()
+                },
+                Refusal::DriverSeated,
+            ),
+        ] {
+            assert_eq!(gates.check(t), Err(why));
+        }
+    }
+
+    #[test]
+    fn a_step_away_from_the_side_is_not_walking_in() {
+        // Rico's capsule stops against a car's side about its own radius from the door's face. A
+        // step back from that, where he stands to swing the door, is out of the doorway.
+        let door = right_door();
+        let at = |outside_m: f32| {
+            door.stance(&Approach {
+                position: Vec3::new(
+                    door.centre.x + door.half_depth + outside_m,
+                    0.0,
+                    door.centre.z,
+                ),
+                ..at_the_door(&door)
+            })
+        };
+        assert!(door.holds(&at(0.4), tuning()));
+        assert!(!door.holds(&at(0.65), tuning()));
     }
 }

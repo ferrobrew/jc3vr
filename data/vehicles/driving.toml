@@ -362,10 +362,10 @@ change_mps = 3.0
 # When walking into an open doorway enters the vehicle.
 [doorway]
 # How far outside the closed door's face Rico may stand and still be in the doorway, metres.
-reach_m = 0.7
+reach_m = 0.5
 
 # How far past either end of the doorway Rico may stand and still be in it, metres.
-margin_m = 0.15
+margin_m = 0.0
 
 # How far above or below the doorway's middle Rico's feet may be and still stand in it, metres.
 height_m = 1.6
@@ -378,6 +378,15 @@ push = 0.5
 
 # How long Rico must keep walking into the doorway before he enters, seconds.
 dwell_s = 0.2
+
+# How long after asking to enter the doorway asks again while Rico keeps walking in, seconds.
+retry_s = 0.5
+
+# How far the door must stand open, degrees.
+min_open_deg = 45.0
+
+# A door that opens less far than that counts as open within this of the end of its travel, degrees.
+stop_margin_deg = 2.0
 
 # How far from Rico a vehicle's box may be for its doors to be looked at, metres.
 discovery_m = 4.0

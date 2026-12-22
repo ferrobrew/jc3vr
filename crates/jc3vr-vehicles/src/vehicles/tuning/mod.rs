@@ -140,13 +140,15 @@ impl ImpactLogTuning {
 
 /// When walking into an open doorway enters the vehicle.
 ///
-/// The doorway entry (`vehicles::doorway`): a side door's box as it sat latched is the doorway once
+/// The doorway entry (`vehicles::doorway`): a front door's box as it sat latched is the doorway once
 /// the door hangs open, and a player on foot who stands at it, faces in, and pushes the stick in
 /// clicks the game's entry.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DoorwayTuning {
     /// How far outside the closed door's face Rico may stand and still be in the doorway, metres.
+    ///
+    /// Measured to his middle, whose capsule stops against a car's side at about 0.4.
     pub(crate) reach_m: f32,
     /// How far past either end of the doorway Rico may stand and still be in it, metres.
     pub(crate) margin_m: f32,
@@ -159,6 +161,16 @@ pub(crate) struct DoorwayTuning {
     pub(crate) push: f32,
     /// How long Rico must keep walking into the doorway before he enters, seconds.
     pub(crate) dwell_s: f32,
+    /// How long after asking to enter the doorway asks again while Rico keeps walking in, seconds.
+    ///
+    /// The game drops a press its entry conditions refuse, such as one with Rico a step too far
+    /// along.
+    pub(crate) retry_s: f32,
+    /// How far the door must stand open, degrees.
+    pub(crate) min_open_deg: f32,
+    /// A door that opens less far than that counts as open within this of the end of its travel,
+    /// degrees.
+    pub(crate) stop_margin_deg: f32,
     /// How far from Rico a vehicle's box may be for its doors to be looked at, metres.
     pub(crate) discovery_m: f32,
     /// How many of the world's body slots the search for vehicles walks each tick.
@@ -175,6 +187,9 @@ impl DoorwayTuning {
         range("doorway.facing_deg", self.facing_deg, 1.0, 90.0)?;
         range("doorway.push", self.push, 0.05, 1.0)?;
         nonnegative("doorway.dwell_s", self.dwell_s, 2.0)?;
+        positive("doorway.retry_s", self.retry_s, 5.0)?;
+        range("doorway.min_open_deg", self.min_open_deg, 1.0, 90.0)?;
+        nonnegative("doorway.stop_margin_deg", self.stop_margin_deg, 30.0)?;
         positive("doorway.discovery_m", self.discovery_m, 30.0)?;
         range(
             "doorway.walk_budget",
