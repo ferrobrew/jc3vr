@@ -101,7 +101,7 @@ The near-field hide (`controllers::locomotion::near_field`) collapses the neck, 
 
 The prologue runs on a device in the render crate's tests, for an eye alone and for both halves of a shared target: the pixels the depth-only stipple keeps are exactly those the band admits at each pixel's distance.
 
-The harness cannot pose the controllers or stage the wingsuit, so it checks the stipple with its camera pushed against the player's body from above, and 15 cm outside the grappling device on his left forearm. Five things were verified there, while the band measured the view depth rather than the distance:
+The harness cannot pose the controllers or stage the wingsuit, so it checks the stipple with its camera pushed against the player's body from above, and 15 cm outside the grappling device on his left forearm. Five things were verified there on 20 December, while the band measured the view depth rather than the distance:
 
 - The draw census shows the player's character, skin, and general draws, and their prepass draws, bound to unregistered shaders (the variants), and every other draw to the engine's. A world prop 15 cm from the camera stays solid.
 - The player's gear within the band shows the 4×4 screen door, with the ground drawn through it and no holes.
@@ -109,7 +109,11 @@ The harness cannot pose the controllers or stage the wingsuit, so it checks the 
 - The images match between single-pass and multipass in both eyes, to the multipass repeat's noise.
 - Beside the forearm, the grappling device fills the top half of the view without the stipple. With it, the device is a screen door over the torso and the sky behind it, and its pixels within `stippled_within_m` survive only on the four cells of the minimum share.
 
-`tools/rendering/experiments/near_stipple_forearm.toml` and `near_stipple_forearm_motion.toml` render the forearm under each anti-aliasing in both stereo modes, still and moving. They have not been run.
+`tools/rendering/experiments/near_stipple_forearm.toml` and `near_stipple_forearm_motion.toml` render Rico's left side from within the band under each anti-aliasing in both stereo modes, still and moving. On 22 December they ran at 1280x1440 an eye with the camera 13 cm from his jacket still and 7 cm moving at the nearest, with the band measuring the distance:
+
+- Of the 219,000 to 407,000 pixels an eye keeps within the band, none lies off the tile cells its distance keeps, in either eye, stereo mode, motion, or anti-aliasing. The share kept on a flat surface at a given distance is the curve's to the nearest sixteenth.
+- At the still camera, single-pass and multipass differ by more than 1% in depth, a pixel kept by one alone included, at some 40 pixels an eye.
+- TAA and FSR blend the dots toward an even tint, still and moving, and Rico's textures stay legible. SMAA keeps the dots, but takes them for edges and blends some away where the world behind is much brighter, so the near surface looks thinner there.
 
 The player's idle pose drifts between experiments of one staging, so an image with the stipple and one without it are not of the same pose; the pattern check reads one image alone.
 
