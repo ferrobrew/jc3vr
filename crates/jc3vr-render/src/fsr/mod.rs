@@ -36,6 +36,7 @@ use jc3vr_view::{
 };
 use parking_lot::Mutex;
 use serde::Serialize;
+pub(crate) use velocity_decode::ReactiveMask;
 use velocity_decode::VelocityDecode;
 use windows::{
     Win32::Graphics::{
@@ -49,7 +50,7 @@ use windows::{
     core::Interface,
 };
 
-use crate::{probes, probes::PipelinePoint, tuning::RENDER};
+use crate::{hooks::graphics_engine::near_stipple, probes, probes::PipelinePoint, tuning::RENDER};
 
 /// How the post chain's textures hold the eyes one FSR resolve covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -612,6 +613,7 @@ unsafe fn resolve_eye(
         // decoded buffer, otherwise it falls back to the raw, still-biased velocity, a degraded path
         // for when the decode failed to build or to dispatch. A side-by-side resolve needs the
         // decode's depth copy, so it cannot run without it.
+        let reactive = near_stipple::reactive_mask(camera.near);
         let decoded_mv = eye_state.decode.as_ref().filter(|d| {
             d.dispatch(
                 context,
@@ -624,9 +626,13 @@ unsafe fn resolve_eye(
                     correct_parallax,
                     hybrid,
                     offset: (region_x.unwrap_or(0), 0),
+                    reactive,
                 },
             )
         });
+        let reactive_res: Option<ID3D11Resource> = decoded_mv
+            .filter(|_| reactive.is_some())
+            .map(|d| d.reactive.cast().expect("texture is a resource"));
         let (mv_res, depth_res): (ID3D11Resource, ID3D11Resource) = match (region, decoded_mv) {
             (None, Some(d)) => (
                 d.output.cast().expect("texture is a resource"),
@@ -657,6 +663,7 @@ unsafe fn resolve_eye(
             depth: &depth_res,
             motion_vectors: &mv_res,
             exposure: None,
+            reactive: reactive_res.as_ref(),
             output: &output_res,
             render_size: Extent {
                 width: build.eye_width,

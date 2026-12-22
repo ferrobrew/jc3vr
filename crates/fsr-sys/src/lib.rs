@@ -30,6 +30,7 @@ mod ffi {
         pub depth: *mut c_void,
         pub motion_vectors: *mut c_void,
         pub exposure: *mut c_void,
+        pub reactive: *mut c_void,
         pub output: *mut c_void,
         pub render_width: u32,
         pub render_height: u32,
@@ -88,7 +89,8 @@ pub struct Extent {
     pub height: u32,
 }
 
-/// Per-frame dispatch inputs. Textures are borrowed engine/our resources; `exposure` is optional.
+/// Per-frame dispatch inputs. Textures are borrowed engine/our resources; `exposure` and `reactive` are
+/// optional.
 pub struct DispatchInfo<'a> {
     /// The immediate context FSR records its passes onto (the engine's `ID3D11DeviceContext`).
     pub context: &'a ID3D11DeviceContext,
@@ -96,6 +98,9 @@ pub struct DispatchInfo<'a> {
     pub depth: &'a ID3D11Resource,
     pub motion_vectors: &'a ID3D11Resource,
     pub exposure: Option<&'a ID3D11Resource>,
+    /// How far each pixel is to follow the current frame over its history, in `[0, 1]`: for what the
+    /// depth and motion vectors do not describe.
+    pub reactive: Option<&'a ID3D11Resource>,
     pub output: &'a ID3D11Resource,
     /// The resolution the inputs were rendered at (== `display` for native AA).
     pub render_size: Extent,
@@ -152,6 +157,7 @@ impl Context {
             depth: info.depth.as_raw(),
             motion_vectors: info.motion_vectors.as_raw(),
             exposure: info.exposure.map_or(std::ptr::null_mut(), |e| e.as_raw()),
+            reactive: info.reactive.map_or(std::ptr::null_mut(), |r| r.as_raw()),
             output: info.output.as_raw(),
             render_width: info.render_size.width,
             render_height: info.render_size.height,

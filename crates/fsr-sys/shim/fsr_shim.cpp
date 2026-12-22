@@ -82,7 +82,9 @@ bool fsr_context_dispatch(FsrContext* ctx, const FsrDispatchParams* p)
     desc.exposure = p->exposure != nullptr
         ? ffxGetResourceDX11(&ctx->fsr, p->exposure, nullptr, FFX_RESOURCE_STATE_COMPUTE_READ)
         : FfxResource{};
-    desc.reactive = FfxResource{};
+    desc.reactive = p->reactive != nullptr
+        ? ffxGetResourceDX11(&ctx->fsr, p->reactive, nullptr, FFX_RESOURCE_STATE_COMPUTE_READ)
+        : FfxResource{};
     desc.transparencyAndComposition = FfxResource{};
     desc.output =
         ffxGetResourceDX11(&ctx->fsr, p->output, nullptr, FFX_RESOURCE_STATE_UNORDERED_ACCESS);

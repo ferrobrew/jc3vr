@@ -18,7 +18,7 @@ Every input FSR needs exists on the `GraphicsEngine` singleton and is valid at t
 
 The one input the mod builds itself is a per-eye previous-frame view-projection, because the engine snapshots a single previous view-projection in the simulation path (`Camera::UpdateRender`), not per dispatch. The `SetupRenderCamera` hook snapshots each eye's view-projections into `jc3vr_view::stereo::VpHistory`.
 
-The context is created with FSR's auto-exposure and without motion-vector jitter cancellation, display-resolution motion vectors, or high dynamic range. No reactive or transparency mask is passed and FSR's automatic reactive mask is off: particles, the water, and other alpha-blended surfaces rely on FSR's own shading-change detection. FSR takes a single vertical field of view to linearize depth, read from each eye's projection; a headset's asymmetric frustum makes that an approximation, and depth-reconstruction artifacts at the frustum edges under strongly canted projections would point at it.
+The context is created with FSR's auto-exposure and without motion-vector jitter cancellation, display-resolution motion vectors, or high dynamic range. No transparency mask is passed and FSR's automatic reactive mask is off: particles, the water, and other alpha-blended surfaces rely on FSR's own shading-change detection. A reactive mask is passed only while the near-eye stipple is on, over what is near enough to be stippled ([near-stipple.md](near-stipple.md#anti-aliasing)). FSR takes a single vertical field of view to linearize depth, read from each eye's projection; a headset's asymmetric frustum makes that an approximation, and depth-reconstruction artifacts at the frustum edges under strongly canted projections would point at it.
 
 ## Where it dispatches
 

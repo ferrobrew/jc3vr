@@ -39,11 +39,17 @@
 // single-pass collapse's double-wide target. With CopyDepth set it also copies that window of the
 // depth into DepthOutput, so FSR can be handed an eye-sized depth (a depth-stencil resource cannot be
 // copied by region).
+//
+// With Reactive above zero it also writes FSR's reactive mask: Reactive where any pixel of the 3x3
+// neighbourhood lies nearer than the depth ReactiveNearer (reverse-Z, so a larger value), zero
+// elsewhere. The near-eye stipple mixes the player's geometry and the world behind it pixel by pixel
+// there, so no motion vector or depth describes the mix.
 
 Texture2D<float4> Velocity : register(t0);
 Texture2D<float> Depth : register(t1);
 RWTexture2D<float2> Output : register(u0);
 RWTexture2D<float> DepthOutput : register(u1);
+RWTexture2D<unorm float> ReactiveOutput : register(u2);
 
 cbuffer Params : register(b0)
 {
@@ -55,7 +61,9 @@ cbuffer Params : register(b0)
     uint2 Offset;           // the window's top-left texel in the sources
     uint CopyDepth;         // 1 = also copy the window's depth into DepthOutput
     uint HybridEnabled;     // 1 = undrawn and saturated pixels take the camera motion from depth
-    uint3 Padding;
+    float ReactiveNearer;   // the raw depth beyond which a pixel's neighbourhood is reactive
+    float Reactive;         // the mask's value there; 0 = write no mask
+    uint Padding;
 };
 
 // The velocity target's clear value, as bytes: what a pixel the velocity pass never drew holds.
@@ -108,5 +116,20 @@ void main(uint3 id : SV_DispatchThreadID)
     if (CopyDepth != 0)
     {
         DepthOutput[id.xy] = Depth.Load(source).x;
+    }
+    if (Reactive > 0.0)
+    {
+        float nearest = 0.0;
+        [unroll]
+        for (int dy = -1; dy <= 1; ++dy)
+        {
+            [unroll]
+            for (int dx = -1; dx <= 1; ++dx)
+            {
+                int2 local = clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(Size) - 1);
+                nearest = max(nearest, Depth.Load(int3(local + int2(Offset), 0)).x);
+            }
+        }
+        ReactiveOutput[id.xy] = nearest > ReactiveNearer ? Reactive : 0.0;
     }
 }

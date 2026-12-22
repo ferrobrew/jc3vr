@@ -48,6 +48,7 @@ typedef struct FsrDispatchParams {
     ID3D11Resource* depth;        // render-res depth (reverse-Z if FSR_ENABLE_DEPTH_INVERTED)
     ID3D11Resource* motionVectors; // render-res screen-space velocity
     ID3D11Resource* exposure;     // optional 1x1 exposure, or NULL
+    ID3D11Resource* reactive;     // optional render-res reactive mask, or NULL
     ID3D11Resource* output;       // display-res output color (our RT)
 
     uint32_t renderWidth;         // resolution the inputs were rendered at

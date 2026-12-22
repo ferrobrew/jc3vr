@@ -23,6 +23,10 @@
 //!
 //! A decode can also read an eye-sized window of the single-pass collapse's double-wide buffers and
 //! copy that window's depth out, which is what lets FSR resolve each eye's half on its own.
+//!
+//! While the near-eye stipple is on, the decode also writes FSR's reactive mask over whatever is near
+//! enough to be stippled ([`ReactiveMask`]), so FSR follows the current frame there instead of
+//! smearing the screen door's mix of near and far along the camera's motion.
 
 use jc3gi::{
     graphics_engine::{device::Device, texture::Texture},
@@ -43,7 +47,7 @@ use windows::{
         },
         Dxgi::Common::{
             DXGI_FORMAT, DXGI_FORMAT_D24_UNORM_S8_UINT, DXGI_FORMAT_D32_FLOAT,
-            DXGI_FORMAT_D32_FLOAT_S8X24_UINT, DXGI_FORMAT_R16G16_FLOAT,
+            DXGI_FORMAT_D32_FLOAT_S8X24_UINT, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R16G16_FLOAT,
             DXGI_FORMAT_R24_UNORM_X8_TYPELESS, DXGI_FORMAT_R24G8_TYPELESS, DXGI_FORMAT_R32_FLOAT,
             DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS, DXGI_FORMAT_R32_TYPELESS,
             DXGI_FORMAT_R32G8X24_TYPELESS, DXGI_SAMPLE_DESC,
@@ -79,6 +83,17 @@ pub(crate) struct DecodeInputs<'a> {
     pub hybrid: bool,
     /// The top-left texel of the window the decode reads, in the engine buffers.
     pub offset: (u32, u32),
+    /// The reactive mask to write, if any.
+    pub(crate) reactive: Option<ReactiveMask>,
+}
+
+/// Where FSR is to follow the current frame over its history, and how far.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ReactiveMask {
+    /// The raw depth a pixel's neighbourhood must reach nearer than (reverse-Z, so a larger value).
+    pub nearer: f32,
+    /// The mask's value there, in `(0, 1]`.
+    pub value: f32,
 }
 
 /// The decode pass: the compute shader plus the per-eye output buffer (the MV target FSR reads) and a
@@ -89,6 +104,9 @@ pub(crate) struct VelocityDecode {
     /// The R16G16F motion-vector buffer FSR consumes.
     pub output: ID3D11Texture2D,
     output_uav: ID3D11UnorderedAccessView,
+    /// The reactive mask FSR consumes, as of the last dispatch that asked for one.
+    pub(crate) reactive: ID3D11Texture2D,
+    reactive_uav: ID3D11UnorderedAccessView,
     /// The R32F copy of the window's depth, when the pass was built to copy it.
     pub(crate) depth_copy: Option<DepthCopy>,
     constants: ID3D11Buffer,
@@ -104,7 +122,7 @@ pub(crate) struct DepthCopy {
 
 /// Matches the HLSL `Params` cbuffer: one register of size/sign, then the two column-major
 /// reprojection matrices, then one register of the correction flag, the window offset, and the
-/// depth-copy flag, then one register of the hybrid flag.
+/// depth-copy flag, then one register of the hybrid flag and the reactive mask.
 #[repr(C)]
 struct Params {
     width: u32,
@@ -118,7 +136,9 @@ struct Params {
     offset_y: u32,
     copy_depth: u32,
     hybrid_enabled: u32,
-    padding: [u32; 3],
+    reactive_nearer: f32,
+    reactive: f32,
+    padding: u32,
 }
 
 const _: () = assert!(size_of::<Params>() == 11 * 16);
@@ -136,47 +156,11 @@ impl VelocityDecode {
                 .ok()?;
             let shader = shader?;
 
-            let mut output: Option<ID3D11Texture2D> = None;
-            d3d.CreateTexture2D(
-                &D3D11_TEXTURE2D_DESC {
-                    Width: width,
-                    Height: height,
-                    MipLevels: 1,
-                    ArraySize: 1,
-                    Format: DXGI_FORMAT_R16G16_FLOAT,
-                    SampleDesc: DXGI_SAMPLE_DESC {
-                        Count: 1,
-                        Quality: 0,
-                    },
-                    Usage: D3D11_USAGE_DEFAULT,
-                    BindFlags: (D3D11_BIND_UNORDERED_ACCESS.0 | D3D11_BIND_SHADER_RESOURCE.0)
-                        as u32,
-                    CPUAccessFlags: 0,
-                    MiscFlags: 0,
-                },
-                None,
-                Some(&mut output),
-            )
-            .ok()?;
-            let output = output?;
-
-            let mut output_uav: Option<ID3D11UnorderedAccessView> = None;
-            d3d.CreateUnorderedAccessView(
-                &output,
-                Some(&D3D11_UNORDERED_ACCESS_VIEW_DESC {
-                    Format: DXGI_FORMAT_R16G16_FLOAT,
-                    ViewDimension: D3D11_UAV_DIMENSION_TEXTURE2D,
-                    Anonymous: D3D11_UNORDERED_ACCESS_VIEW_DESC_0 {
-                        Texture2D: D3D11_TEX2D_UAV { MipSlice: 0 },
-                    },
-                }),
-                Some(&mut output_uav),
-            )
-            .ok()?;
-            let output_uav = output_uav?;
-
+            let (output, output_uav) = create_output(d3d, width, height, DXGI_FORMAT_R16G16_FLOAT)?;
+            let (reactive, reactive_uav) = create_output(d3d, width, height, DXGI_FORMAT_R8_UNORM)?;
             let depth_copy = if copy_depth {
-                Some(create_depth_copy(d3d, width, height)?)
+                let (texture, uav) = create_output(d3d, width, height, DXGI_FORMAT_R32_FLOAT)?;
+                Some(DepthCopy { texture, uav })
             } else {
                 None
             };
@@ -201,6 +185,8 @@ impl VelocityDecode {
                 shader,
                 output,
                 output_uav,
+                reactive,
+                reactive_uav,
                 depth_copy,
                 constants,
                 width,
@@ -226,6 +212,7 @@ impl VelocityDecode {
             correct_parallax,
             hybrid,
             offset,
+            reactive,
         } = inputs;
         // SAFETY: `device.m_Device` is live; `velocity.m_Texture` / `depth.m_Texture` are the live
         // engine buffers.
@@ -253,13 +240,14 @@ impl VelocityDecode {
             }
             let velocity_srv = velocity_srv;
 
-            // The correction and the depth copy need the depth SRV; without either the shader never
-            // samples it, so a failure to build one only downgrades the dispatch back to the
-            // uncorrected decode, unless the copy is what the caller needs.
+            // The correction, the depth copy, and the reactive mask need the depth SRV; without any the
+            // shader never samples it, so a failure to build one only downgrades the dispatch back to
+            // the uncorrected decode and an empty mask, unless the copy is what the caller needs.
             let reprojection = reprojection.filter(|_| correct_parallax || hybrid);
-            let depth_srv = (reprojection.is_some() || self.depth_copy.is_some())
-                .then(|| depth_srv(device, depth))
-                .flatten();
+            let depth_srv =
+                (reprojection.is_some() || self.depth_copy.is_some() || reactive.is_some())
+                    .then(|| depth_srv(device, depth))
+                    .flatten();
             if self.depth_copy.is_some() && depth_srv.is_none() {
                 return false;
             }
@@ -292,7 +280,9 @@ impl VelocityDecode {
                 offset_y: offset.1,
                 copy_depth: u32::from(self.depth_copy.is_some()),
                 hybrid_enabled: u32::from(correction.is_some() && hybrid),
-                padding: [0; 3],
+                reactive_nearer: reactive.map_or(1.0, |mask| mask.nearer),
+                reactive: reactive.map_or(0.0, |mask| mask.value),
+                padding: 0,
             };
             std::ptr::copy_nonoverlapping(&params, mapped.pData as *mut Params, 1);
             context.Unmap(&self.constants, 0);
@@ -302,26 +292,37 @@ impl VelocityDecode {
             let uavs = [
                 Some(self.output_uav.clone()),
                 self.depth_copy.as_ref().map(|copy| copy.uav.clone()),
+                Some(self.reactive_uav.clone()),
             ];
-            context.CSSetUnorderedAccessViews(0, 2, Some(uavs.as_ptr()), None);
+            context.CSSetUnorderedAccessViews(0, uavs.len() as u32, Some(uavs.as_ptr()), None);
             context
                 .CSSetConstantBuffers(0, Some(std::slice::from_ref(&Some(self.constants.clone()))));
             context.Dispatch(self.width.div_ceil(GROUP), self.height.div_ceil(GROUP), 1);
 
             // Unbind the UAV / SRVs so the engine's own passes don't see them still bound.
-            let unbound: [Option<ID3D11UnorderedAccessView>; 2] = [None, None];
-            context.CSSetUnorderedAccessViews(0, 2, Some(unbound.as_ptr()), None);
+            let unbound = uavs.map(|_| None::<ID3D11UnorderedAccessView>);
+            context.CSSetUnorderedAccessViews(
+                0,
+                unbound.len() as u32,
+                Some(unbound.as_ptr()),
+                None,
+            );
             context.CSSetShaderResources(0, Some(&[None, None]));
             true
         }
     }
 }
 
-/// Build the R32F texture and UAV the decode copies a window of the depth into.
+/// Build one of the decode's output textures and its UAV.
 ///
 /// # Safety
 /// `d3d` must be the live engine device.
-unsafe fn create_depth_copy(d3d: &ID3D11Device, width: u32, height: u32) -> Option<DepthCopy> {
+unsafe fn create_output(
+    d3d: &ID3D11Device,
+    width: u32,
+    height: u32,
+    format: DXGI_FORMAT,
+) -> Option<(ID3D11Texture2D, ID3D11UnorderedAccessView)> {
     unsafe {
         let mut texture: Option<ID3D11Texture2D> = None;
         d3d.CreateTexture2D(
@@ -330,7 +331,7 @@ unsafe fn create_depth_copy(d3d: &ID3D11Device, width: u32, height: u32) -> Opti
                 Height: height,
                 MipLevels: 1,
                 ArraySize: 1,
-                Format: DXGI_FORMAT_R32_FLOAT,
+                Format: format,
                 SampleDesc: DXGI_SAMPLE_DESC {
                     Count: 1,
                     Quality: 0,
@@ -349,7 +350,7 @@ unsafe fn create_depth_copy(d3d: &ID3D11Device, width: u32, height: u32) -> Opti
         d3d.CreateUnorderedAccessView(
             &texture,
             Some(&D3D11_UNORDERED_ACCESS_VIEW_DESC {
-                Format: DXGI_FORMAT_R32_FLOAT,
+                Format: format,
                 ViewDimension: D3D11_UAV_DIMENSION_TEXTURE2D,
                 Anonymous: D3D11_UNORDERED_ACCESS_VIEW_DESC_0 {
                     Texture2D: D3D11_TEX2D_UAV { MipSlice: 0 },
@@ -358,7 +359,7 @@ unsafe fn create_depth_copy(d3d: &ID3D11Device, width: u32, height: u32) -> Opti
             Some(&mut uav),
         )
         .ok()?;
-        Some(DepthCopy { texture, uav: uav? })
+        Some((texture, uav?))
     }
 }
 
