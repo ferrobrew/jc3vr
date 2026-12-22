@@ -17,8 +17,8 @@ upright_blend = [0.95, 0.995]
 
 # The ammunition counter above each gun.
 [anchored.ammo]
-# The gap between the top of the gun and the counter, metres.
-gun_clearance_m = 0.02
+# The gap between the top of the gun, its sights included, and the counter's figures, metres.
+gun_clearance_m = 0.002
 
 # The gap above the gun's middle when the gun's size is unknown, metres.
 clearance_m = 0.05

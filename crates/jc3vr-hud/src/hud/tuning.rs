@@ -589,9 +589,10 @@ impl AnchoredTuning {
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AmmoTuning {
-    /// The gap between the top of the gun and the counter, metres.
+    /// The gap between the top of the gun, its sights included, and the counter's figures, metres.
     ///
-    /// Above the model's local top, measured along the rendered gun's up axis.
+    /// Above the model's local top, measured along the rendered gun's up axis, to the lowest row the
+    /// reserve's figures reach.
     pub(crate) gun_clearance_m: f32,
     /// The gap above the gun's middle when the gun's size is unknown, metres.
     ///

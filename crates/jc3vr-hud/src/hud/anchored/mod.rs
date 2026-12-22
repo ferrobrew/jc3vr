@@ -52,7 +52,7 @@ use crate::{
     hud::{
         HudMode,
         anchored::{
-            hand_ammo::{COUNT_TEXELS, CountKey},
+            hand_ammo::{COUNT_TEXELS, CountKey, FIGURES_MARGIN},
             health::{BAR_TEXELS, BarKey, HealthTrail},
             place::{
                 Attention, above, facing_corners, fade_out, follow, forearm_point,
@@ -307,8 +307,10 @@ impl State {
             } else {
                 tuning.ammo.clearance_m
             };
+            // The clearance is the figures' own, which stand above the quad's edge by the halo's room.
+            let edge = clearance - FIGURES_MARGIN as f32 * width / COUNT_TEXELS.0 as f32;
             count.corners =
-                gun_ammo_corners(gun.matrix, ammo.model, Vec2::new(width, height), clearance)
+                gun_ammo_corners(gun.matrix, ammo.model, Vec2::new(width, height), edge)
                     .map(|corners| corners.map(|c| c.extend(1.0)));
             let sighted = hands[hand.index()].map(|h| h.aim).is_some_and(|aim| {
                 sighting(

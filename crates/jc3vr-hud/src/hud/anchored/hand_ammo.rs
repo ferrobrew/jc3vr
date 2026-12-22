@@ -28,6 +28,10 @@ use crate::hud::{
 /// The counter texture's size, texels.
 pub(crate) const COUNT_TEXELS: (u32, u32) = (176, 104);
 
+/// The room under the figures for their halo, texels: how far they stand above the texture's lower
+/// edge.
+pub(crate) const FIGURES_MARGIN: u32 = HALO_REACH + 1;
+
 /// What a counter shows, so it is repainted only when it changes.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(crate) struct CountKey {
@@ -53,7 +57,7 @@ pub(crate) fn paint(width: u32, height: u32, key: CountKey) -> Vec<u8> {
     let magazine = figures(key.magazine, MAGAZINE_PX, MAGAZINE_BOLD);
     let reserve = figures(key.reserve, RESERVE_PX, RESERVE_BOLD);
     let (magazine_ink, reserve_ink) = (Ink::of(MAGAZINE_PX), Ink::of(RESERVE_PX));
-    let reserve_bottom = i64::from(height) - i64::from(HALO_REACH + 1);
+    let reserve_bottom = i64::from(height) - i64::from(FIGURES_MARGIN);
     let reserve_top = reserve_bottom - i64::from(reserve_ink.height());
     let magazine_top = reserve_top - i64::from(ROW_GAP) - i64::from(magazine_ink.height());
     let centred = |mask: &Coverage| (i64::from(width) - i64::from(mask.width)) / 2;
@@ -91,7 +95,7 @@ const MAGAZINE_BOLD: u32 = 2;
 const RESERVE_BOLD: u32 = 1;
 
 /// The gap between the magazine's figures and the reserve's, texels.
-const ROW_GAP: u32 = 7;
+const ROW_GAP: u32 = 4;
 
 /// `count` in figures at `size_px` texels per em, emboldened by `bold` texels.
 fn figures(count: u32, size_px: f32, bold: u32) -> Coverage {
@@ -248,6 +252,35 @@ mod tests {
         assert!(lit(&empty, ALERT).1 > 0);
         assert_eq!(lit(&empty, TEXT).1, 0);
         assert!(lit(&empty, TEXT_DIM).1 > 0);
+    }
+
+    /// The magazine's figures stand about half as far above the gun as they did as a single line, whose
+    /// middle was 48 mm above it, and the reserve under them stays clear of the gun's highest point,
+    /// its sights included.
+    #[test]
+    fn the_magazine_stands_close_over_the_gun() {
+        let (w, h) = COUNT_TEXELS;
+        let texels = paint(
+            w,
+            h,
+            CountKey {
+                magazine: 30,
+                reserve: 450,
+            },
+        );
+        let ammo = &HAND_ANCHORED.get().anchored.ammo;
+        let metres = ammo.width_m / w as f32;
+        let above =
+            |row: f32| ammo.gun_clearance_m + (h as f32 - FIGURES_MARGIN as f32 - row) * metres;
+        let span = |colour| {
+            let rows = lit(&texels, colour).0;
+            (*rows.iter().min().unwrap(), *rows.iter().max().unwrap())
+        };
+        let (top, bottom) = span(TEXT);
+        let magazine = above((top + bottom + 1) as f32 * 0.5);
+        assert!((0.022..=0.026).contains(&magazine), "{magazine}");
+        let reserve = above(span(TEXT_DIM).1 as f32 + 1.0);
+        assert!((0.001..=0.004).contains(&reserve), "{reserve}");
     }
 
     /// The rows stay put as the counts change: the magazine's ink starts on the same row whatever

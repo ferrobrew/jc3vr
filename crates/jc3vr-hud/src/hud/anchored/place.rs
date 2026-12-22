@@ -8,7 +8,7 @@ use jc3vr_weapons::controllers::weapons::hud_feed::hand_ammo::ModelBox;
 use crate::{controllers::summary::glance::PanelPose, hud::tuning::HAND_ANCHORED};
 
 /// The ammunition quad's corners in the rendered gun's frame, with its lower edge `clearance`
-/// above the model's local top and centred along its length. Its text axes follow the gun's +X
+/// above the model's local top (below it, when negative) and centred along its length. Its text axes follow the gun's +X
 /// and +Y, without a view-facing turn or an independent follow filter. With no model box, the
 /// lower edge sits `clearance` above the gun's origin. `None` for invalid geometry.
 pub(crate) fn gun_ammo_corners(
@@ -21,7 +21,6 @@ pub(crate) fn gun_ammo_corners(
         || !size.is_finite()
         || !size.cmpgt(Vec2::ZERO).all()
         || !clearance.is_finite()
-        || clearance < 0.0
     {
         return None;
     }
