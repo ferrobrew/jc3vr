@@ -27,11 +27,13 @@ pub(super) fn glass_readout(ui: &mut Ui, status: &GlassStatus) {
     }
     ui.label(format!(
         "Glass: {} sweeps, {} met glass ({} named no pane, {} too slow by the controller), {} \
-         strikes, {} panes down, {} refused (model draws more than glass).",
+         moves from behind a pane, {} strikes, {} panes down, {} refused (model draws more than \
+         glass).",
         status.sweeps,
         status.glass_hits,
         status.no_pane,
         status.slow,
+        status.behind,
         status.strikes,
         status.shatters,
         status.shared_models

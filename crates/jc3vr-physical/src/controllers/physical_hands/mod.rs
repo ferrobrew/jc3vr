@@ -119,8 +119,9 @@ use jc3vr_body::controllers::{
     hands::{CockpitHand, pose::palm_centre_m},
 };
 use jc3vr_input::frame::Hand;
+use jc3vr_view::controllers::cockpit::CockpitTransform;
 
-use crate::controllers::physical_hands::state::STATE;
+use crate::controllers::physical_hands::{glass_stop::GlassPane, state::STATE};
 
 /// The loose object each hand carries, by [`Hand::index`](jc3vr_input::frame::Hand::index),
 /// for the loadout table: a prop, not a grip on something hinged, a door, or a character, which are
@@ -130,14 +131,14 @@ pub fn held_props() -> [Option<NonZeroUsize>; 2] {
     STATE.lock().pickup.props()
 }
 
-/// Which free palms intact glass held on the last palms' tick, by [`Hand::index`]: a swing that
-/// starts there is the hand coming back out of the pane, not a strike on it.
-pub fn held_at_glass() -> [bool; 2] {
+/// The pane that held each free palm on the last palms' tick, by [`Hand::index`], in the cockpit
+/// frame `frame`: a swing that starts behind it is the hand coming back out, not a strike on it.
+pub(crate) fn panes_at_palms(frame: &CockpitTransform) -> [Option<GlassPane>; 2] {
     let state = STATE.lock();
     if !state.fresh(Stamp::now()) {
-        return [false; 2];
+        return [None; 2];
     }
-    state.glass.map(|g| g.held())
+    state.glass.map(|g| g.pane(frame))
 }
 
 /// What a hand holds through its grip: the object, its body, the kind of hold, and the hold's last

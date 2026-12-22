@@ -10,12 +10,13 @@
 //! bullet's own ray is cast: on the query layer, passing what bullets pass. The sweep is composed
 //! in the cockpit frame, so a hand inside a moving car sweeps against the car's own glass rather
 //! than the road behind it. A swing at [`StrikeTuning::min_speed_mps`] or faster whose sweep meets
-//! glass strikes it. The swing's speed is the drawn striker's, but no faster than the player's own
-//! controller moved it ([`strike::strike_speed`]), so a hand the composition carries into a pane
-//! within a tick does not strike it, and a swing that starts from a palm intact glass holds
-//! ([`physical_hands::held_at_glass`]) is the hand coming back out, not a strike. Slower than that,
-//! the glass holds the palm as a wall does
-//! ([`glass_stop`](crate::controllers::physical_hands::glass_stop)).
+//! glass strikes it. The swing's speed is its fastest within [`StrikeTuning::peak_window_s`]
+//! ([`swings`]), the drawn striker's but no faster than the player's own controller moved it
+//! ([`strike::strike_speed`]), so a hand the composition carries into a pane within a tick does not
+//! strike it. Slower than that, the glass holds the palm as a wall does
+//! ([`glass_stop`](crate::controllers::physical_hands::glass_stop)), and a move that starts behind
+//! the pane holding the palm ([`physical_hands::panes_at_palms`]) is the hand coming back out, not
+//! a strike.
 //!
 //! 1. The panes the hit names are looked up as the bullet looks them up, and each takes a damage
 //!    point where the sweep met it, in its own space, through the bullet's own damage call; the
@@ -37,6 +38,7 @@ pub mod bullets;
 pub mod config;
 mod engine;
 pub mod strike;
+mod swings;
 pub mod tuning;
 
 use std::num::NonZeroUsize;
@@ -71,7 +73,8 @@ use re_utilities::hook_library::HookLibrary;
 use crate::controllers::{
     glass::{
         engine::{HideRefusal, Pane},
-        strike::{Limiter, Outcome, STRIKERS, Sample, Striker, StrikerKind},
+        strike::{Limiter, Outcome, STRIKERS, Striker, StrikerKind},
+        swings::{Move, StrikerPoint, Swings},
         tuning::{GLASS, GlassTuning, PanesTuning, StrikeTuning},
     },
     physical_hands,
@@ -126,6 +129,8 @@ pub struct GlassStatus {
     /// Glass hits whose drawn striker moved fast enough to strike, but the player's own swing did
     /// not.
     pub slow: u64,
+    /// Fast moves of a palm that started behind the pane holding it: the hand coming back out.
+    pub behind: u64,
     /// Damage points added.
     pub strikes: u64,
     /// Panes brought down.
@@ -171,14 +176,39 @@ pub unsafe fn main_thread_tick() {
     let points = strikers(&hands, frame::latest().as_ref(), tuning);
     let frame = CockpitTransform::current(hands.head.position, hands.world_scale);
     let held = physical_hands::held_props();
-    let at_glass = physical_hands::held_at_glass();
-    let swings = {
+    let panes = physical_hands::panes_at_palms(&frame);
+    let (moves, now_s) = {
         let mut state = STATE.lock();
         state.status.idle = None;
         let now_s = state.now_s();
-        state.swings(points, at_glass, now_s, hands.world_scale, tuning)
+        let moves = state
+            .swings
+            .step(points, panes, now_s, hands.world_scale, tuning);
+        (moves, now_s)
     };
-    for (striker, swing, now_s) in swings.into_iter().flatten() {
+    for (striker, found) in Striker::ALL.into_iter().zip(moves) {
+        let swing = match found {
+            None => continue,
+            Some(Move::BehindPane(swing)) => {
+                STATE.lock().status.behind += 1;
+                tracing::info!(
+                    target: "controllers",
+                    striker = striker.label(),
+                    drawn_mps = swing.drawn_mps,
+                    own_mps = swing.strike_mps,
+                    "glass: a fast move from behind the pane holding the palm is the hand coming back out, not a strike"
+                );
+                continue;
+            }
+            Some(Move::Swing(swing)) => swing,
+        };
+        if !STATE
+            .lock()
+            .strikes
+            .ready(striker, now_s, tuning.cooldown_s)
+        {
+            continue;
+        }
         let lead_m = match striker.kind {
             StrikerKind::Palm => tuning.palm_lead_m,
             StrikerKind::Weapon => tuning.tip_lead_m,
@@ -188,10 +218,11 @@ pub unsafe fn main_thread_tick() {
         let Some(sweep) = strike::sweep(from, to, lead_m) else {
             continue;
         };
+        let speed_mps = swing.strike_mps;
         let velocity = frame
             .direction_to_world(swing.to - swing.from)
             .normalize_or_zero()
-            * strike::strike_speed(swing.speed_mps, swing.own_mps);
+            * speed_mps;
         let ignore = held[striker.hand.index()].map_or(0, NonZeroUsize::get);
         // SAFETY: forwarded from the caller: the game thread outside the physics step; the ignored
         // object is a prop the hand holds this tick, or none.
@@ -211,19 +242,22 @@ pub unsafe fn main_thread_tick() {
             state.status.no_pane += 1;
             continue;
         }
-        state.limiter.note(striker, now_s);
-        let speed_mps = strike::strike_speed(swing.speed_mps, swing.own_mps);
         let Some(damage) = strike::hit_damage(speed_mps, tuning) else {
-            state.status.slow += 1;
-            tracing::info!(
-                target: "controllers",
-                striker = striker.label(),
-                drawn_mps = swing.speed_mps,
-                own_mps = swing.own_mps,
-                "glass: a sweep met glass, but the player's own swing was too slow to strike it"
-            );
+            // The swing may still speed up through the pane, so this holds back only its own log.
+            if state.slows.ready(striker, now_s, tuning.cooldown_s) {
+                state.slows.note(striker, now_s);
+                state.status.slow += 1;
+                tracing::info!(
+                    target: "controllers",
+                    striker = striker.label(),
+                    drawn_mps = swing.drawn_mps,
+                    own_mps = speed_mps,
+                    "glass: a sweep met glass, but the player's own swing was too slow to strike it"
+                );
+            }
             continue;
         };
+        state.strikes.note(striker, now_s);
         let mut shattered = false;
         for pane in panes {
             // SAFETY: forwarded from the caller; the pane was found this tick.
@@ -265,15 +299,6 @@ pub unsafe fn main_thread_tick() {
             }
         }
     }
-}
-
-/// A striker's point on a tick, in the cockpit frame.
-#[derive(Debug, Copy, Clone, PartialEq)]
-struct StrikerPoint {
-    at: Vec3,
-    /// How fast the player's own controller moves the point, world metres per second: `None` when
-    /// the runtime reported no velocity, and zero for a pose it only inferred.
-    own_mps: Option<f32>,
 }
 
 /// Each striker's point this tick, in the cockpit frame, by [`Striker::index`]: an empty hand's
@@ -373,19 +398,6 @@ unsafe fn cast_for_glass(
     Ok(hit.and_then(|(point, panes)| panes.map(|panes| (point, panes))))
 }
 
-/// A striker's swing between two ticks, with how fast the player's own controller moved it.
-#[derive(Debug, Copy, Clone, PartialEq)]
-struct OwnSwing {
-    /// Where it was, cockpit metres.
-    from: Vec3,
-    /// Where it is, cockpit metres.
-    to: Vec3,
-    /// How fast the drawn striker moved, world metres per second.
-    speed_mps: f32,
-    /// How fast the controller moved it at the end, world metres per second, when known.
-    own_mps: Option<f32>,
-}
-
 /// What a strike did to one pane.
 struct PaneStrike {
     damage: f32,
@@ -405,10 +417,11 @@ struct PaneRecord {
 struct State {
     /// The tick clock's start, set on the first tick.
     epoch: Option<Stamp>,
-    samples: [Option<Sample>; STRIKERS],
-    /// Whether intact glass held each striker's palm when it was sampled.
-    held: [bool; STRIKERS],
-    limiter: Limiter,
+    swings: Swings,
+    /// When each striker last struck a pane.
+    strikes: Limiter,
+    /// When each striker last met a pane too slowly to strike it.
+    slows: Limiter,
     panes: Vec<PaneRecord>,
     status: GlassStatus,
     warned_silent: bool,
@@ -424,50 +437,8 @@ impl State {
     }
 
     fn stand_down(&mut self, idle: Idle) {
-        self.samples = [None; STRIKERS];
-        self.held = [false; STRIKERS];
+        self.swings.reset();
         self.status.idle = Some(idle);
-    }
-
-    /// Note this tick's striker `points` at `now_s`, with which palms intact glass holds
-    /// (`at_glass`, by hand), and return the swings fast enough to strike that the cooldown allows.
-    /// A swing that starts from a palm the glass held is the hand coming back out of the pane.
-    fn swings(
-        &mut self,
-        points: [Option<StrikerPoint>; STRIKERS],
-        at_glass: [bool; 2],
-        now_s: f64,
-        world_scale: f32,
-        tuning: &StrikeTuning,
-    ) -> [Option<(Striker, OwnSwing, f64)>; STRIKERS] {
-        Striker::ALL.map(|striker| {
-            let i = striker.index();
-            let point = points[i];
-            let cur = point.map(|p| Sample {
-                at: p.at,
-                time_s: now_s,
-            });
-            let prev = std::mem::replace(&mut self.samples[i], cur);
-            let held = striker.kind == StrikerKind::Palm && at_glass[striker.hand.index()];
-            let was_held = std::mem::replace(&mut self.held[i], held);
-            if was_held {
-                return None;
-            }
-            let swing = strike::swing(prev?, cur?, world_scale, tuning.max_gap_s)?;
-            strike::hit_damage(swing.speed_mps, tuning)?;
-            self.limiter
-                .ready(striker, now_s, tuning.cooldown_s)
-                .then_some((
-                    striker,
-                    OwnSwing {
-                        from: swing.from,
-                        to: swing.to,
-                        speed_mps: swing.speed_mps,
-                        own_mps: point.and_then(|p| p.own_mps),
-                    },
-                    now_s,
-                ))
-        })
     }
 
     /// Strike `pane` at `at`, world space, with `damage` from a swing at `speed_mps`.
@@ -576,9 +547,9 @@ impl State {
 
 static STATE: Mutex<State> = Mutex::new(State {
     epoch: None,
-    samples: [None; STRIKERS],
-    held: [false; STRIKERS],
-    limiter: Limiter::new(),
+    swings: Swings::new(),
+    strikes: Limiter::new(),
+    slows: Limiter::new(),
     panes: Vec::new(),
     status: GlassStatus {
         idle: None,
@@ -586,6 +557,7 @@ static STATE: Mutex<State> = Mutex::new(State {
         glass_hits: 0,
         no_pane: 0,
         slow: 0,
+        behind: 0,
         strikes: 0,
         shatters: 0,
         shared_models: 0,

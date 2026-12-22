@@ -412,27 +412,30 @@ mod tests {
         assert_eq!(fresh.total, 0.3);
     }
 
-    #[test]
-    fn repeated_punches_bring_the_pane_down() {
-        let speed = tuning().min_speed_mps + 1.0;
-        let damage = hit_damage(speed, tuning()).unwrap();
+    /// How many strikes at `speed_mps` on one spot bring a fresh pane down, as the game's point
+    /// list takes them, or `None` when they never do.
+    fn strikes_to_shatter(speed_mps: f32) -> Option<usize> {
+        let damage = hit_damage(speed_mps, tuning())?;
         let (mut points, mut excess) = (0.0_f32, 0.0);
-        let mut blows = 0;
-        loop {
-            blows += 1;
+        (1..50).find(|_| {
             let after = (points + damage).min(1.0);
-            let acc = accumulate(points, after, damage, excess);
+            let accumulated = accumulate(points, after, damage, excess);
             points = after;
-            excess = acc.excess;
-            if outcome(speed, acc.total, tuning()) != Outcome::Damage {
-                break;
-            }
-            assert!(blows < 50, "the pane never fell");
-        }
-        assert!(
-            blows > 2,
-            "a light punch should not shatter at once ({blows})"
-        );
+            excess = accumulated.excess;
+            outcome(speed_mps, accumulated.total, tuning()) != Outcome::Damage
+        })
+    }
+
+    #[test_case(2.0, None ; "a reach does nothing")]
+    #[test_case(2.5, None ; "a brisk reach does nothing")]
+    #[test_case(3.34, Some(4) ; "the lightest of the take's punches")]
+    #[test_case(4.0, Some(3) ; "a light punch")]
+    #[test_case(4.79, Some(2) ; "the take's punch at 747.0")]
+    #[test_case(5.0, Some(2) ; "a punch")]
+    #[test_case(6.0, Some(2) ; "a firm punch")]
+    #[test_case(6.6, Some(1) ; "a hard punch")]
+    fn a_pane_comes_down_after(speed_mps: f32, strikes: Option<usize>) {
+        assert_eq!(strikes_to_shatter(speed_mps), strikes);
     }
 
     #[test]

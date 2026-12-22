@@ -4,22 +4,27 @@
 //! Window glass does not collide with the hand bodies (`docs/engine/rendering/window-glass.md`),
 //! and the solid probes step past it, so without this a hand goes straight through a window. Each
 //! tick the palm's probe points are cast against intact glass as the solid probes are cast against
-//! the world ([`PointProbe`]): a point that crossed a pane is held at it. A probed hand is drawn at
-//! the pane, and a hand body's goal is kept on the pane's near side ([`GlassBoundary`]), so the
-//! hand slides along the glass rather than through it. Only a strike fast enough cracks the pane
+//! the world: a point that crossed a pane is held at it. A probed hand is drawn at the pane, and a
+//! hand body's goal is kept on the pane's near side ([`GlassBoundary`]), so the hand slides along
+//! the glass rather than through it. Only a strike fast enough cracks the pane
 //! (`crate::controllers::glass`), and a pane brought down stops nothing, since the casts step past
 //! hidden panes.
+//!
+//! A solid surface is left to the solid probes and the hand bodies, but it opens no way round the
+//! glass beside it ([`GlassProbe`]): a point pressed through a door's panel is remembered on the
+//! panel's near side, so raised from there behind the window it is still held by the glass.
 //!
 //! A hand in a vehicle's seat is probed in the cockpit frame instead
 //! ([`GlassStop::step_in_cockpit`]), which the vehicle carries, so where each point was last in
 //! front of a pane stays where it was in the vehicle while the vehicle moves under it.
 
+use body_rig::math::geometry::cast_segment;
 use glam::Vec3;
 use jc3gi::physics::GameMaterialId;
 use jc3vr_view::controllers::cockpit::CockpitTransform;
 
 use crate::controllers::physical_hands::{
-    contact::{HandContact, PointContact, PointProbe, SurfaceHit},
+    contact::{HandContact, PointContact, Surface, SurfaceHit, depth_behind},
     palm::PROBE_POINTS,
 };
 
@@ -39,18 +44,38 @@ impl GlassContact {
     }
 }
 
+/// The pane that holds a palm, as a plane.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct GlassPane {
+    /// A point of the pane.
+    pub(crate) point: Vec3,
+    /// The pane's normal, toward the side the palm came from.
+    pub(crate) normal: Vec3,
+}
+
+impl GlassPane {
+    /// Whether `point` is still on the side of the pane the palm came from.
+    pub(crate) fn in_front(&self, point: Vec3) -> bool {
+        (point - self.point).dot(self.normal) > 0.0
+    }
+}
+
 /// One palm's probes against intact glass, across ticks.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct GlassStop {
-    probes: [PointProbe; PROBE_POINTS],
-    held: bool,
+    probes: [GlassProbe; PROBE_POINTS],
+    /// The pane the palm pressed into on the last tick, in the frame the probes step in.
+    pane: Option<GlassPane>,
+    /// Whether the probes step in the cockpit frame rather than the world.
+    in_cockpit: bool,
 }
 
 impl GlassStop {
     pub(crate) const fn new() -> Self {
         Self {
-            probes: [PointProbe::new(); PROBE_POINTS],
-            held: false,
+            probes: [GlassProbe::new(); PROBE_POINTS],
+            pane: None,
+            in_cockpit: false,
         }
     }
 
@@ -59,28 +84,47 @@ impl GlassStop {
         *self = Self::new();
     }
 
-    /// Whether the palm was held at a pane on the last tick.
-    pub(crate) fn held(&self) -> bool {
-        self.held
+    /// The pane that held the palm on the last tick, if one did, in the cockpit frame `frame`.
+    pub(crate) fn pane(&self, frame: &CockpitTransform) -> Option<GlassPane> {
+        let pane = self.pane?;
+        if self.in_cockpit {
+            return Some(pane);
+        }
+        frame.is_usable().then(|| GlassPane {
+            point: frame.point_to_cockpit(pane.point),
+            normal: frame.direction_to_cockpit(pane.normal),
+        })
     }
 
-    /// Probe the palm's `points` against intact glass. `anchor` is a position the body keeps in
-    /// the open (the shoulder). `cast` returns the first hit between two points that is not a pane
-    /// brought down; only its glass hits count.
+    /// Probe the palm's `points` against intact glass, in the world. `anchor` is a position the
+    /// body keeps in the open (the shoulder). `cast` returns the first hit between two points that
+    /// is not a pane brought down.
     pub(crate) fn step(
         &mut self,
         points: [Vec3; PROBE_POINTS],
         anchor: Vec3,
         cast: &mut impl FnMut(Vec3, Vec3) -> Option<SurfaceHit>,
     ) -> GlassContact {
-        let mut glass = |from: Vec3, to: Vec3| cast(from, to).filter(is_glass);
+        self.in_cockpit = false;
+        self.probe(points, anchor, cast)
+    }
+
+    fn probe(
+        &mut self,
+        points: [Vec3; PROBE_POINTS],
+        anchor: Vec3,
+        cast: &mut impl FnMut(Vec3, Vec3) -> Option<SurfaceHit>,
+    ) -> GlassContact {
         let mut contacts = [PointContact::Clear; PROBE_POINTS];
         for (k, point) in points.into_iter().enumerate() {
-            contacts[k] = self.probes[k].step(point, anchor, &mut glass);
+            contacts[k] = self.probes[k].step(point, anchor, cast);
         }
         let press = HandContact::fold(&contacts).press;
-        let began = press.is_some() && !self.held;
-        self.held = press.is_some();
+        let began = press.is_some() && self.pane.is_none();
+        self.pane = press.map(|(hit, _)| GlassPane {
+            point: hit.position,
+            normal: hit.normal,
+        });
         GlassContact { press, began }
     }
 
@@ -111,7 +155,8 @@ impl GlassStop {
                 ..hit
             })
         };
-        self.step(
+        self.in_cockpit = true;
+        self.probe(
             points.map(|point| frame.point_to_cockpit(point)),
             frame.point_to_cockpit(anchor),
             &mut cockpit_cast,
@@ -163,6 +208,69 @@ impl GlassBoundary {
         }
     }
 }
+
+/// One probe point's memory across ticks: the last place it was in the open, on the near side of
+/// everything it has since been pressed into.
+///
+/// It is the solid probes' [`PointProbe`](crate::controllers::physical_hands::contact::PointProbe)
+/// but for a solid surface, which presses nothing here. Taking a point behind one as in the open
+/// would move its memory to the far side of the glass beside it, so its memory slides along the
+/// solid surface's near side instead, as far as the way there is clear.
+#[derive(Debug, Copy, Clone, PartialEq)]
+struct GlassProbe {
+    open: Option<Vec3>,
+}
+
+impl GlassProbe {
+    const fn new() -> Self {
+        Self { open: None }
+    }
+
+    fn step(
+        &mut self,
+        point: Vec3,
+        anchor: Vec3,
+        cast: &mut impl FnMut(Vec3, Vec3) -> Option<SurfaceHit>,
+    ) -> PointContact {
+        let mut blocked = |from: Vec3, to: Vec3| {
+            // A character is neither glass nor a way round it.
+            cast_segment(from, to, cast)
+                .filter(|hit| !matches!(hit.surface, Surface::Character { .. }))
+        };
+        let from = self.open.unwrap_or(anchor);
+        let Some(hit) = blocked(from, point) else {
+            self.open = Some(point);
+            return PointContact::Clear;
+        };
+        // The shoulder's own clear line to the point forgives a stale start. A line that only a
+        // solid surface breaks says nothing of the glass, so it forgives nothing.
+        if from != anchor && blocked(anchor, point).is_none() {
+            self.open = Some(point);
+            return PointContact::Clear;
+        }
+        let depth = depth_behind(hit, point);
+        if is_glass(&hit) {
+            return PointContact::Pressed { hit, depth };
+        }
+        let near = point + hit.normal.normalize_or_zero() * (depth + CLEAR_OF_SURFACE_M);
+        if blocked(from, near).is_some() {
+            return PointContact::Clear;
+        }
+        self.open = Some(near);
+        // Slid along to the glass, the point may be behind it already.
+        match blocked(near, point) {
+            Some(hit) if is_glass(&hit) => PointContact::Pressed {
+                hit,
+                depth: depth_behind(hit, point),
+            },
+            _ => PointContact::Clear,
+        }
+    }
+}
+
+/// How far off a solid surface a point's memory is kept, metres, so that the next cast from it does
+/// not start on the surface. A numerical margin, not a feel.
+const CLEAR_OF_SURFACE_M: f32 = 0.002;
 
 /// Whether `hit` is glass: a pane the casts did not step past, so one still standing.
 fn is_glass(hit: &SurfaceHit) -> bool {
@@ -223,7 +331,7 @@ mod tests {
         );
         let first = stop.step(palm(-1.1), anchor, &mut scene);
         assert!(first.began);
-        assert!(stop.held());
+        assert!(stop.pane.is_some());
         let (_, depth) = first.press.unwrap();
         assert!((depth - 0.1).abs() < 1e-5, "{depth}");
         assert!(
@@ -235,7 +343,7 @@ mod tests {
         assert!(!deeper.began);
         assert!((deeper.press.unwrap().1 - 0.3).abs() < 1e-5);
         assert_eq!(stop.step(palm(-0.9), anchor, &mut scene).press, None);
-        assert!(!stop.held());
+        assert!(stop.pane.is_none());
     }
 
     #[test]
@@ -245,6 +353,64 @@ mod tests {
         let anchor = Vec3::new(0.0, 0.0, -2.0);
         stop.step(palm(-2.5), anchor, &mut scene);
         assert_eq!(stop.step(palm(-3.2), anchor, &mut scene).press, None);
+    }
+
+    /// A car's door seen from the side the player stands on: a panel below `y = 0` and a window
+    /// above it, both at `z = -1` facing +Z.
+    fn door(from: Vec3, to: Vec3) -> Option<SurfaceHit> {
+        if (from.z < -1.0) == (to.z < -1.0) {
+            return None;
+        }
+        let position = from + (to - from) * ((-1.0 - from.z) / (to.z - from.z));
+        Some(SurfaceHit {
+            position,
+            normal: if from.z > -1.0 { Vec3::Z } else { Vec3::NEG_Z },
+            surface: pane(),
+            material: (position.y >= 0.0).then_some(GLASS),
+        })
+    }
+
+    #[test]
+    fn a_palm_pressed_through_the_door_panel_is_held_by_the_window_above_it() {
+        for anchor in [Vec3::new(0.0, 0.4, 0.0), Vec3::new(0.0, -0.4, 0.0)] {
+            let mut stop = GlassStop::new();
+            let at = |y: f32, z: f32| [Vec3::new(0.0, y, z); PROBE_POINTS];
+            assert_eq!(stop.step(at(-0.3, -0.9), anchor, &mut door).press, None);
+            // Into the panel, which is the solid probes' and the hand body's to stop.
+            for depth in [0.05, 0.1, 0.15] {
+                let contact = stop.step(at(-0.3, -1.0 - depth), anchor, &mut door);
+                assert_eq!(contact.press, None);
+            }
+            // Raised from behind the panel to behind the window.
+            stop.step(at(-0.1, -1.15), anchor, &mut door);
+            let raised = stop.step(at(0.1, -1.15), anchor, &mut door);
+            let (_, depth) = raised.press.expect("the window holds the palm");
+            assert!((depth - 0.15).abs() < 1e-4, "{depth}");
+            // Lowered and raised again, and still held.
+            stop.step(at(-0.2, -1.15), anchor, &mut door);
+            assert!(stop.step(at(0.2, -1.15), anchor, &mut door).press.is_some());
+            // Drawn back out in front of the window, it is free.
+            assert_eq!(stop.step(at(0.2, -0.9), anchor, &mut door).press, None);
+        }
+    }
+
+    #[test]
+    fn a_held_palm_knows_its_pane_in_the_cockpit() {
+        let mut stop = GlassStop::new();
+        let frame = driving(0.0);
+        stop.step(palm(-0.8), Vec3::ZERO, &mut scene);
+        assert_eq!(stop.pane(&frame), None);
+        stop.step(palm(-1.1), Vec3::ZERO, &mut scene);
+        let pane = stop.pane(&frame).unwrap();
+        assert!(pane.in_front(frame.point_to_cockpit(Vec3::new(0.3, 0.2, -0.9))));
+        assert!(!pane.in_front(frame.point_to_cockpit(Vec3::new(0.3, 0.2, -1.1))));
+        // A seated palm's pane is in the cockpit already.
+        let mut stop = GlassStop::new();
+        seated(&mut stop, frame, Vec3::new(0.0, 0.0, -0.8));
+        seated(&mut stop, frame, Vec3::new(0.0, 0.0, -1.1));
+        let pane = stop.pane(&driving(3.0)).unwrap();
+        assert!(pane.in_front(Vec3::new(0.0, 0.0, -0.9)));
+        assert!(!pane.in_front(Vec3::new(0.0, 0.0, -1.05)));
     }
 
     #[test]
@@ -317,7 +483,7 @@ mod tests {
         );
         let first = seated(&mut stop, driving(2.0), Vec3::new(0.0, 0.0, -1.1));
         assert!(first.began);
-        assert!(stop.held());
+        assert!(stop.pane.is_some());
         // Cockpit metres, not the world's: the palm is a tenth of a metre past the glass.
         let (hit, depth) = first.press.unwrap();
         assert!((depth - 0.1).abs() < 1e-4, "{depth}");
@@ -334,7 +500,7 @@ mod tests {
             seated(&mut stop, driving(6.0), Vec3::new(0.0, 0.0, -0.9)).press,
             None
         );
-        assert!(!stop.held());
+        assert!(stop.pane.is_none());
     }
 
     #[test]
@@ -390,6 +556,6 @@ mod tests {
             &mut |_, _| panic!("an unusable frame casts nothing"),
         );
         assert_eq!(contact, GlassContact::default());
-        assert!(!stop.held());
+        assert!(stop.pane.is_none());
     }
 }

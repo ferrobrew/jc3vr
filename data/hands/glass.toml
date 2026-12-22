@@ -4,23 +4,27 @@
 [strike]
 # The slowest strike that damages glass, metres per second: a deliberate punch, faster than a
 # reach. Slower, a hand meets the window and stops at it.
-min_speed_mps = 3.5
+min_speed_mps = 3.0
+
+# How far back a swing's fastest moment may be for it to strike at that speed, seconds: an arm slows
+# before it reaches what it punches, and in VR nothing stops it instead.
+peak_window_s = 0.08
 
 # The strike speed that does the most damage, metres per second; faster strikes do no more.
-full_speed_mps = 7.0
+full_speed_mps = 6.0
 
 # The damage the slowest strike that counts does to the glass, on the same scale as the cracks a
 # bullet leaves.
-min_damage = 0.15
+min_damage = 0.25
 
 # The damage the fastest strike does to the glass, on the same scale as the slowest.
-max_damage = 0.6
+max_damage = 0.7
 
 # One strike at this speed or faster brings the whole pane down.
-shatter_speed_mps = 8.5
+shatter_speed_mps = 6.5
 
 # How much damage in total brings a window down.
-shatter_total = 2.5
+shatter_total = 1.0
 
 # How long a striker waits before it strikes again, seconds, so that one swing strikes once.
 cooldown_s = 0.2

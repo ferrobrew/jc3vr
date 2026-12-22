@@ -41,8 +41,12 @@ pub struct StrikeTuning {
     /// The slowest strike that damages glass, metres per second: a deliberate punch, faster than a
     /// reach. Slower, a hand meets the window and stops at it.
     ///
-    /// Speeds are world metres per second, measured from the player's own swing.
+    /// Speeds are world metres per second, measured from the player's own swing at its fastest
+    /// within [`peak_window_s`](Self::peak_window_s).
     pub min_speed_mps: f32,
+    /// How far back a swing's fastest moment may be for it to strike at that speed, seconds: an arm
+    /// slows before it reaches what it punches, and in VR nothing stops it instead.
+    pub(crate) peak_window_s: f32,
     /// The strike speed that does the most damage, metres per second; faster strikes do no more.
     ///
     /// At and past it a strike does [`max_damage`](Self::max_damage).
@@ -103,6 +107,7 @@ impl StrikeTuning {
             self.min_speed_mps,
             MAX_SPEED_MPS,
         )?;
+        nonnegative("strike.peak_window_s", self.peak_window_s, 1.0)?;
         nonnegative("strike.min_damage", self.min_damage, 100.0)?;
         positive("strike.max_damage", self.max_damage, 100.0)?;
         positive(
