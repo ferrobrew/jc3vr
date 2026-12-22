@@ -11,7 +11,7 @@ use jc3gi::{character::character::Character, physics::hknpWorld};
 use jc3vr_body::{contributions::BodyContributions, controllers::facts::climb::ClimbReaders};
 
 use crate::controllers::physical_hands::{
-    carry_collision, climb, palm_push, physics, press_summary, remote,
+    carry_collision, characters::leaving, climb, palm_push, physics, press_summary, remote,
 };
 
 /// Fill the physical hands' fields of `body`.
@@ -46,7 +46,7 @@ fn post_step_sample() {
 }
 
 /// Before the world destroys bodies: the climb forgets each body's lifetime stamp, then the carried
-/// bodies' collision lets go of them.
+/// bodies' collision and a pulled occupant's let go of them.
 ///
 /// # Safety
 ///
@@ -60,4 +60,5 @@ unsafe fn bodies_destroying(world: *mut hknpWorld, ids: *const u32, count: i32) 
         }
     }
     unsafe { carry_collision::destroying(world, ids, count) };
+    unsafe { leaving::destroying(world, ids, count) };
 }

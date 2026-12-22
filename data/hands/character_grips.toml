@@ -71,6 +71,15 @@ spread = 0.5
 # How far from a hand its extra share of the pull falls to about a third, metres.
 falloff_m = 0.5
 
+# How an occupant pulled out of a seat gets past the vehicle.
+[characters.leaving]
+# How long after the hand lets go of an occupant still inside the vehicle they collide with it again,
+# seconds. Too long and they sink through the floor.
+let_go_s = 0.2
+
+# The gap every part of the occupant must have from the vehicle to count as clear of it, metres.
+clear_m = 0.02
+
 # How the hands hold on while standing on a vehicle or hanging from a helicopter.
 [stunt]
 # How long the latest reading of the player's stunt position stays current, milliseconds.

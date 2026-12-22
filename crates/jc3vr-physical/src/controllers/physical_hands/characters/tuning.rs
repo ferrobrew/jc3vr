@@ -90,6 +90,23 @@ pub struct CharacterGripTuning {
     /// How the hands pull a held limp character as a whole: one hand drags one along the ground,
     /// and two hands lift and carry one.
     pub(crate) pull: RagdollPullTuning,
+    /// How an occupant pulled out of a seat gets past the vehicle.
+    pub(crate) leaving: LeavingTuning,
+}
+
+/// How an occupant pulled out of a seat gets past the vehicle.
+///
+/// While a hand holds them they pass through it, until they are clear of it
+/// ([`crate::controllers::physical_hands::characters::leaving`]).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LeavingTuning {
+    /// How long after the hand lets go of an occupant still inside the vehicle they collide with it
+    /// again, seconds. Too long and they sink through the floor.
+    pub(crate) let_go_s: f32,
+    /// The gap every part of the occupant must have from the vehicle to count as clear of it,
+    /// metres.
+    pub(crate) clear_m: f32,
 }
 
 /// How the hands pull a held limp character as a whole: one hand drags one along the ground, and
@@ -323,7 +340,9 @@ impl CharacterGripTuning {
             self.hijack_door_reach_m,
             10.0,
         )?;
-        self.pull.validate()
+        self.pull.validate()?;
+        nonnegative("characters.leaving.let_go_s", self.leaving.let_go_s, 10.0)?;
+        nonnegative("characters.leaving.clear_m", self.leaving.clear_m, 5.0)
     }
 }
 

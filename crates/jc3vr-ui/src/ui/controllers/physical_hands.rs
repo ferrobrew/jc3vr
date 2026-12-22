@@ -1,12 +1,18 @@
 //! Physical hands: each palm's contacts and push, what each hand reaches and holds, the human
-//! hull's switches, and the switch for pulling held ragdolls as a whole.
+//! hull's switches, and the switches for pulling held ragdolls as a whole and getting a pulled
+//! occupant past the vehicle.
 
 use egui::Ui;
 use jc3vr_body::controllers::grab::world_reach::{SeatAccess, TargetKind};
 use jc3vr_input::frame::Hand;
 use jc3vr_physical::controllers::physical_hands::{
-    PhysicalHandsStatus, characters::pull, doors, human_hull, human_hull::step_up, impacts,
-    pickup::diagnostics, sounds::SoundsStatus,
+    PhysicalHandsStatus,
+    characters::{leaving, pull},
+    doors, human_hull,
+    human_hull::step_up,
+    impacts,
+    pickup::diagnostics,
+    sounds::SoundsStatus,
 };
 
 pub(super) fn physical_hands_readout(ui: &mut Ui, status: &PhysicalHandsStatus) {
@@ -162,6 +168,20 @@ pub(super) fn physical_hands_settings(ui: &mut Ui) {
         .changed()
     {
         pull::set_enabled(pull_enabled);
+    }
+    let mut leaving_enabled = leaving::enabled();
+    if ui
+        .checkbox(
+            &mut leaving_enabled,
+            "Pulled occupants pass through their vehicle",
+        )
+        .on_hover_text(
+            "Someone pulled out of a seat passes through the vehicle while a hand holds them, until \
+             they are clear of it. Off, they catch on the pillars and the door.",
+        )
+        .changed()
+    {
+        leaving::set_enabled(leaving_enabled);
     }
     let mut hull_enabled = human_hull::status().enabled;
     if ui

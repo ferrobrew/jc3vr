@@ -404,22 +404,24 @@ pub(super) unsafe fn destroying(world: *mut hknpWorld, ids: *const u32, count: i
     });
 }
 
+/// The world and the pair filter a pair was disabled in.
 #[derive(Copy, Clone, PartialEq, Eq)]
-struct Context {
-    world: usize,
-    filter: usize,
+pub(super) struct Context {
+    pub(super) world: usize,
+    pub(super) filter: usize,
 }
 
+/// A body as a pair knew it, so that another body given its number is not taken for it.
 #[derive(Copy, Clone, PartialEq, Eq)]
-struct Identity {
-    body: u32,
+pub(super) struct Identity {
+    pub(super) body: u32,
     owner: Option<NonZeroUsize>,
     instance: Option<usize>,
     shape: usize,
 }
 
 impl Identity {
-    unsafe fn observe(world: &hknpWorld, body: u32) -> Option<Self> {
+    pub(super) unsafe fn observe(world: &hknpWorld, body: u32) -> Option<Self> {
         let slot = unsafe { live_body(world, body) }?;
         Some(Self {
             body,
@@ -705,7 +707,8 @@ impl Watches {
     }
 }
 
-unsafe fn live_body(world: &hknpWorld, body: u32) -> Option<&hknpBody> {
+/// The body `body` while it is in the world with a shape.
+pub(super) unsafe fn live_body(world: &hknpWorld, body: u32) -> Option<&hknpBody> {
     let slot = unsafe { bodies::slot(world, body) }?;
     (slot.m_flags & (hknpBody::IS_STATIC | hknpBody::IS_DYNAMIC) != 0 && !slot.m_shape.is_null())
         .then_some(slot)

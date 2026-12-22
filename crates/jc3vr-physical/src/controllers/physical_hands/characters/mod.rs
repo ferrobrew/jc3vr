@@ -20,6 +20,7 @@
 //!   (in [`jc3vr_body::controllers::physics`]);
 //! - `acquisition`: the grip a hand takes on a character, and the seat access it keeps;
 //! - [`get_up`]: holding a held ragdoll's get-up off, and what ended a hold;
+//! - [`leaving`]: getting a pulled occupant out past the vehicle they leave;
 //! - [`pane`]: reaching an occupant through a window the glass brought down, or an open cabin;
 //! - [`pull`]: the hands' pull on a held ragdoll as a whole, which one hand drags and two carry;
 //! - [`ragdoll`]: a ragdolling character's bodies, the bone nearest a point, and the whole
@@ -44,6 +45,7 @@
 
 mod acquisition;
 pub(crate) mod get_up;
+pub mod leaving;
 pub(crate) mod pane;
 pub mod pull;
 pub mod ragdoll;
@@ -519,7 +521,8 @@ impl StagedGrip {
 
 /// Pull the ragdoll of `character` by `grip` toward `target`, moving at `velocity`, as `hands` hands
 /// holding it there would over `dt` seconds: the pull and the damping a held ragdoll has
-/// ([`move_held_ragdoll`]), without the hand body's joint.
+/// ([`move_held_ragdoll`]), without the hand body's joint. A pulled occupant passes through the
+/// vehicle meanwhile, as in a hand ([`leaving`]).
 ///
 /// # Safety
 ///
@@ -532,6 +535,7 @@ pub unsafe fn staged_drag(
     hands: u8,
     dt: f32,
 ) {
+    leaving::hold(character);
     let Ok(anchor) = (unsafe { bodies::position(grip.bone, grip.owner) }) else {
         return;
     };
@@ -549,23 +553,38 @@ pub unsafe fn staged_drag(
     unsafe { move_held_ragdoll(character, grip.bone, &grabs, dt, TimeScale::current()) };
 }
 
-/// Take the character `target` out of its vehicle seat as a ragdoll where it sits
-/// ([`engine::seat_out`]). `None` when it is gone or no longer seated.
+/// Take `character` out of a seat of `vehicle` as a ragdoll where it sits ([`engine::seat_out`]), to
+/// pass through the vehicle while a hand draws them out ([`leaving`]).
+///
+/// # Safety
+///
+/// The game thread, outside the physics step and the game's update; both must be live.
+pub unsafe fn take_out(character: NonZeroUsize, vehicle: NonZeroUsize) -> SeatOut {
+    // SAFETY: forwarded from the caller.
+    let out = unsafe { engine::seat_out(&mut *(character.get() as *mut Character)) };
+    if out == SeatOut::Queued {
+        unsafe { leaving::begin(character, vehicle) };
+    }
+    out
+}
+
+/// Take the character `target` out of its seat of `vehicle` ([`take_out`]). `None` when it is gone
+/// or no longer seated.
 ///
 /// # Safety
 ///
 /// The game thread, outside the physics step and the game's update. The target's current owner is
 /// checked first.
-pub(crate) unsafe fn unseat(target: CharacterTarget) -> Option<SeatOut> {
+pub(crate) unsafe fn unseat(target: CharacterTarget, vehicle: NonZeroUsize) -> Option<SeatOut> {
     if unsafe { owner_of(target.body) } != Some(target.character) {
         return None;
     }
     // SAFETY: the body's owner proves the character live.
-    let character = unsafe { &mut *(target.character.get() as *mut Character) };
+    let character = unsafe { &*(target.character.get() as *const Character) };
     if !unsafe { character.IsAttachedToVehicle() } {
         return None;
     }
-    Some(unsafe { engine::seat_out(character) })
+    Some(unsafe { take_out(target.character, vehicle) })
 }
 
 /// Ragdoll the character `target` that a topple left standing ([`engine::retry_ragdoll`]).

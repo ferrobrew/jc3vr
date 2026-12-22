@@ -325,7 +325,7 @@ unsafe fn pull_occupant(
         return;
     };
     // SAFETY: as above.
-    let out = unsafe { characters::unseat(seize.target) };
+    let out = unsafe { characters::unseat(seize.target, seated.vehicle) };
     let way_in = seated.access.label();
     match pulled(out) {
         Pulled::ByHand => {

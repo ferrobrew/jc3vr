@@ -24,7 +24,7 @@ use crate::controllers::physical_hands::{
     carry_collision::{Assembly, Landing},
     characters,
     characters::{
-        Regrip, Seize,
+        Regrip, Seize, leaving,
         pull::{Grab, HandPull},
     },
     doors,
@@ -971,7 +971,13 @@ unsafe fn tick_with(
             &mut outcome,
         )
     };
-    carry_collision::publish(state.collision_subjects());
+    let subjects = state.collision_subjects();
+    for subject in subjects.into_iter().flatten() {
+        if subject.assembly == Assembly::Character {
+            leaving::hold(subject.owner);
+        }
+    }
+    carry_collision::publish(subjects);
     crate::controllers::physical_hands::impacts::publish(state.held.map(|h| {
         h.filter(|h| h.kind != HeldKind::Ragdoll)
             .map(|h| (h.body, h.object))

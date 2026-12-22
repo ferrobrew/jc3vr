@@ -46,7 +46,10 @@ use re_utilities::hook_library::HookLibrary;
 
 use crate::controllers::physical_hands::{
     carry_collision,
-    characters::tuning::{CHARACTERS, ObjectDamageTuning},
+    characters::{
+        leaving,
+        tuning::{CHARACTERS, ObjectDamageTuning},
+    },
     engine,
     impacts::{
         policy::{Motion, object_damage},
@@ -94,6 +97,7 @@ pub(super) fn obstruction(body: u32, owner: NonZeroUsize, lag: Vec3) -> Vec3 {
 /// The game thread, outside the physics step.
 pub(crate) unsafe fn step() {
     unsafe { carry_collision::step() };
+    unsafe { leaving::step() };
     let now = Stamp::now();
     let enabled = enabled();
     let (wanted, leases) = {

@@ -5,7 +5,7 @@
 //! During the settle, at the times the request names before it ends, the stage opens the seat's
 //! door, seats a character on foot in the nearest vehicle when asked to
 //! ([`Character::EnterVehicleInstantly`]), and takes the seat's occupant out as a hand's yank does
-//! ([`seat_out`]). The body is then drawn out through the door by the pull a hand holding it gives
+//! ([`take_out`]). The body is then drawn out through the door by the pull a hand holding it gives
 //! ([`staged_drag`]), along a path out from the seat. What becomes of the seat, the character, and
 //! the vehicle is sampled to the end and goes into the stage's result.
 
@@ -17,12 +17,12 @@ use jc3gi::{
     vehicle::vehicle::{DoorSlot, Seat, Vehicle},
 };
 use jc3vr_body::controllers::physics::{
-    bodies,
-    characters::{SeatOut, character_position, seat_out},
-    refs::Weak,
-    scan, vehicles,
+    bodies, characters::character_position, refs::Weak, scan, vehicles,
 };
-use jc3vr_physical::controllers::physical_hands::characters::{StagedGrip, staged_drag};
+use jc3vr_physical::controllers::physical_hands::{
+    characters::{SeatOut, StagedGrip, leaving, staged_drag, take_out},
+    doors::engine as door_engine,
+};
 use serde::{Deserialize, Serialize};
 
 /// The `[stage.occupant]` table of a request file, before validation.
@@ -35,13 +35,20 @@ pub(crate) struct OccupantTable {
     within_m: f32,
     /// The seat, the front ones only: "driver" or "passenger".
     seat: StagedSeat,
-    /// How long before the settle ends to seat the nearest character on foot there, seconds. Without
-    /// it, the nearest vehicle whose seat is taken already is used.
+    /// How long before the settle ends to seat the nearest character on foot there, as soon as both
+    /// are there, seconds. Without it, the nearest vehicle whose seat is taken already is used, and
+    /// one with a door by that seat when `door_before_out_s` is given.
     seat_before_end_s: Option<f32>,
     /// How long before the settle ends to take the occupant out, seconds.
     out_before_end_s: f32,
+    /// How long before the taking out to open the seat's door, seconds, so that it stands open by
+    /// then as it does for a hand that yanks. Without it, the door is asked to open as the occupant
+    /// is taken out.
+    door_before_out_s: Option<f32>,
     /// How many hands draw the body out: none, one, or two.
     hands: u8,
+    /// How long after the taking out the hands let go, seconds. Without it they hold on to the end.
+    let_go_after_s: Option<f32>,
 }
 
 /// A checked occupant request.
@@ -52,7 +59,10 @@ pub(crate) struct OccupantRequest {
     seat: StagedSeat,
     seat_before_end: Option<Duration>,
     out_before_end: Duration,
+    /// When the door opens; at the taking out or before it.
+    door_before_end: Duration,
     hands: u8,
+    let_go_after: Option<Duration>,
 }
 
 /// Why an occupant request is invalid.
@@ -106,13 +116,22 @@ impl OccupantRequest {
         if seat_before_end.is_some_and(|seat| seat <= out_before_end) {
             return Err(OccupantError::Times);
         }
+        let door_before_end =
+            within_settle(table.out_before_end_s + table.door_before_out_s.unwrap_or(0.0))?;
+        if door_before_end < out_before_end
+            || seat_before_end.is_some_and(|seat| seat <= door_before_end)
+        {
+            return Err(OccupantError::Times);
+        }
         Ok(Self {
             near,
             within_m: table.within_m,
             seat: table.seat,
             seat_before_end,
             out_before_end,
+            door_before_end,
             hands: table.hands,
+            let_go_after: table.let_go_after_s.map(within_settle).transpose()?,
         })
     }
 }
@@ -175,8 +194,15 @@ struct Sample {
     /// Whether the character is attached to a vehicle.
     attached: bool,
     ragdolling: bool,
+    /// How far the seat's door stands open on its hinge, degrees; `None` once it has broken off, or
+    /// where the vehicle has no such door.
+    door_open_deg: Option<f32>,
+    /// How far the character has got past the vehicle; `None` once they have left it.
+    leaving: Option<leaving::Phase>,
     /// The middle of the character's ragdoll, or its root, in the vehicle's space.
     body_in_vehicle_m: [f32; 3],
+    /// How fast that moves past the vehicle, metres per second, over the last sample.
+    body_past_vehicle_mps: Option<f32>,
     /// Where the pull would have the body, in the vehicle's space.
     pulled_to_m: Option<[f32; 3]>,
     vehicle_position: [f32; 3],
@@ -204,6 +230,7 @@ struct Chosen {
     character: NonZeroUsize,
     /// The character's own weak reference, which proves it alive: the game may remove a body.
     character_life: Weak,
+    door_opened: bool,
     out: Option<(Duration, SeatOut)>,
     grip: Option<StagedGrip>,
     /// Where the pull took hold, in the vehicle's space.
@@ -239,16 +266,25 @@ impl OccupantRun {
             && let Some(before_end) = request.seat_before_end
             && due(before_end)
         {
-            self.chosen = Some(unsafe { self.seat() }?);
+            // The spawns take a while to appear, so it tries until the door is due.
+            match unsafe { self.seat() } {
+                Ok(chosen) => self.chosen = Some(chosen),
+                Err(_) if !due(request.door_before_end) => return Ok(()),
+                Err(error) => return Err(error),
+            }
         }
-        if self.chosen.is_none() && due(request.out_before_end) {
+        if self.chosen.is_none() && due(request.door_before_end) {
             self.chosen = Some(unsafe { self.find_occupied() }?);
         }
         let Some(chosen) = self.chosen.as_mut() else {
             return Ok(());
         };
         if !unsafe { vehicles::owns_body(chosen.vehicle, chosen.vehicle_body) } {
-            return Err("occupant: the vehicle is gone".to_owned());
+            return if chosen.out.is_some() {
+                Ok(())
+            } else {
+                Err("occupant: the vehicle is gone".to_owned())
+            };
         }
         // Held through the update, so the character cannot go under it.
         let Some(_alive) = chosen.character_life.lock() else {
@@ -258,12 +294,18 @@ impl OccupantRun {
                 Err("occupant: the character is gone".to_owned())
             };
         };
+        if !chosen.door_opened && due(request.door_before_end) {
+            unsafe { chosen.open_door(request.seat) };
+        }
         if chosen.out.is_none() && due(request.out_before_end) {
             unsafe { chosen.take_out(request.seat, elapsed) }?;
         }
         let mut pulled_to = None;
         if let Some((at, SeatOut::Queued)) = chosen.out
             && request.hands > 0
+            && request
+                .let_go_after
+                .is_none_or(|after| elapsed.saturating_sub(at) < after)
         {
             pulled_to = unsafe { chosen.pull(&request, elapsed.saturating_sub(at), dt) };
         }
@@ -272,7 +314,13 @@ impl OccupantRun {
             .is_none_or(|at| elapsed.saturating_sub(at) >= SAMPLE_EVERY)
         {
             self.sampled = Some(elapsed);
-            if let Some(sample) = unsafe { chosen.sample(request.seat, elapsed, pulled_to) } {
+            if let Some(mut sample) = unsafe { chosen.sample(request.seat, elapsed, pulled_to) } {
+                sample.body_past_vehicle_mps = self.samples.last().and_then(|last| {
+                    let seconds = sample.after_s - last.after_s;
+                    let moved = Vec3::from_array(sample.body_in_vehicle_m)
+                        .distance(Vec3::from_array(last.body_in_vehicle_m));
+                    (last.after_s >= 0.0 && seconds > 0.0).then(|| moved / seconds)
+                });
                 self.samples.push(sample);
             }
         }
@@ -340,6 +388,11 @@ impl OccupantRun {
                 if unsafe { character_at(occupant) }.m_IsPlayer {
                     return None;
                 }
+                if self.request.door_before_end > self.request.out_before_end
+                    && unsafe { door_open_deg(at, self.request.seat) }.is_none()
+                {
+                    return None;
+                }
                 Some(unsafe { Chosen::new(at, body, occupant) })
             })
             .ok_or_else(|| "occupant: no vehicle near has that seat taken".to_owned())
@@ -358,22 +411,27 @@ impl Chosen {
             vehicle_body,
             character,
             character_life,
+            door_opened: false,
             out: None,
             grip: None,
             from: Vec3::ZERO,
         }
     }
 
-    /// Open the seat's door and take its occupant out.
+    /// Ask the seat's door to open and stay open.
+    unsafe fn open_door(&mut self, seat: StagedSeat) {
+        unsafe { (*(self.vehicle.get() as *mut Vehicle)).OpenDoor(seat.door(), true, 5.0) };
+        self.door_opened = true;
+    }
+
+    /// Take the seat's occupant out.
     unsafe fn take_out(&mut self, seat: StagedSeat, at: Duration) -> Result<(), String> {
-        let ride = unsafe { &mut *(self.vehicle.get() as *mut Vehicle) };
-        let occupant = unsafe { ride.GetOccupant(seat.seat()) };
+        let occupant = unsafe { vehicle(self.vehicle).GetOccupant(seat.seat()) };
         if occupant as usize != self.character.get() {
             return Err("occupant: the character is not in the seat".to_owned());
         }
-        unsafe { ride.OpenDoor(seat.door(), true, 5.0) };
-        // SAFETY: the seat's node holds the live character.
-        let out = unsafe { seat_out(&mut *occupant) };
+        // SAFETY: the seat's node holds the live character, and the vehicle's body proves it live.
+        let out = unsafe { take_out(self.character, self.vehicle) };
         tracing::info!(
             seat = ?seat,
             out = out.label(),
@@ -436,7 +494,10 @@ impl Chosen {
             seat_taken: !unsafe { ride.GetOccupant(seat.seat()) }.is_null(),
             attached: unsafe { character.IsAttachedToVehicle() },
             ragdolling,
+            door_open_deg: unsafe { door_open_deg(self.vehicle, seat) },
+            leaving: leaving::phase(self.character),
             body_in_vehicle_m: frame.inverse().transform_point3(middle).to_array(),
+            body_past_vehicle_mps: None,
             pulled_to_m: pulled_to.map(|p| p.to_array()),
             vehicle_position: frame.w_axis.truncate().to_array(),
             vehicle_speed_mps: state.velocities.linear.length(),
@@ -509,6 +570,20 @@ unsafe fn character_at<'a>(at: NonZeroUsize) -> &'a Character {
     unsafe { &*(at.get() as *const Character) }
 }
 
+/// How far the door by `seat` stands open on its hinge, degrees; `None` once it has broken off, or
+/// where the vehicle has no such door.
+///
+/// # Safety
+///
+/// `vehicle` must be a live vehicle.
+unsafe fn door_open_deg(vehicle: NonZeroUsize, seat: StagedSeat) -> Option<f32> {
+    // SAFETY: forwarded from the caller.
+    unsafe { door_engine::doors(vehicle) }
+        .into_iter()
+        .find(|d| d.slot == seat.door())
+        .map(|d| unsafe { door_engine::open_angle(vehicle, d.part_index) }.to_degrees())
+}
+
 /// The farthest a request may look, metres.
 const MAX_WITHIN_M: f32 = 300.0;
 /// How often the outcome is sampled.
@@ -534,12 +609,13 @@ mod tests {
     fn an_occupant_request_parses() {
         let parsed = request(
             "near = [1.0, 2.0, 3.0]\nwithin_m = 30.0\nseat = 'driver'\nseat_before_end_s = 12.0\n\
-             out_before_end_s = 8.0\nhands = 1\n",
+             out_before_end_s = 8.0\ndoor_before_out_s = 1.5\nhands = 1\n",
         )
         .unwrap();
         assert_eq!(parsed.seat.seat() as i32, Seat::EDriverSeat as i32);
         assert_eq!(parsed.seat_before_end, Some(Duration::from_secs(12)));
         assert_eq!(parsed.out_before_end, Duration::from_secs(8));
+        assert_eq!(parsed.door_before_end, Duration::from_millis(9500));
     }
 
     #[test]
@@ -553,6 +629,10 @@ mod tests {
             "near = [1.0, 2.0, 3.0]\nwithin_m = 30.0\nseat = 'driver'\nout_before_end_s = 8.0\nhands = 3",
             "near = [1.0, 2.0, 3.0]\nwithin_m = 30.0\nseat = 'driver'\nseat_before_end_s = 7.0\n\
              out_before_end_s = 8.0\nhands = 1",
+            "near = [1.0, 2.0, 3.0]\nwithin_m = 30.0\nseat = 'driver'\nseat_before_end_s = 9.0\n\
+             out_before_end_s = 8.0\ndoor_before_out_s = 1.5\nhands = 1",
+            "near = [1.0, 2.0, 3.0]\nwithin_m = 30.0\nseat = 'driver'\nout_before_end_s = 8.0\n\
+             door_before_out_s = -1.0\nhands = 1",
         ] {
             assert!(request(text).is_err(), "{text}");
         }

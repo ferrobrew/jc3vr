@@ -324,6 +324,8 @@ unsafe fn shutdown() {
     // SAFETY: shutdown runs outside the world update before hooks are removed.
     unsafe { crate::controllers::physical_hands::impacts::clear() };
     // SAFETY: as above.
+    unsafe { crate::controllers::physical_hands::characters::leaving::clear() };
+    // SAFETY: as above.
     unsafe { callback::unregister() };
     // SAFETY: as above.
     unsafe { drawn_body::clear() };
