@@ -61,15 +61,8 @@ pub(super) fn player(game: &GameTick<'_>, b: &mut Begin) {
             let owner = player.character_mut();
             armed::sample_readouts(owner);
             // The table lands the wielded weapon in a hand first; the hold then follows it there.
-            let wielded = hold::wielded(owner);
-            let arrival = inventory::input_tick(
-                game,
-                owner,
-                &inventory::TickInputs {
-                    dominant: config.dominant,
-                    wielded,
-                },
-            );
+            let inventory::Folded { wielded, arrival } =
+                inventory::input_tick(game, owner, config.dominant);
             let holder = hold::input_tick(game, wielded, arrival);
             hold::tick::input_tick(owner, wielded);
             reload::native::refill_armed(owner, config, capabilities.guns);

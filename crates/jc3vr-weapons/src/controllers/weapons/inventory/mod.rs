@@ -86,7 +86,7 @@ use crate::{
         weapons::{
             c4,
             dual_wield::single,
-            engine as weapons_engine, grenade,
+            engine as weapons_engine, grenade, hold,
             hold::{armed, use_item},
             hud_feed::lost_weapons,
             inventory::{
@@ -175,18 +175,22 @@ pub fn peek_status() -> Result<Arc<InventoryReadout>, StatusUnavailable> {
         .ok_or(StatusUnavailable::Uninitialized)
 }
 
-/// What the weapon handling hands the inventory each input tick.
-pub(crate) struct TickInputs {
-    /// The dominant hand, whose hip takes a pistol first, and which a weapon the game wields on
-    /// its own lands in when it is free.
-    pub dominant: Hand,
-    /// The weapon the game wields in the hands.
+/// What an input tick of the inventory hands back to the weapon handling.
+pub(crate) struct Folded {
+    /// The weapon the game wielded in the hands as the tick folded it, after the restore's and the
+    /// gives' own draws.
     pub wielded: Option<ObjectKey>,
+    /// The wielded weapon's arrival in a hand, when it came into one this tick.
+    pub arrival: Option<live::Arrival>,
 }
 
 /// Fold one input tick of the game into the loadout table, make the game's slots and hands follow
-/// the table ([`reconcile`]), and act on the pins. Returns the wielded weapon's arrival in a hand,
-/// when it came into one this tick.
+/// the table ([`reconcile`]), and act on the pins. `dominant` is the dominant hand, whose hip takes
+/// a pistol first, and which a weapon the game wields on its own lands in when it is free.
+///
+/// The wielded weapon is read after the restore and the gives have run, since either can draw a
+/// weapon into a hand: against a reading from before the draw, the weapon in the hand would look
+/// like one the game had holstered on its own, and the table would put it back on its socket.
 ///
 /// The table runs while the weapon handling does. The scheme leaving the controllers stops it
 /// ([`stand_down`]): the table is put back into the game's slots, and the game's own one-weapon
@@ -199,8 +203,8 @@ pub(crate) struct TickInputs {
 pub(crate) unsafe fn input_tick(
     game: &GameTick<'_>,
     owner: &mut Character,
-    inputs: &TickInputs,
-) -> Option<live::Arrival> {
+    dominant: Hand,
+) -> Folded {
     traversal::publish(true);
     // Read before the inventory's lock: each is behind its own subsystem's lock.
     let others = held_others();
@@ -208,7 +212,7 @@ pub(crate) unsafe fn input_tick(
     let spawning =
         engine::tracked_slots().any(|slot| owner.m_Inventory.m_WeaponPendingSpawn[slot as usize]);
     let restore_ready = live::begin_tick(
-        inputs.dominant,
+        dominant,
         &slots,
         spawning,
         INVENTORY.get().loadout.settle_wait(),
@@ -217,6 +221,7 @@ pub(crate) unsafe fn input_tick(
     unsafe { use_item::input_tick(owner) };
     unsafe { gives::input_tick(game, owner) };
     unsafe { resume() };
+    let wielding = unsafe { hold::wielded(owner) };
     let mut state = STATE.lock();
     state.status.active = true;
     let player = character_position(owner);
@@ -240,7 +245,7 @@ pub(crate) unsafe fn input_tick(
         unsafe { state.world.watch(&*(seen.object as *const WeaponBase)) };
     }
     // SAFETY: the wielded weapon was read live this tick.
-    let wielded = inputs.wielded.and_then(|object| unsafe { held_of(object) });
+    let wielded = wielding.and_then(|object| unsafe { held_of(object) });
     if let Some(held) = wielded {
         // SAFETY: as above; a heavy weapon is in no tracked slot, and is watched here.
         unsafe {
@@ -374,7 +379,7 @@ pub(crate) unsafe fn input_tick(
             game,
             owner,
             &single::Tick {
-                dominant: inputs.dominant,
+                dominant,
                 tracked: &tracked,
             },
         )
@@ -390,7 +395,10 @@ pub(crate) unsafe fn input_tick(
     // SAFETY: the live local player, on the game thread before the world update.
     unsafe { docked_view::submit(owner) };
     publish_status();
-    arrival
+    Folded {
+        wielded: wielding,
+        arrival,
+    }
 }
 
 /// Keep the loadout table and the game's slots in step on an input tick the weapon handling does
