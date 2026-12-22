@@ -1637,6 +1637,25 @@ impl Character {
             f(self as *const Self as _)
         }
     }
+    pub const EnterVehicleInstantly_ADDRESS: usize = 0x140760A50;
+    /// Puts the character in `seat` of `vehicle` with no entry animation, by running the components
+    /// of the seat node's interaction on the character without testing its conditions. The turret's
+    /// hatch opens for a gunner's seat. Returns whether the vehicle has the seat; the character
+    /// takes it once its animation graph has followed.
+    pub unsafe fn EnterVehicleInstantly(
+        &mut self,
+        vehicle: *mut crate::vehicle::vehicle::Vehicle,
+        seat: crate::vehicle::vehicle::Seat,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                vehicle: *mut crate::vehicle::vehicle::Vehicle,
+                seat: crate::vehicle::vehicle::Seat,
+            ) -> bool = ::std::mem::transmute(Self::EnterVehicleInstantly_ADDRESS);
+            f(self as *mut Self as _, vehicle, seat)
+        }
+    }
     pub const IsRagdolling_ADDRESS: usize = 0x14077E270;
     /// Whether the character is ragdolling: it has a ragdoll ([`m_Ragdoll`](crate::character::character::Character::m_Ragdoll)) whose
     /// displacement is not controlled by its owner, so the ragdoll's bodies simulate freely and

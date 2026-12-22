@@ -692,6 +692,26 @@ impl Vehicle {
             f(self as *mut Self as _, slot, keep_open, keep_open_angle_deg)
         }
     }
+    pub const QuickOpenDoor_ADDRESS: usize = 0x140FC7430;
+    /// Opens every door of `slot` with the same arguments and preparation as
+    /// [`OpenDoor`](crate::vehicle::vehicle::Vehicle::OpenDoor), for the callers that want the door open quickly: the character
+    /// animations' `quick_open_door` message and the hijacking explosive.
+    pub unsafe fn QuickOpenDoor(
+        &mut self,
+        slot: crate::vehicle::vehicle::DoorSlot,
+        keep_open: bool,
+        keep_open_angle_deg: f32,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                slot: crate::vehicle::vehicle::DoorSlot,
+                keep_open: bool,
+                keep_open_angle_deg: f32,
+            ) = ::std::mem::transmute(Self::QuickOpenDoor_ADDRESS);
+            f(self as *mut Self as _, slot, keep_open, keep_open_angle_deg)
+        }
+    }
     pub const CloseDoor_ADDRESS: usize = 0x140FC72B0;
     /// Asks every door of `slot` to close, the same way [`OpenDoor`](crate::vehicle::vehicle::Vehicle::OpenDoor) asks it to
     /// open: the door controller turns the hinge's motor back to its smallest angle and merges the
@@ -777,6 +797,24 @@ impl Vehicle {
                 Self::GetSeat_ADDRESS,
             );
             f(self as *const Self as _, character)
+        }
+    }
+    pub const GetOccupant_ADDRESS: usize = 0x140F24490;
+    /// The character on `seat`'s graph node, dead or alive, or null for an empty seat and for one
+    /// the vehicle does not have. A character still playing its entry is on no node yet, and one
+    /// whose state left the graph is on its node until its user proxy's next update.
+    pub unsafe fn GetOccupant(
+        &self,
+        seat: crate::vehicle::vehicle::Seat,
+    ) -> *mut crate::character::character::Character {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                seat: crate::vehicle::vehicle::Seat,
+            ) -> *mut crate::character::character::Character = ::std::mem::transmute(
+                Self::GetOccupant_ADDRESS,
+            );
+            f(self as *const Self as _, seat)
         }
     }
     pub const GetGroundRelativePointVelocity_ADDRESS: usize = 0x140F26270;

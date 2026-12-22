@@ -1,4 +1,18 @@
 #![cfg_attr(any(), rustfmt::skip)]
+/// [`InteractionUserProxy::m_GraphUserState`](crate::interaction::InteractionUserProxy::m_GraphUserState): the user plays an entry, such as climbing into a
+/// vehicle.
+pub const GRAPH_USER_ENTERING: i32 = 2;
+/// [`InteractionUserProxy::m_GraphUserState`](crate::interaction::InteractionUserProxy::m_GraphUserState): the user plays an exit.
+pub const GRAPH_USER_EXITING: i32 = 3;
+/// [`InteractionUserProxy::m_GraphUserState`](crate::interaction::InteractionUserProxy::m_GraphUserState): the user is in no state of its graph. The exit of
+/// each graph state (a node, an entry, an exit, or a transition) sets it, and the proxy's update
+/// then removes a user that no other state took from its graph, which frees the node it was on.
+pub const GRAPH_USER_INACTIVE: i32 = 0;
+/// [`InteractionUserProxy::m_GraphUserState`](crate::interaction::InteractionUserProxy::m_GraphUserState): the user moves from one node to another, such as
+/// from a vehicle's passenger seat to its driver's.
+pub const GRAPH_USER_IN_TRANSITION: i32 = 4;
+/// [`InteractionUserProxy::m_GraphUserState`](crate::interaction::InteractionUserProxy::m_GraphUserState): the user is on a node, such as a vehicle's seat.
+pub const GRAPH_USER_ON_NODE: i32 = 1;
 /// The use tag of a vehicle entry a grapple reel ends at beside the vehicle, at its door side
 /// ([`InteractionGraphEntry::m_UseTagHash`](crate::interaction::InteractionGraphEntry::m_UseTagHash)). The tag's source name is not known.
 pub const INTERACTION_USE_TAG_REEL_IN_DOOR_SIDE: u32 = 3418744081;
@@ -363,12 +377,12 @@ pub struct InteractionUserProxy {
     /// walk it for the weapon the first entry offers.
     pub m_ValidEntries: crate::interaction::InteractionGraphEntryArray,
     _field_228: [u8; 16],
+    /// The user's state in its graph (`EIGraphUserState`): [`GRAPH_USER_INACTIVE`](crate::interaction::GRAPH_USER_INACTIVE) and its
+    /// neighbours. [`SetGraphUserState`](crate::interaction::InteractionUserProxy::SetGraphUserState) writes it.
+    pub m_GraphUserState: i32,
     /// Set while [`ProcessPotentialEntries`](crate::interaction::InteractionUserProxy::ProcessPotentialEntries) runs, so that a
     /// condition evaluated meanwhile reads [`m_PotentialEntries`](crate::interaction::InteractionUserProxy::m_PotentialEntries) rather
     /// than [`m_ValidEntries`](crate::interaction::InteractionUserProxy::m_ValidEntries).
-    /// The user's state in its graph (`EInteractionGraphUserState`): zero is inactive.
-    /// [`SetGraphUserState`](crate::interaction::InteractionUserProxy::SetGraphUserState) writes it.
-    pub m_GraphUserState: i32,
     pub m_IsValidatingEntry: bool,
     _field_23d: [u8; 3],
 }
