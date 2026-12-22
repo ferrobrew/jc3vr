@@ -17,10 +17,12 @@ session's stamp. The analysis runs in rounds:
 3. **Feedback analysis**, once the reviewer has written `philpax_feedback.md`: one report per area
    in `feedback/<area>.md`, with the questions it raises answered by the reviewer.
 4. **Fixes**, as ordinary commits.
-5. **The next checklist**: `next-session.md`, which the next session exercises.
+5. **The checklist**: there is one, `docs/sessions/2026-12-18_03-26/next-session.md`, kept up to date
+   rather than started again: take out what the take showed done or stale, add the new work, keep the
+   route within two hours, and never renumber a check, since the marks are kept by number.
 
 Each round is its own commit, after the user agrees (the `committing` skill). The sessions'
-documents are not rewritten after their round, apart from recording the reviewer's answers and the
+documents are not rewritten after their round, apart from the checklist and recording the reviewer's answers and the
 fixes' status in the round's own files.
 
 ## Where things are

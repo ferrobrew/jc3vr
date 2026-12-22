@@ -32,3 +32,43 @@ tags = "vehicle,ground,tank,rebel,armored,capstone,cannon,machinegun,not_shielde
 [[preset]]
 label = "Enemy soldier"
 tags = "character,military,enemy,machinegunner,heat4,heat5"
+
+[[preset]]
+label = "Moped"
+tags = "vehicle,ground,bike,civilian,modern,moped,solar,unarmed,unarmored,ambient,liberated"
+
+[[preset]]
+label = "Armoured jeep with a gun"
+tags = "vehicle,ground,car,rebel,armored,urga,mounted,machinegun,r01_outpost,r02_outpost,r03_outpost"
+
+[[preset]]
+label = "Utility helicopter"
+tags = "vehicle,air,helicopter,civilian,utility,light,eubus,unarmed,unarmored"
+
+[[preset]]
+label = "Heavy troop helicopter"
+tags = "vehicle,air,helicopter,transport,rebel,heavy,troop,capstone,armored,r02_outpost,r03_outpost"
+
+[[preset]]
+label = "Akrobat plane"
+tags = "vehicle,air,plane,urga,civilian,propeller,unarmed,unarmored"
+
+[[preset]]
+label = "Mounted minigun"
+tags = "weapon,mounted,heavy,minigun,urga,vulcan,w201"
+
+[[preset]]
+label = "UP-39 rifle"
+tags = "weapon,two_handed,bullet,rifle,assault,urga,w111,grunt,rack_r1_2h_military,rack_r1_2h_drm"
+
+[[preset]]
+label = "Peacekeeper revolver"
+tags = "weapon,one_handed,bullet,revolver,capstone,w021,rack_r2_1h_rebel,rack_r3_1h_drm,rack_r3_1h_rebel"
+
+[[preset]]
+label = "Archangel sniper rifle"
+tags = "weapon,bullet,rifle,capstone,archangel,w162"
+
+[[preset]]
+label = "Hydra launcher"
+tags = "weapon,explosive,urga,hydra,w144,rack_r1_spc_rebel,rack_r2_spc_military,rack_r2_spc_rebel,rack_r3_spc_military,rack_r3_spc_rebel"
