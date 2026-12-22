@@ -46,6 +46,7 @@ impl Data for PhysicsTuning {
             1.0,
         )?;
         self.release.assist.validate()?;
+        self.release.weight.validate()?;
         self.release.aim.validate()
     }
 }
@@ -95,6 +96,8 @@ pub struct ReleaseTuning {
     pub(crate) lever_window_s: f32,
     /// How much a deliberate throw is helped along.
     pub assist: ThrowAssist,
+    /// How much of a throw's help an object takes by its weight.
+    pub(crate) weight: ThrowWeight,
     /// How a deliberate throw is bent toward what the player was looking at, so that it lands near
     /// it. Angles are degrees.
     pub(crate) aim: ThrowAim,
@@ -152,6 +155,45 @@ impl ThrowAssist {
     }
 }
 
+/// How much of a throw's help an object takes by its weight.
+///
+/// An arm throws a grenade far faster than a hand in VR moves with nothing in it, and the help
+/// gives that back. It cannot do so with a heavy object, which leaves at the hand's own speed. The
+/// help falls between the two weights by their ratio, since a throw's speed does.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ThrowWeight {
+    /// The heaviest object that takes all of a throw's help, kilograms: a grenade or a charge.
+    pub(crate) light_kg: f32,
+    /// The weight from which an object takes none of it, kilograms.
+    pub(crate) heavy_kg: f32,
+    /// What a gun counts as weighing, kilograms.
+    pub(crate) gun_kg: f32,
+}
+
+impl ThrowWeight {
+    /// The share of a throw's help an object of `mass_kg` takes: one up to
+    /// [`light_kg`](Self::light_kg), none from [`heavy_kg`](Self::heavy_kg) or for a mass that is
+    /// not a positive number.
+    pub(crate) fn share(&self, mass_kg: f32) -> f32 {
+        if !mass_kg.is_finite() || mass_kg <= 0.0 {
+            return 0.0;
+        }
+        falling(mass_kg.ln(), self.light_kg.ln(), self.heavy_kg.ln())
+    }
+
+    fn validate(&self) -> Result<(), Invalid> {
+        positive("release.weight.light_kg", self.light_kg, 1000.0)?;
+        range(
+            "release.weight.heavy_kg",
+            self.heavy_kg,
+            self.light_kg,
+            1000.0,
+        )?;
+        positive("release.weight.gun_kg", self.gun_kg, 100.0)
+    }
+}
+
 /// How a deliberate throw is bent toward what the player was looking at, so that it lands near it.
 /// Angles are degrees.
 ///
@@ -160,7 +202,8 @@ impl ThrowAssist {
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ThrowAim {
-    /// The fastest an aimed throw may leave the hand, as a multiple of the hand's own speed.
+    /// The fastest an aimed throw may leave the hand, as a multiple of the hand's own speed, for an
+    /// object light enough to take all of a throw's help.
     pub(crate) gain: f32,
     /// How long before the release the player's look is taken from, seconds: before the swing, which
     /// tips the head up and turns it.

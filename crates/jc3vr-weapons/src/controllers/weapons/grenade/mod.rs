@@ -49,7 +49,7 @@ use jc3vr_body::controllers::{
         hold::{Desired, MapKind},
     },
     physics,
-    physics::{local_player::LocalPlayer, refs::Weak, release},
+    physics::{local_player::LocalPlayer, refs::Weak, release, release::Load},
     telemetry,
     telemetry::Thrown,
 };
@@ -143,7 +143,7 @@ pub(crate) fn throw_release(
     item: &'static str,
     armed: Option<bool>,
 ) -> Release {
-    let estimate = release::at(hand, point_world, since_s);
+    let estimate = release::at(hand, Load::Fist, point_world, since_s);
     let requested = estimate.thrown();
     telemetry::note_throw_at(
         Thrown {

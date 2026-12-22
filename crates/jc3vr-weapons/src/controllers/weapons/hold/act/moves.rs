@@ -10,7 +10,11 @@ use jc3vr_body::{
     controllers::{
         aim::gun,
         hands::grip,
-        physics::{local_player::LocalPlayer, release, release::ReleaseMotion},
+        physics::{
+            local_player::LocalPlayer,
+            release,
+            release::{Load, ReleaseMotion},
+        },
     },
     hooks::animation::active_state_type_id,
 };
@@ -62,7 +66,13 @@ unsafe fn release_motion(
             .flatten()
             .unwrap_or(f64::INFINITY)
     };
-    release::at_with(hand, point_world, since_s, diagnostic.controller.as_ref())
+    release::at_with(
+        hand,
+        Load::Gun,
+        point_world,
+        since_s,
+        diagnostic.controller.as_ref(),
+    )
 }
 
 /// Draw the weapon on `socket` into `hand` through the loadout table, which the reconcile carries

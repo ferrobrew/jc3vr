@@ -835,7 +835,7 @@ fn the_estimate_tells_the_grips_own_speed_from_a_long_objects_middle() {
     assert!(estimate.motion.hand_speed_mps() > 7.0);
     assert!((estimate.grip_mps.length() - 0.8).abs() < 1e-4);
     // So it is no throw, whatever its middle does.
-    let (settled, help) = settle(estimate, TimeScale::REAL, Vec3::ZERO, false, |_| {
+    let (settled, help) = settle(estimate, TimeScale::REAL, Vec3::ZERO, 1.0, |_| {
         panic!("a hand barely moving aims nothing")
     });
     assert_eq!(help, None);
@@ -845,7 +845,7 @@ fn the_estimate_tells_the_grips_own_speed_from_a_long_objects_middle() {
 #[test]
 fn a_hinged_part_leaves_as_the_hand_moved_it_however_fast() {
     let swung = estimated(Vec3::NEG_Z * 5.0, Vec3::NEG_Z * 6.0, Vec3::ZERO);
-    let (settled, help) = settle(swung, TimeScale::REAL, Vec3::ZERO, true, |_| {
+    let (settled, help) = settle(swung, TimeScale::REAL, Vec3::ZERO, 0.0, |_| {
         panic!("a door is not aimed")
     });
     assert_eq!(help, None);
@@ -866,7 +866,7 @@ fn whatever_a_hand_throws_leaves_with_the_help_already_in_its_release() {
         estimated(throw, throw, Vec3::X * 10.0),
         TimeScale::REAL,
         Vec3::ZERO,
-        false,
+        1.0,
         |_| None,
     );
     assert_eq!(help.map(|help| help.before), Some(throw));
@@ -887,7 +887,7 @@ fn an_aimed_throw_is_bounded_by_the_hands_own_speed_at_any_time_scale() {
             estimated(grip, grip, Vec3::ZERO),
             time_scale,
             Vec3::ZERO,
-            false,
+            1.0,
             |throw| {
                 limit = throw.limit * time_scale.get();
                 None
@@ -895,4 +895,47 @@ fn an_aimed_throw_is_bounded_by_the_hands_own_speed_at_any_time_scale() {
         );
         assert!((limit - 5.0 * release.aim.gain).abs() < 1e-3, "{limit}");
     }
+}
+
+#[test]
+fn the_help_falls_with_the_weight_until_the_hand_throws_alone() {
+    let release = &PHYSICS.get().release;
+    let grip = Vec3::NEG_Z * 6.0;
+    // What each load leaves the hand at with nothing to aim at, and the most an aim may make of it.
+    let thrown = |load: Load| {
+        let mut limit = grip.length();
+        let (settled, help) = settle(
+            estimated(grip, grip, Vec3::ZERO),
+            TimeScale::REAL,
+            Vec3::ZERO,
+            load.share(),
+            |throw| {
+                limit = throw.limit;
+                None
+            },
+        );
+        (settled.thrown().linear.length(), limit, help.is_some())
+    };
+    let (plain, limit, _) = thrown(Load::Fist);
+    assert!((plain - 6.0 * release.assist.gain).abs() < 1e-3, "{plain}");
+    assert!((limit - 6.0 * release.aim.gain).abs() < 1e-3, "{limit}");
+    // A grenade's weight counts as a grenade does, however it is held.
+    assert_eq!(thrown(Load::Weighs(0.6)), thrown(Load::Fist));
+    // Heavier objects leave slower, one after the other, down to the hand's own speed.
+    let kilograms = [1.0, 2.0, 4.0, 8.0, 14.0, 20.0, 60.0];
+    let speeds = kilograms.map(|kg| thrown(Load::Weighs(kg)));
+    for pair in speeds.windows(2) {
+        assert!(pair[1].0 <= pair[0].0 && pair[1].1 <= pair[0].1, "{pair:?}");
+    }
+    assert!(speeds[1].1 > speeds[3].1 && speeds[3].1 > 6.0, "{speeds:?}");
+    for load in [
+        Load::Weighs(20.0),
+        Load::Ragdoll,
+        Load::Weighs(0.0),
+        Load::Weighs(f32::NAN),
+    ] {
+        assert_eq!(thrown(load), (6.0, 6.0, false), "{load:?}");
+    }
+    let gun = thrown(Load::Gun).1;
+    assert!(gun < limit && gun > 6.0, "{gun}");
 }

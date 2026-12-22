@@ -15,7 +15,8 @@
 //! ([`ThrowAssist`](crate::controllers::physics::tuning::ThrowAssist)), and bent onto the arc that
 //! reaches what the player was looking at ([`aim`]). How deliberate it was is judged by the grip's
 //! own speed, not the released point's, and what hangs on a hinge is not thrown
-//! ([`holding_hinged`]).
+//! ([`holding_hinged`]). The help gives back what an arm would have given a real object, so it falls
+//! with the object's weight ([`Load`]) to nothing for one too heavy to throw fast.
 //!
 //! A snap turn, a recenter, and the game's own sudden turns are the rig's jumps
 //! ([`crate::controllers::physics::rig`]): a re-base or a game's turn cuts the history, and a turn
@@ -106,17 +107,45 @@ pub fn sample() {
 
 /// The motion of the point at `point_world` that `hand` lets go of, for an item the hand has held
 /// since `since_s` (display time; earlier samples belong to whatever the hand did before), per game
-/// second, with a deliberate throw helped along ([`settle`]). Request it with
-/// [`ReleaseMotion::thrown`]. Called on the game thread, outside the physics step: a throw's aim
-/// casts rays.
-pub fn at(hand: Hand, point_world: Vec3, since_s: f64) -> ReleaseMotion {
+/// second, with a deliberate throw helped along as far as its `load` lets it be ([`settle`]).
+/// Request it with [`ReleaseMotion::thrown`]. Called on the game thread, outside the physics step: a
+/// throw's aim casts rays.
+pub fn at(hand: Hand, load: Load, point_world: Vec3, since_s: f64) -> ReleaseMotion {
     let controller = frame::with_latest(|frame| ControllerContext::from_frame(frame, hand));
-    at_with(hand, point_world, since_s, controller.as_ref())
+    at_with(hand, load, point_world, since_s, controller.as_ref())
+}
+
+/// What a hand lets go of, for how much of a throw's help it takes
+/// ([`ThrowWeight`](crate::controllers::physics::tuning::ThrowWeight)).
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub enum Load {
+    /// Made to be thrown from the fist: a grenade, a charge, or a beacon.
+    Fist,
+    /// A gun.
+    Gun,
+    /// An object of this mass, kilograms.
+    Weighs(f32),
+    /// A body, whose held bone weighs far less than all of it.
+    Ragdoll,
+}
+
+impl Load {
+    /// The share of a throw's help it takes, `0..=1`.
+    fn share(self) -> f32 {
+        let weight = &PHYSICS.get().release.weight;
+        match self {
+            Load::Fist => 1.0,
+            Load::Gun => weight.share(weight.gun_kg),
+            Load::Weighs(mass_kg) => weight.share(mass_kg),
+            Load::Ragdoll => 0.0,
+        }
+    }
 }
 
 /// [`at`], checked against `controller`, the context a caller already copied for its record.
 pub fn at_with(
     hand: Hand,
+    load: Load,
     point_world: Vec3,
     since_s: f64,
     controller: Option<&ControllerContext>,
@@ -144,11 +173,12 @@ pub fn at_with(
         point_world,
     });
     let hinged = HINGED[hand.index()].load(Ordering::Relaxed);
+    let takes = if hinged { 0.0 } else { load.share() };
     let gaze = gaze.filter(|_| THROWS_CONFIG.query(|throws| throws.aim_at_gaze));
     let mut rays = 0_u32;
     // SAFETY: a release happens while the game runs.
     let time_scale = unsafe { TimeScale::current() };
-    let (motion, helped) = settle(estimate, time_scale, point_world, hinged, |throw| {
+    let (motion, helped) = settle(estimate, time_scale, point_world, takes, |throw| {
         let gaze = gaze?;
         // SAFETY: a release is taken on the game thread, outside the physics step, with the local
         // player live.
@@ -170,6 +200,8 @@ pub fn at_with(
         tracing::info!(
             target: "controllers",
             hand = hand.label(),
+            ?load,
+            load_share = takes,
             hand_mps = estimate.grip_mps.length(),
             before = ?(help.before * real),
             before_mps = help.before.length() * real,
@@ -215,12 +247,13 @@ struct Help {
 /// deliberate throw, judged by the grip's own speed, has the hand's share sped up
 /// ([`ThrowAssist`](crate::controllers::physics::tuning::ThrowAssist)) and bent toward what `aim`
 /// finds for it, within the tuning's `release.aim.gain` times the grip's speed and its
-/// `release.max_hand_mps`. A toss, a drop, and what is `hinged` leave as the hand moved them.
+/// `release.max_hand_mps`. `takes` is the share of all of that the object takes ([`Load::share`]). A
+/// toss, a drop, and what takes none of it leave as the hand moved them.
 fn settle(
     estimate: Estimate,
     time_scale: TimeScale,
     from: Vec3,
-    hinged: bool,
+    takes: f32,
     aim: impl FnOnce(&Throw) -> Option<Aimed>,
 ) -> (ReleaseMotion, Option<Help>) {
     let release = &PHYSICS.get().release;
@@ -233,15 +266,18 @@ fn settle(
         ..motion
     };
     let grip_mps = estimate.grip_mps.length();
-    let effort = release.assist.effort(grip_mps);
-    if hinged || effort <= 0.0 {
+    let effort = release.assist.effort(grip_mps) * takes;
+    if effort <= 0.0 {
         return (settled, None);
     }
     let before = motion.share();
-    let share = before * release.assist.factor(grip_mps);
+    let share = before * (1.0 + (release.assist.factor(grip_mps) - 1.0) * takes);
     // The bound never takes away what the hand's own motion gives, a long object's lever included.
     let limit = time_scale
-        .to_game_rate(Vec3::X * (grip_mps * release.aim.gain).min(release.max_hand_mps))
+        .to_game_rate(
+            Vec3::X
+                * (grip_mps * (1.0 + (release.aim.gain - 1.0) * takes)).min(release.max_hand_mps),
+        )
         .x
         .max(share.length());
     let throw = Throw {

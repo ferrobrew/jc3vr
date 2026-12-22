@@ -7,7 +7,13 @@ use glam::Vec3;
 use jc3gi::vehicle::vehicle::DoorSlot;
 use jc3vr_body::controllers::{
     grab::world_reach::TargetKind,
-    physics::{bodies, error::PhysicsError, release, release::ReleaseMotion, rigid::Velocities},
+    physics::{
+        bodies,
+        error::PhysicsError,
+        release,
+        release::{Load, ReleaseMotion},
+        rigid::Velocities,
+    },
     telemetry::{Released, Thrown, note_release, note_throw},
 };
 use jc3vr_core::published::Stamp;
@@ -1013,7 +1019,7 @@ trait BodyEngine {
     fn drive(&mut self, held: &Held, velocity: Velocities) -> Result<(), PhysicsError>;
     /// The motion of the point `at` that `hand` lets go of, held since `since_s` (display time)
     /// ([`release::at`]).
-    fn release(&mut self, hand: Hand, at: Vec3, since_s: f64) -> ReleaseMotion;
+    fn release(&mut self, hand: Hand, load: Load, at: Vec3, since_s: f64) -> ReleaseMotion;
     /// Whether the held body rests against the player's own drawn torso
     /// ([`drawn_body::rests_against`]).
     fn rests_against_player(&mut self, _body: u32) -> bool {
@@ -1037,8 +1043,8 @@ impl BodyEngine for NativeBodies {
     fn drive(&mut self, held: &Held, velocity: Velocities) -> Result<(), PhysicsError> {
         unsafe { bodies::drive(held.body, held.object, velocity) }
     }
-    fn release(&mut self, hand: Hand, at: Vec3, since_s: f64) -> ReleaseMotion {
-        release::at(hand, at, since_s)
+    fn release(&mut self, hand: Hand, load: Load, at: Vec3, since_s: f64) -> ReleaseMotion {
+        release::at(hand, load, at, since_s)
     }
     fn rests_against_player(&mut self, body: u32) -> bool {
         unsafe { drawn_body::rests_against(body) }

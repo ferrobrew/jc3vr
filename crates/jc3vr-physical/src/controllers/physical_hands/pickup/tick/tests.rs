@@ -6,7 +6,11 @@ use jc3gi::vehicle::vehicle::DoorSlot;
 use jc3vr_body::controllers::{
     clock::TimeScale,
     grab::world_reach::{CharacterTarget, DoorTarget, Reach},
-    physics::{release::ReleaseSource, rigid::BodyPose, tuning::PHYSICS},
+    physics::{
+        release::{Load, ReleaseSource},
+        rigid::BodyPose,
+        tuning::PHYSICS,
+    },
 };
 use jc3vr_core::published::Stamp;
 use jc3vr_input::frame::Pose;
@@ -48,7 +52,7 @@ impl BodyEngine for FakeBodies {
         self.driven = Some(velocities);
         Ok(())
     }
-    fn release(&mut self, _: Hand, _: Vec3, _: f64) -> ReleaseMotion {
+    fn release(&mut self, _: Hand, _: Load, _: Vec3, _: f64) -> ReleaseMotion {
         self.calls.push("release");
         self.released
     }
@@ -233,7 +237,7 @@ fn a_fixture_activation_refusal_stops_before_reading_or_taking_the_body() {
         fn drive(&mut self, _: &Held, _: Velocities) -> Result<(), PhysicsError> {
             panic!("a refused fixture must not be driven");
         }
-        fn release(&mut self, _: Hand, _: Vec3, _: f64) -> ReleaseMotion {
+        fn release(&mut self, _: Hand, _: Load, _: Vec3, _: f64) -> ReleaseMotion {
             panic!("a refused fixture is never let go");
         }
     }

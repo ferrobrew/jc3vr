@@ -3,7 +3,7 @@
 use body_rig::math::constants::GRAVITY_MPS2;
 use jc3vr_body::controllers::physics::{
     error::PhysicsError,
-    release::{ReleaseMotion, ReleaseSource},
+    release::{Load, ReleaseMotion, ReleaseSource},
     rigid::Velocities,
 };
 use jc3vr_input::frame::Hand;
@@ -54,7 +54,12 @@ pub(super) fn throw(
     strength: HandStrength,
 ) -> Result<Option<(f32, Velocities)>, PhysicsError> {
     let body = engine.read(held.body, held.object)?;
-    let release = engine.release(hand, body.pose.centre, since_s);
+    let load = if held.ragdoll.is_some() {
+        Load::Ragdoll
+    } else {
+        Load::Weighs(held.mass_kg)
+    };
+    let release = engine.release(hand, load, body.pose.centre, since_s);
     let Some((speed, velocities)) = release_velocities(held, &release, strength) else {
         return Ok(None);
     };
