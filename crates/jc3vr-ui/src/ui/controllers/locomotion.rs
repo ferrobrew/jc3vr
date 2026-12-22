@@ -194,13 +194,17 @@ pub(super) fn locomotion_readout(ui: &mut Ui, stick: &LocomotionFrame, anchor: &
         anchor.escape_distance_m,
     ));
     ui.label(format!(
-        "Pitch ride {} · share {:.2} · view {:+.0}° · body {}",
+        "Pitch ride {} · share {:.2} · view {:+.0}° · body {} at {}{}",
         anchor.ride.map_or("off", RideGroup::label),
         anchor.ride_share,
         anchor.ride_deg,
         anchor
             .body_pitch_deg
             .map_or_else(|| "unmeasured".to_owned(), |p| format!("{p:+.0}°")),
+        anchor
+            .body_speed_mps
+            .map_or_else(|| "no speed".to_owned(), |v| format!("{v:.1} m/s")),
+        if anchor.at_rest { ", at rest" } else { "" },
     ));
     ui.label(format!(
         "Canopy swing {:.2} · root tilt {:.0}°",

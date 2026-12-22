@@ -1,7 +1,8 @@
 //! The locomotion's tuning, read from the shipped `data/locomotion/movement.toml` ([`LOCOMOTION`]): the
 //! stick's integrator and its stillness thresholds, the act filter's watchdog, the stable view
 //! anchor, its height smoothing, the held view's head follow, pitch ride, and swing and tilt with
-//! the canopy, the near-field hide, the blackout of an eye inside the body, and the arm strokes.
+//! the canopy, when a thrown body has come to rest and how the view leaves the boost wingsuit's
+//! recovery, the near-field hide, the blackout of an eye inside the body, and the arm strokes.
 
 use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
@@ -34,6 +35,8 @@ pub struct LocomotionTuning {
     pub height: HeightTuning,
     pub follow: FollowTuning,
     pub(crate) ride: RideTuning,
+    pub(crate) rest: RestTuning,
+    pub(crate) suit_recovery: SuitRecoveryTuning,
     pub(crate) canopy_swing: CanopySwingTuning,
     pub(crate) canopy_tilt: CanopyTiltTuning,
     pub near_field: NearFieldTuning,
@@ -101,6 +104,18 @@ impl Data for LocomotionTuning {
         positive("ride.max_rate_deg_s", r.max_rate_deg_s, 3600.0)?;
         range("ride.lying_share", r.lying_share, 0.0, 1.0)?;
         nonnegative("ride.lying_ease_s", r.lying_ease_s, 10.0)?;
+        range("ride.turn_over_deg", r.turn_over_deg, 0.0, 180.0)?;
+
+        let r = &self.rest;
+        positive("rest.speed_mps", r.speed_mps, 100.0)?;
+        range("rest.release_mps", r.release_mps, r.speed_mps, 100.0)?;
+        nonnegative("rest.settle_s", r.settle_s, 10.0)?;
+        nonnegative("rest.release_s", r.release_s, 10.0)?;
+        positive("rest.fall_mps2", r.fall_mps2, 100.0)?;
+
+        let s = &self.suit_recovery;
+        nonnegative("suit_recovery.tumble_s", s.tumble_s, 10.0)?;
+        nonnegative("suit_recovery.settle_s", s.settle_s, 10.0)?;
 
         let c = &self.canopy_swing;
         range("canopy_swing.share", c.share, 0.0, 1.0)?;
@@ -335,10 +350,11 @@ pub struct FollowTuning {
 #[serde(deny_unknown_fields)]
 pub struct RideTuning {
     /// How much of Rico's pitch the view takes while he is thrown about, from 0 to 1: a ragdoll, a
-    /// death, or the boost wingsuit's recovery from a tumble. At 1 the view turns with his body.
+    /// death, or the start of the boost wingsuit's recovery from a tumble. At 1 the view turns with
+    /// his body.
     ///
-    /// Turned upside down, the view turns over with him whatever the share, so the ride runs on
-    /// continuously as the body passes the vertical.
+    /// Below 1 a body that turns right over brings the view back round once it is
+    /// [`turn_over_deg`](Self::turn_over_deg) past upside down.
     pub(crate) tumble_share: f32,
     /// How much of a lean back the view takes where a clip leans Rico back from under it, from 0 to
     /// 1: a grapple reel's fall, and the wingsuit's and the canopy's openings.
@@ -354,16 +370,67 @@ pub struct RideTuning {
     pub(crate) smoothing_s: f32,
     /// The fastest the view's pitch turns with Rico's, degrees per second.
     pub(crate) max_rate_deg_s: f32,
-    /// How much of Rico's pitch the view takes once he lies in a crash's ragdoll or its get-up's
-    /// pose matching, from 0 to 1, in place of the share while he is thrown about.
+    /// How much of Rico's pitch the view takes once his thrown body has come to rest, from 0 to 1,
+    /// in place of the share while he is thrown about. A ragdoll, its get-up, and a death alike.
     ///
-    /// There the game lays him face down with his head pushed into his shoulders, and a view
-    /// turned with the whole pitch hangs the eyes in his collar
-    /// ([`crate::controllers::locomotion::ride::is_lying`]).
+    /// At rest ([`RestTuning`]) he often lies face down with his head pushed into his shoulders,
+    /// past prone, and a view turned with the whole pitch hangs upside down with the eyes in his
+    /// collar.
     pub(crate) lying_share: f32,
     /// How long the share takes to ease from the share while he is thrown about to the share
     /// while he lies, and back, seconds.
     pub(crate) lying_ease_s: f32,
+    /// How far past upside down Rico must turn, degrees, before a view that takes only part of his
+    /// pitch comes round to his other side.
+    ///
+    /// A part of an angle has two values where the body is upside down, one from either side. The
+    /// view keeps to the side it is on until the body is this far past
+    /// ([`crate::controllers::locomotion::ride::BodyTurn`]), so a body that lies on its head and
+    /// rocks does not swing it from one to the other.
+    pub(crate) turn_over_deg: f32,
+}
+
+/// When Rico's thrown body counts as having come to rest, so that the view stops turning with all of
+/// his pitch.
+///
+/// The body's own speed, whatever the ragdoll, get-up, or death state
+/// ([`crate::controllers::locomotion::rest`]). The speeds and the times are the player's, not the
+/// game's slowed ones.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RestTuning {
+    /// The speed below which a thrown body may be at rest.
+    ///
+    /// A ragdoll seldom stops dead: on a slope it slides on at two to four metres a second, its
+    /// attitude steady, until the game stands it up.
+    pub(crate) speed_mps: f32,
+    /// The speed above which a body at rest has been thrown again.
+    pub(crate) release_mps: f32,
+    /// How long the body must stay slow to be at rest, seconds.
+    pub(crate) settle_s: f32,
+    /// How long a body at rest must be fast to have been thrown again, seconds. Longer than one
+    /// step of the game, so a single uneven step does not count.
+    pub(crate) release_s: f32,
+    /// How quickly a slow body may gain falling speed and still be at rest, metres per second each
+    /// second. Keep it well below gravity's 9.8, so Rico is not at rest at the top of a throw.
+    pub(crate) fall_mps2: f32,
+}
+
+/// How the view goes from Rico's tumble to the flight as the boost wingsuit recovers him from a
+/// fall.
+///
+/// The recovery's hold on the view ([`crate::controllers::locomotion::suit_recovery`]).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SuitRecoveryTuning {
+    /// How long the view turns over with Rico at the recovery's start, seconds.
+    pub(crate) tumble_s: f32,
+    /// How long the view then takes to come round to the flight's pitch and bank, seconds. Together
+    /// with the tumble, keep it shorter than the recovery, about 1.4 seconds.
+    ///
+    /// The hold on Rico's followed head releases from the same moment, over
+    /// [`AnchorTuning::opening_release_s`].
+    pub(crate) settle_s: f32,
 }
 
 /// How the view swings with Rico under the canopy, as the game tilts his body about his feet.

@@ -135,7 +135,7 @@ tumble_max_speed_mps = 12.0
 # view's heading and roll stay as they are; only its pitch rides the body's.
 [ride]
 # How much of Rico's pitch the view takes while he is thrown about, from 0 to 1: a ragdoll, a death,
-# or the boost wingsuit's recovery from a tumble. At 1 the view turns with his body.
+# or the start of the boost wingsuit's recovery from a tumble. At 1 the view turns with his body.
 tumble_share = 1.0
 
 # How much of a lean back the view takes where a clip leans Rico back from under it, from 0 to 1: a
@@ -151,13 +151,46 @@ smoothing_s = 0.08
 # The fastest the view's pitch turns with Rico's, degrees per second.
 max_rate_deg_s = 540.0
 
-# How much of Rico's pitch the view takes once he lies in a crash's ragdoll or its get-up's pose
-# matching, from 0 to 1, in place of the share while he is thrown about.
+# How much of Rico's pitch the view takes once his thrown body has come to rest, from 0 to 1, in
+# place of the share while he is thrown about. A ragdoll, its get-up, and a death alike.
 lying_share = 0.25
 
 # How long the share takes to ease from the share while he is thrown about to the share while he
 # lies, and back, seconds.
 lying_ease_s = 0.2
+
+# How far past upside down Rico must turn, degrees, before a view that takes only part of his pitch
+# comes round to his other side.
+turn_over_deg = 60.0
+
+# When Rico's thrown body counts as having come to rest, so that the view stops turning with all of
+# his pitch.
+[rest]
+# The speed below which a thrown body may be at rest.
+speed_mps = 4.0
+
+# The speed above which a body at rest has been thrown again.
+release_mps = 6.0
+
+# How long the body must stay slow to be at rest, seconds.
+settle_s = 0.2
+
+# How long a body at rest must be fast to have been thrown again, seconds. Longer than one step of
+# the game, so a single uneven step does not count.
+release_s = 0.05
+
+# How quickly a slow body may gain falling speed and still be at rest, metres per second each second.
+# Keep it well below gravity's 9.8, so Rico is not at rest at the top of a throw.
+fall_mps2 = 5.0
+
+# How the view goes from Rico's tumble to the flight as the boost wingsuit recovers him from a fall.
+[suit_recovery]
+# How long the view turns over with Rico at the recovery's start, seconds.
+tumble_s = 0.4
+
+# How long the view then takes to come round to the flight's pitch and bank, seconds. Together with
+# the tumble, keep it shorter than the recovery, about 1.4 seconds.
+settle_s = 0.6
 
 # How the view swings with Rico under the canopy, as the game tilts his body about his feet.
 [canopy_swing]
