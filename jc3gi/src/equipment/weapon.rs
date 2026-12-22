@@ -2134,7 +2134,15 @@ pub struct WeaponBase {
     /// [`m_StoredNonMagazineAmmo`](crate::equipment::weapon::WeaponBase::m_StoredNonMagazineAmmo). The weapon's pickup handling
     /// leaves its pickup interaction enabled while it is set.
     pub m_InfinitePickup: bool,
-    _field_218: [u8; 9],
+    _field_218: [u8; 8],
+    /// Whether every shot of a burst ([`WeaponData::m_BurstShotsLeft`](crate::equipment::weapon::WeaponData::m_BurstShotsLeft)) is a round of the
+    /// magazine. The constructor sets it; what clears it for a weapon whose whole burst is one
+    /// round, as the Capstone Hydra's is, is not known. While it is clear,
+    /// [`ConsumeAmmo`](crate::equipment::weapon::WeaponBase::ConsumeAmmo) debits the magazine only at the burst's last shot, and
+    /// the ammunition check
+    /// ([`CheckIfReloadShouldBeTriggeredBase`](crate::equipment::weapon::WeaponBase::CheckIfReloadShouldBeTriggeredBase)) does
+    /// nothing until the burst is over.
+    pub m_BurstFireConsumesAmmo: bool,
     /// Whether the magazine is out of the weapon. Only the throw-away-magazine track message
     /// ([`TRACK_MESSAGE_THROW_AWAY_MAGAZINE`](crate::equipment::weapon::WeaponBase::TRACK_MESSAGE_THROW_AWAY_MAGAZINE)) sets it,
     /// and only [`Reload`](crate::equipment::weapon::WeaponBase::Reload) clears it. While it is set the ammunition check
@@ -3294,8 +3302,13 @@ impl WeaponBase {
     /// `should_try_to_fire` while the holder may not fire, and start a predicted reload of a
     /// partly empty magazine.
     ///
-    /// It runs on every tick for the gun being updated, whatever the input, and its reads and
-    /// requests are the user's, not the weapon's:
+    /// It does nothing for a gun partway through a burst ([`WeaponData::m_BurstShotsLeft`](crate::equipment::weapon::WeaponData::m_BurstShotsLeft)) that
+    /// is one round of the magazine
+    /// ([`m_BurstFireConsumesAmmo`](crate::equipment::weapon::WeaponBase::m_BurstFireConsumesAmmo) clear), so the burst fires to
+    /// its end even with the magazine out.
+    ///
+    /// Otherwise it runs on every tick for the gun being updated, whatever the input, and its reads
+    /// and requests are the user's, not the weapon's:
     ///
     /// - the shot is cleared while the user reloads
     ///   ([`Character::IsReloading`](crate::character::character::Character::IsReloading)), draws or
@@ -3345,8 +3358,9 @@ impl WeaponBase {
     }
     pub const ConsumeAmmoBase_ADDRESS: usize = 0x140966220;
     /// The base implementation of [`ConsumeAmmo`](crate::equipment::weapon::WeaponBase::ConsumeAmmo). A gun partway through a
-    /// counted run of shots counts `count` against that run first, and while the run has rounds
-    /// left it can return without touching the weapon's counts. Otherwise, for a weapon whose
+    /// burst counts `count` against [`WeaponData::m_BurstShotsLeft`](crate::equipment::weapon::WeaponData::m_BurstShotsLeft) first, and while the burst has
+    /// shots left it returns without touching the weapon's counts, unless
+    /// [`m_BurstFireConsumesAmmo`](crate::equipment::weapon::WeaponBase::m_BurstFireConsumesAmmo) is set. Otherwise, for a weapon whose
     /// tuning has a non-zero [`m_magazine_size`](crate::equipment::weapon::WeaponTuning::m_magazine_size), it lowers the
     /// magazine by `count` through [`SetMagazineAmmo`](crate::equipment::weapon::WeaponBase::SetMagazineAmmo), never below zero; a
     /// weapon with no magazine size draws `count` from its user's reserve instead, except in the
