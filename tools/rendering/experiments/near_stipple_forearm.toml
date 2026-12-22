@@ -1,0 +1,48 @@
+# The near-eye stipple under each anti-aliasing the mod ships, at a still camera: 15 cm outside the
+# grappling device on Rico's left forearm, on the farm road at midday. The configured modes render
+# with no anti-aliasing; the variants are the game's SMAA, the mod's TAA, and FSR. Run with `fast
+# --planes final depth --save`. See docs/mod/rendering/near-stipple.md.
+name = "near-stipple-forearm"
+warmup_frames = 120
+samples = 3
+
+[visual_overrides]
+headset = "index"
+anti_aliasing = "disabled"
+
+[scene.environment]
+hour = 13.0
+weather = "sunny"
+
+[scene.stage]
+settle_seconds = 10.0
+
+[scene.stage.location]
+position = [-883.7, 1126.6, 1738.3]
+yaw_deg = 0.0
+
+[scene.anchor]
+position = [-884.035, 1127.75, 1738.065]
+orientation = [0.0, -0.8457, 0.0, 0.5336]
+
+[motion]
+period_frames = 120
+yaw_deg = 0.0
+phase = 15
+
+[[configurations]]
+mode = "multipass"
+
+[[configurations]]
+mode = "single_pass"
+
+[[fsr_variants]]
+name = "smaa"
+fsr = false
+
+[[fsr_variants]]
+name = "taa"
+taa = true
+
+[[fsr_variants]]
+name = "fsr"
