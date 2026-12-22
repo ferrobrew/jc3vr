@@ -213,6 +213,7 @@ impl State {
             chamber_empty: record.chambers[e] == Chamber::Empty,
             out_of_battery: !record.travels[e].in_battery(&reload.action),
             magazine_out: weapon.reading.out,
+            bursting: gun.bursting,
             magazine_empty: weapon.reading.magazine <= 0,
             cylinder_open: weapon.cylinder.is_some_and(|c| !c.shut),
         })

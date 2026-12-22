@@ -127,6 +127,8 @@ impl State {
                             holder: hand,
                         })
                     },
+                    // SAFETY: as above.
+                    bursting: unsafe { engine::bursting(base, index) },
                     wrist: cockpit.wrist,
                     frame,
                     well,

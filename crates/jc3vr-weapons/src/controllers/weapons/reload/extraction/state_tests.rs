@@ -153,6 +153,7 @@ fn tick(pull: f32, rounds: i32) -> Tick {
                 weapon: 0,
                 index: 0,
                 magazine: Some(serial::Identity::test()),
+                bursting: false,
                 wrist: Pose::IDENTITY,
                 frame: Some(GunFrame {
                     pose: Pose::IDENTITY,

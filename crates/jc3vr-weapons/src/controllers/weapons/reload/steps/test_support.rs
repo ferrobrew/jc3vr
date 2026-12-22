@@ -133,6 +133,7 @@ pub(crate) fn tick(seating: bool) -> Tick {
                 weapon: 0,
                 index: 0,
                 magazine: None,
+                bursting: false,
                 wrist: Pose::IDENTITY,
                 frame: None,
                 well: Some(well),

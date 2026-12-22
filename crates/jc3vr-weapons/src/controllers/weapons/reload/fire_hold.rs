@@ -58,6 +58,8 @@ pub(super) struct FireFacts {
     pub(crate) out_of_battery: bool,
     /// The game's magazine-out flag.
     pub(crate) magazine_out: bool,
+    /// The gun is partway through a burst: it fires, with shots of the pull's burst left.
+    pub(crate) bursting: bool,
     /// The game's magazine holds no rounds.
     pub(crate) magazine_empty: bool,
     /// A revolver's cylinder is swung out, or not yet all the way shut.
@@ -68,6 +70,14 @@ pub(super) struct FireFacts {
 /// handling under way (the belt, an eject, a pull, an insertion) is named before the gun's state,
 /// and the gun's state from the most to the least specific: an open action, a missing magazine,
 /// and then the chamber.
+///
+/// A gun without a chamber finishes a burst its magazine leaves partway through. The game throws
+/// the Hydra's pod after the second of its five rockets, and fires the rest from the burst alone,
+/// since its own ammunition check stands aside while a burst runs. Holding the gun there would end
+/// the burst ([`armed::release_fire`]). A gun with a chamber has no such rounds: each of its shots
+/// comes out of the magazine or the chamber, which decide it as ever.
+///
+/// [`armed::release_fire`]: crate::controllers::weapons::hold::armed::release_fire
 pub(super) fn fire_hold(facts: &FireFacts) -> Option<FireHold> {
     let chamber_empty = facts.chambering && facts.chamber_empty;
     if facts.belt {
@@ -82,7 +92,7 @@ pub(super) fn fire_hold(facts: &FireFacts) -> Option<FireHold> {
         Some(FireHold::ActionOpen)
     } else if facts.cylinder_open {
         Some(FireHold::CylinderOpen)
-    } else if facts.magazine_out && (!facts.chambering || facts.chamber_empty) {
+    } else if facts.magazine_out && (chamber_empty || (!facts.chambering && !facts.bursting)) {
         Some(FireHold::MagazineOut)
     } else if chamber_empty && facts.magazine_empty {
         Some(FireHold::Empty)
@@ -108,8 +118,13 @@ mod tests {
         chamber_empty: false,
         out_of_battery: false,
         magazine_out: false,
+        bursting: false,
         magazine_empty: false,
         cylinder_open: false,
+    };
+    const LAUNCHER: FireFacts = FireFacts {
+        chambering: false,
+        ..CHAMBERING
     };
 
     #[test]
@@ -145,6 +160,50 @@ mod tests {
     #[test_case(FireFacts { inserting: true, chamber_empty: true, ..CHAMBERING }, FireHold::RoundGoingIn; "a round going in")]
     fn a_held_gun_names_what_holds_it(facts: FireFacts, expected: FireHold) {
         assert_eq!(fire_hold(&facts), Some(expected));
+    }
+
+    #[test]
+    fn a_launcher_finishes_the_burst_its_pod_leaves_partway_through() {
+        let thrown = FireFacts {
+            magazine_out: true,
+            bursting: true,
+            ..LAUNCHER
+        };
+        assert_eq!(fire_hold(&thrown), None);
+        assert_eq!(
+            fire_hold(&FireFacts {
+                bursting: false,
+                ..thrown
+            }),
+            Some(FireHold::MagazineOut),
+            "the burst over, the launcher waits for its next pod"
+        );
+    }
+
+    #[test_case(FireFacts { belt: true, ..LAUNCHER }, FireHold::BeltPouch; "the belt pouch")]
+    #[test_case(FireFacts { ejecting: true, ..LAUNCHER }, FireHold::Ejecting; "an eject")]
+    #[test_case(FireFacts { extracting: true, ..LAUNCHER }, FireHold::MagazinePulled; "a pull")]
+    #[test_case(FireFacts { inserting: true, ..LAUNCHER }, FireHold::RoundGoingIn; "a round going in")]
+    fn the_players_own_handling_ends_a_launchers_burst(facts: FireFacts, expected: FireHold) {
+        let facts = FireFacts {
+            magazine_out: true,
+            bursting: true,
+            ..facts
+        };
+        assert_eq!(fire_hold(&facts), Some(expected));
+    }
+
+    #[test]
+    fn a_burst_does_not_outlast_the_rounds_of_a_gun_with_a_chamber() {
+        assert_eq!(
+            fire_hold(&FireFacts {
+                magazine_out: true,
+                chamber_empty: true,
+                bursting: true,
+                ..CHAMBERING
+            }),
+            Some(FireHold::MagazineOut)
+        );
     }
 
     #[test]

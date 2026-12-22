@@ -70,7 +70,7 @@ A revolver has no magazine prop, so it is reloaded as in the films (`reload/revo
 
 ## The chamber
 
-The game has no chamber inventory, so the reload partitions the loaded count into magazine-owned and chamber-owned rounds (`reload/ammo/`) without creating ammunition. A drop takes only the magazine's rounds, so a live chamber can fire once with the magazine out, and a tactical reload returns only the replaced magazine's rounds. A gun cannot fire while it is empty, its magazine is out with no live chamber, it is being ejected or loaded, its magazine is being pulled, its cylinder is out, or it sits in the pouch after a push (`fire_hold.rs`, `empty.rs`): its trigger is kept from the game and the pull plays a dry-fire click.
+The game has no chamber inventory, so the reload partitions the loaded count into magazine-owned and chamber-owned rounds (`reload/ammo/`) without creating ammunition. A drop takes only the magazine's rounds, so a live chamber can fire once with the magazine out, and a tactical reload returns only the replaced magazine's rounds. A gun cannot fire while it is empty, its magazine is out with no live chamber, it is being ejected or loaded, its magazine is being pulled, its cylinder is out, or it sits in the pouch after a push (`fire_hold.rs`, `empty.rs`): its trigger is kept from the game and the pull plays a dry-fire click. A gun without a chamber finishes a burst its magazine leaves partway through: the Hydra's firing throws its pod after the second of five rockets ([weapon-ammo-and-reload.md, "Launchers"](../../engine/gameplay/weapon-ammo-and-reload.md#launchers)), and a hold there would release the fire and end the burst. The player's own handling (an eject, a pull, a push, or the belt) still ends it.
 
 ## Unlimited ammunition
 

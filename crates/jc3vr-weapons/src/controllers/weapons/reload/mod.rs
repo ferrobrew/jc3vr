@@ -529,6 +529,8 @@ struct GunTick {
     /// The gun's index within its weapon.
     index: usize,
     magazine: Option<serial::Identity>,
+    /// Whether the gun is partway through a burst ([`engine::bursting`]).
+    bursting: bool,
     wrist: Pose,
     frame: Option<GunFrame>,
     well: Option<Well>,

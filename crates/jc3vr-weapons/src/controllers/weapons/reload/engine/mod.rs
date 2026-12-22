@@ -119,6 +119,20 @@ pub unsafe fn read(weapon: &WeaponBase) -> Reading {
     }
 }
 
+/// Whether gun `index` of `weapon` is partway through a burst: the weapon fires, and the burst its
+/// pull loaded has shots left ([`WeaponData::m_BurstShotsLeft`]).
+///
+/// [`WeaponData::m_BurstShotsLeft`]: jc3gi::equipment::weapon::WeaponData::m_BurstShotsLeft
+///
+/// # Safety
+///
+/// As [`read`].
+pub(crate) unsafe fn bursting(weapon: &WeaponBase, index: usize) -> bool {
+    weapon.m_IsFiring
+        && unsafe { gun_ptr(weapon, index) }
+            .is_some_and(|gun| unsafe { gun.as_ref() }.m_BurstShotsLeft != 0)
+}
+
 /// Whether the local player's rounds for `weapon` come without limit: the game's own rule
 /// ([`WeaponBase::HasUnlimitedAmmo`]) as it reads with the local player as the holder, whoever
 /// the weapon's user is. The player's half is [`Character::HasUnlimitedAmmo`] (the game's
