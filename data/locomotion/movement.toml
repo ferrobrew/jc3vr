@@ -238,6 +238,9 @@ release_depth_m = 0.01
 # How long the eye must stay that deep before the view blacks out, seconds.
 dwell_s = 0.1
 
+# How long the view stays clear after a blackout before it may go dark again, seconds.
+clear_s = 1.0
+
 # The collar's radius, from the sternum to the base of the neck, metres.
 collar_radius_m = 0.09
 
@@ -247,7 +250,8 @@ clavicle_radius_m = 0.07
 # The pelvis's radius out to each hip joint, metres.
 pelvis_radius_m = 0.12
 
-# How long a measurement of the eye inside the body stays current for the fade, seconds.
+# How long a measurement of the eye inside the body stays current for the fade, seconds at the game's
+# full speed. Slow motion stretches it with the game.
 stale_s = 0.25
 
 # How swimming strokes with the hands move and turn Rico in the water.

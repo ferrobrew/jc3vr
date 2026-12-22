@@ -28,7 +28,7 @@ use crate::{
     controllers::{
         body::procedural::{authority::Case, published_status},
         locomotion::{
-            eye_in_body,
+            eye_in_body::{self, Measure},
             tuning::{LOCOMOTION, NearFieldTuning},
         },
         telemetry::report,
@@ -287,7 +287,18 @@ pub(crate) fn update(
     );
     let collapsed = publish(pose, step.hidden);
     let gameplay = in_gameplay();
-    eye_in_body::update(pose, character_world, eye, case, rule_state, gameplay);
+    // SAFETY: the character's pose update runs in the game's own.
+    unsafe {
+        eye_in_body::update(Measure {
+            pose,
+            character_world,
+            eye,
+            hidden: step.hidden,
+            case,
+            rule_state,
+            gameplay,
+        });
+    }
     if !gameplay {
         return;
     }

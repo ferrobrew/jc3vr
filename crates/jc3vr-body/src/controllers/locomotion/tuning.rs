@@ -143,6 +143,7 @@ impl Data for LocomotionTuning {
         positive("eye_in_body.collar_radius_m", e.collar_radius_m, 0.5)?;
         positive("eye_in_body.clavicle_radius_m", e.clavicle_radius_m, 0.5)?;
         positive("eye_in_body.pelvis_radius_m", e.pelvis_radius_m, 0.5)?;
+        nonnegative("eye_in_body.clear_s", e.clear_s, 60.0)?;
         positive("eye_in_body.stale_s", e.stale_s, 10.0)?;
 
         let l = &self.speed_log;
@@ -519,18 +520,27 @@ pub(crate) struct EyeInBodyTuning {
     pub(crate) release_depth_m: f32,
     /// How long the eye must stay that deep before the view blacks out, seconds.
     ///
-    /// Short, so a graze does not flicker the view and a stay inside the body is dark at once.
+    /// Short, so a graze does not flicker the view and a stay inside the body is dark at once. It
+    /// takes two measures at least, so in slow motion it lasts as long as the game takes to make
+    /// them.
     pub(crate) dwell_s: f32,
+    /// How long the view stays clear after a blackout before it may go dark again, seconds.
+    ///
+    /// In a tumble the eye dips in and out of the torso several times a second, and a blackout for
+    /// each dip would pulse.
+    pub(crate) clear_s: f32,
     /// The collar's radius, from the sternum to the base of the neck, metres.
     pub(crate) collar_radius_m: f32,
     /// The clavicles' and the shoulders' radius, metres.
     pub(crate) clavicle_radius_m: f32,
     /// The pelvis's radius out to each hip joint, metres.
     pub(crate) pelvis_radius_m: f32,
-    /// How long a measurement of the eye inside the body stays current for the fade, seconds.
+    /// How long a measurement of the eye inside the body stays current for the fade, seconds at the
+    /// game's full speed. Slow motion stretches it with the game.
     ///
     /// Past it the fade's source clears, so a measure that stops (a cutscene, a loading screen)
-    /// never leaves the view dark.
+    /// never leaves the view dark. The measure is made once per simulation tick, and in a death's
+    /// slow motion those come a third of a second apart.
     pub(crate) stale_s: f32,
 }
 

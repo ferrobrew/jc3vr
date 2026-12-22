@@ -10,13 +10,16 @@
 //! - [`torso_depth`] measures how deep the eye is inside the torso's capsules: from the hips along
 //!   the spine to the base of the neck, the clavicles and the shoulders, and the pelvis out to the
 //!   hip joints, the body scan's torso. The chest's and the abdomen's radii are the procedural
-//!   body's torso keep-out; the rest are the tuning's.
+//!   body's torso keep-out; the rest are the tuning's. The collar and the clavicles are left out
+//!   while the near-field hide has collapsed them: there is nothing of them left to be inside.
 //! - [`Blackout`] goes dark once the eye has stayed past `eye_in_body.enter_depth_m` for
 //!   `eye_in_body.dwell_s`, so a graze does not flicker the view, and clears once the eye is back
-//!   within `eye_in_body.release_depth_m`.
+//!   within `eye_in_body.release_depth_m`. It then stays clear for `eye_in_body.clear_s`, so the
+//!   eye of a tumbling body, which dips in and out, does not pulse it.
 //! - [`update`] runs it on every tick the near field is measured, logs each blackout's start and
 //!   end with the capsule and the depth, and publishes it for the fade ([`fade_target`]), current
-//!   for `eye_in_body.stale_s`, so a measure that stops never leaves the view dark.
+//!   for `eye_in_body.stale_s` of the game's time, so a measure that stops never leaves the view
+//!   dark and one that slow motion spaces out does not lapse between ticks.
 //!
 //! It applies wherever the game is in play in the headset, not only where the view follows Rico's
 //! head: in ordinary play on foot the procedural torso keeps the chest from the eyes and the eye
@@ -32,6 +35,7 @@ use parking_lot::Mutex;
 use crate::{
     controllers::{
         body::procedural::{authority::Case, tuning::PROCEDURAL},
+        clock::TimeScale,
         locomotion::{
             config::LOCOMOTION_CONFIG,
             tuning::{EyeInBodyTuning, LOCOMOTION},
@@ -66,10 +70,18 @@ pub fn status() -> EyeInBodyStatus {
 
 /// The comfort fade's target for the eye inside the body at `now`: fully dark while the view is
 /// blacked out and its measure is current, clear otherwise.
-pub(crate) fn fade_target(now: Stamp) -> f32 {
-    let status = status();
+///
+/// # Safety
+///
+/// The game runs (the time scale is read).
+pub(crate) unsafe fn fade_target(now: Stamp) -> f32 {
+    let (status, measured) = {
+        let state = STATE.lock();
+        (state.status, state.time_scale)
+    };
     let stale_s = LOCOMOTION.get().eye_in_body.stale_s;
-    let window = Window::new(Duration::try_from_secs_f32(stale_s).unwrap_or(Duration::ZERO));
+    // SAFETY: the caller's.
+    let window = current_for(stale_s, measured, unsafe { TimeScale::current() });
     if status.dark && window.holds(status.at, now) {
         1.0
     } else {
@@ -77,17 +89,48 @@ pub(crate) fn fade_target(now: Stamp) -> f32 {
     }
 }
 
-/// Measure the eye against the torso in `pose`, whose model space `character_world` places in the
-/// world, step the blackout, log its changes with the hand-over table's `case` and the body's
-/// `rule_state`, and publish it. Out of `gameplay`, or with the switch off, the view stays clear.
-pub(crate) fn update(
-    pose: &LivePose<'_>,
-    character_world: Mat4,
-    eye: Vec3,
-    case: Case,
-    rule_state: Option<u32>,
-    gameplay: bool,
-) {
+/// How long a measure stays current for a blackout: `stale_s` at the game's full speed, and as much
+/// longer as slow motion spaces the ticks that make it, by the slower of the time scale it was
+/// `measured` at and the one the game runs at `now`.
+fn current_for(stale_s: f32, measured: TimeScale, now: TimeScale) -> Window {
+    let slowest = measured.get().min(now.get()).min(1.0);
+    Window::new(Duration::try_from_secs_f32(stale_s / slowest).unwrap_or(Duration::ZERO))
+}
+
+/// One tick's facts for [`update`].
+pub(crate) struct Measure<'a, 'p> {
+    /// The solved pose, whose model space `character_world` places in the world.
+    pub(crate) pose: &'a LivePose<'p>,
+    pub(crate) character_world: Mat4,
+    /// The camera's eye, world space.
+    pub(crate) eye: Vec3,
+    /// Whether the near-field hide has collapsed the upper torso in the colour passes.
+    pub(crate) hidden: bool,
+    /// The hand-over table's case and the body's rule state, for the log.
+    pub(crate) case: Case,
+    pub(crate) rule_state: Option<u32>,
+    /// Whether the game is in play: out of it the view stays clear.
+    pub(crate) gameplay: bool,
+}
+
+/// Measure the eye against the torso, step the blackout, log its changes, and publish it. Out of
+/// gameplay, or with the switch off, the view stays clear.
+///
+/// # Safety
+///
+/// The game runs (the time scale is read).
+pub(crate) unsafe fn update(measure: Measure<'_, '_>) {
+    let Measure {
+        pose,
+        character_world,
+        eye,
+        hidden,
+        case,
+        rule_state,
+        gameplay,
+    } = measure;
+    // SAFETY: the caller's.
+    let time_scale = unsafe { TimeScale::current() };
     let enabled = gameplay && LOCOMOTION_CONFIG.query(|config| config.near_field.blackout);
     let tuning = &LOCOMOTION.get().eye_in_body;
     let radii = TorsoRadii {
@@ -97,9 +140,10 @@ pub(crate) fn update(
         clavicle: tuning.clavicle_radius_m,
         pelvis: tuning.pelvis_radius_m,
     };
-    let depth = torso_depth(&torso_points(pose, character_world), eye, &radii);
+    let depth = torso_depth(&torso_points(pose, character_world), eye, &radii, hidden);
     let step = {
         let mut state = STATE.lock();
+        state.time_scale = time_scale;
         let step = state
             .blackout
             .step(depth.filter(|_| enabled), Instant::now(), tuning);
@@ -204,6 +248,13 @@ impl Region {
         }
     }
 
+    /// Whether the near-field hide collapses the region whole: both of its capsules' bones, and the
+    /// skin between them, go to the neck. A shoulder's outer bone keeps its skin, and the chest's
+    /// lower edge is the abdomen's.
+    const fn collapses(self) -> bool {
+        matches!(self, Self::Collar | Self::Clavicle)
+    }
+
     fn radius(self, radii: &TorsoRadii) -> f32 {
         match self {
             Self::Abdomen | Self::LowerChest => radii.abdomen,
@@ -279,13 +330,20 @@ pub(crate) struct Depth {
 }
 
 /// The eye's depth inside the torso's capsules at `points`, the deepest of them, or `None` where
-/// no capsule has both of its bones or the eye is not finite.
-pub(crate) fn torso_depth(points: &TorsoPoints, eye: Vec3, radii: &TorsoRadii) -> Option<Depth> {
+/// no capsule has both of its bones or the eye is not finite. While the near-field hide has the
+/// upper torso `hidden`, the regions it collapses are left out.
+pub(crate) fn torso_depth(
+    points: &TorsoPoints,
+    eye: Vec3,
+    radii: &TorsoRadii,
+    hidden: bool,
+) -> Option<Depth> {
     if !eye.is_finite() {
         return None;
     }
     CAPSULES
         .iter()
+        .filter(|capsule| !(hidden && capsule.region.collapses()))
         .filter_map(|capsule| {
             let from = points[capsule.parent.index()].filter(|point| point.is_finite())?;
             let to = points[capsule.child.index()].filter(|point| point.is_finite())?;
@@ -327,6 +385,8 @@ pub(crate) struct BlackoutStep {
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
 pub(crate) struct Blackout {
     state: BlackoutState,
+    /// When the view last cleared.
+    cleared: Option<Instant>,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
@@ -343,6 +403,7 @@ impl Blackout {
     pub(crate) const fn new() -> Self {
         Self {
             state: BlackoutState::Clear,
+            cleared: None,
         }
     }
 
@@ -357,8 +418,13 @@ impl Blackout {
         let depth = depth.filter(|depth| depth.depth_m.is_finite());
         let deep = depth.filter(|depth| depth.depth_m >= tuning.enter_depth_m);
         let dwell = Duration::try_from_secs_f32(tuning.dwell_s).unwrap_or(Duration::ZERO);
+        let clear = Duration::try_from_secs_f32(tuning.clear_s).unwrap_or(Duration::ZERO);
+        // An eye that stays deep through the clear time darkens the view as it ends.
+        let may_darken = self
+            .cleared
+            .is_none_or(|cleared| now.saturating_duration_since(cleared) >= clear);
         let (state, transition) = match (self.state, deep) {
-            (BlackoutState::Clear, Some(deep)) if dwell.is_zero() => (
+            (BlackoutState::Clear, Some(deep)) if dwell.is_zero() && may_darken => (
                 BlackoutState::Dark {
                     since: now,
                     peak: deep,
@@ -367,7 +433,7 @@ impl Blackout {
             ),
             (BlackoutState::Clear, Some(_)) => (BlackoutState::Entering { since: now }, None),
             (BlackoutState::Entering { since }, Some(deep))
-                if now.saturating_duration_since(since) >= dwell =>
+                if may_darken && now.saturating_duration_since(since) >= dwell =>
             {
                 (
                     BlackoutState::Dark {
@@ -408,6 +474,9 @@ impl Blackout {
             }
         };
         self.state = state;
+        if matches!(transition, Some(Transition::Off { .. })) {
+            self.cleared = Some(now);
+        }
         BlackoutStep {
             dark: matches!(state, BlackoutState::Dark { .. }),
             transition,
@@ -418,6 +487,8 @@ impl Blackout {
 struct State {
     blackout: Blackout,
     status: EyeInBodyStatus,
+    /// The game's time scale at the last measure.
+    time_scale: TimeScale,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -430,6 +501,7 @@ static STATE: Mutex<State> = Mutex::new(State {
         blackouts: 0,
         at: None,
     },
+    time_scale: TimeScale::REAL,
 });
 
 const fn capsule(parent: TorsoBone, child: TorsoBone, region: Region) -> TorsoCapsule {
@@ -521,6 +593,7 @@ mod tests {
             enter_depth_m: 0.03,
             release_depth_m: 0.01,
             dwell_s: 0.1,
+            clear_s: 1.0,
             collar_radius_m: 0.09,
             clavicle_radius_m: 0.07,
             pelvis_radius_m: 0.12,
@@ -561,19 +634,19 @@ mod tests {
     fn the_eyes_of_an_upright_body_are_outside_its_torso() {
         // The neck model hangs the eyes 7.5 cm up and 8.5 cm forward of a head 1.61 m up.
         let eyes = Vec3::new(0.0, 1.685, -0.085);
-        let depth = torso_depth(&upright(), eyes, &RADII).unwrap();
+        let depth = torso_depth(&upright(), eyes, &RADII, false).unwrap();
         assert!(depth.depth_m < -0.05, "{depth:?}");
         assert_eq!(depth.capsule.region, Region::Collar);
     }
 
     #[test]
     fn an_eye_in_the_chest_is_as_deep_as_the_chest_is_wide_about_it() {
-        let depth = torso_depth(&upright(), Vec3::new(0.0, 1.35, -0.06), &RADII).unwrap();
+        let depth = torso_depth(&upright(), Vec3::new(0.0, 1.35, -0.06), &RADII, false).unwrap();
         assert_eq!(depth.capsule.region, Region::Chest);
         assert_eq!(depth.capsule.child, TorsoBone::Sternum);
         assert!((depth.depth_m - 0.08).abs() < 1e-5, "{depth:?}");
         // On the spine's line the eye is a whole radius in.
-        let centre = torso_depth(&upright(), Vec3::new(0.0, 1.35, 0.0), &RADII).unwrap();
+        let centre = torso_depth(&upright(), Vec3::new(0.0, 1.35, 0.0), &RADII, false).unwrap();
         assert!((centre.depth_m - 0.14).abs() < 1e-5);
     }
 
@@ -581,11 +654,29 @@ mod tests {
     fn missing_bones_drop_their_capsules_and_a_bad_eye_measures_nothing() {
         let mut points = upright();
         points[TorsoBone::Sternum.index()] = None;
-        let depth = torso_depth(&points, Vec3::new(0.0, 1.35, -0.06), &RADII).unwrap();
+        let depth = torso_depth(&points, Vec3::new(0.0, 1.35, -0.06), &RADII, false).unwrap();
         assert_ne!(depth.capsule.child, TorsoBone::Sternum);
         assert_ne!(depth.capsule.parent, TorsoBone::Sternum);
-        assert!(torso_depth(&upright(), Vec3::NAN, &RADII).is_none());
-        assert!(torso_depth(&[None; TorsoBone::COUNT], Vec3::ZERO, &RADII).is_none());
+        assert!(torso_depth(&upright(), Vec3::NAN, &RADII, false).is_none());
+        assert!(torso_depth(&[None; TorsoBone::COUNT], Vec3::ZERO, &RADII, false).is_none());
+    }
+
+    #[test]
+    fn a_collar_the_hide_has_collapsed_holds_no_eye_and_the_chest_still_does() {
+        // In the collar, 11 cm above the sternum.
+        let collar = Vec3::new(0.0, 1.51, -0.03);
+        let drawn = torso_depth(&upright(), collar, &RADII, false).unwrap();
+        assert_eq!(drawn.capsule.region, Region::Collar);
+        assert!(drawn.depth_m >= tuning().enter_depth_m, "{drawn:?}");
+        let hidden = torso_depth(&upright(), collar, &RADII, true).unwrap();
+        assert!(!hidden.capsule.region.collapses(), "{hidden:?}");
+        assert!(hidden.depth_m < tuning().enter_depth_m, "{hidden:?}");
+        // An eye in the chest is as deep in it whatever the hide does with the collar.
+        let chest = Vec3::new(0.0, 1.35, -0.06);
+        assert_eq!(
+            torso_depth(&upright(), chest, &RADII, true),
+            torso_depth(&upright(), chest, &RADII, false)
+        );
     }
 
     #[test]
@@ -648,6 +739,72 @@ mod tests {
             let step = blackout.step(depth(depth_m), start + Duration::from_millis(ms), &tuning);
             assert!(!step.dark && step.transition.is_none(), "{ms}");
         }
+    }
+
+    /// The blackouts of an eye whose depth at each time `at` gives, over `seconds` with ticks `dt`
+    /// apart: when each began, seconds.
+    fn blackouts(at: impl Fn(f32) -> f32, seconds: f32, dt: f32) -> Vec<f32> {
+        let tuning = tuning();
+        let start = Instant::now();
+        let mut blackout = Blackout::new();
+        let mut began = vec![];
+        for tick in 0..(seconds / dt).round() as u32 {
+            let t = tick as f32 * dt;
+            let step = blackout.step(depth(at(t)), start + Duration::from_secs_f32(t), &tuning);
+            if matches!(step.transition, Some(Transition::On { .. })) {
+                began.push(t);
+            }
+        }
+        began
+    }
+
+    #[test]
+    fn an_eye_that_dips_in_and_out_of_a_tumbling_body_does_not_pulse_the_view() {
+        // Four dips a second, each longer than the dwell, as a tumble's eye makes.
+        let dips = |t: f32| {
+            if t.fract() * 4.0 % 1.0 < 0.7 {
+                0.05
+            } else {
+                0.0
+            }
+        };
+        let began = blackouts(dips, 4.0, 1.0 / 30.0);
+        assert!(began.len() <= 4, "{began:?}");
+        assert!(
+            began.windows(2).all(|w| w[1] - w[0] >= tuning().clear_s),
+            "{began:?}"
+        );
+        // An eye that goes in as the view clears and stays is dark once the clear time is over.
+        let stays = |t: f32| if (0.4..0.5).contains(&t) { 0.0 } else { 0.05 };
+        let began = blackouts(stays, 3.0, 1.0 / 30.0);
+        assert_eq!(began.len(), 2, "{began:?}");
+        assert!((began[1] - 1.4).abs() < 0.1, "{began:?}");
+    }
+
+    #[test]
+    fn in_slow_motion_a_blackout_holds_from_tick_to_tick() {
+        // A death runs at a tenth of the game's speed, and its ticks come a third of a second apart.
+        let slow = TimeScale::new(0.1);
+        let tick = Duration::from_secs_f32(1.0 / 3.0);
+        let stale_s = LOCOMOTION.get().eye_in_body.stale_s;
+        let at = Stamp::from_nanos(5_000_000_000);
+        let next = at + tick;
+        assert!(current_for(stale_s, slow, slow).holds(at, next));
+        // Into the slow motion and out of it, whichever side the measure was made on.
+        assert!(current_for(stale_s, TimeScale::REAL, slow).holds(at, next));
+        assert!(current_for(stale_s, slow, TimeScale::REAL).holds(at, next));
+        // At full speed the same gap is a measure that stopped, and faster than it no shorter.
+        assert!(!current_for(stale_s, TimeScale::REAL, TimeScale::REAL).holds(at, next));
+        let fast = TimeScale::new(4.0);
+        assert_eq!(
+            current_for(stale_s, fast, fast),
+            current_for(stale_s, TimeScale::REAL, TimeScale::REAL)
+        );
+        // The dwell takes two deep ticks, so one that grazes the body does not darken it.
+        let graze = |t: f32| if (0.3..0.5).contains(&t) { 0.05 } else { -0.05 };
+        assert!(blackouts(graze, 3.0, 1.0 / 3.0).is_empty());
+        let stays = |t: f32| if t > 0.3 { 0.05 } else { -0.05 };
+        assert_eq!(blackouts(stays, 3.0, 1.0 / 3.0).len(), 1);
     }
 
     #[test]

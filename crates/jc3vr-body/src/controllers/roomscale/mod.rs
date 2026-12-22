@@ -312,7 +312,8 @@ pub fn compose_cockpit(inputs: &FrameInputs) -> ComposedCockpit {
     // The eye inside Rico's body blacks the view out wherever the game is in play, seated or not:
     // the blackout's own measure says when, and goes stale if the measure stops.
     let body_fade = if in_gameplay {
-        eye_in_body::fade_target(now)
+        // SAFETY: the game thread, in the game's frame.
+        unsafe { eye_in_body::fade_target(now) }
     } else {
         0.0
     };
