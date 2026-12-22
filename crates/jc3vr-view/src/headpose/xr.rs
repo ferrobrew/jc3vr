@@ -58,7 +58,7 @@ use crate::{
         follow::{BodyFollow, FollowMode, FollowTick, Outcome},
         participants::{body_frame_filter, head_participants, tilt_holds},
         recovery::RecoveryTurn,
-        swing::SwingWatch,
+        swing::{SwingWatch, turn_between},
     },
     recorder::diagnostic::Stream,
     tuning::{FollowTuning, VIEW},
@@ -102,7 +102,7 @@ pub(crate) fn publish_pair(prev: HeadPose, cur: HeadPose) {
 /// one names what the follow was doing and how the body stood.
 fn note_large_turn(prev: HeadPose, cur: HeadPose) {
     note_swing(cur);
-    let turn = wrap(heading(cur.orientation) - heading(prev.orientation));
+    let turn = turn_between(prev.orientation, cur.orientation);
     let limit = VIEW.get().follow.large_turn_log_deg.to_radians();
     if turn.abs() < limit {
         return;
@@ -132,7 +132,9 @@ static LARGE_TURN: Stream = Stream::new();
 
 /// Log a sustained swing of the view without the player's head: the frame the cockpit pose
 /// composes onto (the view less the head's own turn) turning past the tuning's `swing_log_deg`
-/// within `swing_log_window_s`, which no single tick's turn need reach.
+/// within `swing_log_window_s`, which no single tick's turn need reach. The frame's pitch is not a
+/// turn, however far a ridden tumble takes it, and neither is a turn folded into the cockpit
+/// baseline ([`bank`]).
 fn note_swing(cur: HeadPose) {
     let Some(cockpit) = cockpit_pose() else {
         return;
@@ -148,12 +150,11 @@ fn note_swing(cur: HeadPose) {
             body_tilt(body_rotation_raw()).to_degrees()
         )
     });
-    let frame = heading(rotation);
     let tuning = &VIEW.get().follow;
     let now = SWING_EPOCH.elapsed().as_secs_f64();
     let Some(turn) = SWING.lock().sample(
         now,
-        frame,
+        rotation,
         tuning.swing_log_window_s,
         tuning.swing_log_deg.to_radians(),
     ) else {
@@ -584,6 +585,8 @@ pub fn bank(yaw: f32) {
     s.follow.bank(yaw);
     s.yaw = s.yaw.map(|heading| wrap(heading + yaw));
     s.settle = None;
+    drop(s);
+    SWING.lock().fold(yaw);
 }
 
 /// The follow state for the readouts and the recording: how the view relates to the body, and the
