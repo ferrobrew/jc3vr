@@ -90,6 +90,11 @@ stippled_within_m = 0.1
 # the world through it; zero hides it entirely there.
 min_coverage = 0.25
 
+# How far FSR follows the newest frame over the ones before it where the player's geometry is
+# see-through, as a fraction. Higher smears it less in motion and shimmers more; zero leaves it to
+# FSR.
+fsr_reactive = 0.5
+
 # How often the diagnostic log lines are written.
 [diagnostics]
 # How often the single-pass eye-matrix diagnostic is logged, seconds. Raising it gives fewer log
@@ -104,3 +109,7 @@ shadow_refit_interval_s = 30.0
 # already-instanced draws) are logged for one frame, seconds. Raising it gives fewer log lines;
 # lowering it samples the draw counts more often.
 single_pass_interval_s = 30.0
+
+# How long a model the player carries is shown before it is logged that it has never turned
+# see-through near the eyes, seconds. Raising it waits longer for the model to come into view.
+stipple_unopened_s = 20.0

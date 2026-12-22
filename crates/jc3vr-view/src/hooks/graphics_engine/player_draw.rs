@@ -2,12 +2,13 @@
 //! hook on the game thread and loaded by the draws on the render worker threads: the `CRBIInfo`
 //! pointers of the player's model instances (the ownership test for the head hide and the body's
 //! palette edit) and of the models the player carries (with the player's own, the ownership test
-//! for the near-eye stipple), the skeleton indices of the bones the head hide and near-field hide
-//! collapse, and the point they collapse to.
+//! for the near-eye stipple, and how far each is held back from it), the skeleton indices of the
+//! bones the head hide and near-field hide collapse, and the point they collapse to.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 use jc3gi::character::character::AnimatedModel;
+use parking_lot::Mutex;
 
 /// Publish the `CRBIInfo` pointers of the local player's model instances, slot-for-slot (zero for
 /// empty slots), from the character hook. Every render-block draw receives its owning model
@@ -22,45 +23,113 @@ pub fn publish_player_rbi_infos(infos: &[usize; PLAYER_MODEL_SLOTS]) {
     }
 }
 
-/// Publish the `CRBIInfo` pointers of the model instances the local player carries, from the
-/// character hook: the wingsuit's and the parachute's models, the guns and parts of the inventory's
-/// weapons and of the boost wingsuit's guns, and the grappling device on the forearm. Pointers past
-/// [`CARRIED_INFO_SLOTS`] are dropped, and the call reports how many it kept.
-pub fn publish_player_carried_infos(infos: impl IntoIterator<Item = usize>) -> usize {
-    let mut len = 0;
-    for info in infos {
-        if info == 0 {
-            continue;
+/// A model instance the local player carries.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct CarriedModel {
+    /// The instance's `CRBIInfo` pointer, which every draw of it receives.
+    pub info: usize,
+    /// What the instance is of.
+    pub source: CarriedSource,
+    /// The model's name hash, for the log.
+    pub model: u32,
+    /// Whether the instance is set to be drawn, wherever the view points.
+    pub shown: bool,
+    /// How far the near-eye stipple is held back on it, from zero (it stipples as the player's own
+    /// geometry does) to one (it is drawn solid at any distance), as an aimed gun is.
+    pub solid: f32,
+}
+
+/// What a carried model is of.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum CarriedSource {
+    Wingsuit,
+    /// A gun of the boost wingsuit.
+    WingsuitGun,
+    Parachute,
+    /// A weapon in one of the inventory's slots.
+    SlotWeapon,
+    /// A weapon the mod keeps beyond the slots: docked on the body, or armed in a hand.
+    KeptWeapon,
+    /// The grappling device on the forearm.
+    GrappleDevice,
+}
+
+impl CarriedSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Wingsuit => "wingsuit",
+            Self::WingsuitGun => "wingsuit gun",
+            Self::Parachute => "parachute",
+            Self::SlotWeapon => "slot weapon",
+            Self::KeptWeapon => "kept weapon",
+            Self::GrappleDevice => "grapple device",
         }
-        let Some(slot) = CARRIED_INFOS.get(len) else {
+    }
+}
+
+/// Publish the model instances the local player carries, from the character hook: the wingsuit's and
+/// the parachute's models, the guns and parts of the player's weapons and of the boost wingsuit's
+/// guns, and the grappling device on the forearm. Models past [`CARRIED_INFO_SLOTS`] are dropped,
+/// and the call reports how many it kept.
+pub fn publish_player_carried(models: &[CarriedModel]) -> usize {
+    let mut kept = Vec::with_capacity(models.len().min(CARRIED_INFO_SLOTS));
+    for &model in models.iter().filter(|model| model.info != 0) {
+        let Some(slot) = CARRIED.get(kept.len()) else {
             break;
         };
-        slot.store(info, Ordering::Relaxed);
-        len += 1;
+        // The solidity before the pointer: a draw that finds the new pointer reads its own.
+        slot.solid.store(model.solid.to_bits(), Ordering::Relaxed);
+        slot.info.store(model.info, Ordering::Release);
+        kept.push(model);
     }
-    CARRIED_INFO_LEN.store(len, Ordering::Relaxed);
+    let len = kept.len();
+    CARRIED_LEN.store(len, Ordering::Release);
+    *CARRIED_MODELS.lock() = kept;
     len
 }
 
-/// How many carried model instances [`publish_player_carried_infos`] holds.
-pub const CARRIED_INFO_SLOTS: usize = 64;
+/// The model instances [`publish_player_carried`] last kept, for a reader that is not a draw.
+pub fn carried_models() -> Vec<CarriedModel> {
+    CARRIED_MODELS.lock().clone()
+}
 
-/// Whether a draw with render info `info` belongs to the local player: one of the player's own
+/// How many carried model instances [`publish_player_carried`] holds.
+pub const CARRIED_INFO_SLOTS: usize = 96;
+
+/// The local player's claim on a draw.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct PlayerDraw {
+    /// The carried model's place in the published list; `None` for the player's own body.
+    pub carried: Option<usize>,
+    /// How far the near-eye stipple is held back on it ([`CarriedModel::solid`]).
+    pub solid: f32,
+}
+
+/// The local player's claim on a draw with render info `info`, when it draws one of the player's own
 /// model instances or one the player carries. Pointer identity, as for the head hide; zero is
 /// never the player's.
 #[inline]
-pub fn is_player_draw(info: usize) -> bool {
+pub fn player_draw(info: usize) -> Option<PlayerDraw> {
     if info == 0 {
-        return false;
+        return None;
     }
-    let own = PLAYER_RBI_INFOS
-        .iter()
-        .any(|slot| slot.load(Ordering::Relaxed) == info);
-    own || CARRIED_INFOS[..CARRIED_INFO_LEN
-        .load(Ordering::Relaxed)
-        .min(CARRIED_INFO_SLOTS)]
+    if PLAYER_RBI_INFOS
         .iter()
         .any(|slot| slot.load(Ordering::Relaxed) == info)
+    {
+        return Some(PlayerDraw {
+            carried: None,
+            solid: 0.0,
+        });
+    }
+    let len = CARRIED_LEN.load(Ordering::Acquire).min(CARRIED_INFO_SLOTS);
+    CARRIED[..len]
+        .iter()
+        .position(|slot| slot.info.load(Ordering::Acquire) == info)
+        .map(|index| PlayerDraw {
+            carried: Some(index),
+            solid: f32::from_bits(CARRIED[index].solid.load(Ordering::Relaxed)),
+        })
 }
 
 /// The number of model-instance slots on `CAnimatedModel`, as a `usize` for array sizing.
@@ -177,8 +246,63 @@ static COLLAPSE_TARGET_VALID: AtomicBool = AtomicBool::new(false);
 static PLAYER_RBI_INFOS: [AtomicUsize; PLAYER_MODEL_SLOTS] =
     [const { AtomicUsize::new(0) }; PLAYER_MODEL_SLOTS];
 
-/// The `CRBIInfo` pointers of the model instances the local player carries; the first
-/// [`CARRIED_INFO_LEN`] entries are valid.
-static CARRIED_INFOS: [AtomicUsize; CARRIED_INFO_SLOTS] =
-    [const { AtomicUsize::new(0) }; CARRIED_INFO_SLOTS];
-static CARRIED_INFO_LEN: AtomicUsize = AtomicUsize::new(0);
+/// A carried model instance as the draws read it: its `CRBIInfo` pointer, and its solidity as `f32`
+/// bits.
+struct CarriedSlot {
+    info: AtomicUsize,
+    solid: AtomicU32,
+}
+
+/// The model instances the local player carries; the first [`CARRIED_LEN`] entries are valid.
+static CARRIED: [CarriedSlot; CARRIED_INFO_SLOTS] = [const {
+    CarriedSlot {
+        info: AtomicUsize::new(0),
+        solid: AtomicU32::new(0),
+    }
+}; CARRIED_INFO_SLOTS];
+static CARRIED_LEN: AtomicUsize = AtomicUsize::new(0);
+
+/// The same models with what the log names them by.
+static CARRIED_MODELS: Mutex<Vec<CarriedModel>> = Mutex::new(Vec::new());
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn carried(info: usize, solid: f32) -> CarriedModel {
+        CarriedModel {
+            info,
+            source: CarriedSource::KeptWeapon,
+            model: 0,
+            shown: true,
+            solid,
+        }
+    }
+
+    /// One test, since the registry is shared: a draw is the player's by its render info, carries the
+    /// solidity it was published with, and is no longer the player's once the model is put away.
+    #[test]
+    fn a_draw_is_the_players_by_its_render_info() {
+        let mut own = [0; PLAYER_MODEL_SLOTS];
+        own[0] = 0x10;
+        publish_player_rbi_infos(&own);
+        let models = [carried(0x20, 0.0), carried(0, 1.0), carried(0x30, 0.5)];
+        assert_eq!(publish_player_carried(&models), 2);
+        let claim = |carried, solid| Some(PlayerDraw { carried, solid });
+        assert_eq!(player_draw(0x10), claim(None, 0.0));
+        assert_eq!(player_draw(0x20), claim(Some(0), 0.0));
+        assert_eq!(player_draw(0x30), claim(Some(1), 0.5));
+        assert_eq!(player_draw(0x40), None);
+        assert_eq!(player_draw(0), None);
+        assert_eq!(carried_models(), [models[0], models[2]]);
+
+        assert_eq!(publish_player_carried(&[carried(0x30, 1.0)]), 1);
+        assert_eq!(player_draw(0x20), None);
+        assert_eq!(player_draw(0x30), claim(Some(0), 1.0));
+
+        let many: Vec<_> = (1..=CARRIED_INFO_SLOTS + 5)
+            .map(|i| carried(0x100 * i, 0.0))
+            .collect();
+        assert_eq!(publish_player_carried(&many), CARRIED_INFO_SLOTS);
+    }
+}

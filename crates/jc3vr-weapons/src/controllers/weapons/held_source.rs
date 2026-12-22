@@ -2,7 +2,8 @@
 //! [`crate::controllers::weapons::register_body`] puts in the body's contributions: the query
 //! functions behind each hand's armed weapon, owned holder, contents, wielded gun, and long gun's
 //! muzzle, the steal offer, the single pistols, the rack's stacked pistol, the weapon parts the
-//! hands move, the reload's zones, and the rigid grip's placement reads.
+//! hands move, the reload's zones, the weapons kept beyond the slots, how solid an aimed gun is drawn,
+//! and the rigid grip's placement reads.
 
 use glam::Vec3;
 use jc3vr_body::controllers::held::{
@@ -15,10 +16,11 @@ use jc3vr_input::frame::Hand;
 use crate::controllers::{
     loadout::ItemKind,
     weapons::{
-        collide, contents,
+        aimed, collide, contents,
         dual_wield::single,
         hold,
         hold::{act, armed, rack::paired::stack_offset, take},
+        inventory::carry,
         regions, reload,
         reload::{knock, zones},
         state::last_wielded,
@@ -39,6 +41,8 @@ pub(crate) fn source() -> HeldSource {
         is_single_pistol: single::is,
         rack_stack_offset: stack_offset,
         adjust_part: reload::adjust_part,
+        each_kept_weapon: carry::each,
+        aimed_solidity: aimed::solidity,
         placement: PlacementSource {
             begin: take::begin_handle_placement,
             record: take::record_handle_placement,

@@ -11,12 +11,6 @@ snap_m = 0.5
 # seconds.
 sight_fade_s = 0.15
 
-# How near the eye the gun hand's grip is when the gun is raised to sight along it, metres.
-sight_reach_m = 0.4
-
-# How far off the gaze the gun may point and still be sighted along, degrees.
-sight_cone_deg = 15.0
-
 # Between which two steepnesses of looking down or up at an upright readout it turns from standing
 # straight to facing the head. Values near one are near straight down or up.
 upright_blend = [0.95, 0.995]

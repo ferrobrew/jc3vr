@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use crate::controllers::weapons::{
     ads::solve::AdsTuning,
+    aimed::AimedTuning,
     collide::CollideTuning,
     foregrip::ForegripTuning,
     grip_watch::GripWatchTuning,
@@ -41,6 +42,8 @@ pub struct HandlingTuning {
     pub foregrip: ForegripTuning,
     /// How a gun brought up to the eye lines its sights up and seats in the shoulder.
     pub ads: AdsTuning,
+    /// When a gun in the hand counts as aimed, and how fast it turns solid for it.
+    pub aimed: AimedTuning,
     /// How a scope's lens shows its zoomed view.
     pub scope: ScopeTuning,
     /// How a gun is kept from poking through walls.
@@ -57,6 +60,7 @@ impl Data for HandlingTuning {
         validate_recoil(&self.recoil)?;
         validate_foregrip(&self.foregrip)?;
         validate_ads(&self.ads)?;
+        validate_aimed(&self.aimed)?;
         validate_scope(&self.scope)?;
         validate_collide(&self.collide)?;
         validate_grip_watch(&self.grip_watch)?;
@@ -234,6 +238,12 @@ fn validate_ads(ads: &AdsTuning) -> Result<(), Invalid> {
     nonnegative("ads.half_ipd_m", ads.half_ipd_m, 0.1)?;
     range("ads.taken_share", ads.taken_share, 0.5, 1.0)?;
     vec3("ads.pocket_offset_m", ads.pocket_offset_m, 0.5)
+}
+
+fn validate_aimed(aimed: &AimedTuning) -> Result<(), Invalid> {
+    nonnegative("aimed.sight_reach_m", aimed.sight_reach_m, 2.0)?;
+    nonnegative("aimed.sight_cone_deg", aimed.sight_cone_deg, 90.0)?;
+    nonnegative("aimed.solid_ease_s", aimed.solid_ease_s, 10.0)
 }
 
 fn validate_scope(scope: &ScopeTuning) -> Result<(), Invalid> {

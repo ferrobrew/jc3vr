@@ -92,16 +92,7 @@ const SHIPPED: &[(&str, Rewrite)] = &[
     ),
     ("localize_velocity", dxbc_stereo::localize_velocity),
     ("localize_distortion", dxbc_stereo::localize_distortion),
-    ("stipple_near_eye", |b| {
-        dxbc_stereo::stipple_near_eye(
-            b,
-            dxbc_stereo::StippleBand {
-                opaque_from_m: 0.3,
-                stippled_within_m: 0.12,
-                min_coverage: 0.2,
-            },
-        )
-    }),
+    ("stipple_near_eye", dxbc_stereo::stipple_near_eye),
 ];
 
 /// The game's shaders are all well formed, so a rewrite that fails on one declines it: a malformed

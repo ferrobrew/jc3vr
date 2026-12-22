@@ -42,7 +42,7 @@ use jc3vr_gameplay::controllers::config::CONTROLLERS_CONFIG;
 use jc3vr_grapple::grapple::device::{self as grapple_device, DEVICE_FOREARM};
 use jc3vr_input::frame::{Hand, Pose};
 use jc3vr_weapons::controllers::weapons::{
-    hud_feed::hand_ammo as ammo_sample, wheel, wheel::cross_linger,
+    aimed::sighting, hud_feed::hand_ammo as ammo_sample, wheel, wheel::cross_linger,
 };
 use parking_lot::Mutex;
 use windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext;
@@ -56,8 +56,8 @@ use crate::{
             health::{BAR_TEXELS, BarKey, HealthTrail},
             place::{
                 Attention, above, facing_corners, fade_out, follow, forearm_point,
-                gun_ammo_corners, inner_wrist_pose, pull_toward, sighting, stacked_corners,
-                upright_corners, wants_attention,
+                gun_ammo_corners, inner_wrist_pose, pull_toward, stacked_corners, upright_corners,
+                wants_attention,
             },
         },
         atlas,

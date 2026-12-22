@@ -512,6 +512,7 @@ pub(crate) fn begin_dispatch() {
     clear_gbuffer_range();
     hw_instanced::maintain();
     vegetation_once::begin_dispatch();
+    crate::hooks::graphics_engine::near_stipple::begin_dispatch();
 }
 
 /// Whether this frame is one the per-frame single-pass diagnostics log on: the first frame, and then

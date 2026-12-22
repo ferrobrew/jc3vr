@@ -162,7 +162,7 @@ const STAGES: [Stage; 19] = [
         name: "geometry",
         run: read::geometry,
     },
-    // Hand the guns to the regions, the sights, and the collision.
+    // Hand the guns to the regions, the sights, the aimed guns' record, and the collision.
     Stage {
         name: "gun observers",
         run: read::gun_observers,

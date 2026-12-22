@@ -17,8 +17,9 @@ use jc3vr_core::game_tick::GameTick;
 use crate::controllers::{
     loadout::contents,
     weapons::{
-        ads, c4, collide, dual_wield, foregrip, grenade, grip_watch, heft, hold, hold::armed,
-        inventory, pouch_models, pouch_return, recoil, regions, reload, state::STATE, wheel,
+        ads, aimed, c4, collide, dual_wield, foregrip, grenade, grip_watch, heft, hold,
+        hold::armed, inventory, pouch_models, pouch_return, recoil, regions, reload, state::STATE,
+        wheel,
     },
 };
 
@@ -137,7 +138,7 @@ const PAUSE: [Step<fn()>; 2] = [
 
 /// Stop acting and forget the tick's weapons. Every step runs in the game stage, on the game
 /// thread before the world update, which is what the unsafe ones need.
-const HANDS: [Step<fn(&GameTick<'_>)>; 23] = [
+const HANDS: [Step<fn(&GameTick<'_>)>; 24] = [
     Step {
         name: "foregrip",
         run: |_| foregrip::clear(),
@@ -161,6 +162,10 @@ const HANDS: [Step<fn(&GameTick<'_>)>; 23] = [
     Step {
         name: "aim down sights",
         run: |_| ads::observe([None; 2]),
+    },
+    Step {
+        name: "aimed guns",
+        run: |_| aimed::clear(),
     },
     Step {
         name: "collision",

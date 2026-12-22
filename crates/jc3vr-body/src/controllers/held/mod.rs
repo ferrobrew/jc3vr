@@ -25,6 +25,8 @@
 //! - [`is_single_pistol`]: whether a weapon is one pistol split off the dual-wield pair;
 //! - [`rack_stack_offset`], [`adjust_part`]: a rack pair's second pistol drawn apart, and a held
 //!   gun's slide and magazine parts as the reload moves them;
+//! - [`each_kept_weapon`], [`aimed_solidity`]: the weapons carried beyond the inventory's slots, and
+//!   how solid an aimed gun is drawn near the eyes;
 //! - [`placement`]: the rigid grip's reads during the inventory's placement pass: a snap moving a
 //!   gun between a socket and the hand ([`SnapView`]), a slide through the hand onto the grip
 //!   ([`GripSlide`]), the gun body's stray from its seat, and the record of the placed grip;
@@ -125,9 +127,21 @@ pub struct HeldSource {
     /// The matrix to push for a part of a weapon in place of the corrected one, at a render
     /// fraction: a slide held back or worked, or a magazine part in the hand. `None` leaves it.
     pub adjust_part: fn(&ModelAttachementWeaponComponent, usize, Mat4, f32) -> Option<Mat4>,
+    /// Call a visitor with each weapon the player carries that no slot of the inventory holds, docked
+    /// on the body or in a hand.
+    ///
+    /// # Safety
+    ///
+    /// As [`each_kept_weapon`].
+    pub each_kept_weapon: unsafe fn(&mut WeaponVisitor<'_>),
+    /// How far the near-eye stipple is held back on a weapon while it is aimed, in `[0, 1]`.
+    pub aimed_solidity: fn(usize) -> f32,
     /// The placement pass's reads ([`placement`]).
     pub placement: PlacementSource,
 }
+
+/// What [`each_kept_weapon`] calls with each weapon.
+pub type WeaponVisitor<'a> = dyn FnMut(&WeaponBase) + 'a;
 
 /// The weapon handling's side of the rigid grip's placement pass ([`placement`]).
 #[derive(Clone, Copy)]
@@ -244,6 +258,23 @@ pub fn adjust_part(
     dtf: f32,
 ) -> Option<Mat4> {
     (source().adjust_part)(part, weapon, matrix, dtf)
+}
+
+/// Call `visit` with each weapon the player carries that no slot of the inventory holds: the mod
+/// keeps one beyond the slots docked on the body, or armed in a hand. `visit` must not read back into
+/// the weapon handling's inventory, which holds its lock over the calls.
+///
+/// # Safety
+///
+/// On the game thread before the world update, or on the thread updating the player.
+pub(crate) unsafe fn each_kept_weapon(visit: &mut WeaponVisitor<'_>) {
+    unsafe { (source().each_kept_weapon)(visit) }
+}
+
+/// How far the near-eye stipple is held back on the weapon at `address`: one for an aimed gun, zero
+/// for any other, eased between.
+pub(crate) fn aimed_solidity(address: usize) -> f32 {
+    (source().aimed_solidity)(address)
 }
 
 fn source() -> &'static HeldSource {

@@ -268,6 +268,17 @@ taken_share = 0.99
 # right shoulder and mirrored for the left.
 pocket_offset_m = [-0.06, -0.04, -0.04]
 
+# When a gun in the hand counts as aimed, and how fast it turns solid for it.
+[aimed]
+# How near the eye the gun hand's grip is when the gun is raised to sight along it.
+sight_reach_m = 0.4
+
+# How far off the gaze the gun may point and still be sighted along.
+sight_cone_deg = 15.0
+
+# How long an aimed gun takes to turn solid near the eyes, and to turn see-through again.
+solid_ease_s = 0.2
+
 # How a scope's lens shows its zoomed view.
 [scope]
 # How long the scoped gun is remembered without an update. Past it no lens is drawn.

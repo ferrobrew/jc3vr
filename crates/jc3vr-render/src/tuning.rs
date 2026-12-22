@@ -128,6 +128,12 @@ impl Data for RenderTuning {
             )));
         }
         range(
+            "near_stipple.fsr_reactive",
+            self.near_stipple.fsr_reactive,
+            0.0,
+            1.0,
+        )?;
+        range(
             "near_stipple.min_coverage",
             self.near_stipple.min_coverage,
             0.0,
@@ -146,6 +152,11 @@ impl Data for RenderTuning {
         positive(
             "diagnostics.single_pass_interval_s",
             self.diagnostics.single_pass_interval_s,
+            3600.0,
+        )?;
+        positive(
+            "diagnostics.stipple_unopened_s",
+            self.diagnostics.stipple_unopened_s,
             3600.0,
         )
     }
@@ -310,20 +321,19 @@ pub(crate) struct MenuBlurTuning {
 /// the eyes.
 ///
 /// The near-eye stipple's band (see [`crate::hooks::graphics_engine::near_stipple`]): a screen door
-/// over the player's geometry by its depth from each eye, along the eye's view axis. Changing a value
-/// rebuilds the stippled shaders as the player's geometry next draws with them.
+/// over the player's geometry by its distance from each eye. A gun being aimed is left out of it.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NearStippleTuning {
     /// How close to the eye the player's geometry starts to turn see-through, metres. Higher starts
     /// the fade on a hand held up to look at, lower keeps it solid until it is nearly at the eyes.
     ///
-    /// The depth from the eye beyond which every pixel is drawn.
+    /// The distance from the eye beyond which every pixel is drawn.
     pub(crate) opaque_from_m: f32,
     /// How close to the eye the player's geometry is as see-through as it gets, metres. Below
     /// `opaque_from_m`.
     ///
-    /// The depth from the eye within which only `min_coverage` of the pixels are drawn; the share
+    /// The distance from the eye within which only `min_coverage` of the pixels are drawn; the share
     /// drawn falls linearly from all of them at `opaque_from_m`.
     pub(crate) stippled_within_m: f32,
     /// How much of the player's geometry still shows at its closest, as a fraction. Lower sees more
@@ -332,6 +342,12 @@ pub(crate) struct NearStippleTuning {
     /// The share of the pixels the screen door keeps within `stippled_within_m`, in sixteenths of
     /// its 4x4 tile.
     pub(crate) min_coverage: f32,
+    /// How far FSR follows the newest frame over the ones before it where the player's geometry is
+    /// see-through, as a fraction. Higher smears it less in motion and shimmers more; zero leaves it
+    /// to FSR.
+    ///
+    /// The value of FSR's reactive mask over whatever lies within `opaque_from_m`.
+    pub(crate) fsr_reactive: f32,
 }
 
 /// How often the diagnostic log lines are written.
@@ -339,7 +355,8 @@ pub(crate) struct NearStippleTuning {
 /// The single-pass vertex-constant upload's eye-matrix diagnostic (see
 /// [`crate::stereo::single_pass::cb13`]), which otherwise logs on every call, the shadow cascade
 /// refit summary (see [`crate::hooks::graphics_engine::render_pass`]), and the single-pass draw
-/// split's per-frame summaries (see [`crate::stereo::single_pass`]).
+/// split's per-frame summaries (see [`crate::stereo::single_pass`]), and the wait before the near-eye
+/// stipple's coverage of a carried model is reported missing.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DiagnosticsTuning {
@@ -353,6 +370,12 @@ pub(crate) struct DiagnosticsTuning {
     /// already-instanced draws) are logged for one frame, seconds. Raising it gives fewer log lines;
     /// lowering it samples the draw counts more often.
     pub(crate) single_pass_interval_s: f32,
+    /// How long a model the player carries is shown before it is logged that it has never turned
+    /// see-through near the eyes, seconds. Raising it waits longer for the model to come into view.
+    ///
+    /// The near-eye stipple's coverage line (see [`crate::hooks::graphics_engine::near_stipple`]),
+    /// logged once per model.
+    pub(crate) stipple_unopened_s: f32,
 }
 
 #[cfg(test)]

@@ -209,6 +209,8 @@ pub enum DxbcError {
     NoImpostorDepth,
     /// The shader is not a pixel shader, so the near-eye stipple has no pixels to drop.
     NotPixelShader,
+    /// The pixel shader already declares the constant-buffer slot the near-eye stipple needs.
+    StippleSlotTaken,
 }
 
 /// Whether a [`DxbcError`] is a defect of the bytecode or a rewrite declining a sound shader.
@@ -270,7 +272,8 @@ impl DxbcError {
             | DxbcError::VelocitySlotTaken
             | DxbcError::NoDistortion
             | DxbcError::NoImpostorDepth
-            | DxbcError::NotPixelShader => DxbcErrorKind::NotApplicable,
+            | DxbcError::NotPixelShader
+            | DxbcError::StippleSlotTaken => DxbcErrorKind::NotApplicable,
             #[cfg(feature = "capture-rewrites")]
             DxbcError::NoResolveInputs | DxbcError::NoLakeReflection => {
                 DxbcErrorKind::NotApplicable
@@ -381,6 +384,9 @@ impl fmt::Display for DxbcError {
                 "dxbc: the pixel shader writes no impostor depth pushed back from its card"
             }
             DxbcError::NotPixelShader => "dxbc: not a pixel shader",
+            DxbcError::StippleSlotTaken => {
+                "dxbc: the pixel shader already declares the near-eye stipple's constant buffer slot"
+            }
         };
         f.write_str(msg)
     }

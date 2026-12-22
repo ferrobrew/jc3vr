@@ -44,7 +44,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | [rendering/presentation-layer.md](mod/rendering/presentation-layer.md) | Re-posing the upper body, arms, hands, and held objects at the headset refresh rate via a private skinning palette. |
 | [rendering/render-time-anchoring.md](mod/rendering/render-time-anchoring.md) | Anchoring player-relative visuals to the latest tracking sample at render time while keeping grounded legs interpolated. |
 | [rendering/shader-patching.md](mod/rendering/shader-patching.md) | In-memory DXBC shader patching at creation time and the sun-shadow PCF dither fix. |
-| [rendering/near-stipple.md](mod/rendering/near-stipple.md) | Screen-door stipple of the player's body, worn gear, and weapons where they come too close to an eye, and its relation to the near-field hide. |
+| [rendering/near-stipple.md](mod/rendering/near-stipple.md) | Screen-door stipple of the player's body, worn gear, and weapons where they come too close to an eye: the guns it spares, its anti-aliasing, how the two eyes' patterns relate, and its relation to the near-field hide. |
 | [rendering/ui-decoupling.md](mod/rendering/ui-decoupling.md) | Splitting individual HUD clips out of the Scaleform panel texture into the spatial atlas. |
 | [rendering/render-trace.md](mod/rendering/render-trace.md) | Per-draw render trace capture and inspection. |
 | [performance/performance.md](mod/performance/performance.md) | Frame-time bottlenecks at headset resolution, submission vs. GPU starvation analysis, always-on frame breakdown, and in-game profiler. |

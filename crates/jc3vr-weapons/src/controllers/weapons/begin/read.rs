@@ -12,7 +12,7 @@ use jc3vr_input::frame::Hand;
 use crate::controllers::{
     loadout::{contents::HandContents, live},
     weapons::{
-        ads,
+        ads, aimed,
         begin::{Begin, with_holder},
         capabilities::{gun_hands_now, tracked_hands, trigger_claims},
         collide, contents, docks,
@@ -198,7 +198,7 @@ pub(super) fn geometry(_game: &GameTick<'_>, b: &mut Begin) {
     });
 }
 
-/// Hand the guns to the regions, the sights, and the collision.
+/// Hand the guns to the regions, the sights, the aimed guns' record, and the collision.
 pub(super) fn gun_observers(_game: &GameTick<'_>, b: &mut Begin) {
     let capabilities = b.context.modes;
     let guns = b.ticked.guns;
@@ -222,6 +222,7 @@ pub(super) fn gun_observers(_game: &GameTick<'_>, b: &mut Begin) {
             scoped: scope::is_scoped(w.address),
         })
     }));
+    aimed::observe(guns.map(|g| g.map(|w| w.address)), &b.active);
     collide::observe(Hand::BOTH.map(|hand| {
         geometries[hand.index()].map(|g| collide::CollideWeapon {
             holder: hand,

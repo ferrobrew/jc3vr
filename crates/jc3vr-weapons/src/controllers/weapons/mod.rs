@@ -80,6 +80,7 @@
 //! a controller active.
 
 pub mod ads;
+pub mod aimed;
 mod begin;
 pub mod c4;
 mod camera_kick;

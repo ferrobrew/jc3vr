@@ -4,9 +4,7 @@
 //! The engine has no fade it applies to a character by its distance from the camera (its
 //! per-instance fade, [`ModelInstance::m_FadeAlpha`], moves the whole model to a forward-lit alpha
 //! blend), so the stipple is a pixel-shader prologue ([`dxbc_stereo::stipple_near_eye`]) that drops
-//! an ordered share of a draw's pixels by their depth from the eye, baked with the band from
-//! [`RENDER`]'s `near_stipple`. It reads only the pixel position, so it is per eye in a two-pass
-//! render and under the single-pass collapse alike.
+//! an ordered share of a draw's pixels by their distance from the eye along the view ray.
 //!
 //! The stippled shaders are variants of the engine's own, bound only for the player's draws, so the
 //! rest of the world keeps the engine's shaders and their early depth test:
@@ -17,35 +15,55 @@
 //! - The render blocks that draw the player's geometry (the character, skin, and general blocks)
 //!   open a [`Scope`] around each of the player's draws ([`begin`]): its ownership test is the draw's
 //!   render info against the player's model slots and the models the player carries
-//!   ([`player_draw::is_player_draw`]). Shadow, reflection, and mirror passes are left alone, so the
-//!   player keeps a whole shadow.
+//!   ([`player_draw::player_draw`]). Shadow, reflection, and mirror passes are left alone, so the
+//!   player keeps a whole shadow. [`coverage`] logs, once per carried model, whether one ever stippled it.
 //! - A block binds its pixel shader through [`SetFragmentProgram`], in its setup, usually before
 //!   the draw. The scope rebinds the program the context has bound with its variant when it opens,
 //!   swaps the variant in for every bind inside it, and binds the engine's program again when it
-//!   closes, so the next block, which may skip its own setup, draws with the engine's shader.
+//!   closes, so the next block, which may skip its own setup, draws with the engine's shader. The
+//!   thread owns a reference to each variant for as long as the engine may read it.
 //! - A depth-only draw binds no pixel shader. The scope binds a stipple of its own there
 //!   (`shaders/near_stipple_depth_ps.hlsl`), so the depth a prepass leaves matches the pixels the
 //!   colour pass keeps, and the world behind the dropped pixels is drawn.
 //!
+//! What the variants read per draw is a constant buffer of their own ([`constants`]): each eye's view
+//! rays, so the distance is right in a two-pass render and in either half of the single-pass
+//! collapse's target, and the band from [`RENDER`]'s `near_stipple`, taken back by as much as the
+//! draw's model is held solid ([`PlayerDraw::solid`], for a gun being aimed). A model held wholly solid
+//! opens no scope.
+//!
+//! The pattern is fixed to the pixels, so it holds still in the image. FSR would still blur the
+//! player's geometry under it along the camera's motion, which is not the geometry's own, so it is
+//! given a reactive mask over what is near enough to be stippled ([`reactive_mask`]).
+//!
 //! [`ModelInstance::m_FadeAlpha`]: jc3gi::graphics_engine::model_instance::ModelInstance::m_FadeAlpha
+//! [`PlayerDraw::solid`]: jc3vr_view::hooks::graphics_engine::player_draw::PlayerDraw::solid
 //! [`SetFragmentProgram`]: jc3gi::graphics_engine::draw::SetFragmentProgram
 
+mod constants;
+mod coverage;
+#[cfg(test)]
+mod gpu_tests;
+
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     ffi::c_void,
     mem::size_of,
     sync::atomic::{AtomicBool, Ordering},
 };
 
 use detours_macro::detour;
-use dxbc_stereo::{Applicable, StippleBand, stipple_near_eye};
+use dxbc_stereo::{Applicable, stipple_near_eye};
 use jc3gi::graphics_engine::{
     draw::HFragmentProgram_t,
     graphics_engine::{HContext_t, RenderContext},
     render_block::RBIInfo,
     render_pass::RenderStatus,
 };
-use jc3vr_view::{hooks::graphics_engine::player_draw, stereo::engine_context::EngineContext};
+use jc3vr_view::{
+    hooks::graphics_engine::player_draw::{self, PlayerDraw},
+    stereo::{engine_context::EngineContext, later_scene},
+};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 use windows::{
@@ -53,7 +71,7 @@ use windows::{
     core::{GUID, IUnknown, Interface},
 };
 
-use crate::{stereo::single_pass::config_flags, tuning::RENDER};
+use crate::{fsr::ReactiveMask, stereo::single_pass::config_flags, tuning::RENDER};
 
 pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new().with_static_binder(&SET_FRAGMENT_PROGRAM_BINDER)
@@ -75,10 +93,30 @@ pub(crate) fn remember(shader: &ID3D11PixelShader, code: &[u8]) {
     }
 }
 
-/// Release the depth-only stipple, so it does not outlive an eject. The variants go with the
-/// engine's shaders they hang off.
+/// Release the depth-only stipple and the constant buffers, so they do not outlive an eject. The
+/// variants go with the engine's shaders they hang off.
 pub(crate) fn release() {
     DEPTH.lock().take();
+    constants::release();
+}
+
+/// The reactive mask FSR takes while the stipple is on, for a scene drawn with the near plane at
+/// `near_m`: over whatever the depth puts within the band. The mask tests the view depth, which is
+/// never longer than the distance, so it covers all the stipple can reach, and whatever else is that
+/// near.
+pub(crate) fn reactive_mask(near_m: f32) -> Option<ReactiveMask> {
+    let tuning = &RENDER.get().near_stipple;
+    (config_flags().near_stipple() && tuning.fsr_reactive > 0.0).then(|| ReactiveMask {
+        nearer: near_m / tuning.opaque_from_m,
+        value: tuning.fsr_reactive,
+    })
+}
+
+/// The start of a dispatch, on the draw thread: the frame's first reads the coverage marks.
+pub(crate) fn begin_dispatch() {
+    if config_flags().near_stipple() && !later_scene() {
+        coverage::step();
+    }
 }
 
 /// The scope [`begin`] opens; binds the engine's program again when it closes.
@@ -93,24 +131,29 @@ impl Drop for Scope {
             // engine's own bind.
             original.call(active.ctx, active.program);
         }
+        // The context compares programs by address and holds the engine's again, so the slots may let
+        // their variants go.
+        SLOTS.with(|slots| {
+            for slot in slots {
+                slot.borrow_mut().m_Program = None;
+            }
+        });
     }
 }
 
 /// Open the stipple's scope around a render block's draw when it draws the player's geometry
-/// (`info` is the player's or a model the player carries) in a colour or depth pass of the eyes'
-/// view, with the switch on and a VR session running. `None`, changing nothing, otherwise.
+/// (`info` is the player's or a model the player carries, and is not held wholly solid) in a colour or
+/// depth pass of the eyes' view, with the switch on and a VR session running. `None`, changing
+/// nothing, otherwise.
 ///
 /// # Safety
 ///
 /// `rc` and `info` must be the live render context and render info the detoured draw received.
 pub(crate) unsafe fn begin(rc: *mut RenderContext, info: *const RBIInfo) -> Option<Scope> {
-    if jc3vr_core::is_shutting_down()
-        || !config_flags().near_stipple()
-        || ACTIVE.get().is_some()
-        || !player_draw::is_player_draw(info as usize)
-    {
+    if jc3vr_core::is_shutting_down() || !config_flags().near_stipple() || ACTIVE.get().is_some() {
         return None;
     }
+    let draw = player_draw::player_draw(info as usize)?;
     let original = SET_FRAGMENT_PROGRAM.get()?;
     // SAFETY: per the contract.
     let rc = unsafe { rc.as_ref() }?;
@@ -123,11 +166,20 @@ pub(crate) unsafe fn begin(rc: *mut RenderContext, info: *const RBIInfo) -> Opti
         return None;
     }
     let ctx = rc.m_Context;
+    if !constants::bind(ctx, draw.solid) {
+        return None;
+    }
     // SAFETY: the render context's graphics context is live for its dispatch.
     let program = unsafe { ctx.as_ref() }?.m_FragmentProgram;
-    ACTIVE.set(Some(Active { ctx, program }));
-    if let Some(substitute) = substitute(program) {
-        // The substitute is a stable slot holding a live shader; the call is the engine's own bind.
+    let active = Active {
+        ctx,
+        program,
+        draw,
+        info: info as usize,
+    };
+    ACTIVE.set(Some(active));
+    if let Some(substitute) = active.substitute() {
+        // The substitute is a stable slot owning a live shader; the call is the engine's own bind.
         original.call(ctx, substitute);
     }
     Some(Scope(()))
@@ -142,30 +194,37 @@ fn set_fragment_program(ctx: *mut HContext_t, program: *mut HFragmentProgram_t) 
     if let Some(active) = ACTIVE.get()
         && active.ctx == ctx
     {
-        ACTIVE.set(Some(Active { ctx, program }));
-        if let Some(substitute) = substitute(program) {
+        let active = Active { program, ..active };
+        ACTIVE.set(Some(active));
+        if let Some(substitute) = active.substitute() {
             return original.call(ctx, substitute);
         }
     }
     original.call(ctx, program)
 }
 
-/// The band [`RENDER`] sets.
-fn band() -> StippleBand {
-    let tuning = &RENDER.get().near_stipple;
-    StippleBand {
-        opaque_from_m: tuning.opaque_from_m,
-        stippled_within_m: tuning.stippled_within_m,
-        min_coverage: tuning.min_coverage,
-    }
-}
-
-/// The scope open on this thread: the context it binds on, and the engine's program it binds again
-/// when it closes.
+/// The scope open on this thread: the context it binds on, the engine's program it binds again when it
+/// closes, and the draw it is open for.
 #[derive(Clone, Copy)]
 struct Active {
     ctx: *mut HContext_t,
     program: *mut HFragmentProgram_t,
+    draw: PlayerDraw,
+    /// The draw's render info.
+    info: usize,
+}
+
+impl Active {
+    /// The program to bind in place of the engine's, noting for the coverage log that the draw's model
+    /// stipples when that is a pixel shader's variant: a depth-only draw says nothing of the colour
+    /// ones.
+    fn substitute(&self) -> Option<*mut HFragmentProgram_t> {
+        let substitute = substitute(self.program)?;
+        if !self.program.is_null() {
+            coverage::mark(self.draw, self.info);
+        }
+        Some(substitute)
+    }
 }
 
 thread_local! {
@@ -173,43 +232,47 @@ thread_local! {
     /// threads at once, each on its own graphics context.
     static ACTIVE: Cell<Option<Active>> = const { Cell::new(None) };
 
-    /// The fragment programs the substitutes are bound through: each holds one shader, laid out as
-    /// the engine's program is. Two, used in turn, because the engine skips a bind of the program it
-    /// last bound, and a substitute's address is the program it compares.
-    static SLOTS: [Cell<usize>; 2] = const { [Cell::new(0), Cell::new(0)] };
+    /// The fragment programs the substitutes are bound through, each owning a reference to the one
+    /// shader it holds. Two, used in turn, because the engine skips a bind of the program it last
+    /// bound, and a substitute's address is the program it compares.
+    static SLOTS: [RefCell<HFragmentProgram_t>; 2] =
+        const { [const { RefCell::new(HFragmentProgram_t { m_Program: None }) }; 2] };
     static NEXT_SLOT: Cell<usize> = const { Cell::new(0) };
 }
 
 /// The program to bind in place of `program`: its stippled variant, or the depth-only stipple for
 /// no program. `None` when there is none to bind, and the engine's program is bound.
 fn substitute(program: *mut HFragmentProgram_t) -> Option<*mut HFragmentProgram_t> {
-    let band = band();
     let shader = if program.is_null() {
-        depth_shader(band)?
+        depth_shader()?
     } else {
         // SAFETY: a non-null program is a live engine program.
         let original = unsafe { program.as_ref() }?.m_Program.as_ref()?;
-        variant(original, band)?
+        variant(original)?
     };
-    // The variant stays alive through the private data or the depth shader's cell, which hold
-    // their own references, so the slot holds the bare pointer the engine reads.
-    let raw = shader.as_raw() as usize;
-    let index = NEXT_SLOT.replace(NEXT_SLOT.get() ^ 1);
-    Some(SLOTS.with(|slots| {
-        slots[index].set(raw);
-        slots[index].as_ptr().cast::<HFragmentProgram_t>()
-    }))
+    Some(hold(shader))
 }
 
-/// `original`'s stippled variant for `band`, built from its kept bytecode on first use. `None` when
-/// the shader kept none or the stipple does not apply to it.
-fn variant(original: &ID3D11PixelShader, band: StippleBand) -> Option<ID3D11PixelShader> {
-    let key = band_key(band);
-    if read_value::<[u32; 3]>(original, &BAND) == Some(key) {
+/// Put `shader` in this thread's next slot, which owns it until the slot is used again or the scope
+/// closes, and return the slot as the program the engine reads it through. The slot's own reference
+/// is what keeps the shader alive over the bind: another thread may replace the variant the engine's
+/// shader keeps at any moment.
+fn hold(shader: ID3D11PixelShader) -> *mut HFragmentProgram_t {
+    let index = NEXT_SLOT.replace(NEXT_SLOT.get() ^ 1);
+    SLOTS.with(|slots| {
+        slots[index].borrow_mut().m_Program = Some(shader);
+        slots[index].as_ptr()
+    })
+}
+
+/// `original`'s stippled variant, built from its kept bytecode on first use. `None` when the shader
+/// kept none or the stipple does not apply to it.
+fn variant(original: &ID3D11PixelShader) -> Option<ID3D11PixelShader> {
+    if read_value::<u32>(original, &BUILT).is_some() {
         return read_interface(original, &VARIANT);
     }
     let code = read_bytes(original, &CODE)?;
-    let built = match stipple_near_eye(&code, band).applicable() {
+    let built = match stipple_near_eye(&code).applicable() {
         Ok(Some(bytes)) => create(original, &bytes),
         Ok(None) => None,
         Err(error) => {
@@ -217,21 +280,22 @@ fn variant(original: &ID3D11PixelShader, band: StippleBand) -> Option<ID3D11Pixe
             None
         }
     };
-    // SAFETY: an interface is stored with its own reference, and a declined shader's earlier
-    // variant is cleared, so the next lookup stops at the band; the key is three words, which the
-    // runtime copies.
+    // SAFETY: an interface is stored with its own reference, and the mark is one word, which the
+    // runtime copies. The mark goes last, so a reader that finds it finds the variant.
     let stored = unsafe {
-        match built.as_ref() {
-            Some(variant) => original.SetPrivateDataInterface(&VARIANT, variant),
-            None => original.SetPrivateData(&VARIANT, 0, None),
-        }
-        .and_then(|()| {
-            original.SetPrivateData(
-                &BAND,
-                size_of::<[u32; 3]>() as u32,
-                Some(key.as_ptr().cast()),
-            )
-        })
+        built
+            .as_ref()
+            .map_or(Ok(()), |variant| {
+                original.SetPrivateDataInterface(&VARIANT, variant)
+            })
+            .and_then(|()| {
+                let mark = 1_u32;
+                original.SetPrivateData(
+                    &BUILT,
+                    size_of::<u32>() as u32,
+                    Some((&raw const mark).cast()),
+                )
+            })
     };
     if let Err(error) = stored {
         warn_once(
@@ -242,16 +306,13 @@ fn variant(original: &ID3D11PixelShader, band: StippleBand) -> Option<ID3D11Pixe
     built
 }
 
-/// The depth-only stipple for `band`, built on first use and rebuilt when the band changes.
-fn depth_shader(band: StippleBand) -> Option<ID3D11PixelShader> {
-    let key = band_key(band);
+/// The depth-only stipple, built on first use.
+fn depth_shader() -> Option<ID3D11PixelShader> {
     let mut depth = DEPTH.lock();
-    if let Some((built_for, shader)) = depth.as_ref()
-        && *built_for == key
-    {
+    if let Some(shader) = depth.as_ref() {
         return Some(shader.clone());
     }
-    let bytes = stipple_near_eye(DEPTH_PS, band)
+    let bytes = stipple_near_eye(DEPTH_PS)
         .inspect_err(|error| {
             warn_once(
                 &BUILD_WARNED,
@@ -264,7 +325,7 @@ fn depth_shader(band: StippleBand) -> Option<ID3D11PixelShader> {
         unsafe { ctx.GetDevice() }.ok()
     })?;
     let shader = create_on(&device, &bytes)?;
-    *depth = Some((key, shader.clone()));
+    *depth = Some(shader.clone());
     Some(shader)
 }
 
@@ -288,15 +349,6 @@ fn create_on(device: &ID3D11Device, bytes: &[u8]) -> Option<ID3D11PixelShader> {
             None
         }
     }
-}
-
-/// The band as the bits it is stored under.
-fn band_key(band: StippleBand) -> [u32; 3] {
-    [
-        band.opaque_from_m.to_bits(),
-        band.stippled_within_m.to_bits(),
-        band.min_coverage.to_bits(),
-    ]
 }
 
 fn read_value<T: Copy + Default>(shader: &ID3D11PixelShader, key: &GUID) -> Option<T> {
@@ -341,13 +393,13 @@ const DEPTH_PS: &[u8] = include_bytes!(concat!(
 ));
 
 /// The private-data keys the stipple keeps on an engine shader: its bytecode, its variant, and the
-/// band the variant was built for.
+/// mark that the build has run, which stands alone for a shader the stipple does not apply to.
 const CODE: GUID = GUID::from_u128(0x5b1e_6c2a_93d4_4f0e_8a71_2c9e_04d5_b301);
 const VARIANT: GUID = GUID::from_u128(0x5b1e_6c2a_93d4_4f0e_8a71_2c9e_04d5_b302);
-const BAND: GUID = GUID::from_u128(0x5b1e_6c2a_93d4_4f0e_8a71_2c9e_04d5_b303);
+const BUILT: GUID = GUID::from_u128(0x5b1e_6c2a_93d4_4f0e_8a71_2c9e_04d5_b303);
 
-/// The depth-only stipple and the band it was built for.
-static DEPTH: Mutex<Option<([u32; 3], ID3D11PixelShader)>> = Mutex::new(None);
+/// The depth-only stipple.
+static DEPTH: Mutex<Option<ID3D11PixelShader>> = Mutex::new(None);
 
 /// Whether keeping a shader's bytecode, and building or keeping a variant, have failed and been
 /// reported.

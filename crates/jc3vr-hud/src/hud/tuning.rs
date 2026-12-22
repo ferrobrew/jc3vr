@@ -499,10 +499,6 @@ pub struct AnchoredTuning {
     /// How long an ammunition counter takes to fade out as the gun is raised to the eye, and back
     /// in, seconds.
     pub(crate) sight_fade_s: f32,
-    /// How near the eye the gun hand's grip is when the gun is raised to sight along it, metres.
-    pub(crate) sight_reach_m: f32,
-    /// How far off the gaze the gun may point and still be sighted along, degrees.
-    pub(crate) sight_cone_deg: f32,
     /// Between which two steepnesses of looking down or up at an upright readout it turns from
     /// standing straight to facing the head. Values near one are near straight down or up.
     ///
@@ -527,8 +523,6 @@ impl AnchoredTuning {
     fn validate(&self) -> Result<(), Invalid> {
         positive("anchored.snap_m", self.snap_m, 10.0)?;
         nonnegative("anchored.sight_fade_s", self.sight_fade_s, 10.0)?;
-        nonnegative("anchored.sight_reach_m", self.sight_reach_m, 2.0)?;
-        nonnegative("anchored.sight_cone_deg", self.sight_cone_deg, 90.0)?;
         let (level, vertical) = self.upright_blend;
         range("anchored.upright_blend[0]", level, 0.0, 1.0)?;
         range(

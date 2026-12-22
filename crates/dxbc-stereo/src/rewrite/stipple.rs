@@ -1,14 +1,19 @@
 //! A screen-door stipple of whatever a pixel shader draws too close to the eye.
 //!
 //! [`stipple_near_eye`] puts a prologue ahead of a pixel shader's first instruction that discards a
-//! share of its pixels by their depth from the eye, so a surface fades from opaque to a screen door
-//! over a band of view depth, the usual signal that an object is too close. The depth is
-//! `SV_Position.w`, the pixel's clip-space `w`, which a perspective projection makes the view-space
-//! depth along the eye's axis; every eye's own projection gives it, so the stipple is per eye in a
-//! two-pass render and under the single-pass collapse alike, with nothing to bind.
+//! share of its pixels by their distance from the eye, so a surface fades from opaque to a screen
+//! door over a band of distance, the usual signal that an object is too close. The distance is along
+//! the pixel's own view ray: `SV_Position.w`, the view depth along the eye's axis, times the length of
+//! the ray that reaches unit depth at the pixel. The depth alone grows shorter than the distance
+//! toward the edge of a wide view, so a still surface would fade as the head turned.
+//!
+//! What the prologue reads per draw comes from a constant buffer the caller binds at
+//! [`STIPPLE_CB_REGISTER`] ([`StippleConstants::rows`]): each eye's ray over its pixels, the first
+//! pixel of the right eye's half where one target holds both eyes, and the band. The shader is then
+//! the same for every eye, stereo mode, and band, and is built once.
 //!
 //! Which pixels survive is an ordered 4×4 Bayer threshold on the integer pixel position, read
-//! against the coverage the depth gives:
+//! against the coverage the distance gives:
 //!
 //! ```text
 //! ftou    s.xy, v0.xyxx                    // the pixel
@@ -21,34 +26,52 @@
 //! bfi     s.w, l(1), l(3), s.z, s.w        // bit 0 of a, to bit 3: the Bayer index
 //! utof    s.w, s.w
 //! mad     s.w, s.w, l(1/16), l(1/32)       // the threshold, in (0, 1)
-//! mad_sat s.x, v0.w, l(scale), l(bias)     // where the depth lies in the band
-//! mad     s.x, s.x, l(1 - min), l(min)     // the share of the pixels kept
+//! ge      s.x, v0.x, cb10[2].x             // whether the pixel is the right eye's
+//! movc    t.xyzw, s.xxxx, cb10[1], cb10[0] // the eye's ray terms
+//! mad     t.xy, v0.xyxx, t.xzxx, t.ywyy    // the ray to the pixel, at unit depth
+//! dp2     s.x, t.xyxx, t.xyxx
+//! add     s.x, s.x, l(1)
+//! sqrt    s.x, s.x                         // the ray's length
+//! mul     s.x, s.x, v0.w                   // the distance from the eye
+//! mad_sat s.x, s.x, cb10[2].y, cb10[2].z   // where it lies in the band
+//! mad     s.x, s.x, cb10[3].x, cb10[3].y   // the share of the pixels kept
 //! ge      s.x, s.w, s.x
 //! discard_nz s.x
 //! ```
 //!
 //! The pattern repeats every four pixels, so under the collapse it is the same in an eye's half as in
 //! an eye-sized render wherever the eye's width is a multiple of four. Every rewrite the payload makes
-//! before this one keeps working, since the prologue only adds a temp and reads the pixel position.
+//! before this one keeps working, since the prologue only adds temps and a buffer no shader of the
+//! game's reads, and reads the pixel position.
 
 use crate::{
     container::{Dxbc, DxbcError},
     isa::{
-        INTERPOLATION_LINEAR_NOPERSPECTIVE, OPCODE_AND, OPCODE_DCL_INPUT_PS_SIV, OPCODE_DCL_TEMPS,
-        OPCODE_GE, OPCODE_IADD, OPCODE_MAD, OPCODE_USHR, OPERAND_IMM32_VECTOR,
-        OPERAND_INPUT_SWIZZLE_XYXX, OPERAND_TEMP_SWIZZLE_XYXX, SB_NAME_POSITION,
-        SIGNATURE_SYSVALUE_POSITION, W, X, Y, Z, dst, dst_mask, imm, input, instruction, src,
+        INTERPOLATION_LINEAR_NOPERSPECTIVE, OPCODE_ADD, OPCODE_AND, OPCODE_DCL_CONSTANT_BUFFER,
+        OPCODE_DCL_INPUT_PS_SIV, OPCODE_DCL_TEMPS, OPCODE_DP2, OPCODE_GE, OPCODE_IADD, OPCODE_MAD,
+        OPCODE_MOVC, OPCODE_MUL, OPCODE_USHR, OPERAND_CB_2D_SELECT_X, OPERAND_IMM32_VECTOR,
+        OPERAND_INPUT_SWIZZLE_XYXX, OPERAND_TEMP_SWIZZLE_XYXX, OPERAND_TYPE_TEMP, SB_NAME_POSITION,
+        SELECTION_SWIZZLE, SIGNATURE_SYSVALUE_POSITION, W, X, Y, Z, dst, dst_mask, imm, input,
+        instruction, src,
     },
-    rewrite::common::{SIGNATURE_ELEMENT_LEN, reassemble, signature_register},
+    rewrite::common::{
+        OPERAND_CB_2D_IMM, SIGNATURE_ELEMENT_LEN, declared_register, reassemble, signature_register,
+    },
     tokens::{ShaderStage, TokenStream},
 };
 
-/// The view-depth band a near-eye stipple fades over, and how far it fades.
+/// The pixel-stage constant buffer the stippled shaders read, free across the game's pixel shaders and
+/// every other rewrite of them.
+pub const STIPPLE_CB_REGISTER: u32 = 10;
+/// The buffer's size in float4 rows.
+pub const STIPPLE_CB_ROWS: usize = 4;
+
+/// The band of distance from the eye a near-eye stipple fades over, and how far it fades.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StippleBand {
-    /// The view depth at and beyond which every pixel is drawn, metres.
+    /// The distance at and beyond which every pixel is drawn, metres.
     pub opaque_from_m: f32,
-    /// The view depth at and within which only [`min_coverage`](Self::min_coverage) of the pixels
+    /// The distance at and within which only [`min_coverage`](Self::min_coverage) of the pixels
     /// are drawn, metres. Below [`opaque_from_m`](Self::opaque_from_m).
     pub stippled_within_m: f32,
     /// The share of the pixels drawn at and within
@@ -57,20 +80,109 @@ pub struct StippleBand {
 }
 
 impl StippleBand {
-    /// The share of the pixels drawn at view depth `depth_m`: [`min_coverage`](Self::min_coverage)
-    /// within the band's near edge, all of them beyond its far edge, and linear between. What the
-    /// prologue computes, for the callers that reason about it.
-    pub fn coverage(&self, depth_m: f32) -> f32 {
-        let [scale, bias] = self.depth_terms();
-        let through = (depth_m * scale + bias).clamp(0.0, 1.0);
+    /// The share of the pixels drawn at `distance_m` from the eye:
+    /// [`min_coverage`](Self::min_coverage) within the band's near edge, all of them beyond its far
+    /// edge, and linear between. What the prologue computes, for the callers that reason about it.
+    pub fn coverage(&self, distance_m: f32) -> f32 {
+        let [scale, bias] = self.distance_terms();
+        let through = (distance_m * scale + bias).clamp(0.0, 1.0);
         through * (1.0 - self.min_coverage) + self.min_coverage
     }
 
-    /// The scale and bias that take a view depth to its place in the band, zero at the near edge and
+    /// This band with its fade taken back by `solid`, in `[0, 1]`: the band itself at zero, and every
+    /// pixel drawn at any distance at one.
+    pub fn eased_solid(self, solid: f32) -> Self {
+        Self {
+            min_coverage: 1.0 - (1.0 - self.min_coverage) * (1.0 - solid.clamp(0.0, 1.0)),
+            ..self
+        }
+    }
+
+    /// The scale and bias that take a distance to its place in the band, zero at the near edge and
     /// one at the far edge.
-    fn depth_terms(&self) -> [f32; 2] {
+    fn distance_terms(&self) -> [f32; 2] {
         let width = (self.opaque_from_m - self.stippled_within_m).max(f32::EPSILON);
         [width.recip(), -self.stippled_within_m / width]
+    }
+}
+
+/// An eye's view ray over its pixels: the ray through pixel position `p` reaches unit view depth at
+/// `(p.x * scale[0] + bias[0], p.y * scale[1] + bias[1])` across the view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EyeRays {
+    pub scale: [f32; 2],
+    pub bias: [f32; 2],
+}
+
+/// Where an eye's image lies in its target, pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EyeWindow {
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl EyeRays {
+    /// Every ray along the eye's axis, which makes the distance the view depth: for a draw whose
+    /// projection is not known.
+    pub const AXIAL: Self = Self {
+        scale: [0.0; 2],
+        bias: [0.0; 2],
+    };
+
+    /// The rays of a projection with the clip-space `scale` of the view's `x` and `y`, and their
+    /// `shear` by its depth (the off-axis terms: `clip.x = scale[0] * x + shear[0] * z`, with `z`
+    /// negative ahead of the eye and `clip.w = -z`), over `window`.
+    pub fn new(scale: [f32; 2], shear: [f32; 2], window: EyeWindow) -> Self {
+        Self {
+            scale: [
+                2.0 / (window.width * scale[0]),
+                -2.0 / (window.height * scale[1]),
+            ],
+            bias: [
+                (shear[0] - 1.0 - 2.0 * window.left / window.width) / scale[0],
+                (shear[1] + 1.0 + 2.0 * window.top / window.height) / scale[1],
+            ],
+        }
+    }
+
+    /// The distance from the eye of a surface at view depth `depth_m` seen at pixel position
+    /// `(x, y)`. What the prologue computes.
+    pub fn distance(&self, x: f32, y: f32, depth_m: f32) -> f32 {
+        let across = [
+            x * self.scale[0] + self.bias[0],
+            y * self.scale[1] + self.bias[1],
+        ];
+        depth_m * (1.0 + across[0] * across[0] + across[1] * across[1]).sqrt()
+    }
+
+    fn row(&self) -> [f32; 4] {
+        [self.scale[0], self.bias[0], self.scale[1], self.bias[1]]
+    }
+}
+
+/// What the stippled shaders read for a draw.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StippleConstants {
+    /// Each eye's rays; the first eye's alone are read while [`boundary`](Self::boundary) is `None`.
+    pub eyes: [EyeRays; 2],
+    /// The first pixel column of the right eye's half, where one target holds both eyes.
+    pub boundary: Option<f32>,
+    pub band: StippleBand,
+}
+
+impl StippleConstants {
+    /// The buffer's rows, as the prologue reads them.
+    pub fn rows(&self) -> [[f32; 4]; STIPPLE_CB_ROWS] {
+        let [scale, bias] = self.band.distance_terms();
+        let least = self.band.min_coverage;
+        [
+            self.eyes[0].row(),
+            self.eyes[1].row(),
+            [self.boundary.unwrap_or(f32::MAX), scale, bias, 0.0],
+            [1.0 - least, least, 0.0, 0.0],
+        ]
     }
 }
 
@@ -84,9 +196,10 @@ pub fn stipple_threshold(x: u32, y: u32) -> f32 {
 }
 
 /// Add the near-eye stipple of the module docs to a pixel shader. Returns
-/// [`DxbcError::NotPixelShader`] for another stage and [`DxbcError::NoPixelPosition`] for a pixel
-/// shader whose input signature carries no `SV_Position`.
-pub fn stipple_near_eye(blob: &[u8], band: StippleBand) -> Result<Vec<u8>, DxbcError> {
+/// [`DxbcError::NotPixelShader`] for another stage, [`DxbcError::NoPixelPosition`] for a pixel
+/// shader whose input signature carries no `SV_Position`, and
+/// [`DxbcError::StippleSlotTaken`] for one that already reads [`STIPPLE_CB_REGISTER`].
+pub fn stipple_near_eye(blob: &[u8]) -> Result<Vec<u8>, DxbcError> {
     let dxbc = Dxbc::parse(blob)?;
     let shex = dxbc
         .chunk(b"SHEX")
@@ -102,7 +215,7 @@ pub fn stipple_near_eye(blob: &[u8], band: StippleBand) -> Result<Vec<u8>, DxbcE
     let (position, _) =
         signature_register(isgn, "SV_Position", 0).ok_or(DxbcError::NoPixelPosition)?;
     let new_isgn = mark_position_read(isgn)?;
-    let new_shex = rewrite(&stream, position, band)?;
+    let new_shex = rewrite(&stream, position)?;
     let osgn = dxbc
         .chunk(b"OSGN")
         .ok_or(DxbcError::MissingOutputSignature)?
@@ -114,6 +227,7 @@ pub fn stipple_near_eye(blob: &[u8], band: StippleBand) -> Result<Vec<u8>, DxbcE
 /// The opcodes only this rewrite emits.
 const OPCODE_DISCARD: u32 = 0x0d;
 const OPCODE_FTOU: u32 = 0x1c;
+const OPCODE_SQRT: u32 = 0x4b;
 const OPCODE_UTOF: u32 = 0x56;
 const OPCODE_XOR: u32 = 0x57;
 const OPCODE_BFI: u32 = 0x8c;
@@ -126,7 +240,7 @@ const POSITION_MASK: u32 = 0b1011;
 /// `vN.xyw` as the destination of an input declaration, followed by the register index.
 const OPERAND_INPUT_MASK_XYW: u32 = 0x0010_10b2;
 /// The temps the prologue adds.
-const ADDED_TEMPS: u32 = 1;
+const ADDED_TEMPS: u32 = 2;
 
 /// Mark `SV_Position`'s `.xyw` read in the input signature, so the signature agrees with the
 /// declaration the rewrite widens or adds.
@@ -150,9 +264,9 @@ fn mark_position_read(isgn: &[u8]) -> Result<Vec<u8>, DxbcError> {
     Err(DxbcError::NoPixelPosition)
 }
 
-/// Rebuild the shader chunk: widen or add the position's declaration, add the prologue's temp, and
-/// put the prologue ahead of the first instruction.
-fn rewrite(stream: &TokenStream, position: u32, band: StippleBand) -> Result<Vec<u8>, DxbcError> {
+/// Rebuild the shader chunk: declare the buffer, widen or add the position's declaration, add the
+/// prologue's temps, and put the prologue ahead of the first instruction.
+fn rewrite(stream: &TokenStream, position: u32) -> Result<Vec<u8>, DxbcError> {
     let tokens = stream.tokens();
     let mut temps = None;
     let mut position_declared = false;
@@ -160,6 +274,11 @@ fn rewrite(stream: &TokenStream, position: u32, band: StippleBand) -> Result<Vec
         let insn = insn?;
         match insn.opcode {
             OPCODE_DCL_TEMPS => temps = tokens.get(insn.start + 1).copied(),
+            OPCODE_DCL_CONSTANT_BUFFER
+                if declared_register(tokens, &insn)? == STIPPLE_CB_REGISTER =>
+            {
+                return Err(DxbcError::StippleSlotTaken);
+            }
             OPCODE_DCL_INPUT_PS_SIV if tokens.get(insn.end - 1) == Some(&SB_NAME_POSITION) => {
                 position_declared = true;
             }
@@ -173,6 +292,12 @@ fn rewrite(stream: &TokenStream, position: u32, band: StippleBand) -> Result<Vec
     for insn in stream.instructions() {
         let insn = insn?;
         if !insn.is_declaration() && !prologue_done {
+            out.extend([
+                instruction(OPCODE_DCL_CONSTANT_BUFFER, 4)?,
+                OPERAND_CB_2D_IMM,
+                STIPPLE_CB_REGISTER,
+                STIPPLE_CB_ROWS as u32,
+            ]);
             if !position_declared {
                 out.extend([
                     instruction(
@@ -187,7 +312,7 @@ fn rewrite(stream: &TokenStream, position: u32, band: StippleBand) -> Result<Vec
             if temps.is_none() {
                 out.extend([instruction(OPCODE_DCL_TEMPS, 2)?, ADDED_TEMPS]);
             }
-            emit_prologue(&mut out, scratch, position, band)?;
+            emit_prologue(&mut out, scratch, position)?;
             prologue_done = true;
         }
         match insn.opcode {
@@ -207,15 +332,10 @@ fn rewrite(stream: &TokenStream, position: u32, band: StippleBand) -> Result<Vec
     Ok(out.iter().flat_map(|t| t.to_le_bytes()).collect())
 }
 
-/// Emit the prologue of the module docs into temp `s`, reading the pixel position from input
-/// register `position`.
-fn emit_prologue(
-    out: &mut Vec<u32>,
-    s: u32,
-    position: u32,
-    band: StippleBand,
-) -> Result<(), DxbcError> {
-    let [scale, bias] = band.depth_terms();
+/// Emit the prologue of the module docs into temps `s` and `s + 1`, reading the pixel position from
+/// input register `position`.
+fn emit_prologue(out: &mut Vec<u32>, s: u32, position: u32) -> Result<(), DxbcError> {
+    let t = s + 1;
     let mut emit = |opcode: u32, operands: &[&[u32]]| -> Result<(), DxbcError> {
         let length = 1 + operands.iter().map(|operand| operand.len()).sum::<usize>();
         out.push(instruction(opcode, length)?);
@@ -226,10 +346,20 @@ fn emit_prologue(
     };
     let pixel = [OPERAND_INPUT_SWIZZLE_XYXX, position];
     let tile = [OPERAND_IMM32_VECTOR, 3, 3, 0, 0];
-    let swizzle_xyxx = [OPERAND_TEMP_SWIZZLE_XYXX, s];
     let f = |value: f32| imm(value.to_bits());
+    let row = |row: u32| [OPERAND_CB_2D_IMM, STIPPLE_CB_REGISTER, row];
+    let term = |row: u32, component: u32| {
+        [
+            OPERAND_CB_2D_SELECT_X | component << 4,
+            STIPPLE_CB_REGISTER,
+            row,
+        ]
+    };
     emit(OPCODE_FTOU, &[&dst_mask(s, 0b0011), &pixel])?;
-    emit(OPCODE_AND, &[&dst_mask(s, 0b0011), &swizzle_xyxx, &tile])?;
+    emit(
+        OPCODE_AND,
+        &[&dst_mask(s, 0b0011), &[OPERAND_TEMP_SWIZZLE_XYXX, s], &tile],
+    )?;
     emit(OPCODE_XOR, &[&dst(s, Z), &src(s, X), &src(s, Y)])?;
     emit(OPCODE_AND, &[&dst(s, W), &src(s, Z), &imm(2)])?;
     emit(OPCODE_USHR, &[&dst(s, X), &src(s, Y), &imm(1)])?;
@@ -248,21 +378,76 @@ fn emit_prologue(
         &[&dst(s, W), &src(s, W), &f(1.0 / 16.0), &f(1.0 / 32.0)],
     )?;
     emit(
+        OPCODE_GE,
+        &[&dst(s, X), &input(position, X), &term(BOUNDARY_ROW, X)],
+    )?;
+    emit(
+        OPCODE_MOVC,
+        &[
+            &dst_mask(t, 0b1111),
+            &swizzled(s, [X, X, X, X]),
+            &row(1),
+            &row(0),
+        ],
+    )?;
+    emit(
+        OPCODE_MAD,
+        &[
+            &dst_mask(t, 0b0011),
+            &pixel,
+            &swizzled(t, [X, Z, X, X]),
+            &swizzled(t, [Y, W, Y, Y]),
+        ],
+    )?;
+    emit(
+        OPCODE_DP2,
+        &[
+            &dst(s, X),
+            &swizzled(t, [X, Y, X, X]),
+            &swizzled(t, [X, Y, X, X]),
+        ],
+    )?;
+    emit(OPCODE_ADD, &[&dst(s, X), &src(s, X), &f(1.0)])?;
+    emit(OPCODE_SQRT, &[&dst(s, X), &src(s, X)])?;
+    emit(OPCODE_MUL, &[&dst(s, X), &src(s, X), &input(position, W)])?;
+    emit(
         OPCODE_MAD | SATURATE,
-        &[&dst(s, X), &input(position, W), &f(scale), &f(bias)],
+        &[
+            &dst(s, X),
+            &src(s, X),
+            &term(BOUNDARY_ROW, Y),
+            &term(BOUNDARY_ROW, Z),
+        ],
     )?;
     emit(
         OPCODE_MAD,
         &[
             &dst(s, X),
             &src(s, X),
-            &f(1.0 - band.min_coverage),
-            &f(band.min_coverage),
+            &term(COVERAGE_ROW, X),
+            &term(COVERAGE_ROW, Y),
         ],
     )?;
     emit(OPCODE_GE, &[&dst(s, X), &src(s, W), &src(s, X)])?;
     emit(OPCODE_DISCARD | TEST_NONZERO, &[&src(s, X)])?;
     Ok(())
+}
+
+/// The buffer's row with the right eye's first column and the band's distance terms, and the one with
+/// the coverage's.
+const BOUNDARY_ROW: u32 = 2;
+const COVERAGE_ROW: u32 = 3;
+
+/// `rN` as a source swizzled by `components`.
+fn swizzled(register: u32, components: [u32; 4]) -> [u32; 2] {
+    let swizzle = components
+        .iter()
+        .enumerate()
+        .fold(0, |bits, (i, component)| bits | component << (2 * i));
+    [
+        2 | SELECTION_SWIZZLE << 2 | swizzle << 4 | OPERAND_TYPE_TEMP << 12 | 1 << 20,
+        register,
+    ]
 }
 
 #[cfg(test)]
@@ -302,6 +487,87 @@ mod tests {
         };
         assert_eq!(kept(band.coverage(0.05)), 4);
         assert_eq!(kept(band.coverage(1.0)), 16);
+    }
+
+    /// The distance is the length of the ray to the surface: the view depth at the axis, and longer
+    /// than it toward the edge, by the same amount in an eye's half of a shared target as in its own.
+    #[test]
+    fn the_distance_is_along_the_ray() {
+        // Tangents of -1.2 and 0.9 across, and -1 and 1.1 up.
+        let (scale, shear) = ([2.0 / 2.1, 2.0 / 2.1], [-0.3 / 2.1, 0.1 / 2.1]);
+        let window = EyeWindow {
+            left: 0.0,
+            top: 0.0,
+            width: 2000.0,
+            height: 2100.0,
+        };
+        let alone = EyeRays::new(scale, shear, window);
+        let expected = |tan_x: f32, tan_y: f32| 0.2 * (1.0 + tan_x * tan_x + tan_y * tan_y).sqrt();
+        for (x, y, tan_x, tan_y) in [
+            (0.0, 0.0, -1.2, 1.1),
+            (2000.0, 0.0, 0.9, 1.1),
+            (0.0, 2100.0, -1.2, -1.0),
+            (1.2 / 2.1 * 2000.0, 1.1 / 2.1 * 2100.0, 0.0, 0.0),
+        ] {
+            let distance = alone.distance(x, y, 0.2);
+            assert!(
+                (distance - expected(tan_x, tan_y)).abs() < 1e-5,
+                "{x} {y}: {distance}"
+            );
+        }
+        let half = EyeRays::new(
+            scale,
+            shear,
+            EyeWindow {
+                left: 2000.0,
+                ..window
+            },
+        );
+        for (x, y) in [(0.5, 0.5), (700.5, 1800.5), (1999.5, 2099.5)] {
+            let (alone, half) = (alone.distance(x, y, 0.2), half.distance(x + 2000.0, y, 0.2));
+            assert!((alone - half).abs() < 1e-5, "{alone} {half}");
+        }
+        assert_eq!(EyeRays::AXIAL.distance(123.0, 456.0, 0.2), 0.2);
+    }
+
+    /// Easing a band solid raises its least coverage to every pixel, and leaves the band where it was.
+    #[test]
+    fn a_band_eased_solid_keeps_every_pixel() {
+        let band = StippleBand {
+            opaque_from_m: 0.25,
+            stippled_within_m: 0.1,
+            min_coverage: 0.25,
+        };
+        assert_eq!(band.eased_solid(0.0), band);
+        assert_eq!(band.eased_solid(1.0).coverage(0.0), 1.0);
+        let half = band.eased_solid(0.5);
+        assert!((half.coverage(0.0) - 0.625).abs() < 1e-6);
+        assert_eq!(half.coverage(0.25), 1.0);
+    }
+
+    /// The rows the prologue reads give the band's coverage at a distance.
+    #[test]
+    fn the_rows_carry_the_band() {
+        let band = StippleBand {
+            opaque_from_m: 0.25,
+            stippled_within_m: 0.1,
+            min_coverage: 0.25,
+        };
+        let rows = StippleConstants {
+            eyes: [EyeRays::AXIAL; 2],
+            boundary: None,
+            band,
+        }
+        .rows();
+        let [_, _, [boundary, scale, bias, _], [range, least, ..]] = rows;
+        assert_eq!(boundary, f32::MAX);
+        for distance in [0.02, 0.1, 0.17, 0.25, 3.0] {
+            let coverage = (distance * scale + bias).clamp(0.0, 1.0) * range + least;
+            assert!(
+                (coverage - band.coverage(distance)).abs() < 1e-6,
+                "{distance}"
+            );
+        }
     }
 
     /// The position declaration's operand is an input's `.xyw`, as the generic builder spells it.

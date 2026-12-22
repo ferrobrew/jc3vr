@@ -55,19 +55,6 @@ pub(crate) fn gun_ammo_corners(
     ])
 }
 
-/// Whether the gun is raised to the eye to sight along it: the gun hand's `grip` within the
-/// tuning's `anchored.sight_reach_m` of the `eye`, and the hand's aim `aim_forward` within
-/// `anchored.sight_cone_deg` of the `gaze`. A counter above the hand would then sit in the sight
-/// picture.
-pub(crate) fn sighting(grip: Vec3, aim_forward: Vec3, eye: Vec3, gaze: Vec3) -> bool {
-    let (Some(aim), Some(gaze)) = (aim_forward.try_normalize(), gaze.try_normalize()) else {
-        return false;
-    };
-    let tuning = &HAND_ANCHORED.get().anchored;
-    grip.distance(eye) <= tuning.sight_reach_m
-        && aim.dot(gaze) >= tuning.sight_cone_deg.to_radians().cos()
-}
-
 /// The point `back` metres along the forearm from the `wrist`, whose +Z points toward the elbow.
 pub(crate) fn forearm_point(wrist: Pose, back: f32) -> Vec3 {
     wrist.position + wrist.orientation * Vec3::new(0.0, 0.0, back)
@@ -222,20 +209,6 @@ mod tests {
     use std::f32::consts::FRAC_PI_2;
 
     use super::*;
-
-    #[test]
-    fn a_gun_raised_along_the_gaze_is_sighted() {
-        let eye = Vec3::new(0.0, 1.7, 0.0);
-        let gaze = Vec3::NEG_Z;
-        let raised = eye + Vec3::new(0.05, -0.08, -0.25);
-        assert!(sighting(raised, Vec3::NEG_Z, eye, gaze));
-        // Held at the hip, or pointed off to the side, it is not.
-        let hip = eye + Vec3::new(0.2, -0.7, -0.3);
-        assert!(!sighting(hip, Vec3::NEG_Z, eye, gaze));
-        let aside = Vec3::new(1.0, 0.0, -1.0);
-        assert!(!sighting(raised, aside, eye, gaze));
-        assert!(!sighting(raised, Vec3::ZERO, eye, gaze));
-    }
 
     #[test]
     fn the_ammo_quad_is_fixed_to_the_rendered_gun() {

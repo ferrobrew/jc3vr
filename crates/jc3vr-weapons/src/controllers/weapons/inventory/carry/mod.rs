@@ -53,7 +53,10 @@ use jc3gi::{
 use jc3vr_body::controllers::{
     aim::gun,
     hands::ik,
-    held::native::{gun_count, gun_ptr},
+    held::{
+        WeaponVisitor,
+        native::{gun_count, gun_ptr},
+    },
     physics::{characters::character_object, refs::Strong},
 };
 use jc3vr_input::frame::Hand;
@@ -132,6 +135,19 @@ pub(crate) unsafe fn seen() -> Vec<(Seen, Socket)> {
 /// The carried weapons' objects.
 pub(crate) fn objects() -> Vec<ObjectKey> {
     CARRY.lock().iter().map(|c| c.object).collect()
+}
+
+/// Call `visit` with each carried weapon, docked or in a hand, under the set's lock: `visit` must not
+/// reach back into the set.
+///
+/// # Safety
+///
+/// On the game thread or the thread updating the player, where nothing mutates the weapons.
+pub(crate) unsafe fn each(visit: &mut WeaponVisitor<'_>) {
+    for carried in CARRY.lock().iter() {
+        // SAFETY: the set's strong reference keeps the weapon alive.
+        visit(unsafe { &*carried.weapon() });
+    }
 }
 
 /// Whether `object` is carried.
