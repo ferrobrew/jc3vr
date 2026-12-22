@@ -243,6 +243,9 @@ pub(super) fn characters_doors_readout(ui: &mut Ui, status: &PhysicalHandsStatus
                                         "the character sits behind a window the glass brought down",
                                     );
                                 }
+                                SeatAccess::Open => {
+                                    ui.label("nothing is between the hand and the character");
+                                }
                                 SeatAccess::Exposed => {
                                     ui.label("the character is an exposed motorcycle occupant");
                                 }

@@ -5,13 +5,14 @@
 //! character whose state keeps it on its feet, the grip holds the hand on them instead: a yank
 //! throws a character the player is hostile to off their feet, and letting go with a push shoves
 //! them. A character the game protects, mission-critical or in a scripted sequence, is not
-//! taken. A grip on an enclosed vehicle occupant requires an open door, or a window of the
-//! vehicle the glass brought down that the hand came in through ([`pane`]). A motorcycle occupant
-//! needs no door; a yank requests the character's hit reaction and retains the anatomical
-//! contact for the resulting ragdoll. A yank on a mounted gun's gunner takes them out of the seat
-//! as a ragdoll where they sit ([`gunner_out`]), and so does a yank on an occupant reached through
-//! a broken window ([`unseat`]); the hand takes hold of it as of a fallen character. Other
-//! enclosed-seat yanks use the vehicle-entry action, which hijacks an occupied seat. The design is
+//! taken. A grip on an enclosed vehicle occupant requires an open door, a window of the vehicle
+//! the glass brought down that the hand came in through, or a cabin with nothing of the vehicle in
+//! the hand's way ([`pane`]). A motorcycle occupant needs no door; a yank requests the character's
+//! hit reaction and retains the anatomical contact for the resulting ragdoll. A yank on a mounted
+//! gun's gunner takes them out of the seat as a ragdoll where they sit ([`gunner_out`]), and so
+//! does a yank on any other occupant ([`unseat`]); the hand takes hold of it as of a fallen
+//! character. Where the seat keeps an occupant from that, the yank uses the vehicle-entry action,
+//! which hijacks an occupied seat; a gunner is never hijacked. The design is
 //! in `docs/mod/input/character-grabs.md`, the engine side in
 //! `docs/engine/gameplay/melee-and-damage.md` and `docs/engine/gameplay/vehicle-doors.md`.
 //!
@@ -19,7 +20,7 @@
 //!   (in [`jc3vr_body::controllers::physics`]);
 //! - `acquisition`: the grip a hand takes on a character, and the seat access it keeps;
 //! - [`get_up`]: holding a held ragdoll's get-up off, and what ended a hold;
-//! - [`pane`]: reaching an occupant through a window the glass brought down;
+//! - [`pane`]: reaching an occupant through a window the glass brought down, or an open cabin;
 //! - [`pull`]: the hands' pull on a held ragdoll as a whole, which one hand drags and two carry;
 //! - [`ragdoll`]: a ragdolling character's bodies, the bone nearest a point, and the whole
 //!   ragdoll's mass;
@@ -61,7 +62,7 @@ use jc3vr_body::controllers::{
     grab::world_reach::{CharacterTarget, Reach, SeatAccess, Seated, TargetKind},
     physics::{bodies, bodies::owner_of, characters as engine},
 };
-use jc3vr_input::frame::Pose;
+use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::physical_hands::{
     characters::{
@@ -90,7 +91,7 @@ pub enum Unavailable {
 impl Unavailable {
     pub const fn label(self) -> &'static str {
         match self {
-            Unavailable::NoOpening => "seated with no open door or broken window beside the hand",
+            Unavailable::NoOpening => "seated with no open door, broken window, or open cabin",
             Unavailable::Dying => "dying, not yet a ragdoll",
             Unavailable::NoBody => "no body of its ragdoll could be read",
             Unavailable::Protected(protection) => protection.label(),
@@ -135,8 +136,9 @@ pub(crate) fn topple_direction(palm_velocity: Vec3, normal: Vec3) -> Option<Vec3
 /// What a palm centred at `palm` reaches of the character `object` through the ray hit `hit` on
 /// its body `body`: a character on foot, by its capsule, a ragdolling character, by the body of
 /// its ragdoll nearest the hit, or a vehicle occupant accessible through an open door, a window
-/// the glass brought down that the hand came in through ([`pane::reached_through`]), or an exposed
-/// motorcycle seat; or why it reaches none of these. An open door is preferred over a window. A
+/// the glass brought down that the hand came in through ([`pane::reached_through`]), an open cabin
+/// ([`pane::open_to`]), or an exposed motorcycle seat; or why it reaches none of these. An open door
+/// is preferred over a window, and a window over an open cabin. A
 /// character the game protects ([`engine::protection`]) is never reached.
 ///
 /// # Safety
@@ -182,6 +184,8 @@ pub(crate) unsafe fn reach(
             SeatAccess::Door { slot, open_deg }
         } else if unsafe { pane::reached_through(vehicle, pane::eyes(), palm, hit.position) } {
             SeatAccess::Pane
+        } else if unsafe { pane::open_to(vehicle, pane::eyes(), palm) } {
+            SeatAccess::Open
         } else {
             return Err(Unavailable::NoOpening);
         };
@@ -468,8 +472,85 @@ pub(crate) unsafe fn move_held_ragdoll(
     pulled
 }
 
-/// Take the character `target`, reached through a window the glass brought down, out of its seat
-/// as a ragdoll where it sits ([`engine::seat_out`]).
+/// A hold on a ragdolling character without a hand: the capture harness's stand-in for one, to see a
+/// body drawn out of a seat with no headset on.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct StagedGrip {
+    bone: u32,
+    owner: NonZeroUsize,
+    point: Vec3,
+}
+
+impl StagedGrip {
+    /// Take hold of the ragdoll of `character` by the bone nearest its middle, or `None` while it
+    /// is no ragdoll.
+    ///
+    /// # Safety
+    ///
+    /// The game thread, outside the physics step; `character` must be a live character.
+    pub unsafe fn take(character: NonZeroUsize) -> Option<Self> {
+        let middle = unsafe { Self::middle(character) }?;
+        let ragdoll = unsafe { Ragdoll::of(&*(character.get() as *const Character)) }?;
+        let bone = ragdoll.nearest(middle)?;
+        Some(Self {
+            bone: bone.body,
+            owner: bone.owner,
+            point: bone.centre,
+        })
+    }
+
+    /// Where it took hold, world space.
+    pub fn point(&self) -> Vec3 {
+        self.point
+    }
+
+    /// The centre of mass of the ragdoll of `character`, world space; `None` while it is no ragdoll.
+    ///
+    /// # Safety
+    ///
+    /// As [`Self::take`].
+    pub unsafe fn middle(character: NonZeroUsize) -> Option<Vec3> {
+        let ragdoll = unsafe { Ragdoll::of(&*(character.get() as *const Character)) }?;
+        let weighted: Vec3 = ragdoll.bones().iter().map(|b| b.centre * b.mass_kg).sum();
+        let middle = weighted / ragdoll.mass_kg();
+        middle.is_finite().then_some(middle)
+    }
+}
+
+/// Pull the ragdoll of `character` by `grip` toward `target`, moving at `velocity`, as `hands` hands
+/// holding it there would over `dt` seconds: the pull and the damping a held ragdoll has
+/// ([`move_held_ragdoll`]), without the hand body's joint.
+///
+/// # Safety
+///
+/// The game thread, outside the physics step; `character` must be a live character.
+pub unsafe fn staged_drag(
+    character: NonZeroUsize,
+    grip: &StagedGrip,
+    target: Vec3,
+    velocity: Vec3,
+    hands: u8,
+    dt: f32,
+) {
+    let Ok(anchor) = (unsafe { bodies::position(grip.bone, grip.owner) }) else {
+        return;
+    };
+    let grabs: Vec<Grab> = Hand::BOTH
+        .into_iter()
+        .take(usize::from(hands))
+        .map(|hand| Grab {
+            hand,
+            anchor,
+            target,
+            hand_velocity: velocity,
+        })
+        .collect();
+    // SAFETY: forwarded from the caller, whose clock runs.
+    unsafe { move_held_ragdoll(character, grip.bone, &grabs, dt, TimeScale::current()) };
+}
+
+/// Take the character `target` out of its vehicle seat as a ragdoll where it sits
+/// ([`engine::seat_out`]). `None` when it is gone or no longer seated.
 ///
 /// # Safety
 ///

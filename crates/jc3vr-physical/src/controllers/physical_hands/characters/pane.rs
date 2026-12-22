@@ -2,16 +2,17 @@
 //! ([`crate::controllers::glass`]). The glass has no collision with the hands, so the hand's way in
 //! is judged by casting along it: from the player's eyes to the palm, which a hand reached in
 //! through the opening crosses, and on from the palm to the point it reaches on the occupant, which
-//! a hand still outside crosses.
+//! a hand still outside crosses. Where no part of the vehicle crosses that way at all, the cabin is
+//! open there ([`open_to`]).
 
 use std::num::NonZeroUsize;
 
 use glam::Vec3;
-use jc3vr_body::controllers::aim::raycast::CastOptions;
+use jc3vr_body::controllers::{aim::raycast::CastOptions, physics::vehicles};
 
 use crate::controllers::{
     glass::bullets,
-    physical_hands::{characters::tuning::CHARACTERS, query},
+    physical_hands::{characters::tuning::CHARACTERS, contact::Surface, query},
 };
 
 /// Whether a palm at `palm` that reaches `target` on an occupant of `vehicle` came in through one
@@ -37,6 +38,31 @@ pub(crate) unsafe fn reached_through(
         // A cast the engine refuses shows no way in, which leaves the occupant out of reach as it
         // was.
         unsafe { query::crosses_hidden_pane(from, to, vehicle, &options) }.unwrap_or(false)
+    })
+}
+
+/// Whether nothing of `vehicle`, its intact glass included, is between the player's eyes at `eyes`
+/// and a palm at `palm`, which reaches an occupant: the hand went in where the cabin is open. The
+/// way on from the palm is the reach's own ray, which met the occupant first.
+///
+/// # Safety
+///
+/// The game thread, outside the physics step; `vehicle` must be the live vehicle the occupant is
+/// attached to.
+pub(crate) unsafe fn open_to(vehicle: NonZeroUsize, eyes: Vec3, palm: Vec3) -> bool {
+    if !eyes.is_finite() || !palm.is_finite() {
+        return false;
+    }
+    // SAFETY: forwarded from the caller.
+    let options = unsafe { CastOptions::ignoring_player(0) };
+    // A cast the engine refuses shows no way in.
+    unsafe { query::cast(eyes, palm, &options) }.is_ok_and(|hit| {
+        hit.is_none_or(|hit| match hit.surface {
+            // The occupant's own arm is not the cabin's side.
+            Surface::Character { .. } => true,
+            Surface::Solid { object, .. } => object
+                .is_some_and(|object| unsafe { vehicles::vehicle_of(object) } != Some(vehicle)),
+        })
     })
 }
 

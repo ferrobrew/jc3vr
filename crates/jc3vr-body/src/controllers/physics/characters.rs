@@ -190,8 +190,12 @@ impl SeatOut {
 /// Take the seated `character` out of its seat as a ragdoll, where it is, by the full-ragdoll act
 /// ([`EventIdSymbolTable::ACT_FULL_RAGDOLL`]), queued only once the seat's state accepts it
 /// ([`AnimatedModel::TryAct`](jc3gi::character::character::AnimatedModel::TryAct)). A seated
-/// character's hit reaction never ragdolls it ([`Character::HitReaction`]). Which seat states
-/// besides a mounted gun's take the act is unverified.
+/// character's hit reaction never ragdolls it ([`Character::HitReaction`]). The act's transition is
+/// open from every state of the shipped civilians' and soldiers' graphs whose skip-ragdoll bit
+/// ([`StateBitFlag::SB_SKIP_HITREACTION_RAGDOLL`]) is off, their seats' among them.
+///
+/// Leaving the seat's state takes the character off the vehicle's interaction graph in its next
+/// update, which empties the seat and, from the driver's, runs the vehicle's own exit of a driver.
 ///
 /// # Safety
 ///

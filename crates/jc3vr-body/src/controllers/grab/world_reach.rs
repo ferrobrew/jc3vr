@@ -97,6 +97,9 @@ pub enum SeatAccess {
     /// Through a window of the vehicle the glass brought down (the physical crate's
     /// `controllers::physical_hands::characters::pane`).
     Pane,
+    /// Past nothing at all: no part of the vehicle, its glass included, is between the player's eyes
+    /// and the hand, as in a boat's open cockpit or where a door was torn off.
+    Open,
     /// An exposed motorcycle occupant, who needs no door.
     Exposed,
 }
@@ -106,7 +109,17 @@ impl SeatAccess {
     pub fn door(self) -> Option<(DoorSlot, f32)> {
         match self {
             SeatAccess::Door { slot, open_deg } => Some((slot, open_deg)),
-            SeatAccess::Pane | SeatAccess::Exposed => None,
+            SeatAccess::Pane | SeatAccess::Open | SeatAccess::Exposed => None,
+        }
+    }
+
+    /// The way in, for the log.
+    pub const fn label(self) -> &'static str {
+        match self {
+            SeatAccess::Door { .. } => "an open door",
+            SeatAccess::Pane => "a broken window",
+            SeatAccess::Open => "an open cabin",
+            SeatAccess::Exposed => "an exposed seat",
         }
     }
 }

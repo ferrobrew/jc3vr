@@ -95,13 +95,10 @@ fn refresh(
             match before.access {
                 // The vehicle comes from the character as it is now, not from the queued seat.
                 SeatAccess::Door { .. } => Some(engine.open_door(vehicle, conditions)?),
-                // A window the glass brought down stays down: the reach that found the way in
-                // judged it, and the hand, now inside the cabin, keeps it while the character
-                // keeps the seat.
-                SeatAccess::Pane => Some(Seated {
-                    vehicle,
-                    access: SeatAccess::Pane,
-                }),
+                // A window the glass brought down stays down, and an open cabin open: the reach that
+                // found the way in judged it, and the hand, now inside, keeps it while the
+                // character keeps the seat.
+                access @ (SeatAccess::Pane | SeatAccess::Open) => Some(Seated { vehicle, access }),
                 SeatAccess::Exposed => return None,
             }
         }

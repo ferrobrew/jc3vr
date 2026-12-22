@@ -2,6 +2,7 @@
 //! character until a yank, and a yanked character until the hand takes hold of the ragdoll it falls
 //! as. Each runs from the pickup tick, on the main thread outside the physics step.
 
+use glam::Vec3;
 use jc3vr_body::controllers::{
     grab::world_reach::{SeatAccess, TargetKind},
     physics::{bodies, error::PhysicsError, vehicles},
@@ -178,9 +179,10 @@ pub(super) unsafe fn keep_latch(
 }
 
 /// Keep `hand`'s grip on a character: hold the hand at the grab point, and act on a yank. A yank on
-/// a seated character, through a door still open beside the hand, has the input tick click the
-/// vehicle entry, which hijacks the seat; the grip lets go either way. A yank on one reached
-/// through a broken window takes them out of the seat as a ragdoll, which the hand then takes.
+/// an occupant of an enclosed seat, still in reach the way the hand came in, takes them out of the
+/// seat as a ragdoll, which the hand then takes and drags out through the opening. Where the seat
+/// refuses that, the input tick clicks the vehicle entry instead, the game's own hijack, and the
+/// grip lets go.
 ///
 /// # Safety
 ///
@@ -246,36 +248,9 @@ pub(super) unsafe fn keep_seize(
             if seize
                 .target
                 .seated
-                .is_some_and(|seat| seat.access == SeatAccess::Pane)
+                .is_some_and(|seat| seat.access != SeatAccess::Exposed)
             {
-                // SAFETY: forwarded from the caller; the access and the target's owner are checked
-                // first.
-                let out = unsafe { characters::occupant_access(seize.target, palm, world_scale) }
-                    .and_then(|_| unsafe { characters::unseat(seize.target) });
-                match out {
-                    Some(SeatOut::Queued) => {
-                        // The occupant falls where they sit, and the hand takes hold of the
-                        // ragdoll as of any fallen character, to pull out through the opening.
-                        tracing::info!(
-                            hand = hand.label(),
-                            ?direction,
-                            "physical hands: characters: a hand pulled an occupant out of the seat \
-                             through a broken window"
-                        );
-                        outcome.yanks += 1;
-                        state.regrips[i] = Some(Regrip::new(seize));
-                    }
-                    refused => {
-                        tracing::info!(
-                            hand = hand.label(),
-                            reason = refused
-                                .map_or("no longer seated in the same vehicle", SeatOut::label),
-                            "physical hands: characters: an occupant reached through a broken window \
-                             stays in the seat"
-                        );
-                        outcome.released[i] = true;
-                    }
-                }
+                unsafe { pull_occupant(state, hand, seize, palm, direction, world_scale, outcome) };
                 return;
             }
             let exposed = seize
@@ -307,29 +282,10 @@ pub(super) unsafe fn keep_seize(
                 return;
             }
             outcome.released[i] = true;
-            // SAFETY: the current attachment is read only after rechecking character ownership.
-            match unsafe { characters::occupant_access(seize.target, palm, world_scale) } {
-                Some(seated) => {
-                    tracing::info!(
-                        hand = hand.label(),
-                        door = seated
-                            .access
-                            .door()
-                            .map(|(slot, _)| doors::slot_label(slot)),
-                        open_deg = seated.access.door().map(|(_, open_deg)| open_deg),
-                        ?direction,
-                        "physical hands: hijack: a hand pulled an accessible vehicle occupant"
-                    );
-                    state.hijack_clicks[i] = true;
-                    outcome.hijacks += 1;
-                }
-                None => {
-                    tracing::info!(
-                        hand = hand.label(),
-                        "physical hands: hijack: the occupant is no longer accessible before the yank"
-                    );
-                }
-            }
+            tracing::info!(
+                hand = hand.label(),
+                "physical hands: characters: the rider left the seat before the yank"
+            );
         }
         SeizeStep::Lost => {
             state.seizes[i] = None;
@@ -337,6 +293,92 @@ pub(super) unsafe fn keep_seize(
             outcome.lost += 1;
             outcome.error = Some("physical hands: characters: the character is gone".to_owned());
         }
+    }
+}
+
+/// Take the occupant `seize` holds out of their seat, for a yank along `direction` of the palm at
+/// `palm`: as a ragdoll the hand keeps hold of ([`characters::unseat`]), or, where the seat's state
+/// refuses the ragdoll or the game protects the character, by the game's own hijack, so that a yank
+/// never does nothing. An occupant no longer in reach stays.
+///
+/// # Safety
+///
+/// The main thread, outside the physics step.
+unsafe fn pull_occupant(
+    state: &mut PickupState,
+    hand: Hand,
+    seize: Seize,
+    palm: Vec3,
+    direction: Vec3,
+    world_scale: f32,
+    outcome: &mut TickOutcome,
+) {
+    let i = hand.index();
+    // SAFETY: the target's owner is checked before the character is read.
+    let Some(seated) = (unsafe { characters::occupant_access(seize.target, palm, world_scale) })
+    else {
+        tracing::info!(
+            hand = hand.label(),
+            "physical hands: characters: the occupant was no longer in reach at the yank"
+        );
+        outcome.released[i] = true;
+        return;
+    };
+    // SAFETY: as above.
+    let out = unsafe { characters::unseat(seize.target) };
+    let way_in = seated.access.label();
+    match pulled(out) {
+        Pulled::ByHand => {
+            tracing::info!(
+                hand = hand.label(),
+                way_in,
+                open_deg = seated.access.door().map(|(_, open_deg)| open_deg),
+                ?direction,
+                "physical hands: characters: a hand pulled an occupant out of the seat"
+            );
+            outcome.yanks += 1;
+            state.regrips[i] = Some(Regrip::new(seize));
+        }
+        Pulled::ByTheGame => {
+            tracing::info!(
+                hand = hand.label(),
+                way_in,
+                reason = out.map_or("no longer seated", SeatOut::label),
+                ?direction,
+                "physical hands: hijack: the seat keeps its occupant from the hand; the game's own \
+                 entry pulls them out"
+            );
+            outcome.released[i] = true;
+            state.hijack_clicks[i] = true;
+            outcome.hijacks += 1;
+        }
+        Pulled::Gone => {
+            tracing::info!(
+                hand = hand.label(),
+                "physical hands: characters: the occupant left the seat before the yank"
+            );
+            outcome.released[i] = true;
+        }
+    }
+}
+
+/// How a yanked occupant leaves their seat.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Pulled {
+    /// As a ragdoll, in the hand.
+    ByHand,
+    /// By the game's own hijack.
+    ByTheGame,
+    /// They already had.
+    Gone,
+}
+
+/// How the occupant leaves, from what their seat made of the ragdoll.
+fn pulled(out: Option<SeatOut>) -> Pulled {
+    match out {
+        Some(SeatOut::Queued) => Pulled::ByHand,
+        Some(SeatOut::Refused | SeatOut::NoTransition) => Pulled::ByTheGame,
+        None => Pulled::Gone,
     }
 }
 
@@ -458,5 +500,19 @@ pub(super) unsafe fn keep_regrip(
             state.regrips[i] = None;
             outcome.released[i] = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_yank_never_leaves_a_seated_occupant_alone() {
+        assert_eq!(pulled(Some(SeatOut::Queued)), Pulled::ByHand);
+        for refused in [SeatOut::Refused, SeatOut::NoTransition] {
+            assert_eq!(pulled(Some(refused)), Pulled::ByTheGame, "{refused:?}");
+        }
+        assert_eq!(pulled(None), Pulled::Gone);
     }
 }
