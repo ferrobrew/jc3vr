@@ -20,7 +20,7 @@ use parking_lot::Mutex;
 use crate::controllers::physical_hands::{
     climb::{
         engine,
-        jump::{ClimbJump, JumpCheck, JumpRefusal, PushOffTuning, climb_jump},
+        jump::{ClimbJump, JumpCheck, JumpRefusal, JumpRoute, PushOffTuning, climb_jump},
         native::Context,
         solve::{
             Mantle, MantleCheck, MantleMotion, MantleStart, MantleTuning, carried, carried_turn,
@@ -46,6 +46,16 @@ pub fn climbing() -> bool {
     state.grips.iter().any(Option::is_some)
         && !state.held_by_game
         && state.stepped_lately(Stamp::now())
+}
+
+/// Who a jump pressed now would go to, while the climb holds the player ([`climbing`]): the bindings
+/// let the game have the press where the climb has nothing for a player who stands, and hold it back
+/// otherwise. `None` off the climb.
+pub fn jump_route() -> Option<JumpRoute> {
+    if !climbing() {
+        return None;
+    }
+    STATE.lock().jump_route
 }
 
 /// What each hand grips, as the last pre-simulation step left it, indexed by [`Hand::index`].
@@ -92,16 +102,28 @@ pub fn reach_hold(hand: Hand) -> Option<Hold> {
     state.status.hands[i].reach
 }
 
+/// A jump pressed while the climb held the player ([`climbing`]), by who the bindings gave it to.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum ClimbPress {
+    /// The climb: held back from the game, and the next step decides whether it starts the mantle
+    /// or pushes off the wall ([`climb_jump`]).
+    Climb,
+    /// The game ([`JumpRoute::Game`]): the hands let go, so the body leaves with its jump.
+    Game,
+}
+
 /// Act on the input tick's grips: a grip pressed on the climb's grab volume asks the next step to
 /// grip the surface in reach, and a released grip asks it to let go. Called from the input tick
-/// after the tables, with each hand's held grip and the grab volume its press latched, and whether
-/// a jump was pressed while the climb held the player ([`climbing`]): the bindings held that jump
-/// back from the game, and the next step decides whether it starts the mantle or pushes off the
-/// wall ([`climb_jump`]).
-pub fn finish_tick(held: [bool; 2], grabs: [Option<GrabVolume>; 2], jump: bool) {
+/// after the tables, with each hand's held grip and the grab volume its press latched, and the jump
+/// pressed while the climb held the player, if one was.
+pub fn finish_tick(held: [bool; 2], grabs: [Option<GrabVolume>; 2], jump: Option<ClimbPress>) {
     crate::controllers::physical_hands::climb::native::observe(unsafe { engine::gate_context() });
     let mut state = STATE.lock();
-    state.jump |= jump;
+    match jump {
+        Some(ClimbPress::Climb) => state.jump = true,
+        Some(ClimbPress::Game) => state.let_go_for_jump(),
+        None => {}
+    }
     let now = Stamp::now();
     let fresh = state.fresh(now);
     let input_mode = mode::current().mode;
@@ -161,6 +183,10 @@ pub fn stand_down() {
     state.published = None;
     state.status.hands = [ClimbHandStatus::default(); 2];
 }
+
+/// The least the way left must shrink for a mantle to have made headway, metres: a numerical
+/// tolerance, far under what a step of any mantle covers.
+const HEADWAY_M: f32 = 0.005;
 
 /// How often the climb is written to the debug log.
 pub(super) const LOG_PERIOD: Duration = Duration::from_secs(1);
@@ -285,6 +311,8 @@ pub(super) struct MantleTick<'a> {
     pub tuning: &'a MantleTuning,
     /// How a jump with only a wall in hand pushes off it.
     pub push_off: PushOffTuning,
+    /// Whether there is something to stand on past the top a mantle goes over.
+    pub ground: &'a dyn Fn(&Mantle) -> bool,
     pub max_steps: u32,
     pub(crate) max_carry_speed_mps: f32,
     pub context: Option<Context>,
@@ -302,6 +330,8 @@ pub(super) enum MantleStep {
     Move(ClimbMotion),
     Completed(Option<(Hold, Landing)>),
     Cancelled(&'static str),
+    /// The mantle can get no further: the hands hold the body where it got to.
+    Blocked,
     /// A jump pushes the body off the wall the hands hold: let go, the body leaving at this
     /// velocity relative to what the hands gripped.
     PushOff(Vec3),
@@ -316,7 +346,8 @@ pub(super) struct State {
     pub(super) pressing: [bool; 2],
     /// The body's facing and the recenter count the palms were last published with.
     pub(super) rig: RigWatch,
-    /// Counts the recenters and snap turns that moved the rig under the palms.
+    /// Counts what made the grips hold the body from where it is: the recenters and snap turns that
+    /// moved the rig under the palms, and the mantles that gave up part of the way.
     pub(super) rig_epoch: u64,
     pub(super) published: Option<Stamp>,
     /// The physics step the palms' tick last ran at, whether or not it published a player.
@@ -325,6 +356,8 @@ pub(super) struct State {
     pub(super) climbing: bool,
     pub(super) mantle: Option<Mantle>,
     pub(super) mantle_steps: u32,
+    /// The least way the mantle has had left to go, metres, and the step it got there on.
+    pub(super) mantle_headway: (f32, u32),
     pub(super) mantle_frame: Option<MantleFrame>,
     pub(super) player: Option<(usize, usize)>,
     pub(super) smoothed: Vec3,
@@ -346,6 +379,10 @@ pub(super) struct State {
     /// A jump pressed while the climb held the player, which the next step decides on
     /// ([`climb_jump`]): the mantle, a push off the wall, or nothing.
     pub(super) jump: bool,
+    /// Who a jump pressed now would go to, as the last step found it.
+    pub(super) jump_route: Option<JumpRoute>,
+    /// Whether this climb has logged that a mantle found no ground past the top.
+    pub(super) no_ground_logged: bool,
     pub(super) status: ClimbStatus,
 }
 
@@ -389,15 +426,21 @@ impl State {
             }
             None => None,
         };
+        let check = JumpCheck {
+            mantling: self.mantle.is_some(),
+            top: ledge.map(|(_, _, top)| top),
+            feet: tick.feet,
+            standing: tick.supported,
+            walls: self.walls(&mut body),
+        };
+        let route = climb_jump(&check, tick.tuning, &tick.push_off, tick.ground);
+        self.jump_route = Some(JumpRoute::of(&route));
         let jump = std::mem::take(&mut self.jump).then(|| {
-            let check = JumpCheck {
-                mantling: self.mantle.is_some(),
-                top: ledge.map(|(_, _, top)| top),
-                feet: tick.feet,
-                walls: self.walls(&mut body),
-            };
             (
-                climb_jump(&check, tick.tuning, &tick.push_off),
+                match route {
+                    Ok(ClimbJump::Game) => Err(JumpRefusal::Standing),
+                    route => route,
+                },
                 ledge.map_or(f32::NAN, |(_, _, top)| top.y - tick.feet.y),
             )
         });
@@ -416,7 +459,19 @@ impl State {
             };
             let started = match jump {
                 Some((Ok(ClimbJump::Mantle(mantle)), _)) => Some((MantleStart::Jump, mantle)),
-                _ => mantle_starts(&check, tick.tuning).zip(Mantle::start(top, tick.feet)),
+                _ => mantle_starts(&check, tick.tuning)
+                    .zip(Mantle::start(top, tick.feet))
+                    .filter(|(_, mantle)| {
+                        let ground = (tick.ground)(mantle);
+                        if !ground && !std::mem::replace(&mut self.no_ground_logged, true) {
+                            tracing::info!(
+                                top = ?top,
+                                feet = ?tick.feet,
+                                "hand climbing: no mantle over a top with no ground past it"
+                            );
+                        }
+                        ground
+                    }),
             };
             if let Some((start, mantle)) = started {
                 tracing::info!(
@@ -434,6 +489,7 @@ impl State {
                     transform: frame.map_or(Affine3A::IDENTITY, |f| f.transform),
                 });
                 self.mantle_steps = 0;
+                self.mantle_headway = (f32::INFINITY, 0);
                 self.status.mantles += 1;
             }
         }
@@ -486,8 +542,22 @@ impl State {
                     }),
             );
         }
-        if self.mantle_steps > tick.max_steps {
-            return MantleStep::Cancelled("the mantle did not reach the ledge's top");
+        let left = mantle.remaining(tick.feet, tick.tuning);
+        if left < self.mantle_headway.0 - HEADWAY_M {
+            self.mantle_headway = (left, self.mantle_steps);
+        }
+        if self.mantle_steps > tick.max_steps
+            || self.mantle_steps - self.mantle_headway.1 > tick.tuning.stall_steps
+        {
+            tracing::info!(
+                feet = ?tick.feet,
+                top = ?mantle.top,
+                left_m = left,
+                steps = self.mantle_steps,
+                "hand climbing: the mantle could get no further; the hands hold on"
+            );
+            self.give_up_mantle();
+            return MantleStep::Blocked;
         }
         match motion {
             MantleMotion::Move(velocity) => match self.mantle_frame {
@@ -588,6 +658,29 @@ impl State {
         }
     }
 
+    /// End the mantle and leave the hands holding on: they hold the body from wherever it got to,
+    /// as they do after a jump of the rig, rather than draw it back to where they took hold.
+    fn give_up_mantle(&mut self) {
+        self.mantle = None;
+        self.mantle_steps = 0;
+        self.mantle_frame = None;
+        // The mantle's own rise is not the hands', and must not start the next one.
+        self.smoothed = Vec3::ZERO;
+        self.smoothed_carry = Vec3::ZERO;
+        self.rig_epoch += 1;
+    }
+
+    /// Let go for a jump that is the game's: the press goes to the game, whose jump the hands would
+    /// hold the body back from.
+    fn let_go_for_jump(&mut self) {
+        tracing::info!(
+            "hand climbing: a jump pressed standing with no mantle to take goes to the game"
+        );
+        self.requests = [None; 2];
+        self.drop_all("the game's jump took the body");
+        self.finish_climb();
+    }
+
     /// Forget the climb once no hand grips.
     pub(super) fn finish_climb(&mut self) {
         self.finish_climb_with(
@@ -604,6 +697,8 @@ impl State {
             tracing::info!("hand climbing: climbing ends");
         }
         self.climbing = false;
+        self.jump_route = None;
+        self.no_ground_logged = false;
         self.mantle = None;
         self.mantle_steps = 0;
         self.mantle_frame = None;
@@ -651,6 +746,7 @@ impl State {
             climbing: false,
             mantle: None,
             mantle_steps: 0,
+            mantle_headway: (f32::INFINITY, 0),
             mantle_frame: None,
             player: None,
             smoothed: Vec3::ZERO,
@@ -667,6 +763,8 @@ impl State {
             logged_at: None,
             held_by_game: false,
             jump: false,
+            jump_route: None,
+            no_ground_logged: false,
             status: ClimbStatus {
                 climbing: false,
                 mantling: false,

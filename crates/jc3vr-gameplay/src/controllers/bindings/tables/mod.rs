@@ -37,6 +37,8 @@
 //! press goes to the climb instead ([`Step::climb_jump`]), which mantles with a ledge's top in hand
 //! and pushes off a wall without one, and the move action reads at rest. A jump held back stays so
 //! until its button is released, so a push off a wall falls without the game's jump or parachute.
+//! Where the player stands and the climb has no mantle for the press, it is the game's jump after
+//! all ([`ClimbHold::jump_is_games`]), and the hands let go for it.
 //!
 //! The tables themselves are declared once, in [`declare`](mod@declare), over the vocabulary of
 //! [`sink`]. [`Bindings::step`] evaluates them against the tick's intents, and [`describe`] reads
@@ -77,6 +79,7 @@ use jc3vr_input::{
         },
     },
 };
+use jc3vr_physical::controllers::physical_hands::climb::ClimbPress;
 use jc3vr_view::vr::input::semantic::bound::{Physical, PhysicalSet};
 use jc3vr_weapons::controllers::weapons::wheel::select::WheelPress;
 
@@ -124,10 +127,22 @@ pub struct Step {
     pub(crate) grapple_lock: Option<LockButton>,
     /// The grapple's button fired the seat grapple this tick ([`jc3vr_grapple::grapple::seat`]).
     pub(crate) grapple_seat_fire: Option<SeatRequest>,
-    /// The jump was pressed while the hand climb held the player: the tables held it back from the
-    /// game, and the climb takes it, to mantle if a hand grips a ledge's top and to push off the
-    /// wall if none does ([`jc3vr_physical::controllers::physical_hands::climb::finish_tick`]).
-    pub(crate) climb_jump: bool,
+    /// The jump was pressed while the hand climb held the player, and who took it: the climb, from
+    /// which the tables held it back from the game, to mantle if a hand grips a ledge's top and to
+    /// push off the wall if none does; or the game, for which the hands let go
+    /// ([`jc3vr_physical::controllers::physical_hands::climb::finish_tick`]).
+    pub(crate) climb_jump: Option<ClimbPress>,
+}
+
+/// The hand climb's hold on the player this tick.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
+pub(crate) struct ClimbHold {
+    /// Whether a hand holds the player on a climb
+    /// ([`jc3vr_physical::controllers::physical_hands::climb::climbing`]).
+    pub(crate) climbing: bool,
+    /// Whether a fresh jump is the game's under it: the player stands, and the climb has no mantle
+    /// for the press ([`jc3vr_physical::controllers::physical_hands::climb::jump_route`]).
+    pub(crate) jump_is_games: bool,
 }
 
 /// The tables and their cross-tick state.
@@ -160,8 +175,8 @@ pub struct Bindings {
     roof_latched: bool,
     /// Each hand's jump input has read up on the roof, by [`Hand::index`].
     roof_armed: [bool; 2],
-    /// Whether the hand climb holds the player this tick.
-    climbing: bool,
+    /// The hand climb's hold on the player this tick.
+    climb: ClimbHold,
     /// Each hand's jump the climb holds back from the game, by [`Hand::index`]: held, or not
     /// observed, while the climb held the player, until an observed reading has it up.
     climb_held: [bool; 2],
@@ -193,18 +208,20 @@ impl Bindings {
             on_roof: false,
             roof_latched: false,
             roof_armed: [true; 2],
-            climbing: false,
+            climb: ClimbHold {
+                climbing: false,
+                jump_is_games: false,
+            },
             climb_held: [false; 2],
             climb_stick_logged: false,
         }
     }
 
-    /// Set whether the hand climb holds the player this tick
-    /// ([`jc3vr_physical::controllers::physical_hands::climb::climbing`]). The bindings tick calls
-    /// it before [`Self::step`], so the tables hold the jump and the move stick back under it.
-    pub(crate) fn set_climbing(&mut self, climbing: bool) {
-        if climbing != self.climbing {
-            if climbing {
+    /// Set the hand climb's hold on the player this tick. The bindings tick calls it before
+    /// [`Self::step`], so the tables hold the jump and the move stick back under it.
+    pub(crate) fn set_climbing(&mut self, climb: ClimbHold) {
+        if climb.climbing != self.climb.climbing {
+            if climb.climbing {
                 tracing::info!(
                     target: "controllers",
                     "bindings: the hand climb holds the player; the jump goes to the climb and the move stick is held back"
@@ -217,31 +234,43 @@ impl Bindings {
             }
             self.climb_stick_logged = false;
         }
-        self.climbing = climbing;
+        self.climb = climb;
     }
 
-    /// Update the climb's hold on the jump for this tick's intents, and return whether the jump was
+    /// Update the climb's hold on the jump for this tick's intents, and return who took a jump
     /// pressed under the climb. While the hand climb holds the player, every jump is held back from
     /// the game and a press goes to the climb, which mantles with a ledge's top in hand and pushes
     /// off the wall without one. A hand whose jump was held, or not observed, on the climb's last
     /// tick stays held back until an observed reading has it up, so a press on the wall never jumps
-    /// or opens the parachute once the climb lets go, the push falls, or the mantle lands.
-    fn step_climb(&mut self, intents: &Intents) -> bool {
+    /// or opens the parachute once the climb lets go, the push falls, or the mantle lands. Only a
+    /// fresh press while the climb has nothing for it ([`ClimbHold::jump_is_games`]) is left to the
+    /// game.
+    fn step_climb(&mut self, intents: &Intents) -> Option<ClimbPress> {
         let jump = OnFootAction::Jump.id();
-        let mut pressed = false;
+        let mut pressed = None;
         for hand in Hand::BOTH {
             let i = hand.index();
             let intent = intents.hand(jump, hand);
             let button = intent.button;
-            if self.climbing {
-                self.climb_held[i] = button.held() || !intent.observed;
+            if self.climb.climbing {
+                let games = self.climb.jump_is_games && intent.observed && !self.climb_held[i];
+                self.climb_held[i] = !games && (button.held() || !intent.observed);
                 if button.pressed {
-                    pressed = true;
-                    tracing::info!(
-                        target: "controllers",
-                        hand = ?hand,
-                        "bindings: a jump pressed under the hand climb goes to the climb"
-                    );
+                    if games {
+                        pressed = Some(ClimbPress::Game);
+                        tracing::info!(
+                            target: "controllers",
+                            hand = ?hand,
+                            "bindings: a jump pressed standing with a hand on the world goes to the game"
+                        );
+                    } else {
+                        pressed = Some(ClimbPress::Climb);
+                        tracing::info!(
+                            target: "controllers",
+                            hand = ?hand,
+                            "bindings: a jump pressed under the hand climb goes to the climb"
+                        );
+                    }
                 }
             } else if self.climb_held[i] && intent.observed && !button.held() {
                 self.climb_held[i] = false;
@@ -252,7 +281,7 @@ impl Bindings {
                 );
             }
         }
-        if self.climbing
+        if self.climb.climbing
             && !self.climb_stick_logged
             && intents.vector(OnFootAction::Move.id()) != Vec2::ZERO
         {
@@ -595,7 +624,7 @@ impl Bindings {
             menu: self.menu,
             pads: self.pads,
             roof_armed: self.roof_armed,
-            climbing: self.climbing,
+            climb: self.climb,
             climb_held: self.climb_held,
         };
         let map = match mode {

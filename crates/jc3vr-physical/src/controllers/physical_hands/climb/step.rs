@@ -18,8 +18,8 @@ use crate::controllers::physical_hands::{
         jump::PushOffTuning,
         native,
         solve::{
-            Follow, MantleTuning, PullTuning, body_target, carried_turn, carry_velocity,
-            climb_velocity, fling_carry, is_ledge, slope_follow, smooth_motion,
+            Follow, PullTuning, body_target, carried_turn, carry_velocity, climb_velocity,
+            fling_carry, is_ledge, slope_follow, smooth_motion,
         },
         state::{Carry, Event, Grip, LOG_PERIOD, MantleStep, MantleTick, Request, STATE},
         tuning::CLIMB,
@@ -92,29 +92,11 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
     // SAFETY: forwarded from the caller.
     let place = unsafe { proxy::place() };
     // SAFETY: forwarded from the caller; the proxy's update ran before this callback, and found
-    // this support afresh rather than the one the last step wrote.
+    // this support afresh from the body's contacts rather than leaving the one the last step wrote.
     let support = unsafe { proxy::support() };
     let step_s = physics::step_seconds();
-    let mantle_tuning = MantleTuning {
-        start_m: climb.mantle_start_m,
-        clearance_m: climb.mantle_clearance_m,
-        forward_m: climb.mantle_forward_m,
-        speed_mps: climb.mantle_speed_mps,
-        min_speed_mps: climb.mantle_min_speed_mps,
-        min_climb_m: climb.mantle_min_climb_m,
-        land_past_m: climb.mantle_land_past_m,
-        land_speed_mps: climb.mantle_land_speed_mps,
-        arrived_m: climb.mantle_arrived_m,
-        over_below_clearance_share: climb.mantle_over_below_clearance_share,
-        landed_below_m: climb.mantle_landed_below_m,
-        pull_start_m: climb.mantle_pull_start_m,
-        pull_m: climb.mantle_pull_m,
-        step_s,
-    };
+    let mantle_tuning = climb.mantle(step_s);
     let rig_epoch = state.rig_epoch;
-    // While a hand already grips, the support the proxy finds is the one the climb writes, so it
-    // says nothing about the player standing on what he climbs from.
-    let standing = support.is_some() && state.grips.iter().all(Option::is_none);
     let mut released_by_grip = None;
     let drops_before = state.status.drops;
     for hand in Hand::BOTH {
@@ -139,7 +121,7 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
                             hold.normal.y,
                             hold.point.y,
                             place.feet.y,
-                            standing,
+                            support.is_some(),
                             climb.min_ledge_normal_y,
                             &mantle_tuning,
                         ),
@@ -161,6 +143,7 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
                         point = ?hold.point,
                         normal = ?hold.normal,
                         ledge = grip.ledge,
+                        standing = support.is_some(),
                         top_above_feet_m = place.map_or(f32::NAN, |p| hold.point.y - p.feet.y),
                         "hand climbing: a hand gripped the world"
                     );
@@ -368,6 +351,8 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
             stands,
             tuning: &mantle_tuning,
             push_off,
+            // SAFETY: forwarded from the caller.
+            ground: &|mantle| unsafe { engine::ground_past(mantle, climb) },
             max_steps: climb.max_mantle_steps,
             max_carry_speed_mps: climb.max_carry_speed_mps,
             context,
@@ -399,6 +384,7 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
             state.finish_climb();
             return [None; 2];
         }
+        MantleStep::Blocked => velocity = carry,
         MantleStep::Cancelled(reason) => {
             state.drop_all(reason);
             state.finish_climb();

@@ -195,9 +195,13 @@ pub(crate) struct MantleTuning {
     pub(crate) over_below_clearance_share: f32,
     /// How far below the top feet that stand count as on the ledge, metres.
     pub(crate) landed_below_m: f32,
-    /// How far below the top the feet may be for the hands' pull over the ledge, or a jump, to
-    /// start the mantle, metres.
+    /// How far below the top the feet may be for the hands' pull over the ledge to start the
+    /// mantle, metres.
     pub(crate) pull_start_m: f32,
+    /// How far below the top the feet may be for a jump to start it, metres.
+    pub(crate) jump_start_m: f32,
+    /// How many steps in a row the feet may make no headway before the mantle gives up.
+    pub(crate) stall_steps: u32,
     /// How far the gripping hands must draw back toward the body, along the way over the ledge,
     /// for the mantle to start, metres.
     pub(crate) pull_m: f32,
@@ -348,6 +352,25 @@ impl Mantle {
         )
     }
 
+    /// How far feet at `feet` still have to go, metres: up to the mantle's height, and along to
+    /// where it ends. Feet let down onto the ledge are not on their way back up.
+    pub(crate) fn remaining(&self, feet: Vec3, tuning: &MantleTuning) -> f32 {
+        let destination = self.destination(tuning);
+        let level = Vec2::new(destination.x - feet.x, destination.z - feet.z).length();
+        let past = Vec2::new(feet.x - self.top.x, feet.z - self.top.z).dot(self.over);
+        let up = if past >= tuning.land_past_m {
+            0.0
+        } else {
+            (destination.y - feet.y).max(0.0)
+        };
+        up + level
+    }
+
+    /// The place `past_m` past the top along the way over, at the top's height.
+    pub(crate) fn past(&self, past_m: f32) -> Vec3 {
+        self.top + Vec3::new(self.over.x, 0.0, self.over.y) * past_m
+    }
+
     /// What carries feet at `feet` over the ledge: straight up until they clear the top, then
     /// over it at that height, and once they are past the top by [`MantleTuning::land_past_m`],
     /// down onto it as they go on, so that the proxy lands rather than hovers at the clearance.
@@ -412,6 +435,8 @@ mod tests {
             over_below_clearance_share: 0.5,
             landed_below_m: 0.15,
             pull_start_m: 1.35,
+            jump_start_m: 2.2,
+            stall_steps: 9,
             pull_m: 0.12,
             step_s: STEP,
         }

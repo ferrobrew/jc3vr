@@ -24,11 +24,15 @@ use jc3gi::{
     physics::{PfxInstance, hknpBody, hknpWorld},
 };
 use jc3vr_body::controllers::{
+    aim::{ray::Ray, raycast, raycast::CastOptions},
     facts::climb::{BodyFrame, BodyIdentity},
     physics::{bodies::slot, havok::affine as havok_affine},
 };
 
-use crate::controllers::physical_hands::world::World;
+use crate::controllers::physical_hands::{
+    climb::{solve::Mantle, tuning::HandClimbTuning},
+    world::World,
+};
 
 /// The current identity of an added body, checked before reading its engine instance.
 ///
@@ -159,6 +163,32 @@ pub unsafe fn body_frame(body: u32) -> Option<BodyFrame> {
 /// least `min_mass_kg`.
 pub(crate) fn climbable(frame: &BodyFrame, min_mass_kg: f32) -> bool {
     frame.is_static || frame.is_keyframed || frame.mass_kg.is_none_or(|m| m >= min_mass_kg.max(0.0))
+}
+
+/// Whether there is something to stand on past the top `mantle` goes over: a surface within
+/// `mantle_ground_drop_m` below it, or up to `mantle_ground_rise_m` above it as the ground behind a
+/// ledge climbs on, straight under where the mantle lets the feet down or where it ends. The far
+/// side of a thin railing over a drop has none.
+///
+/// # Safety
+///
+/// The thread that steps the physics world, outside the step.
+pub(super) unsafe fn ground_past(mantle: &Mantle, climb: &HandClimbTuning) -> bool {
+    // SAFETY: forwarded from the caller; the only ignored object is the live player.
+    let options = unsafe { CastOptions::ignoring_player(0) };
+    let length = climb.mantle_ground_rise_m + climb.mantle_ground_drop_m;
+    [climb.mantle_land_past_m, climb.mantle_forward_m]
+        .into_iter()
+        .any(|past| {
+            let from = mantle.past(past) + Vec3::Y * climb.mantle_ground_rise_m;
+            Ray::new(from, Vec3::NEG_Y).is_some_and(|ray| {
+                // SAFETY: forwarded from the caller. A cast that fails finds no ground.
+                matches!(
+                    unsafe { raycast::cast(&ray, length, &options) },
+                    Ok(Some(_))
+                )
+            })
+        })
 }
 
 /// Whether the local player is in the air as the game judges it ([`Character::IsInAir`]).

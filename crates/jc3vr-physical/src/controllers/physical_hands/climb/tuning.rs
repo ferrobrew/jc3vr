@@ -8,6 +8,8 @@ use jc3vr_core::{
 };
 use serde::Deserialize;
 
+use crate::controllers::physical_hands::climb::solve::MantleTuning;
+
 jc3vr_core::data_file! {
     /// The hand climbing's and the push-up's tuning file.
     pub static CLIMB: ClimbTuning = "hands/climb.toml";
@@ -127,13 +129,31 @@ pub struct HandClimbTuning {
     pub(crate) mantle_arrived_m: f32,
     /// How far below the gripped top feet that stand count as on the ledge, metres.
     pub(crate) mantle_landed_below_m: f32,
-    /// How far below the gripped top the feet may be for the hands drawing back on it, or a jump,
-    /// to carry the body over, metres: about where the chest meets the edge.
+    /// How far below the gripped top the feet may be for the hands drawing back on it to carry the
+    /// body over, metres: about where the chest meets the edge.
     ///
-    /// The hands on a ledge's top that draw back toward the body, or a jump pressed while a hand
-    /// grips it, start the mantle from this low; a climb that only rises starts it from
-    /// [`HandClimbTuning::mantle_start_m`].
+    /// The hands on a ledge's top that draw back toward the body start the mantle from this low; a
+    /// climb that only rises starts it from [`HandClimbTuning::mantle_start_m`].
     pub(crate) mantle_pull_start_m: f32,
+    /// How far below the gripped top the feet may be for a jump to carry the body over, metres:
+    /// about where they hang with the arms at full stretch.
+    ///
+    /// The press is the player's deliberate ask, so it reaches lower than the hands' pull does.
+    pub(crate) mantle_jump_start_m: f32,
+    /// How far below the gripped top there must be ground past the edge for the mantle to go over
+    /// it, metres, so that a railing over a drop is not climbed over into it.
+    ///
+    /// Under where the mantle lets the feet down or where it ends
+    /// ([`engine::ground_past`]).
+    ///
+    /// [`engine::ground_past`]: crate::controllers::physical_hands::climb::engine
+    pub(crate) mantle_ground_drop_m: f32,
+    /// How far above the gripped top the ground past the edge may already have risen, metres: a
+    /// slope that climbs on behind the edge.
+    pub(crate) mantle_ground_rise_m: f32,
+    /// How many simulation steps in a row a mantle may make no headway before it gives up, held
+    /// back by something over the ledge. The hands hold on where the body got to.
+    pub(crate) mantle_stall_steps: u32,
     /// How far the hands on a ledge's top must draw back toward the body to pull it over, metres.
     ///
     /// Measured in the rig, along the way over the ledge, since the hand took hold; the furthest
@@ -175,6 +195,28 @@ impl HandClimbTuning {
     /// it takes it, and [`HandClimbTuning::max_stale_steps`] more may run without another.
     pub(crate) fn publish_window(&self) -> StepWindow {
         StepWindow::new(u64::from(self.max_stale_steps) + 1)
+    }
+
+    /// The mantle's part of the tuning, for physics steps of `step_s` seconds.
+    pub(crate) fn mantle(&self, step_s: f32) -> MantleTuning {
+        MantleTuning {
+            start_m: self.mantle_start_m,
+            clearance_m: self.mantle_clearance_m,
+            forward_m: self.mantle_forward_m,
+            speed_mps: self.mantle_speed_mps,
+            min_speed_mps: self.mantle_min_speed_mps,
+            min_climb_m: self.mantle_min_climb_m,
+            land_past_m: self.mantle_land_past_m,
+            land_speed_mps: self.mantle_land_speed_mps,
+            arrived_m: self.mantle_arrived_m,
+            over_below_clearance_share: self.mantle_over_below_clearance_share,
+            landed_below_m: self.mantle_landed_below_m,
+            pull_start_m: self.mantle_pull_start_m,
+            jump_start_m: self.mantle_jump_start_m,
+            stall_steps: self.mantle_stall_steps,
+            pull_m: self.mantle_pull_m,
+            step_s,
+        }
     }
 
     fn validate(&self) -> Result<(), Invalid> {
@@ -228,6 +270,28 @@ impl HandClimbTuning {
             self.mantle_pull_start_m,
             self.mantle_start_m,
             10.0,
+        )?;
+        range(
+            "climb.mantle_jump_start_m",
+            self.mantle_jump_start_m,
+            self.mantle_pull_start_m,
+            10.0,
+        )?;
+        positive(
+            "climb.mantle_ground_drop_m",
+            self.mantle_ground_drop_m,
+            10.0,
+        )?;
+        positive(
+            "climb.mantle_ground_rise_m",
+            self.mantle_ground_rise_m,
+            10.0,
+        )?;
+        count(
+            "climb.mantle_stall_steps",
+            self.mantle_stall_steps.into(),
+            1,
+            10_000,
         )?;
         positive("climb.mantle_pull_m", self.mantle_pull_m, 2.0)?;
         count(

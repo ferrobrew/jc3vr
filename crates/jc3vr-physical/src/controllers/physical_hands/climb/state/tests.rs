@@ -2,6 +2,7 @@ use jc3vr_body::controllers::facts::climb::BodyIdentity;
 use jc3vr_input::motion::{ReleaseShape, shaped_release};
 
 use super::*;
+use crate::controllers::physical_hands::climb::solve::is_ledge;
 
 fn grip(hand: Hand, body: u32, height: f32) -> Grip {
     Grip {
@@ -53,6 +54,8 @@ fn tuning() -> MantleTuning {
         over_below_clearance_share: 0.5,
         landed_below_m: 0.15,
         pull_start_m: 0.6,
+        jump_start_m: 0.7,
+        stall_steps: 9,
         pull_m: 0.12,
         step_s: 1.0 / 30.0,
     }
@@ -74,6 +77,7 @@ fn tick(tuning: &MantleTuning, feet: Vec3) -> MantleTick<'_> {
         stands: false,
         tuning,
         push_off: push_off(),
+        ground: &|_| true,
         max_steps: CLIMB.get().climb.max_mantle_steps,
         max_carry_speed_mps: 50.0,
         context: Some(context()),
@@ -357,7 +361,7 @@ fn a_jump_too_far_below_a_ledges_top_does_nothing_even_with_a_wall_in_hand() {
     ];
     state.climbing = true;
     state.jump = true;
-    // The feet 0.8 m below the top, past the pull's 0.6 m: a hang the press cannot mantle from.
+    // The feet 0.8 m below the top, past the jump's 0.7 m: a hang the press cannot mantle from.
     assert!(matches!(
         state.step_mantle(tick(&tuning(), Vec3::new(0.0, 0.2, 1.0)), &mut body),
         MantleStep::Inactive
@@ -487,4 +491,170 @@ fn a_missing_moving_frame_cancels_without_inventing_carry() {
     ));
     assert_eq!(state.mantle, before);
     assert_eq!(state.mantle_frame.unwrap().owner, a.hold);
+}
+
+/// A climb hanging from the top of a wall, the shipped tuning, and a tick with the feet at `feet`.
+fn hanging(jump: bool) -> (State, MantleTuning) {
+    let mut state = State::new();
+    let mut hand = grip(Hand::Left, 10, 0.0);
+    hand.hold.moving = false;
+    hand.frame = None;
+    state.grips = [Some(hand), None];
+    state.palms = [Some(hand.palm), None];
+    state.climbing = true;
+    state.jump = jump;
+    (state, CLIMB.get().climb.mantle(1.0 / 30.0))
+}
+
+#[test]
+fn a_jump_from_a_dead_hang_carries_the_feet_up_over_the_edge_and_onto_the_ledge() {
+    // The top at the origin, the wall's face at `z = 0` with the ledge behind it at `z < 0`, and
+    // the feet 2.15 m below, where the arms hang at full stretch.
+    let (mut state, tuning) = hanging(true);
+    let mut feet = Vec3::new(0.0, -2.15, 0.35);
+    let mut steps = 0;
+    loop {
+        steps += 1;
+        assert!(steps < CLIMB.get().climb.max_mantle_steps, "at {feet}");
+        // On the ledge, the proxy stands once the feet come down to it.
+        let stands = feet.z < 0.0 && feet.y <= 0.02;
+        let tick = MantleTick {
+            supported: stands,
+            stands,
+            ..tick(&tuning, feet)
+        };
+        match state.step_mantle(tick, |_| (true, None)) {
+            MantleStep::Move(motion) => {
+                feet += motion.velocity * tuning.step_s;
+                if stands {
+                    feet.y = feet.y.max(0.0);
+                }
+                // Nothing of the way goes through the wall under the edge.
+                assert!(feet.y >= 0.0 || feet.z > 0.3, "through the wall at {feet}");
+            }
+            MantleStep::Completed(_) => break,
+            _ => panic!("the mantle stopped at {feet}"),
+        }
+    }
+    assert!(feet.z <= -tuning.land_past_m + 1e-3, "{feet}");
+    let seconds = steps as f32 * tuning.step_s;
+    assert!((1.2..2.0).contains(&seconds), "{seconds}");
+}
+
+#[test]
+fn a_mantle_held_back_by_something_over_the_ledge_gives_up_and_the_hands_hold_on() {
+    let (mut state, tuning) = hanging(true);
+    // A lintel stops the body 0.6 m up.
+    let mut feet = Vec3::new(0.0, -2.0, 0.35);
+    let mut steps = 0;
+    let epoch = state.rig_epoch;
+    loop {
+        steps += 1;
+        match state.step_mantle(tick(&tuning, feet), |_| (true, None)) {
+            MantleStep::Move(motion) => {
+                feet.y = (feet.y + motion.velocity.y * tuning.step_s).min(-1.4);
+            }
+            MantleStep::Blocked => break,
+            _ => panic!("the mantle must give up"),
+        }
+    }
+    // Nine steps to the lintel, and the stall after them: well under a second, where giving up only
+    // at the last step held the player for three and then dropped him.
+    assert!(steps <= 20, "{steps}");
+    assert!(state.mantle.is_none());
+    assert!(state.grips[0].is_some(), "the hand holds on");
+    // The grips hold the body from where it got to, and nothing starts the mantle again.
+    assert_eq!(state.rig_epoch, epoch + 1);
+    assert!(matches!(
+        state.step_mantle(tick(&tuning, feet), |_| (true, None)),
+        MantleStep::Inactive
+    ));
+}
+
+#[test]
+fn nothing_climbs_over_a_railing_with_a_drop_behind_it() {
+    let feet = Vec3::new(0.0, -0.95, 0.35);
+    let step = |jump: bool, drawn_back: bool, ground: bool| {
+        let (mut state, tuning) = hanging(jump);
+        state.smoothed = Vec3::Y;
+        state.start_feet_y = feet.y - 1.0;
+        if drawn_back {
+            state.palms = [Some(Vec3::Z * 0.2), None];
+            state.smoothed = Vec3::ZERO;
+        }
+        let probe = |_: &Mantle| ground;
+        let tick = MantleTick {
+            ground: &probe,
+            ..tick(&tuning, feet)
+        };
+        matches!(
+            state.step_mantle(tick, |_| (true, None)),
+            MantleStep::Move(_)
+        )
+    };
+    // Rising to the top, drawn over it, and jumping: each goes over onto ground, and none into a
+    // drop.
+    for (jump, drawn_back) in [(false, false), (false, true), (true, false)] {
+        assert!(step(jump, drawn_back, true), "{jump} {drawn_back}");
+        assert!(!step(jump, drawn_back, false), "{jump} {drawn_back}");
+    }
+}
+
+#[test]
+fn the_step_says_who_the_next_jump_goes_to() {
+    let mut body = |_| (true, Some(frame(Affine3A::IDENTITY)));
+    let feet = Vec3::new(0.0, 0.5, 1.0);
+    let mut route = |grip: Grip, standing: bool| {
+        let mut state = State::new();
+        state.grips = [Some(grip), None];
+        state.climbing = true;
+        let tuning = tuning();
+        let tick = MantleTick {
+            supported: standing,
+            stands: standing,
+            ..tick(&tuning, feet)
+        };
+        let _ = state.step_mantle(tick, &mut body);
+        state.jump_route
+    };
+    let wall = wall(Hand::Left, Vec3::Z, None);
+    assert_eq!(route(wall, false), Some(JumpRoute::Leaves));
+    assert_eq!(route(wall, true), Some(JumpRoute::Game));
+    let ledge = grip(Hand::Left, 10, 1.0);
+    assert_eq!(route(ledge, true), Some(JumpRoute::Leaves));
+    let high = grip(Hand::Left, 10, 2.0);
+    assert_eq!(route(high, false), Some(JumpRoute::Nothing));
+    assert_eq!(route(high, true), Some(JumpRoute::Game));
+}
+
+#[test]
+fn a_press_the_climb_was_given_as_the_feet_came_to_stand_is_spent_and_moves_nothing() {
+    let mut state = State::new();
+    state.grips = [Some(wall(Hand::Left, Vec3::Z, None)), None];
+    state.climbing = true;
+    state.jump = true;
+    let tuning = tuning();
+    let tick = MantleTick {
+        supported: true,
+        stands: true,
+        ..tick(&tuning, Vec3::new(0.0, 0.5, 1.0))
+    };
+    assert!(matches!(
+        state.step_mantle(tick, |_| (true, None)),
+        MantleStep::Inactive
+    ));
+    assert!(!state.jump, "the step spends the jump");
+    assert_eq!(state.jump_route, Some(JumpRoute::Game));
+}
+
+#[test]
+fn a_waist_high_top_is_no_ledge_for_either_hand_of_a_player_who_stands() {
+    let tuning = CLIMB.get().climb.mantle(1.0 / 30.0);
+    let min_normal = CLIMB.get().climb.min_ledge_normal_y;
+    // The proxy stands beside the table while the first hand holds it, so the second hand's grip is
+    // judged as the first's was.
+    let ledge = |standing| is_ledge(1.0, 0.95, 0.0, standing, min_normal, &tuning);
+    assert!(!ledge(true));
+    // Taken for hanging, the same top was a ledge, and drawing the hands back vaulted onto it.
+    assert!(ledge(false));
 }

@@ -13,7 +13,8 @@ pub(super) fn climb_settings(ui: &mut Ui, c: &mut PhysicalHandsConfig) {
         .on_hover_text(
             "With only a wall's face in hand, a jump lets go and springs Rico out from the wall and \
              up, into the game's own fall. With a ledge's top in hand a jump mantles over it \
-             either way; off, a jump with only a wall in hand does nothing.",
+             either way; off, a jump with only a wall in hand does nothing. A player who stands \
+             with nothing to mantle over jumps as the game does.",
         );
 }
 

@@ -25,7 +25,10 @@ use jc3vr_input::{
     },
 };
 
-use crate::controllers::{bindings::intents::Intents, tuning::GAMEPLAY};
+use crate::controllers::{
+    bindings::{intents::Intents, tables::ClimbHold},
+    tuning::GAMEPLAY,
+};
 
 /// A digital input of the tables.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
@@ -142,8 +145,9 @@ pub(crate) fn pad_press_of(set: SemanticSet) -> Option<ActionId> {
 pub enum Gate {
     Always,
     /// The jump, on foot and falling: not while both grips arm the sight tuning chord, nor while
-    /// the hand climb holds the player or for a press it held back ([`Latches::climb_held`]), and on
-    /// a vehicle's roof only once the jump input has read up there ([`Latches::roof_armed`]).
+    /// the hand climb holds the player, unless it leaves the press to the game
+    /// ([`Latches::climb`]), or for a press it held back ([`Latches::climb_held`]), and on a
+    /// vehicle's roof only once the jump input has read up there ([`Latches::roof_armed`]).
     JumpReady,
     /// Not while the dominant grip is held with the sight tuning chord armed.
     UnlessChordGrip,
@@ -247,9 +251,10 @@ pub(crate) struct Latches {
     /// Each hand's jump input has read up while the local player stood on a vehicle's roof, by
     /// [`Hand::index`]: a press on a roof is refused until its button is released there.
     pub(crate) roof_armed: [bool; 2],
-    /// The hand climb holds the player: the jump goes to the climb, and the move action reads at
-    /// rest, so that neither starts the game's jump, walk, or run under the climb.
-    pub(crate) climbing: bool,
+    /// The hand climb's hold on the player: under it the jump goes to the climb, unless it leaves
+    /// the press to the game, and the move action reads at rest, so that neither starts the game's
+    /// jump, walk, or run under the climb.
+    pub(crate) climb: ClimbHold,
     /// Each hand's jump the climb holds back, by [`Hand::index`]: held, or not observed, while the
     /// climb held the player, until an observed reading has it up.
     pub(crate) climb_held: [bool; 2],
@@ -408,7 +413,7 @@ impl<'a> EvalSink<'a> {
             Gate::Always => true,
             Gate::JumpReady => {
                 !self.latches.chord_armed
-                    && !self.latches.climbing
+                    && (!self.latches.climb.climbing || self.latches.climb.jump_is_games)
                     && !self.latches.climb_held[hand.index()]
                     && self.latches.roof_armed[hand.index()]
             }
@@ -455,7 +460,7 @@ impl<'a> EvalSink<'a> {
     }
 
     fn value(&self, axis: Axis) -> f32 {
-        if self.latches.climbing && axis.action() == OnFootAction::Move.id() {
+        if self.latches.climb.climbing && axis.action() == OnFootAction::Move.id() {
             return 0.0;
         }
         let moved = |a| rotate_stick(self.intents.vector(a), self.move_rotation);

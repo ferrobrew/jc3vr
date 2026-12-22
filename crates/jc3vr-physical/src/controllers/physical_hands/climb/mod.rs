@@ -9,7 +9,7 @@
 //! - [`solve`]: the motion, pure: where the gripping hands would have the body, the velocity that
 //!   takes it there, the fling a release keeps, and the mantle over a ledge;
 //! - [`jump`]: what a jump pressed under the climb does, pure: the mantle over a gripped ledge's
-//!   top, or a push off the wall the hands hold;
+//!   top, a push off the wall the hands hold, or the game's own jump for a player who stands;
 //! - [`engine`]: the identity and motion of the gripped bodies, the native gate's context, and
 //!   whether the player is in the air;
 //! - [`native`]: the refusal of the game's automatic stunt-area entry while the hands climb, and
@@ -27,7 +27,9 @@
 //!    surface ([`reach_hold`], offered to the grip as a fallback target), and for a release where
 //!    the grip lets go, and passes on a jump pressed while the climb holds the player
 //!    ([`climbing`]), which the bindings hold back from the game, as they hold back the move stick.
-//!    The press starts the mantle with a ledge's top in hand, and pushes off a wall without one.
+//!    The press starts the mantle with a ledge's top in hand, and pushes off a wall without one;
+//!    where the player stands with no mantle to take, the bindings let the game have it
+//!    ([`jump_route`]), and the hands let go.
 //! 3. The hand bodies' pre-simulation step ([`step::step`]) takes and ends the grips, pins each
 //!    gripping hand's body where it took hold, and moves the player: the velocity that carries the
 //!    body to where the gripping hands would have it, and a support on the gripped surface, so
@@ -51,10 +53,11 @@ pub mod tuning;
 mod types;
 
 pub use self::{
+    jump::JumpRoute,
     observe::{ClimbReach, observe, reach},
     state::{
-        climbing, finish_tick, gripped, reach_hold, stand_down, static_reaches, status,
-        take_landing,
+        ClimbPress, climbing, finish_tick, gripped, jump_route, reach_hold, stand_down,
+        static_reaches, status, take_landing,
     },
     step::step,
     types::{ClimbStatus, Hold, Observed},

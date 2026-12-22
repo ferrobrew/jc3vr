@@ -27,7 +27,11 @@ use jc3vr_grapple::{
 };
 use jc3vr_input::{frame::Hand, semantic::vocabulary::OnFootAction};
 use jc3vr_physical::controllers::{
-    physical_hands, physical_hands::pickup::diagnostics::InputContext,
+    physical_hands,
+    physical_hands::{
+        climb::{ClimbPress, JumpRoute},
+        pickup::diagnostics::InputContext,
+    },
 };
 use jc3vr_vehicles::{
     vehicles,
@@ -51,7 +55,7 @@ use crate::controllers::bindings::{
     settings::Settings,
     stand_down::Reason,
     summary,
-    tables::Step,
+    tables::{ClimbHold, Step},
     tick::{Hands, Live, input::Routed},
     trigger_ownership,
     trigger_ownership::Owner as TriggerOwner,
@@ -85,14 +89,21 @@ pub(super) fn evaluate(live: &mut Live<'_, '_>, routed: &Routed, hands: &Hands) 
     live.state.bindings.set_on_roof(on_roof);
     // While the hand climb holds the player, the game's jump, walk, and run states would start
     // under it and stop the body following the hands: the tables hold the jump and the move stick
-    // back, and the jump's press goes to the climb alone.
+    // back, and the jump's press goes to the climb alone. Standing with a hand on something that
+    // offers no mantle, the press is the game's jump.
     let climbing = physical_hands::climb::climbing();
-    live.state.bindings.set_climbing(climbing);
+    let jump_route = physical_hands::climb::jump_route();
+    let climb = ClimbHold {
+        climbing,
+        jump_is_games: jump_route == Some(JumpRoute::Game)
+            && matches!(detection.mode, Mode::OnFoot(_)),
+    };
+    live.state.bindings.set_climbing(climb);
     let mut step = live
         .state
         .bindings
         .step(detection.mode, controls, semantic_input, live.real_dt);
-    let jump = !climbing && jump_pressed(semantic_input);
+    let jump = (!climbing || climb.jump_is_games) && jump_pressed(semantic_input);
     let enter_from_hang = live.state.heli_hang.step(&mut step.desired);
     grapple::physical::lock::lock_tick(
         game,
@@ -127,7 +138,7 @@ pub(super) fn evaluate(live: &mut Live<'_, '_>, routed: &Routed, hands: &Hands) 
     // The helicopter's skid: standing on it, and the jump off it.
     vehicles::rail::input_tick(
         game,
-        jump,
+        jump || leaves_skid(step.climb_jump, jump_route),
         matches!(detection.mode, Mode::OnFoot(_))
             && detection.traversal != Some(Traversal::ReelingIn),
     );
@@ -234,6 +245,14 @@ pub(super) fn evaluate(live: &mut Live<'_, '_>, routed: &Routed, hands: &Hands) 
         interaction_context,
         summary_before: summary::BeforeFinish::capture(vehicles::parachute_holds()),
     }
+}
+
+/// Whether a jump the climb took leaves the helicopter's skid as well: one that carries the body
+/// away from what the hands hold, a push off the airframe or a mantle over it. Held by the rail
+/// still, the body would be drawn back to the skid's line, and to its height, on the step after the
+/// hands let go. A jump the climb has nothing for leaves the player where he is.
+fn leaves_skid(press: Option<ClimbPress>, route: Option<JumpRoute>) -> bool {
+    press == Some(ClimbPress::Climb) && route == Some(JumpRoute::Leaves)
 }
 
 /// What the acts produced for the stages after them.
@@ -631,6 +650,16 @@ mod tests {
 
     fn position(act: Act) -> usize {
         ACTS.iter().position(|a| *a == act).unwrap()
+    }
+
+    #[test]
+    fn only_a_jump_that_carries_the_body_off_the_airframe_leaves_the_skid() {
+        let climb = Some(ClimbPress::Climb);
+        assert!(leaves_skid(climb, Some(JumpRoute::Leaves)));
+        assert!(!leaves_skid(climb, Some(JumpRoute::Nothing)));
+        assert!(!leaves_skid(None, Some(JumpRoute::Leaves)));
+        // The game's own jump reaches the rail as the press it is.
+        assert!(!leaves_skid(Some(ClimbPress::Game), Some(JumpRoute::Game)));
     }
 
     /// The order the acts' data depends on.
