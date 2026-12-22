@@ -7,6 +7,7 @@
 //! [`update`] drives the tools from the top of the game's update on the game thread.
 
 mod config;
+mod occupant;
 pub mod request;
 pub(crate) mod stage;
 mod text;
