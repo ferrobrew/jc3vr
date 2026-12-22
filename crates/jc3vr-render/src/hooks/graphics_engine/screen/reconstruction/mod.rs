@@ -865,6 +865,40 @@ mod tests {
         }
     }
 
+    /// The passes that build their own numeric inverse, the fog volume of the whole view-projection and
+    /// the screen-space decals of the projection with a rotation alone, take the stored depth back
+    /// through the projection that wrote it, so its short depth column cancels: at the planes where a
+    /// view ray through the same inverse is 5 % long, their positions stay where they were drawn.
+    #[test]
+    fn a_numeric_inverse_reconstructs_the_depth_its_projection_stored() {
+        let (projection, _, far) = eye_projection();
+        let turn = glam::Quat::from_rotation_y(2.1) * glam::Quat::from_rotation_x(-0.3);
+        let decal_view = glam::Mat4::from_quat(turn.inverse());
+        let camera = glam::Vec3::new(-884.0, 1127.75, 1738.0);
+        let fog_view = decal_view * glam::Mat4::from_translation(-camera);
+        for (pass, view, origin) in [
+            ("decal", decal_view, glam::Vec3::ZERO),
+            ("fog", fog_view, camera),
+        ] {
+            let view_projection = projection * view;
+            let inverse = view_projection.inverse();
+            for along in [
+                glam::Vec3::new(0.3, -0.2, -1.5),
+                glam::Vec3::new(-4.0, 2.0, -60.0),
+                glam::Vec3::new(30.0, -10.0, -400.0),
+            ] {
+                let point = origin + turn * along;
+                let clip = view_projection * point.extend(1.0);
+                let back = inverse * (clip / clip.w);
+                let back = back.truncate() / back.w;
+                let error = (back - point).length() / along.length();
+                assert!(error < 5e-4, "{pass}: {point} reconstructs to {back}");
+            }
+        }
+        let ray = view_ray(projection.inverse(), far, 0.0, 0.0);
+        assert!((-ray.z - 1.0).abs() > 0.03, "{}", -ray.z);
+    }
+
     /// The remap must send each eye's half of the full target's NDC onto that eye's own full NDC
     /// range, and leave the other components alone.
     #[test]
