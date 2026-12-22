@@ -170,9 +170,9 @@ pub enum Event {
     /// The weapon wheel's release committing a weapon.
     WheelCommit,
     // Vehicles.
-    /// The held steering wheel reaching its lock.
+    /// The held steering wheel or handlebars reaching their lock.
     SteeringStop,
-    /// The held steering wheel passing centre.
+    /// The held steering wheel or handlebars passing centre.
     SteeringCentre,
     /// A held stick or lever reaching a stop.
     ControlStop,

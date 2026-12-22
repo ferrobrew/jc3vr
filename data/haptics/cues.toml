@@ -270,13 +270,13 @@ wheel_tick = { primitive = "Tick", strength = 0.75, length = "Normal" }
 # The weapon wheel's release committing a weapon.
 wheel_commit = { primitive = "Click", strength = 0.75, length = "Normal" }
 
-# The held steering wheel reaching its lock.
+# The held steering wheel or handlebars reaching their lock.
 steering_stop = { primitive = "Bump", strength = 0.6, length = "Normal" }
 
 # A held stick or lever reaching a stop.
 control_stop = { primitive = "Bump", strength = 0.6, length = "Normal" }
 
-# The held steering wheel passing centre.
+# The held steering wheel or handlebars passing centre.
 steering_centre = { primitive = "Tick", strength = 0.5, length = "Normal" }
 
 # A held lever passing neutral.

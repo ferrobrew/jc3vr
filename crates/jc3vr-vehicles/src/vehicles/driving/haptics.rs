@@ -1,6 +1,6 @@
-//! The haptic cues the physical controls give the hands holding them: the wheel's stop and centre,
-//! the sticks' and levers' stops, the levers' neutral, the throttle's afterburner gate, and the
-//! cockpit buttons.
+//! The haptic cues the physical controls give the hands holding them: the wheel's and the
+//! handlebars' stop and centre, the sticks' and levers' stops, the levers' neutral, the throttle's
+//! afterburner gate, and the cockpit buttons.
 
 use jc3vr_body::controllers::{grab::cockpit::ControlKind, haptics};
 use jc3vr_input::{frame::Hand, haptics::cues::Event};
@@ -22,42 +22,29 @@ pub(crate) fn pulse(outputs: &Outputs, holds: [Option<ControlKind>; 2], buttons:
         };
         haptics::play(event.hand(), cue);
     }
-    let holding = |kinds: &[ControlKind]| -> Vec<Hand> {
-        Hand::BOTH
-            .into_iter()
-            .filter(|h| holds[h.index()].is_some_and(|k| kinds.contains(&k)))
-            .collect()
-    };
-    if let Some(cue) = outputs.wheel_cue {
-        let cue = match cue {
-            WheelCue::Stop => Event::SteeringStop,
-            WheelCue::Centre => Event::SteeringCentre,
-        };
-        for hand in holding(&[ControlKind::Wheel]) {
+    for hand in Hand::BOTH {
+        if let Some(cue) = holds[hand.index()].and_then(|kind| held_cue(outputs, kind)) {
             haptics::play(hand, cue);
         }
     }
-    let cues = [
-        (
-            outputs.stick_cue,
-            &[
-                ControlKind::Cyclic,
-                ControlKind::FlightStick,
-                ControlKind::Yoke,
-            ][..],
-        ),
-        (
-            outputs.lever_cue,
-            &[ControlKind::Collective, ControlKind::Throttle][..],
-        ),
-    ];
-    for (cue, kinds) in cues {
-        let Some(cue) = cue else {
-            continue;
-        };
-        for hand in holding(kinds) {
-            haptics::play(hand, control_cue(cue));
+}
+
+/// The cue a hand holding `kind` feels this tick, if that control's cue fired.
+fn held_cue(outputs: &Outputs, kind: ControlKind) -> Option<Event> {
+    match kind {
+        ControlKind::Wheel | ControlKind::Handlebars => outputs.wheel_cue.map(steering_cue),
+        ControlKind::Cyclic | ControlKind::FlightStick | ControlKind::Yoke => {
+            outputs.stick_cue.map(control_cue)
         }
+        ControlKind::Collective | ControlKind::Throttle => outputs.lever_cue.map(control_cue),
+    }
+}
+
+/// The cue the wheel's or the handlebars' cue plays.
+const fn steering_cue(cue: WheelCue) -> Event {
+    match cue {
+        WheelCue::Stop => Event::SteeringStop,
+        WheelCue::Centre => Event::SteeringCentre,
     }
 }
 
@@ -73,5 +60,63 @@ const fn control_cue(cue: ControlCue) -> Event {
         ControlCue::Step => Event::ThrottleStep,
         ControlCue::ZeroStop => Event::ThrottleZero,
         ControlCue::ReverseGate => Event::ThrottleReverse,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STEERS: [ControlKind; 2] = [ControlKind::Wheel, ControlKind::Handlebars];
+    const STICKS: [ControlKind; 3] = [
+        ControlKind::Cyclic,
+        ControlKind::FlightStick,
+        ControlKind::Yoke,
+    ];
+    const LEVERS: [ControlKind; 2] = [ControlKind::Collective, ControlKind::Throttle];
+
+    #[test]
+    fn the_wheel_and_the_handlebars_both_give_the_steering_cues() {
+        for (cue, event) in [
+            (WheelCue::Stop, Event::SteeringStop),
+            (WheelCue::Centre, Event::SteeringCentre),
+        ] {
+            let outputs = Outputs {
+                wheel_cue: Some(cue),
+                ..Outputs::NONE
+            };
+            for kind in STEERS {
+                assert_eq!(held_cue(&outputs, kind), Some(event), "{kind:?}");
+            }
+            for kind in STICKS.into_iter().chain(LEVERS) {
+                assert_eq!(held_cue(&outputs, kind), None, "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_stick_and_a_lever_each_give_only_their_own_cue() {
+        let outputs = Outputs {
+            stick_cue: Some(ControlCue::Stop),
+            lever_cue: Some(ControlCue::Gate),
+            ..Outputs::NONE
+        };
+        for kind in STEERS {
+            assert_eq!(held_cue(&outputs, kind), None, "{kind:?}");
+        }
+        for kind in STICKS {
+            assert_eq!(
+                held_cue(&outputs, kind),
+                Some(Event::ControlStop),
+                "{kind:?}"
+            );
+        }
+        for kind in LEVERS {
+            assert_eq!(
+                held_cue(&outputs, kind),
+                Some(Event::ThrottleGate),
+                "{kind:?}"
+            );
+        }
     }
 }

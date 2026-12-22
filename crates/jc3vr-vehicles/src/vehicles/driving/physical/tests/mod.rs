@@ -352,6 +352,34 @@ fn a_hand_takes_the_handlebars_anywhere_along_its_half() {
     assert!(far.centre.distance(past) > far.radius);
 }
 
+#[test]
+fn the_handlebars_cue_once_at_their_stop_and_once_through_centre() {
+    let p = placement();
+    let kinds = [ControlKind::Handlebars];
+    let lock = p.config.handlebars.max_steer_deg.to_radians();
+    let mut state = ControlState::default();
+    let mut turn_to = |turn: f32| {
+        let grips = bar_ends(p.bars.centre, p.bars.half_width, turn).map(Some);
+        let grabs = state
+            .holds
+            .map(|hold| hold.is_none().then_some(ControlKind::Handlebars));
+        step_with(&mut state, &p, &kinds, grips, grabs).0.wheel_cue
+    };
+    // Out past the right stop and back through centre to the left, in small steps.
+    let steps = 60;
+    let past = lock * 1.2;
+    let out = (0..=steps).map(|i| past * i as f32 / steps as f32);
+    let back = (0..=steps).map(|i| past - (past + lock * 0.5) * i as f32 / steps as f32);
+    let cues: Vec<_> = out.chain(back).filter_map(&mut turn_to).collect();
+    assert_eq!(
+        cues,
+        [
+            driving::steering::WheelCue::Stop,
+            driving::steering::WheelCue::Centre
+        ]
+    );
+}
+
 fn candidates_for(p: &Placement, state: &ControlState, point: Vec3) -> Candidate {
     candidates(p, state, &[ControlKind::Handlebars], [None, Some(point)])[0]
 }

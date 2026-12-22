@@ -203,7 +203,7 @@ pub struct Outputs {
     pub throttle: Option<f32>,
     /// Whether the throttle is through its afterburner gate.
     pub afterburner: bool,
-    /// The cue the held wheel gives the hands holding it this tick.
+    /// The cue the held wheel or handlebars give the hands holding them this tick.
     pub wheel_cue: Option<WheelCue>,
     /// The cue the held stick gives its hand this tick.
     pub stick_cue: Option<ControlCue>,
