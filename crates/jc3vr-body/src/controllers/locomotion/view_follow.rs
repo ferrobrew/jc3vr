@@ -15,8 +15,11 @@
 //! landing crouch never reaches the escape, which is what keeps a jump off a roof from moving the
 //! view.
 //!
-//! Switching between the two sources never jumps the view: the follower starts where the view is,
-//! and on the way back to the root the difference winds down to nothing ([`HeadFollower`]).
+//! Switching between the two sources never jumps the view: the follower carries on from the view's
+//! offset from the root and that offset's rate, and on the way back to the root the difference winds
+//! down to nothing ([`HeadFollower`]). The offset is from the root rather than from where the view
+//! was in the world, so a body that rises or falls at speed as the source changes takes the view
+//! along instead of leaving it a tick behind.
 //!
 //! A ragdoll's root is not always the body's: the game re-places it under the tumbling body from
 //! time to time, and at the get-up's pose match, a metre in one tick while the head moves half as
@@ -121,19 +124,24 @@ enum FollowState {
     /// Not running: the head is the source's.
     #[default]
     Idle,
-    /// Over the root, with what is left of the difference from the previous source and its rate.
-    Root { offset: Vec3, rate: Vec3 },
-    /// Following the animated head: the followed head's offset from the root and its rate, and
-    /// the root's last tick, for telling the body's motion from the root's re-placing.
-    Head {
-        offset: Vec3,
-        rate: Vec3,
-        root: RootTrack,
-    },
+    /// Hung from a source.
+    Hung(Hung),
 }
 
-/// The root and the head's offset from it at the last followed tick, and the root's velocity
-/// before it.
+/// The held view's place about the root while the follower runs.
+#[derive(Debug, Copy, Clone, PartialEq)]
+struct Hung {
+    source: HeldSource,
+    /// The view's offset from the root and its rate: what is left of the difference from the
+    /// previous source over the root, or the followed head's.
+    offset: Vec3,
+    rate: Vec3,
+    /// The root's last tick, for telling the body's motion from the root's re-placing.
+    root: RootTrack,
+}
+
+/// The root and the animated head's offset from it at the last tick, and the root's velocity before
+/// it.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct RootTrack {
     root: Vec3,
@@ -220,59 +228,48 @@ impl HeadFollower {
         gain: FollowGain,
     ) -> Vec3 {
         let tuning = &LOCOMOTION.get().follow;
-        let shown = self.last.filter(|last| last.is_finite());
-        match (source, self.state) {
-            (HeldSource::Root, FollowState::Root { offset, rate }) => {
-                let (offset, rate) = damp(offset, rate, Vec3::ZERO, tuning.return_smoothing_s, dt);
-                self.state = FollowState::Root { offset, rate };
-                root + offset
-            }
-            (HeldSource::Root, _) => {
-                let offset = shown.map_or(Vec3::ZERO, |shown| shown - root);
-                self.state = FollowState::Root {
-                    offset,
-                    rate: Vec3::ZERO,
-                };
-                self.advance(source, root, animated, dt, gain)
-            }
-            (
-                HeldSource::Head,
-                FollowState::Head {
-                    offset: from,
-                    rate,
-                    root: mut track,
+        let target = animated - root;
+        let mut hung = match self.state {
+            FollowState::Hung(hung) => hung,
+            // Tracked from this tick's root, so the first tick sees no jump.
+            FollowState::Idle => Hung {
+                source,
+                offset: match (self.last.filter(|last| last.is_finite()), source) {
+                    (Some(shown), _) => shown - root,
+                    (None, HeldSource::Root) => Vec3::ZERO,
+                    (None, HeldSource::Head) => target,
                 },
-            ) => {
-                let target = animated - root;
-                let from = from + track.rebase(root, target, dt, tuning.root_jump_m);
-                let (offset, rate) = damp(from, rate, target, gain.smoothing_s, dt);
-                let step = offset - from;
-                let max_step = gain.max_speed_mps * dt;
-                let (offset, rate) = if step.length() > max_step {
-                    (
-                        from + step.normalize() * max_step,
-                        rate.clamp_length_max(gain.max_speed_mps),
-                    )
+                rate: Vec3::ZERO,
+                root: RootTrack::new(root, target),
+            },
+        };
+        let switched = std::mem::replace(&mut hung.source, source) != source;
+        let shift = hung.root.rebase(root, target, dt, tuning.root_jump_m);
+        match source {
+            HeldSource::Root => {
+                // Settled over the root the view goes wherever the root is placed; only the tick
+                // that leaves the head stands off a re-placed one.
+                let from = if switched {
+                    hung.offset + shift
                 } else {
-                    (offset, rate)
+                    hung.offset
                 };
-                self.state = FollowState::Head {
-                    offset,
-                    rate,
-                    root: track,
-                };
-                root + offset
+                (hung.offset, hung.rate) =
+                    damp(from, hung.rate, Vec3::ZERO, tuning.return_smoothing_s, dt);
             }
-            (HeldSource::Head, _) => {
-                // Seeded on this tick's root, so the first followed tick sees no jump.
-                self.state = FollowState::Head {
-                    offset: shown.unwrap_or(animated) - root,
-                    rate: Vec3::ZERO,
-                    root: RootTrack::new(root, animated - root),
-                };
-                self.advance(source, root, animated, dt, gain)
+            HeldSource::Head => {
+                let from = hung.offset + shift;
+                (hung.offset, hung.rate) = damp(from, hung.rate, target, gain.smoothing_s, dt);
+                let step = hung.offset - from;
+                let max_step = gain.max_speed_mps * dt;
+                if step.length() > max_step {
+                    hung.offset = from + step.normalize() * max_step;
+                    hung.rate = hung.rate.clamp_length_max(gain.max_speed_mps);
+                }
             }
         }
+        self.state = FollowState::Hung(hung);
+        root + hung.offset
     }
 }
 
@@ -458,6 +455,116 @@ mod tests {
             assert!(next.distance(last) <= LOCOMOTION.get().follow.max_speed_mps * DT + 1e-5);
             last = next;
         }
+    }
+
+    /// A jump off a wall at the end of a grapple's line, tick by tick as recorded: the neutral head
+    /// over the root, and Rico's animated head less it, metres.
+    const JUMP_OFF_THE_LINE: [([f32; 3], [f32; 3]); 17] = [
+        ([0.000, 0.000, 0.000], [0.041, -0.754, -0.056]),
+        ([-0.000, 0.000, 0.000], [0.083, -0.709, -0.065]),
+        ([0.012, 0.043, 0.008], [0.131, -0.623, -0.071]),
+        ([0.034, 0.170, 0.015], [0.180, -0.525, -0.066]),
+        ([0.067, 0.375, 0.011], [0.222, -0.423, -0.076]),
+        ([0.103, 0.642, 0.005], [0.226, -0.323, -0.089]),
+        ([0.133, 0.954, -0.001], [0.155, -0.574, -0.085]),
+        ([0.152, 1.269, -0.006], [0.094, -0.452, -0.089]),
+        ([0.156, 1.544, -0.009], [0.033, -0.337, -0.089]),
+        ([0.153, 1.778, -0.008], [-0.019, -0.238, -0.085]),
+        ([0.152, 1.996, -0.004], [-0.054, -0.163, -0.084]),
+        ([0.169, 2.197, 0.000], [-0.077, -0.108, -0.085]),
+        ([0.186, 2.381, 0.005], [-0.093, -0.071, -0.086]),
+        ([0.204, 2.548, 0.009], [-0.106, -0.045, -0.087]),
+        ([0.215, 2.672, 0.011], [-0.119, -0.028, -0.086]),
+        ([0.219, 2.775, 0.012], [-0.127, -0.017, -0.084]),
+        ([0.219, 2.862, 0.012], [-0.133, -0.011, -0.081]),
+    ];
+
+    /// The furthest the view moves about Rico's root in one tick over the recorded jump, following
+    /// his head until it is back over the root by the escape's own measure.
+    #[test]
+    fn a_view_let_go_of_by_a_rising_body_eases_onto_the_root() {
+        const TICK: f32 = 1.0 / 30.0;
+        let mut follow = HeadFollower::new();
+        let mut escape = Escape::new();
+        escape.seed(Vec3::from_array(JUMP_OFF_THE_LINE[0].1));
+        let mut offsets = Vec::new();
+        let mut sources = Vec::new();
+        for (root, away) in JUMP_OFF_THE_LINE {
+            let (root, away) = (Vec3::from_array(root), Vec3::from_array(away));
+            let source = if escape.step(true, escape_distance(away), TICK) {
+                HeldSource::Head
+            } else {
+                HeldSource::Root
+            };
+            let view = follow
+                .step(source, root, root + away, TICK, FollowGain::eased())
+                .current;
+            sources.push(source);
+            offsets.push(view - root);
+        }
+        let switch = sources
+            .iter()
+            .position(|&source| source == HeldSource::Root)
+            .expect("the view goes back over the root");
+        assert!(switch > 0, "the view starts on the head");
+        let step = |i: usize| offsets[i] - offsets[i - 1];
+        // The view keeps closing on the root as it switches, and never falls away from it.
+        for i in switch..offsets.len() {
+            assert!(
+                offsets[i].length() <= offsets[i - 1].length() + 1e-3,
+                "tick {i}: {} after {}",
+                offsets[i],
+                offsets[i - 1]
+            );
+        }
+        let jerk = (step(switch) - step(switch - 1)).length();
+        assert!(
+            jerk < 0.08,
+            "the view's step changes by {jerk} m at the switch"
+        );
+    }
+
+    #[test]
+    fn a_body_moving_fast_takes_the_view_along_through_both_switches() {
+        let mut follow = HeadFollower::new();
+        let away = Vec3::new(0.1, -0.3, 0.0);
+        let mut offset = Vec3::ZERO;
+        for tick in 0..90 {
+            // Launched upward at 10 m/s, with the source changing to the head and back.
+            let root = Vec3::new(0.0, 1.7 + 10.0 * DT * tick as f32, 0.0);
+            let source = if (30..60).contains(&tick) {
+                HeldSource::Head
+            } else {
+                HeldSource::Root
+            };
+            let view = follow
+                .step(source, root, root + away, DT, FollowGain::eased())
+                .current;
+            let moved = (view - root).distance(offset);
+            assert!(
+                moved <= LOCOMOTION.get().follow.max_speed_mps * DT + 1e-5,
+                "tick {tick}: the view moved {moved} m about the body"
+            );
+            offset = view - root;
+        }
+    }
+
+    #[test]
+    fn a_root_re_placed_as_the_view_leaves_the_head_does_not_jump_the_view() {
+        let mut follow = HeadFollower::new();
+        let head = Vec3::new(0.0, 0.3, 0.6);
+        let root = Vec3::new(0.0, 1.7, 0.0);
+        let mut last = Vec3::ZERO;
+        for _ in 0..60 {
+            last = follow
+                .step(HeldSource::Head, root, head, DT, FollowGain::eased())
+                .current;
+        }
+        let re_placed = root + Vec3::new(1.0, 0.0, 0.0);
+        let view = follow
+            .step(HeldSource::Root, re_placed, head, DT, FollowGain::eased())
+            .current;
+        assert!(view.distance(last) < 0.1, "{view} after {last}");
     }
 
     #[test]
