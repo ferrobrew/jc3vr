@@ -5,7 +5,7 @@ This is what the next headset session should check after the fixes for this sess
 ## Before you start
 
 - Build and install the current `main`; the spawn buttons and most fixes are not in an older build.
-- The settings file has single-pass stereo off, left from the last F11 press. Press F11 once in play, so the route runs in single-pass, where the picture's fixes are.
+- The settings file has single-pass stereo on again, and the route runs in single-pass, where the picture's fixes are. F11 turns it off and on, and check 58 is the only one that asks for it: press it an even number of times there, so it ends on.
 - `teleports.toml` in the configuration directory holds the route's six places, as the numbered buttons under Tools, Director. The spawn buttons there place things 8 m ahead of you: raise "Distance (m)" to about 25 for aircraft.
 - Buttons are the Index controllers': left B is the grapple, right B uses and enters, right A jumps, and left A reloads.
 - "God mode (re-asserted every frame)" and the heat lock, on the same page, keep soldiers from ending a check early. Turn god mode off for checks 37, 49, and 61.
