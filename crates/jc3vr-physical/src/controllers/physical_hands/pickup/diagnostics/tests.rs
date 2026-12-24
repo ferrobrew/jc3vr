@@ -265,11 +265,14 @@ fn an_evicted_observed_request_consumes_the_same_target_as_a_remote_grab() {
     assert_eq!(observed_outcome.taken, [false; 2]);
     assert_eq!(observed.requests, [None; 2]);
     assert_eq!(observed, remote);
+    // The evidence is process-wide, and a test running in parallel can queue and consume requests of
+    // its own, so only the requests with this test's sequence are checked.
     assert!(
         status().hands[i]
             .requests
             .iter()
             .flatten()
+            .filter(|r| r.key.sequence == key.sequence)
             .all(|r| r.consumer == ConsumerResult::Queued)
     );
 }
