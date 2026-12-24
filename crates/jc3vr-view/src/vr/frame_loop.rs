@@ -545,7 +545,7 @@ impl VrState {
                 )
                 .context("vr: locate_views failed")?;
             located_at = Some(Instant::now());
-            scripted::hold_head(&mut views, Instant::now());
+            scripted::hold_head(&mut views, self.baseline, Instant::now());
             // Without a valid position the views' positions are undefined, so the head pose stays
             // unpublished: the recenter keeps the last tracked pose, and the STAGE head height keeps
             // the last tracked height, rather than either taking whatever the runtime returns while

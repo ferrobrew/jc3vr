@@ -582,6 +582,20 @@ impl Baseline {
         self.yaw.conjugate() * v
     }
 
+    /// The located `views` of a head that is where theirs is, level, and facing the baseline's way.
+    pub(super) fn face_ahead(baseline: Option<Self>, views: [xr::Posef; 2]) -> [xr::Posef; 2] {
+        let ahead = baseline.map_or(glam::Quat::IDENTITY, |baseline| baseline.yaw);
+        let head = mid_pose(views[0], views[1]);
+        let turn = ahead * quat(head.orientation).conjugate();
+        let at = vec3(head.position);
+        views.map(|view| {
+            posef(
+                at + turn * (vec3(view.position) - at),
+                (turn * quat(view.orientation)).normalize(),
+            )
+        })
+    }
+
     /// Re-base a located pose into the baseline (cockpit) frame: `baseline⁻¹ · pose`.
     pub(super) fn rebase(&self, pose: xr::Posef) -> xr::Posef {
         let inv_yaw = self.yaw.conjugate();

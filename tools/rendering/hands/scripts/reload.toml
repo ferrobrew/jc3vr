@@ -23,7 +23,7 @@ step = [
     { at_s = 1.0, hand = "right", at = [0.15, -0.25, -0.45], squeeze = 1.0 },
     { at_s = 2.0, give = "w011_pistol_u_pozhar_98", hand = "right" },
     { at_s = 11.0, hand = "right", trigger = 1.0 },
-    { at_s = 11.2, hand = "right", trigger = 0.0 },
+    { at_s = 11.5, hand = "right", trigger = 0.0 },
     # Close to the chest, as at arm's length its well is at the edge of the other arm's reach.
     { at_s = 12.0, hand = "right", at = [0.06, -0.32, -0.3], over_s = 0.5 },
     { at_s = 13.0, hand = "left", buttons = ["a"] },
@@ -35,5 +35,5 @@ step = [
     { at_s = 18.0, hand = "left", squeeze = 0.0 },
     { at_s = 19.0, hand = "left", at = [-0.3, -0.3, -0.4] },
     { at_s = 20.0, hand = "right", trigger = 1.0 },
-    { at_s = 20.2, hand = "right", trigger = 0.0 },
+    { at_s = 20.5, hand = "right", trigger = 0.0 },
 ]

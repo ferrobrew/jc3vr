@@ -9,9 +9,10 @@
 //! ordered history, the recovery's wait for rest, the chords, and the recorder) runs as it does for
 //! the player's own controllers.
 //!
-//! The head stays where it was as the script began ([`hold_head`]): the harness's simulated headset
-//! sways further and faster than a player's head, and Rico's body with its holsters follows it out
-//! from under the hands.
+//! The head stays where it was as the script began, level and facing ahead ([`hold_head`]): the
+//! harness's simulated headset sways further and faster than a player's head, and Rico's body with
+//! its holsters follows it out from under the hands. The sway would also give every run another
+//! gaze, which decides whether a gun counts as aimed.
 //!
 //! A script that stops publishing without [`clear`]ing loses the hands after [`MAX_SILENCE`], and
 //! the runtime's controllers are read again.
@@ -26,12 +27,15 @@ use jc3vr_input::{
 use openxr as xr;
 use parking_lot::Mutex;
 
-use crate::vr::input::{
-    layout::{Input, Profile, binding},
-    semantic::{
-        defaults,
-        frame::{ActionState, ActionValue},
+use crate::vr::{
+    input::{
+        layout::{Input, Profile, binding},
+        semantic::{
+            defaults,
+            frame::{ActionState, ActionValue},
+        },
     },
+    recenter::Baseline,
 };
 
 /// The profile a script's controllers read as.
@@ -72,18 +76,21 @@ pub fn clear() {
     *SLOT.lock() = None;
 }
 
-/// While a script holds the controllers, hold the located `views` as they were when it began.
-/// Called by the frame loop once per frame, as it locates them.
-pub(crate) fn hold_head(views: &mut [xr::View], now: Instant) {
+/// While a script holds the controllers, hold the located `views` where they were when it began, the
+/// head level and facing the way of the cockpit's `baseline`. Called by the frame loop once per
+/// frame, as it locates them.
+pub(crate) fn hold_head(views: &mut [xr::View], baseline: Option<Baseline>, now: Instant) {
     let mut held = HELD_HEAD.lock();
     if latest(now).is_none() {
         *held = None;
         return;
     }
-    let poses = held.get_or_insert_with(|| views.iter().map(|view| view.pose).collect());
-    for (view, pose) in views.iter_mut().zip(poses.iter()) {
-        view.pose = *pose;
-    }
+    let [left, right] = views else {
+        return;
+    };
+    let poses =
+        *held.get_or_insert_with(|| Baseline::face_ahead(baseline, [left.pose, right.pose]));
+    [left.pose, right.pose] = poses;
 }
 
 /// The scripted controllers at `now`, while a script holds them.
@@ -230,11 +237,12 @@ const MAX_SILENCE: Duration = Duration::from_secs(3);
 
 static SLOT: Mutex<Option<(Instant, Controllers)>> = Mutex::new(None);
 
-/// Each located view's pose as the script began, while one runs ([`hold_head`]).
-static HELD_HEAD: Mutex<Option<Vec<xr::Posef>>> = Mutex::new(None);
+/// The pose each view is held at, while a script runs ([`hold_head`]).
+static HELD_HEAD: Mutex<Option<[xr::Posef; 2]>> = Mutex::new(None);
 
 #[cfg(test)]
 mod tests {
+    use glam::Quat;
     use jc3vr_input::semantic::vocabulary::OnFootAction;
 
     use super::*;
@@ -307,23 +315,45 @@ mod tests {
         let now = Instant::now();
         assert!(latest(now + Duration::from_secs(1)).is_some(), "a stall");
         assert!(latest(now + MAX_SILENCE * 2).is_none());
-        // The head is held from the script's first frame to its last.
-        let view = |x| xr::View {
-            pose: xr::Posef {
-                position: xr::Vector3f { x, y: 0.0, z: 0.0 },
-                ..xr::Posef::IDENTITY
-            },
-            fov: xr::Fovf::default(),
+        // The head is held from the script's first frame to its last, level and facing ahead: turned a
+        // quarter to the left there, its eyes are in line ahead of it and not beside each other.
+        let turned = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let view = |x: f32, side: f32| {
+            let at = Vec3::X * x + turned * (Vec3::X * side);
+            xr::View {
+                pose: xr::Posef {
+                    position: xr::Vector3f {
+                        x: at.x,
+                        y: at.y,
+                        z: at.z,
+                    },
+                    orientation: xr::Quaternionf {
+                        x: turned.x,
+                        y: turned.y,
+                        z: turned.z,
+                        w: turned.w,
+                    },
+                },
+                fov: xr::Fovf::default(),
+            }
         };
         let held_at = |x, now| {
-            let mut views = [view(x), view(x + 0.06)];
-            hold_head(&mut views, now);
-            views.map(|view| view.pose.position.x)
+            let mut views = [view(x, -0.03), view(x, 0.03)];
+            hold_head(&mut views, None, now);
+            views.map(|view| (view.pose.position, view.pose.orientation.w))
         };
-        assert_eq!(held_at(0.1, now), [0.1, 0.1 + 0.06]);
-        assert_eq!(held_at(0.3, now), [0.1, 0.1 + 0.06]);
+        let near = |(at, w): (xr::Vector3f, f32), x: f32| {
+            assert!((at.x - x).abs() < 1e-6 && at.z.abs() < 1e-6, "{at:?}");
+            assert!((w - 1.0).abs() < 1e-6, "{w}");
+        };
+        for x in [0.1, 0.3] {
+            let [left, right] = held_at(x, now);
+            near(left, 0.1 - 0.03);
+            near(right, 0.1 + 0.03);
+        }
         clear();
         assert!(latest(now).is_none());
-        assert_eq!(held_at(0.3, now), [0.3, 0.3 + 0.06]);
+        let [left, _] = held_at(0.3, now);
+        assert!((left.0.x - 0.3).abs() < 1e-6 && (left.0.z - 0.03).abs() < 1e-6);
     }
 }
