@@ -65,7 +65,7 @@ use crate::controllers::{
         grasp::PalmMotion,
         grip_sources, hold,
         hold::{BodySpace, PlayerKeepOut},
-        impacts,
+        impacts, line,
         palm::{PROBE_POINTS, PalmBox},
         physics, pickup,
         pickup::PICKUP,
@@ -154,7 +154,12 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
         );
     }
     if let Some(idle) = idle {
-        stand_down(idle);
+        if idle == Idle::Mode && line::on_line(mode::current()) {
+            // SAFETY: the game tick, outside the physics step.
+            unsafe { line::run(player) };
+        } else {
+            stand_down(idle);
+        }
         return;
     }
     let Some(active) = hands::active_hands_raw() else {
@@ -267,6 +272,7 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
         unsafe { doors::scan::near(&near, active.world_scale) }
     };
     let mut climb_palms = [None; 2];
+    let mut climb_tracked = [None; 2];
     let mut climb_pressing = [false; 2];
     let mut climb_reaches = [None; 2];
     let mut touches = Vec::new();
@@ -449,6 +455,7 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
             // palm is, but not carried by the head's world position, which the climb moves.
             let rig = PalmBox::from_wrist(cockpit.wrist, 1.0, palms_tuning).centre;
             climb_palms[i] = Some(xf.offset_to_world(rig));
+            climb_tracked[i] = Some(palm.centre);
             climb_pressing[i] = physics::pressing(hand);
             // A loose object in reach wins over the world it rests on.
             climb_reaches[i] = if reach.is_none() {
@@ -670,7 +677,9 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
     physics::publish_glass(panes);
     climb::observe(climb::Observed {
         palms: climb_palms,
+        tracked: climb_tracked,
         reaches: climb_reaches,
+        passing_mps: [0.0; 2],
         pressing: climb_pressing,
         body_rotation,
     });

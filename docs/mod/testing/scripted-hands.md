@@ -13,6 +13,10 @@ A draw, a reload, or a grip on a motorbike's handlebars used to need a headset t
 | `hydra` | Fires the Hydra's burst of five from one short pull, pushes a new pod in by hand, and fires five more. |
 | `handlebars` | Takes the seat of a motorbike and its handlebars in both hands, and turns them from stop to stop. |
 | `scope` | Braces the Archangel in both hands and raises it until an eye sees the whole picture through its scope, then slides it aside until the crescent comes in. |
+| `ledge` | Grapples onto a hangar's wall, takes hold of the roof's edge from there, which lets go of the line, and pulls: with a hand on top of the edge, Rico climbs onto the roof. |
+| `swing` | Locks the grapple's line into a swing at a viaduct's pier, and catches the pier with the free hand. |
+
+The scripts are timed to the clock, so a machine busy with other work can fail one: a tap of the grapple button lasts only a few frames, and a frame that takes too long swallows it. Run a failed script again on its own before reading anything into it.
 
 The player cannot be hurt in these sessions, because the script's own rockets would kill them.
 
@@ -22,9 +26,10 @@ A script is a TOML file with a `[stage]` table ([`stage.rs`](../../../crates/jc3
 
 `[stage.hands]` has when the script begins within the settle (`start_s`), its steps, `unlimited_ammo`, for a weapon given with no rounds beyond its own, and `hold`, which leaves the hands up once the stage is over so that a visual configuration can capture them. Until the script begins, the hands rest open before the player: the bindings ignore a grip that has been closed since the controllers appeared ([controllers.md](../input/controllers.md)).
 
-Each step has a time `at_s`, in seconds since the script began, and does one of three things:
+Each step has a time `at_s`, in seconds since the script began, and does one of four things:
 
 - **Works a hand** (`hand`, "left" or "right"). `to` names a grab target, `at` gives a point from the head (metres, +X right, +Y up, and -Z ahead), and `by` is an offset from either, or on its own a move from where the hand is. `over_s` is how long the move takes. `aim_deg` turns the hand (pitch up, yaw left, and roll left). `squeeze`, `trigger`, `stick`, and `buttons` (`a`, `b`, `stick`, and `system`) hold from this step until a later one changes them.
+- **Leans the head** (`lean`), from where it was held as the script began, over `over_s`. The hands that are not on a target go with it.
 - **Gives a weapon** (`give`, a definition's name in `data/spawn/spawn_defs.toml`), into a `hand` whose grip is closed or onto a `socket`. The weapon can take a few seconds to stream in.
 - **Seats the player** (`seat`, "driver" or "passenger") in the nearest vehicle, which is usually one the stage spawned.
 
@@ -34,7 +39,7 @@ The places are the drawn hand's. It is the controller's carried onto Rico's arms
 
 ## How the hands get in
 
-The stage publishes both controllers once a frame ([`scripted.rs`](../../../crates/jc3vr-view/src/vr/input/scripted.rs)). While it does, the frame's input update reads every raw input, every semantic action, and both poses from the script rather than the runtime (`reads.rs`), as a pair of Index controllers with the default bindings and the shipped bound sources. Everything above those reads runs as it does for real controllers: the press thresholds, the published frames, the input history, the recovery, the chords, and the grips. The head stays where it was as the script began, level and facing ahead, because the simulated headset sways 15 cm from side to side and Rico's body, with its holsters and pouches, would follow it out from under the hands. The sway would also give each run another gaze, and a gun is only aimed while the head looks along it. The aim pose keeps the offset from the grip that the runtime reports for real Index controllers. The joints of the fingers are absent, so the fingers curl from the inputs.
+The stage publishes both controllers once a frame ([`scripted.rs`](../../../crates/jc3vr-view/src/vr/input/scripted.rs)). While it does, the frame's input update reads every raw input, every semantic action, and both poses from the script rather than the runtime (`reads.rs`), as a pair of Index controllers with the default bindings and the shipped bound sources. Everything above those reads runs as it does for real controllers: the press thresholds, the published frames, the input history, the recovery, the chords, and the grips. The head stays where it was as the script began but for its leans, level and facing ahead, because the simulated headset sways 15 cm from side to side and Rico's body, with its holsters and pouches, would follow it out from under the hands. The sway would also give each run another gaze, and a gun is only aimed while the head looks along it. The aim pose keeps the offset from the grip that the runtime reports for real Index controllers. The joints of the fingers are absent, so the fingers curl from the inputs.
 
 The runtime's controllers are read again when the stage ends, or after three seconds without a publication. A shorter limit let a stall of the game thread take the hands away for a frame, which puts every weapon back on the body.
 
@@ -42,4 +47,4 @@ The stage also closes the debug panel, which is open when a harness session star
 
 ## What the report follows
 
-[`report.rs`](../../../crates/jc3vr-tooling/src/testing/hands/report.rs) writes a line whenever one of these changes: the mode, the body's heading, what each hand holds, its grip and what is in its reach, its gun's magazine and chamber and what holds it from firing, the round in a hand, what an eye sees through a held scope, and where each of the player's items is. It adds the script's steps and every one-off haptic cue. Sustained vibrations are not in it. It looks once a frame, so a state shorter than a frame can be missed.
+[`report.rs`](../../../crates/jc3vr-tooling/src/testing/hands/report.rs) writes a line whenever one of these changes: the mode, the body's heading, what each hand holds, its grip and what is in its reach, its gun's magazine and chamber and what holds it from firing, the round in a hand, what an eye sees through a held scope, where each of the player's items is, the grapple's reel and whether a hand climbs, and how high Rico's feet are. It adds the script's steps and every one-off haptic cue. Sustained vibrations are not in it. It looks once a frame, so a state shorter than a frame can be missed.

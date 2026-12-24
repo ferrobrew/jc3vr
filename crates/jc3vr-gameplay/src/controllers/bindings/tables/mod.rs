@@ -547,6 +547,7 @@ impl Bindings {
                 slow: controls.hand(hand).grab_slow,
                 holds_gun: controls.hand(hand).holds_gun,
                 holds_line: hand == off_hand && (controls.grapple.line || controls.grapple.reeling),
+                hold_rushes: controls.hand(hand).hold_rushes,
                 dt,
             })
         });

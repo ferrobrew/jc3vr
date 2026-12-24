@@ -510,6 +510,7 @@ fn tick(grip: ButtonControl, target: Option<GrabVolume>) -> LatchTick {
         bound: false,
         slow: true,
         holds_line: false,
+        hold_rushes: false,
         holds_gun: false,
         dt: DT,
     }
@@ -617,6 +618,36 @@ fn a_hand_that_closes_just_before_it_arrives_takes_what_it_arrives_at() {
     };
     assert_eq!(latch.step(arriving), Some(handle));
     assert!(GRAB.get().reach.fist_window_s >= 2.0 * DT);
+}
+
+/// A ledge that rushes past on the grapple's line is caught by a hand that closes as it comes to it, and
+/// not by one closed since long before, which catches it once it passes slowly. What is not to climb the
+/// closed hand takes as ever.
+#[test]
+fn only_a_hand_that_just_closed_catches_a_hold_that_rushes_past() {
+    let climb = Some(GrabVolume::Climb);
+    let rushing = |grip, target| LatchTick {
+        hold_rushes: true,
+        ..tick(grip, target)
+    };
+    let mut latch = GripLatch::default();
+    latch.step(rushing(PRESS, None));
+    assert_eq!(
+        latch.step(rushing(HELD, climb)),
+        climb,
+        "closed just before"
+    );
+    let mut latch = GripLatch::default();
+    latch.step(rushing(PRESS, None));
+    for _ in 0..30 {
+        assert_eq!(latch.step(rushing(HELD, None)), None);
+    }
+    assert_eq!(latch.step(rushing(HELD, climb)), None);
+    assert!(is_fist(latch));
+    let mut other = latch;
+    let handle = Some(GrabVolume::ParachuteHandle(Hand::Left));
+    assert_eq!(other.step(rushing(HELD, handle)), handle);
+    assert_eq!(latch.step(tick(HELD, climb)), climb, "pressed to it");
 }
 
 #[test]

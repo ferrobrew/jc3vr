@@ -22,6 +22,8 @@ pub enum Idle {
     Disabled,
     /// Not on foot on the ground or falling.
     Mode,
+    /// The grapple carries the player: the hands only reach for something to climb.
+    OnLine,
     /// No tracked hands.
     NoHands,
     /// The palms' tick ran off the game thread, or inside one of its frame scopes.
@@ -33,6 +35,7 @@ impl Idle {
         match self {
             Idle::Disabled => "not in play under the controller scheme",
             Idle::Mode => "not on foot on the ground or falling",
+            Idle::OnLine => "on the grapple's line, reaching only for a hold",
             Idle::NoHands => "no tracked hands",
             Idle::OffThread => "the tick ran off the game thread",
         }

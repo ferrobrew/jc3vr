@@ -1,0 +1,39 @@
+# A grapple's reel onto a hangar's wall, under the edge of its roof. Closed hands come down on the edge,
+# which lets go of the line, and pull. Where the grapple lands varies by some tens of centimetres: with a
+# hand on top of the edge Rico goes over onto the roof ("climb: over the ledge"), and with only the wall
+# below it he hangs there, so what is expected is the catch.
+expect = [
+    "left hand feels: grapple attach",
+    "climb: ",
+    "left hand feels: line release",
+    "climb: none",
+]
+
+[stage]
+settle_seconds = 25.0
+location = { position = [9747.4, 2170.76, -4303.1], yaw_deg = 253.5 }
+environment = { hour = 13.0, weather = "sunny" }
+
+[stage.hands]
+start_s = 4.0
+step = [
+    # The tap that fires the grapple at the wall.
+    { at_s = 1.0, hand = "left", at = [-0.15, -0.05, -0.4], aim_deg = [44.0, 0.0, 0.0], over_s = 0.5 },
+    { at_s = 1.0, hand = "right", at = [0.15, 0.0, -0.5], over_s = 0.5 },
+    { at_s = 5.0, hand = "left", buttons = ["b"] },
+    { at_s = 5.15, hand = "left", buttons = [] },
+    # The reel is over, and Rico hangs slumped on the wall: up with the hands, and lean to the edge.
+    { at_s = 8.5, hand = "left", at = [-0.2, 0.7, -0.25], aim_deg = [0.0, 0.0, 0.0], over_s = 0.7 },
+    { at_s = 8.5, hand = "right", at = [0.2, 0.7, -0.25], over_s = 0.7 },
+    { at_s = 9.4, lean = [0.0, 0.0, -0.8], over_s = 0.8 },
+    { at_s = 10.4, hand = "right", by = [0.0, 0.0, -0.25], over_s = 0.5 },
+    { at_s = 10.4, hand = "left", by = [0.0, 0.0, -0.25], over_s = 0.5 },
+    # Down onto the edge, and on down and in, which pulls him up.
+    { at_s = 12.5, hand = "right", by = [0.0, -1.6, 0.4], over_s = 2.4, squeeze = 1.0 },
+    { at_s = 12.5, hand = "left", by = [0.0, -1.6, 0.4], over_s = 2.4, squeeze = 1.0 },
+    # Once more, for a hold that was only taken near the end of the first pull.
+    { at_s = 15.6, hand = "right", by = [0.0, -0.3, 0.3], over_s = 1.0 },
+    { at_s = 15.6, hand = "left", by = [0.0, -0.3, 0.3], over_s = 1.0 },
+    { at_s = 19.0, hand = "right", squeeze = 0.0 },
+    { at_s = 19.0, hand = "left", squeeze = 0.0 },
+]

@@ -7,6 +7,7 @@ use std::{num::NonZeroUsize, ptr::NonNull};
 
 use glam::{Mat4, Vec2, Vec3};
 use jc3gi::{
+    animation::symbol_table::EventIdSymbolTable,
     character::character::Character,
     equipment::{
         attached_effects::{AttachedEffectUsage, EffectStopMode, SoundStopMode},
@@ -22,19 +23,22 @@ use jc3gi::{
     types::math::{Matrix4, Vector3},
     vehicle::vehicle::Helicopter,
 };
-use jc3vr_body::controllers::{
-    aim::{
-        ray::Ray,
-        raycast::{self, CastOptions},
+use jc3vr_body::{
+    controllers::{
+        aim::{
+            ray::Ray,
+            raycast::{self, CastOptions},
+        },
+        mode::{self, AirborneVariant, Detection, Mode},
+        physics,
+        physics::{
+            bodies::{BodyState, game_object_of},
+            characters::{character_position, proxy_body},
+            grapple_hook as hook, wanted,
+            wanted::Contributor,
+        },
     },
-    mode::{self, AirborneVariant, Detection, Mode},
-    physics,
-    physics::{
-        bodies::{BodyState, game_object_of},
-        characters::{character_position, proxy_body},
-        grapple_hook as hook, wanted,
-        wanted::Contributor,
-    },
+    hooks::character::acts::resolve_act_id,
 };
 
 use crate::grapple::physical::lock::clearance::Column;
@@ -358,6 +362,29 @@ pub(super) unsafe fn supported(character: &Character) -> bool {
 /// The game thread, before the world update; `hook` must be live.
 pub(super) unsafe fn let_go(hook: &mut GrapplingHook) {
     unsafe { hook.RetractActiveWire() };
+}
+
+/// Let go of the wall a reel ended at, where the character hangs attached beside the line's far end:
+/// the grapple's release act ([`EventIdSymbolTable::ACT_GRPL_RELEASE`]), queued where the character's
+/// state takes it. The state it leads to detaches the wire and lets him fall. Returns whether it was
+/// queued; a character in no such attach is left alone.
+///
+/// # Safety
+///
+/// The game thread, before the world update; `character` and `hook` must be live.
+pub(super) unsafe fn leave_wall(character: &mut Character, hook: &GrapplingHook) -> bool {
+    if hook.m_State != GrapplingHookState::GHS_REELED_ATTACHED {
+        return false;
+    }
+    let Some(act) = resolve_act_id(EventIdSymbolTable::ACT_GRPL_RELEASE) else {
+        return false;
+    };
+    let act = act as u32;
+    let taken = unsafe { character.m_AnimatedModel.TryAct(&act) };
+    if taken {
+        unsafe { character.m_AnimatedModel.QueueAct(&act) };
+    }
+    taken
 }
 
 /// The character's wanted world velocity: the whole of its motion while the reel drives it.

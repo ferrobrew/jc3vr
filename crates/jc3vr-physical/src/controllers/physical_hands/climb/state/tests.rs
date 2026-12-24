@@ -114,6 +114,137 @@ fn captured() -> (State, Grip, Grip) {
     (state, a, b)
 }
 
+/// Only a hold taken after the line took the player is caught off it, and only until the line is gone.
+#[test]
+fn a_hold_taken_on_the_line_is_caught_off_it() {
+    let mut line = Line::new();
+    assert!(!line.step(false));
+    assert!(!line.note_grip() && !line.caught, "no line to catch from");
+    assert!(line.step(true), "the line takes the player once");
+    assert!(!line.step(true));
+    assert!(!line.caught);
+    assert!(line.note_grip() && line.caught);
+    assert!(!line.step(true) && line.caught);
+    assert!(!line.step(false) && !line.caught);
+    assert!(line.step(true) && !line.caught, "a later line is a new one");
+}
+
+/// A catch by the left hand, with the body at the origin and the palm there in the rig.
+fn caught() -> State {
+    let mut state = State::new();
+    let mut held = grip(Hand::Left, 1, 0.0);
+    held.frame = None;
+    state.grips[0] = Some(held);
+    state.palms[0] = Some(Vec3::ZERO);
+    state.note_catch();
+    state
+}
+
+/// Where the climb would have the body: where the grip holds it, against the hand's motion in the rig.
+fn wanted(state: &State) -> Vec3 {
+    let grip = state.grips[0].unwrap();
+    grip.body + grip.palm - state.palms[0].unwrap()
+}
+
+/// Settle over `ticks`, with the rig `rose` off the body and the hand `pulled` at each, and the body
+/// going where it is wanted as far as `allowed` lets it.
+fn settle(
+    state: &mut State,
+    ticks: u32,
+    motion: impl Fn(f32) -> (Vec3, Vec3),
+    allowed: impl Fn(Vec3) -> Vec3,
+) -> Vec3 {
+    let tuning = CLIMB.get().climb;
+    let slack = Vec3::new(0.01, 0.0, 0.02);
+    let mut body = Vec3::ZERO;
+    for tick in 0..ticks {
+        let (rose, pulled) = motion(tick as f32);
+        state.palms[0] = Some(pulled);
+        let tracked = [Some(slack + body + rose + pulled), None];
+        // SAFETY: a static grip reads no body.
+        unsafe { state.settle_hands(tracked, body, &tuning) };
+        let wants = wanted(state);
+        assert!(
+            wants.distance(body) < tuning.break_distance_m,
+            "the hands would let go at tick {tick}"
+        );
+        body = allowed(wants);
+    }
+    body
+}
+
+/// As the rig rises over the body after a catch, the body is let down until the controllers are back on
+/// the hands that hold on, each as far off as when it took hold, and a pull in between is kept.
+#[test]
+fn the_body_settles_under_the_hands_after_a_catch() {
+    let motion = |tick: f32| {
+        let rose = Vec3::new(0.0, 0.6, -0.5) * (tick / 8.0).min(1.0);
+        let pulled = Vec3::NEG_Y * ((tick - 40.0) / 10.0).clamp(0.0, 1.0) * 0.2;
+        (rose, pulled)
+    };
+    let mut state = caught();
+    let body = settle(&mut state, 90, motion, |wants| wants);
+    assert!(body.distance(Vec3::new(0.0, -0.4, 0.5)) < 0.01, "{body}");
+    // The mantle still knows how far the hand has pulled since it took hold.
+    assert_eq!(state.grips[0].unwrap().palm, Vec3::ZERO);
+}
+
+/// A floor that holds the body up leaves the settling nothing to build up, so the hands hold on, and the
+/// body moves with the first pull after.
+#[test]
+fn a_blocked_settling_neither_lets_go_nor_builds_up() {
+    let motion = |tick: f32| {
+        (
+            Vec3::Y * 0.6,
+            Vec3::NEG_Y * if tick >= 60.0 { 0.7 } else { 0.0 },
+        )
+    };
+    let floor = |wants: Vec3| wants.max(Vec3::Y * -0.1);
+    let mut state = caught();
+    // The rig rises after the hand has taken hold.
+    let rises = |tick: f32| {
+        if tick == 0.0 {
+            Default::default()
+        } else {
+            motion(tick)
+        }
+    };
+    let body = settle(&mut state, 60, rises, floor);
+    assert!((body.y + 0.1).abs() < 1e-3, "{body}");
+    let mut state = caught();
+    let body = settle(&mut state, 90, rises, floor);
+    assert!(
+        (body.y - 0.1).abs() < 0.02,
+        "0.7 m of pull less 0.6 m of rise: {body}"
+    );
+}
+
+/// A snap turn moves the controllers without the hands moving, which is nothing to settle.
+#[test]
+fn a_snap_turn_settles_nothing() {
+    let tuning = CLIMB.get().climb;
+    let mut state = caught();
+    // SAFETY: a static grip reads no body.
+    unsafe { state.settle_hands([Some(Vec3::ZERO), None], Vec3::ZERO, &tuning) };
+    state.rig_epoch += 1;
+    unsafe { state.settle_hands([Some(Vec3::X * 0.4), None], Vec3::ZERO, &tuning) };
+    assert_eq!(wanted(&state), Vec3::ZERO);
+}
+
+/// A second hand's catch keeps what the first has left to settle.
+#[test]
+fn a_second_catch_keeps_the_firsts_settling() {
+    let mut state = caught();
+    // SAFETY: a static grip reads no body.
+    unsafe {
+        state.settle_hands([Some(Vec3::ZERO), None], Vec3::ZERO, &CLIMB.get().climb);
+    }
+    let before = state.settling.unwrap().held_off;
+    state.note_catch();
+    assert_eq!(state.settling.unwrap().held_off, before);
+    assert!(before[0].is_some());
+}
+
 #[test]
 fn native_movement_ownership_discards_climb_mantle_and_release_carry() {
     let (mut state, _, _) = captured();

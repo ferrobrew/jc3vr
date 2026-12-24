@@ -30,7 +30,7 @@ use crate::{
         facts::climb,
         hands::tiers::TierState,
         locomotion::{LocomotionFrame, tuning::LOCOMOTION},
-        mode::{AirborneVariant, Mode, OnFootVariant, current as current_mode},
+        mode::{AirborneVariant, Mode, OnFootVariant, current as current_mode, hangs_on_wall},
     },
     hooks::animation::{active_state_type_id, body_rule_system},
 };
@@ -148,7 +148,7 @@ impl StateTracker {
                 || stunt_traversing
                 || unsafe { character.IsGrappleHanging() }
                 || has(StateBitFlag::SB_IN_GRAPPLE_STRUGGLE),
-            grapple_attach: grapple_attached(rule_state),
+            grapple_attach: hangs_on_wall(rule_state),
             ground_reel: reeling_in(rule_state)
                 && reeling_near_ground(
                     // SAFETY: the live local character, inside its pose-finalization pass.
@@ -188,14 +188,6 @@ fn is_ragdoll(motion: u32, ragdoll_bit: bool, rule_state: Option<u32>) -> bool {
         || rule_state.is_some_and(|state| {
             state == *COVERING.get_or_init(|| hashlittle(b"S_RAGDOLL_COVERING"))
         })
-}
-
-/// Whether the body rule system is in the grapple's wall attach. The clip holds Rico against the
-/// wall the reel brought him to, which none of the grapple's own predicates report.
-fn grapple_attached(rule_state: Option<u32>) -> bool {
-    static ATTACH: OnceLock<u32> = OnceLock::new();
-    rule_state
-        .is_some_and(|state| state == *ATTACH.get_or_init(|| hashlittle(b"S_GRAPPLE_ATTACH_0")))
 }
 
 /// Whether the body rule system is in the grapple's reel-in, or in its wind-up on the ground before

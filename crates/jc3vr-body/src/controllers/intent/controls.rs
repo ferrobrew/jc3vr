@@ -76,6 +76,9 @@ pub struct HandControls {
     /// Whether the hand moves slowly enough for a closed fist to take what it comes to
     /// ([`crate::controllers::grab::latch`]).
     pub grab_slow: bool,
+    /// Whether what the hand could climb rushes past it on the grapple's line, so that only a hand that
+    /// has just closed catches it ([`crate::controllers::grab::latch`]).
+    pub hold_rushes: bool,
     /// Whether the hand holds a gun, which its closed fist then keeps rather than taking anything
     /// else ([`crate::controllers::grab::latch`]).
     pub holds_gun: bool,
@@ -190,6 +193,7 @@ impl Controls {
                 trackpad: hand.inputs.trackpad,
                 grab_volume: grab_volumes[which.index()],
                 grab_slow: false,
+                hold_rushes: false,
                 holds_gun: false,
                 catch_reserved: false,
             }

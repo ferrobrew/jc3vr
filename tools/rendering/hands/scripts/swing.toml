@@ -1,0 +1,28 @@
+# A swing on the grapple's locked line at one of a viaduct's piers. The free hand closes just before it
+# meets the pier and catches it, which lets go of the line.
+expect = [
+    "left hand feels: line lock",
+    "climb: the right hand holds on",
+    "line: none",
+]
+
+[stage]
+settle_seconds = 18.0
+location = { position = [8228.9, 1504.8, -4402.5], yaw_deg = 253.3 }
+environment = { hour = 13.0, weather = "sunny" }
+
+[stage.hands]
+start_s = 4.0
+step = [
+    { at_s = 1.0, hand = "left", at = [-0.15, -0.05, -0.4], aim_deg = [38.0, 0.0, 0.0], over_s = 0.5 },
+    { at_s = 1.0, hand = "right", at = [0.2, 0.0, -0.5], over_s = 0.5 },
+    # The tap that fires the grapple at the pier, 23 m away.
+    { at_s = 5.0, hand = "left", buttons = ["b"] },
+    { at_s = 5.15, hand = "left", buttons = [] },
+    # Held from the wind-up on, it locks the line as the reel starts to carry him.
+    { at_s = 5.85, hand = "left", buttons = ["b"] },
+    # He swings into the pier within a second or so of the lock, sooner the faster the frames.
+    { at_s = 7.2, hand = "right", squeeze = 1.0 },
+    { at_s = 12.0, hand = "right", squeeze = 0.0 },
+    { at_s = 12.0, hand = "left", buttons = [] },
+]

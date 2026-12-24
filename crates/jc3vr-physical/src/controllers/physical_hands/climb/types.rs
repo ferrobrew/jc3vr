@@ -95,8 +95,13 @@ pub struct Observed {
     /// Each driven hand's palm in the rig: its tracking-space place turned by the body's facing
     /// and scaled into world metres.
     pub palms: [Option<Vec3>; 2],
+    /// Each driven hand's palm where its controller has it, world space.
+    pub tracked: [Option<Vec3>; 2],
     /// The climbable surface in each driven hand's reach.
     pub reaches: [Option<Hold>; 2],
+    /// How fast that surface passes the player on the grapple's line, metres per second, and zero off
+    /// it.
+    pub passing_mps: [f32; 2],
     /// Whether each driven hand's body presses into something that holds it back.
     pub pressing: [bool; 2],
     /// The body's facing the palms were turned by.

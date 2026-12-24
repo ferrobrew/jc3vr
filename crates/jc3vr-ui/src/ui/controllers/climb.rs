@@ -1,4 +1,4 @@
-//! Hand climbing: the push off a wall's switch, what each hand reaches and grips, and how the body
+//! Hand climbing: the switches of the push off a wall and the catch off the grapple's line, what each hand reaches and grips, and how the body
 //! is moved.
 
 use egui::Ui;
@@ -15,6 +15,12 @@ pub(super) fn climb_settings(ui: &mut Ui, c: &mut PhysicalHandsConfig) {
              up, into the game's own fall. With a ledge's top in hand a jump mantles over it \
              either way; off, a jump with only a wall in hand does nothing. A player who stands \
              with nothing to mantle over jumps as the game does.",
+        );
+    ui.checkbox(&mut c.climb_from_line, "Hands catch ledges off the grapple")
+        .on_hover_text(
+            "While the grapple reels Rico in or he swings on a held line, an empty hand that closes on \
+             a ledge or a wall takes hold of it: the line lets go, and he climbs from there. Off, the \
+             hands take hold only once he has let go of the line.",
         );
 }
 

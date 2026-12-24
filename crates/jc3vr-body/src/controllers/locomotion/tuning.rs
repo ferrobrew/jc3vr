@@ -76,6 +76,7 @@ impl Data for LocomotionTuning {
         positive("anchor.ground_reel_m", a.ground_reel_m, 100.0)?;
         nonnegative("anchor.lock_release_hold_s", a.lock_release_hold_s, 2.0)?;
         nonnegative("anchor.opening_release_s", a.opening_release_s, 10.0)?;
+        nonnegative("anchor.climb_release_s", a.climb_release_s, 10.0)?;
 
         let h = &self.height;
         positive("height.release_s", h.release_s, 10.0)?;
@@ -261,6 +262,13 @@ pub struct AnchorTuning {
     /// Through the opening the view is held upright on Rico's head; after it the view's frame
     /// turns from upright to the suit's pitch and bank over this time.
     pub(crate) opening_release_s: f32,
+    /// How long the view takes to come upright over Rico once a hand has caught a hold off the
+    /// grapple, seconds.
+    ///
+    /// The grapple holds him slumped or pitched forward, well below the steady view. His body is let
+    /// down under the hands meanwhile (`climb.catch_settle_s` of the climb's tuning), and a faster
+    /// change than it can follow would lift the view off them.
+    pub(crate) climb_release_s: f32,
 }
 
 /// How the steady view smooths height changes, such as stairs, while Rico is on the ground.

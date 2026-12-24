@@ -15,7 +15,9 @@ use jc3vr_core::published::Stamp;
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::physical_hands::{
-    climb, impacts, mode_acts,
+    climb, impacts,
+    line::climb_acts,
+    mode_acts,
     physics::{
         PHYSICS,
         body::{BodyShape, BodySpec, Capsule, HandBody, player_system_group},
@@ -113,6 +115,8 @@ pub unsafe fn step() {
     let fresh = step_window.holds(published_step, step_number);
     let detection = mode::current();
     let ordinary = mode_acts(detection);
+    // On the grapple's line the free hands act too, but only to catch a hold.
+    let may_climb = climb_acts(detection);
     let pins = if fresh && ordinary { pins } else { [None; 2] };
     let glass = if fresh && ordinary { glass } else { [None; 2] };
     // The hands on a gun act to hold it, with a holding hand's strength.
@@ -124,7 +128,7 @@ pub unsafe fn step() {
     let on_gun = gun_holds.hands();
     let targets = Hand::BOTH.map(|hand| {
         let i = hand.index();
-        targets[i].filter(|_| fresh && (ordinary || on_gun[i]))
+        targets[i].filter(|_| fresh && (may_climb || on_gun[i]))
     });
     // A bracing hand rides the gun it braces, so its controller's distance from the gun neither
     // pushes the player nor presses the hand.
@@ -187,7 +191,7 @@ pub unsafe fn step() {
     let poses = Hand::BOTH.map(|hand| {
         let i = hand.index();
         // A hand on a gun neither climbs nor reaches.
-        let acting = ordinary && group.is_some() && targets[i].is_some() && !on_gun[i];
+        let acting = may_climb && group.is_some() && targets[i].is_some() && !on_gun[i];
         let body = hands.bodies[i]
             .as_ref()
             .filter(|_| acting && hands.phase(hand) == BodyPhase::Acting)?;
@@ -402,7 +406,7 @@ pub unsafe fn step() {
             (_, group) => {
                 let since = *hands.missing_since[i].get_or_insert(now);
                 let park = group.is_none()
-                    || (!ordinary && !on_gun[i])
+                    || (!may_climb && !on_gun[i])
                     || park_now[i]
                     || now.saturating_duration_since(since) >= physics.step.park_after();
                 let reason = if group.is_none() {

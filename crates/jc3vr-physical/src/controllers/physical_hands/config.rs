@@ -34,6 +34,9 @@ pub struct PhysicalHandsConfig {
     /// game's own fall (see [`climb`](crate::controllers::physical_hands::climb)). Off, the press
     /// does nothing. On by default.
     pub climb_push_off: bool,
+    /// Whether an empty hand catches a ledge or a wall while the grapple carries the player, reeling
+    /// in or on a locked line, which lets go of the line and climbs from there. On by default.
+    pub climb_from_line: bool,
 }
 
 impl PhysicalHandsConfig {
@@ -43,6 +46,7 @@ impl PhysicalHandsConfig {
             grab_view: GrabViewConfig::new(),
             landing_release: true,
             climb_push_off: true,
+            climb_from_line: true,
         }
     }
 }

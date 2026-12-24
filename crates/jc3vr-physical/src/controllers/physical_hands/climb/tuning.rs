@@ -58,6 +58,21 @@ pub struct HandClimbTuning {
     ///
     /// [`engine::climbable`]: crate::controllers::physical_hands::climb::engine::climbable
     pub vehicle_reach_m: f32,
+    /// How fast a surface may pass a hand for the hand to catch it while the grapple carries the
+    /// player, metres per second. The climb stops the player dead, so a catch at a reel's full speed
+    /// would jolt the view harder than any arm could.
+    pub line_max_speed_mps: f32,
+    /// How fast a surface may pass a hand that has been closed for a while for it to catch it on the
+    /// grapple's line, metres per second. A faster one is caught only by a hand that closes as it comes
+    /// to it: a hand closed all through a swing would otherwise stop the player on the first wall it
+    /// brushed, while one pressed to a wall he hangs against is there to hold on.
+    pub line_fist_max_speed_mps: f32,
+    /// How long after a hand catches a hold off the grapple the body still settles under the hands,
+    /// seconds. The grapple holds the player slumped or pitched forward, and his view with him, so as
+    /// he comes upright the hands he sees would leave the ones that hold on.
+    pub catch_settle_s: f32,
+    /// The share of what the hands are off by that a tick of that settling takes back, `0..=1`.
+    pub catch_settle_gain: f32,
     /// The share of the gap between where the hands would have the body and where it is that one
     /// physics step closes, `0..=1`.
     pub gain: f32,
@@ -227,6 +242,14 @@ impl HandClimbTuning {
             self.reach_m,
             1.0,
         )?;
+        nonnegative("climb.line_max_speed_mps", self.line_max_speed_mps, 200.0)?;
+        nonnegative(
+            "climb.line_fist_max_speed_mps",
+            self.line_fist_max_speed_mps,
+            200.0,
+        )?;
+        nonnegative("climb.catch_settle_s", self.catch_settle_s, 10.0)?;
+        range("climb.catch_settle_gain", self.catch_settle_gain, 0.0, 1.0)?;
         range("climb.gain", self.gain, 0.0, 1.0)?;
         positive("climb.max_speed_mps", self.max_speed_mps, 100.0)?;
         positive("climb.break_distance_m", self.break_distance_m, 100.0)?;

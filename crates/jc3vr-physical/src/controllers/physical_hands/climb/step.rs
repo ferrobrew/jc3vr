@@ -4,7 +4,7 @@
 use body_rig::math::constants::GRAVITY_MPS2;
 use glam::{Quat, Vec3};
 use jc3gi::character::character::Character;
-use jc3vr_body::controllers::physics::proxy;
+use jc3vr_body::controllers::{mode, physics::proxy};
 use jc3vr_core::published::{Stamp, Step};
 use jc3vr_input::{
     frame::Hand,
@@ -21,7 +21,10 @@ use crate::controllers::physical_hands::{
             Follow, PullTuning, body_target, carried_turn, carry_velocity, climb_velocity,
             fling_carry, is_ledge, slope_follow, smooth_motion,
         },
-        state::{Carry, Event, Grip, LOG_PERIOD, MantleStep, MantleTick, Request, STATE},
+        state::{
+            Carry, Event, Grip, LOG_PERIOD, MantleStep, MantleTick, Request, STATE,
+            catches_off_grapple,
+        },
         tuning::CLIMB,
     },
     config::PHYSICAL_HANDS_CONFIG,
@@ -94,6 +97,9 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
     // SAFETY: forwarded from the caller; the proxy's update ran before this callback, and found
     // this support afresh from the body's contacts rather than leaving the one the last step wrote.
     let support = unsafe { proxy::support() };
+    let hangs = mode::on_wall();
+    state.hung_on_wall = hangs || (state.hung_on_wall && state.climbing && support.is_some());
+    let standing = support.is_some() && !state.hung_on_wall;
     let step_s = physics::step_seconds();
     let mantle_tuning = climb.mantle(step_s);
     let rig_epoch = state.rig_epoch;
@@ -121,7 +127,7 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
                             hold.normal.y,
                             hold.point.y,
                             place.feet.y,
-                            support.is_some(),
+                            standing,
                             climb.min_ledge_normal_y,
                             &mantle_tuning,
                         ),
@@ -143,11 +149,14 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
                         point = ?hold.point,
                         normal = ?hold.normal,
                         ledge = grip.ledge,
-                        standing = support.is_some(),
+                        standing,
                         top_above_feet_m = place.map_or(f32::NAN, |p| hold.point.y - p.feet.y),
                         "hand climbing: a hand gripped the world"
                     );
                     state.grips[i] = Some(grip);
+                    if state.line.note_grip() || (hangs && catches_off_grapple()) {
+                        state.note_catch();
+                    }
                     state.status.grips += 1;
                     state.status.moving_grips += u64::from(grip.frame.is_some());
                     state.events.push((hand, Event::Gripped));
@@ -347,7 +356,7 @@ pub unsafe fn step(bodies: [Option<(Vec3, Quat)>; 2]) -> [Option<Goal>; 2] {
     let mantle = state.step_mantle(
         MantleTick {
             feet: place.feet,
-            supported: support.is_some(),
+            supported: standing,
             stands,
             tuning: &mantle_tuning,
             push_off,

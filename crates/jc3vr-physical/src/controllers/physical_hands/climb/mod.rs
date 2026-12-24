@@ -56,8 +56,8 @@ pub use self::{
     jump::JumpRoute,
     observe::{ClimbReach, observe, reach},
     state::{
-        ClimbPress, climbing, finish_tick, gripped, jump_route, reach_hold, stand_down,
-        static_reaches, status, take_landing,
+        ClimbPress, caught_from_line, caught_from_wall, climbing, finish_tick, gripped, jump_route,
+        reach_hold, rushes_past, stand_down, static_reaches, status, take_landing,
     },
     step::step,
     types::{ClimbStatus, Hold, Observed},

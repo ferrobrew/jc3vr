@@ -37,7 +37,10 @@
 //! the action set. Entering and leaving the UI is immediate: the UI signals do not flicker, and a
 //! late switch would send a menu press to the gameplay bindings.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    LazyLock,
+    atomic::{AtomicBool, Ordering},
+};
 
 use jc3gi::{
     character::character::Character,
@@ -47,7 +50,7 @@ use jc3gi::{
     state::StateBitFlag,
     vehicle::vehicle::Seat,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_tick::GameTick, hash::StateSet};
 use jc3vr_input::{capture::debug_ui_capture, frame::ActionSetKind};
 use parking_lot::Mutex;
 
@@ -437,6 +440,29 @@ pub fn current() -> Detection {
 /// The last snapshot the detector read, for the debug UI.
 pub fn last_snapshot() -> Option<ModeSnapshot> {
     *LAST_SNAPSHOT.lock()
+}
+
+/// Whether the character hung on the wall a grapple's reel ended at, at the last snapshot
+/// ([`hangs_on_wall`]).
+pub fn on_wall() -> bool {
+    LAST_SNAPSHOT
+        .lock()
+        .and_then(|snapshot| snapshot.character)
+        .is_some_and(|character| hangs_on_wall(character.rule_state))
+}
+
+/// Whether `rule_state`, the body rule system's, is one of the grapple's wall attaches: a clip holds
+/// the character against the wall the reel brought him to, which none of the grapple's own predicates
+/// report. The game counts him as supported there.
+pub(crate) fn hangs_on_wall(rule_state: Option<u32>) -> bool {
+    static ATTACHES: LazyLock<StateSet> = LazyLock::new(|| {
+        StateSet::new([
+            "S_GRAPPLE_ATTACH_0",
+            "S_GRAPPLE_ATTACH_120L",
+            "S_GRAPPLE_ATTACH_120R",
+        ])
+    });
+    rule_state.is_some_and(|state| ATTACHES.contains(state))
 }
 
 /// Whether the character had left its vehicle partway through an exit at the last snapshot

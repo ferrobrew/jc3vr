@@ -23,8 +23,14 @@ use crate::controllers::physical_hands::{
     tuning::PHYSICAL_HANDS,
 };
 
-/// Stop: forget the probes, the push, and every hold, and say why.
+/// Stop: forget the probes, the push, and every hold, the climb's too, and say why.
 pub(super) fn stand_down(idle: Idle) {
+    drop_everything(idle);
+    climb::stand_down();
+}
+
+/// Forget the probes, the push, and every hold but the climb's, and say why.
+pub(super) fn drop_everything(idle: Idle) {
     let mut state = STATE.lock();
     if idle == Idle::OffThread {
         state.status.off_thread += 1;
@@ -43,7 +49,6 @@ pub(super) fn stand_down(idle: Idle) {
     physics::publish_holds([None; 2]);
     physics::publish_pins([None; 2]);
     physics::publish_glass([None; 2]);
-    climb::stand_down();
 }
 
 pub(super) struct State {

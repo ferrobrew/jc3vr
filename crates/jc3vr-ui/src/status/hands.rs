@@ -173,6 +173,7 @@ fn palms_line(idle: Option<Idle>, casts: u32, off_thread: u64) -> Line {
         (_, Some(note)) => Line::failed(note),
         (Some(Idle::Disabled), None) => Line::off("Not under the controller scheme"),
         (Some(Idle::Mode), None) => Line::waiting("Not on foot or falling"),
+        (Some(Idle::OnLine), None) => Line::ok("On the grapple's line, reaching for a hold"),
         (Some(Idle::NoHands), None) => Line::waiting("No tracked hands"),
         (None, None) => Line::ok(format_smolstr!("Acting, {} casts", casts)),
     }

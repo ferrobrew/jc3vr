@@ -52,7 +52,8 @@
 //!
 //! A palm acts only on foot, on the ground or falling ([`tick::mode_acts`]), for a tracked hand the
 //! controller drives that holds nothing: not a gun, not the foregrip, not a grenade or a charge
-//! being thrown. Seated in a vehicle, the palms reach only that vehicle's doors (`seated`).
+//! being thrown. Seated in a vehicle, the palms reach only that vehicle's doors (`seated`), and while
+//! the grapple carries the player they only reach for something to climb (`line`).
 //!
 //! The knocks, the shoves, and the holds change engine state that is the main thread's, so they
 //! are made only from the palms' tick on the game thread, outside its frame scopes
@@ -79,6 +80,7 @@ pub mod grip_sources;
 pub mod hold;
 pub mod human_hull;
 pub mod impacts;
+mod line;
 pub mod palm;
 pub mod physics;
 pub mod pickup;

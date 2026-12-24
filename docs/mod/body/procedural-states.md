@@ -45,7 +45,7 @@ A grapple reel-in along the ground is the rule state `S_GRAPPLE_REEL_IN`, or the
 
 ## The grapple's wall attach
 
-A grapple that reels Rico to a wall can leave him slumped against it in the body rule state `S_GRAPPLE_ATTACH_0`. None of the grapple predicates report it ([`Character::IsGrappleHanging`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::character::Character##func-IsGrappleHanging), [`Character::IsStuntTraversing`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::character::Character##func-IsStuntTraversing)), so the gate reads the state by name (`procedural::state::grapple_attached`) and poses the torso on the clip's reclining hips, the twist and look-down shrinking with the spine's tilt as in the water. The view hangs from the animated head with the face clearance ([locomotion.md](locomotion.md#the-steady-view)).
+A grapple that reels Rico to a wall can leave him slumped against it in the body rule state `S_GRAPPLE_ATTACH_0`, or its variants turned a third to either side. None of the grapple predicates report it ([`Character::IsGrappleHanging`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::character::Character##func-IsGrappleHanging), [`Character::IsStuntTraversing`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::character::Character##func-IsStuntTraversing)), so the gate reads the state by name (`mode::hangs_on_wall`) and poses the torso on the clip's reclining hips, the twist and look-down shrinking with the spine's tilt as in the water. The view hangs from the animated head with the face clearance ([locomotion.md](locomotion.md#the-steady-view)).
 
 ## Swimming
 

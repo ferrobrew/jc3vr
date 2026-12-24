@@ -15,7 +15,7 @@ use crate::controllers::physical_hands::{
     STATE, free_hands,
     glass_stop::GlassBoundary,
     grasp::{AngularTracker, VelocityTracker},
-    mode_acts,
+    line::climb_acts,
     palm::PalmBox,
     physics::{
         callback, contact,
@@ -278,15 +278,16 @@ pub(super) static SHARED: Mutex<Shared> = Mutex::new(Shared {
     },
 });
 
-/// The hands' palms when they act, with the VR world scale: on foot on the ground or falling, for
-/// a tracked hand the controllers drive that holds nothing, or that holds or braces a gun whose
+/// The hands' palms when they act, with the VR world scale: on foot on the ground or falling, or
+/// carried by the grapple ([`climb_acts`]), for a tracked hand the controllers drive that holds
+/// nothing, or that holds or braces a gun whose
 /// body it holds ([`guns::acting_hands`]).
 pub(super) fn acting_palms() -> Option<ActingPalms> {
     if !scheme::is_controllers() || !jc3vr_core::hooks::in_gameplay() {
         return None;
     }
     let detection = mode::current();
-    let ordinary = mode_acts(detection);
+    let ordinary = climb_acts(detection);
     let on_gun = if guns::mode_allows_bodies(detection) {
         guns::acting_hands()
     } else {

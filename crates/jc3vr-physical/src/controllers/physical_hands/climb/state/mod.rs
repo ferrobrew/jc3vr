@@ -13,7 +13,7 @@ use jc3vr_body::controllers::{
     mode::{AirborneVariant, Mode, OnFootVariant},
     physics::rig::RigWatch,
 };
-use jc3vr_core::published::{Stamp, Step};
+use jc3vr_core::published::{Stamp, Step, Window};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -24,11 +24,12 @@ use crate::controllers::physical_hands::{
         native::Context,
         solve::{
             Mantle, MantleCheck, MantleMotion, MantleStart, MantleTuning, carried, carried_turn,
-            mantle_starts, pull_over,
+            mantle_starts, pull_over, slope_follow,
         },
-        tuning::CLIMB,
+        tuning::{CLIMB, HandClimbTuning},
         types::{ClimbHandStatus, ClimbStatus, Hold, Landing},
     },
+    config::PHYSICAL_HANDS_CONFIG,
     grip_sources,
     physics::drive::Goal,
 };
@@ -46,6 +47,25 @@ pub fn climbing() -> bool {
     state.grips.iter().any(Option::is_some)
         && !state.held_by_game
         && state.stepped_lately(Stamp::now())
+}
+
+/// Whether a hand took hold of the world while the grapple's line carried the player, and still holds
+/// him ([`climbing`]): the line is to be let go of. A line fired from a hold is not, since it pulls the
+/// hands off instead.
+pub fn caught_from_line() -> bool {
+    climbing() && STATE.lock().line.caught
+}
+
+/// Whether a hand holds the player ([`climbing`]) while he hangs on the wall a grapple's reel ended at,
+/// and is to take him from there.
+pub fn caught_from_wall() -> bool {
+    climbing() && mode::on_wall() && catches_off_grapple()
+}
+
+/// Whether the hands catch holds off the grapple
+/// ([`PhysicalHandsConfig::climb_from_line`](crate::controllers::physical_hands::PhysicalHandsConfig::climb_from_line)).
+pub(super) fn catches_off_grapple() -> bool {
+    PHYSICAL_HANDS_CONFIG.query(|config| config.climb_from_line)
 }
 
 /// Who a jump pressed now would go to, while the climb holds the player ([`climbing`]): the bindings
@@ -102,6 +122,12 @@ pub fn reach_hold(hand: Hand) -> Option<Hold> {
     state.status.hands[i].reach
 }
 
+/// Whether the surface `hand` could climb ([`reach_hold`]) rushes past it on the grapple's line, so
+/// that only a hand that has just closed is to catch it.
+pub fn rushes_past(hand: Hand) -> bool {
+    STATE.lock().passing_mps[hand.index()] > CLIMB.get().climb.line_fist_max_speed_mps
+}
+
 /// A jump pressed while the climb held the player ([`climbing`]), by who the bindings gave it to.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum ClimbPress {
@@ -126,7 +152,15 @@ pub fn finish_tick(held: [bool; 2], grabs: [Option<GrabVolume>; 2], jump: Option
     }
     let now = Stamp::now();
     let fresh = state.fresh(now);
-    let input_mode = mode::current().mode;
+    let detection = mode::current();
+    let input_mode = detection.mode;
+    if state.line.step(detection.traversal.is_some()) {
+        // A line fired from a hold pulls the hands off it. Each takes hold again only once it has
+        // opened, since a latched grip asks for nothing.
+        state.requests = [None; 2];
+        state.drop_all("the grapple's line took the player");
+        state.finish_climb();
+    }
     let allowed = matches!(
         input_mode,
         Mode::OnFoot(OnFootVariant::Ground) | Mode::Airborne(AirborneVariant::Falling)
@@ -184,6 +218,75 @@ pub fn stand_down() {
     state.status.hands = [ClimbHandStatus::default(); 2];
 }
 
+/// The grapple's line as the climb follows it: it pulls the hands off what they held as it takes the
+/// player, and a hand that takes hold after that ends it.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
+pub(super) struct Line {
+    /// Whether the line carries the player, or winds up to.
+    carries: bool,
+    /// Whether a hand has taken hold since the line took the player.
+    caught: bool,
+}
+
+impl Line {
+    const fn new() -> Self {
+        Self {
+            carries: false,
+            caught: false,
+        }
+    }
+
+    /// Follow the line through an input tick: whether it `carries` the player. Returns whether it took
+    /// him on this tick.
+    fn step(&mut self, carries: bool) -> bool {
+        let took = carries && !self.carries;
+        self.carries = carries;
+        self.caught &= carries;
+        took
+    }
+
+    /// Note that a hand took hold. Returns whether it caught the hold off the line.
+    pub(super) fn note_grip(&mut self) -> bool {
+        self.caught |= self.carries;
+        self.carries
+    }
+}
+
+/// The body's settling under the hands after a hand caught a hold off the grapple.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(super) struct Settling {
+    /// When a hand last caught one.
+    since: Stamp,
+    /// How far each gripping hand's controller was from where the hand holds on, as it took hold.
+    held_off: [Option<Vec3>; 2],
+    /// The rig's epoch ([`State::rig_epoch`]) those were taken in.
+    rig_epoch: u64,
+    /// The furthest the controllers have strayed from the hands, metres.
+    strayed_m: f32,
+}
+
+impl Settling {
+    /// How much further the controllers are from their hands now than as the hands took hold, on the
+    /// average over the hands that hold on: `off` by hand.
+    fn error(&mut self, off: [Option<Vec3>; 2]) -> Vec3 {
+        let mut errors = Vec3::ZERO;
+        let mut count = 0.0;
+        for (held, off) in self.held_off.iter_mut().zip(off) {
+            let Some(off) = off else {
+                *held = None;
+                continue;
+            };
+            errors += off - *held.get_or_insert(off);
+            count += 1.0;
+        }
+        if count > 0.0 {
+            errors / count
+        } else {
+            Vec3::ZERO
+        }
+    }
+}
+
 /// The least the way left must shrink for a mantle to have made headway, metres: a numerical
 /// tolerance, far under what a step of any mantle covers.
 const HEADWAY_M: f32 = 0.005;
@@ -206,6 +309,14 @@ pub(super) enum Event {
 }
 
 impl Grip {
+    /// How far the hand would have the body from where the grip holds it ([`Grip::body`]), with the
+    /// palm at `palm` in the rig and the gripped point `carried` there by its body.
+    pub(super) fn follow(&self, palm: Vec3, carried: Option<Vec3>, min_face_level: f32) -> Vec3 {
+        let moved = carried.map_or(Vec3::ZERO, |point| point - self.hold.point);
+        let along = slope_follow((self.palm - palm).y, self.hold.normal, min_face_level);
+        moved + along + self.palm - palm
+    }
+
     /// Whether the gripped body is still one the step may write as the player's ground: a static
     /// grip's body still static, a moving grip's body still there.
     ///
@@ -344,6 +455,9 @@ pub(super) struct State {
     pub(super) palms: [Option<Vec3>; 2],
     /// Whether each driven hand's body presses into something that holds it back.
     pub(super) pressing: [bool; 2],
+    /// How fast the surface in each hand's reach passes the player on the grapple's line, metres per
+    /// second.
+    pub(super) passing_mps: [f32; 2],
     /// The body's facing and the recenter count the palms were last published with.
     pub(super) rig: RigWatch,
     /// Counts what made the grips hold the body from where it is: the recenters and snap turns that
@@ -366,6 +480,13 @@ pub(super) struct State {
     pub(super) input_at: Option<Stamp>,
     pub(super) input_held: [bool; 2],
     pub(super) input_mode: Option<Mode>,
+    /// The line, as the input tick follows it.
+    pub(super) line: Line,
+    /// The body's settling under the hands after a catch off the grapple.
+    pub(super) settling: Option<Settling>,
+    /// Whether the player last hung on the wall a grapple's reel ended at, until the game's own search
+    /// for his support finds none: it counts him as supported there, and for a moment after.
+    pub(super) hung_on_wall: bool,
     /// The feet's height when the climb started.
     pub(super) start_feet_y: f32,
     /// The fling still carrying the body, if one is.
@@ -387,6 +508,21 @@ pub(super) struct State {
 }
 
 impl State {
+    /// Note that a hand caught a hold off the grapple: the body settles under the hands from here. A
+    /// second hand's catch keeps what the first has left to settle.
+    pub(super) fn note_catch(&mut self) {
+        let since = Stamp::now();
+        let rig_epoch = self.rig_epoch;
+        self.settling
+            .get_or_insert(Settling {
+                since,
+                held_off: [None; 2],
+                rig_epoch,
+                strayed_m: 0.0,
+            })
+            .since = since;
+    }
+
     pub(super) fn observe_movement_owner(&mut self, native: bool) {
         if native && !self.held_by_game {
             self.drop_all("the game took ownership of the player's movement");
@@ -394,6 +530,65 @@ impl State {
             self.finish_climb();
         }
         self.held_by_game = native;
+    }
+
+    /// Move where the grips hold the body, at `body` now, for a while after a catch off the grapple, so
+    /// that the controllers, at `tracked` in the world, stay on the hands that hold on. The palms alone
+    /// cannot tell: they are the rig's, and it is the rig that moves with the player's posture.
+    ///
+    /// The grips hold the body afresh from where it is each time, so a wall or a floor that holds it
+    /// back leaves nothing to build up.
+    ///
+    /// # Safety
+    ///
+    /// The game thread, outside the physics step.
+    pub(super) unsafe fn settle_hands(
+        &mut self,
+        tracked: [Option<Vec3>; 2],
+        body: Vec3,
+        tuning: &HandClimbTuning,
+    ) {
+        let window = Window::new(Duration::from_secs_f32(tuning.catch_settle_s));
+        let Some(mut settling) = self.settling.take() else {
+            return;
+        };
+        if self.mantle.is_some() || !window.holds(settling.since, Stamp::now()) {
+            tracing::info!(
+                strayed_m = settling.strayed_m,
+                mantling = self.mantle.is_some(),
+                "hand climbing: the body settled under the hands after a catch"
+            );
+            return;
+        }
+        if settling.rig_epoch != self.rig_epoch {
+            // A recenter or a snap turn moved the controllers without the hands moving.
+            settling.rig_epoch = self.rig_epoch;
+            settling.held_off = [None; 2];
+        }
+        // SAFETY: forwarded from the caller.
+        let carried = self
+            .grips
+            .map(|grip| grip.and_then(|g| unsafe { g.carried() }));
+        let off = Hand::BOTH.map(|hand| {
+            let i = hand.index();
+            let pin = carried[i].map_or(self.grips[i]?.pin.0, |c| c.pin.0);
+            Some(tracked[i]? - pin)
+        });
+        let error = settling.error(off);
+        settling.strayed_m = settling.strayed_m.max(error.length());
+        let back = error * tuning.catch_settle_gain;
+        if back.is_finite() {
+            for (i, grip) in self.grips.iter_mut().enumerate() {
+                let (Some(grip), Some(palm)) = (grip, self.palms[i]) else {
+                    continue;
+                };
+                // Where the hands took hold in the rig stays, since the mantle measures their pull from
+                // there.
+                let carried = carried[i].map(|c| c.point);
+                grip.body = body - back - grip.follow(palm, carried, tuning.min_face_level);
+            }
+        }
+        self.settling = Some(settling);
     }
 
     pub(super) fn mantle_owner_valid(&self, valid: impl FnOnce(Hold) -> bool) -> bool {
@@ -699,6 +894,7 @@ impl State {
         self.climbing = false;
         self.jump_route = None;
         self.no_ground_logged = false;
+        self.settling = None;
         self.mantle = None;
         self.mantle_steps = 0;
         self.mantle_frame = None;
@@ -738,6 +934,7 @@ impl State {
             grips: [None; 2],
             palms: [None; 2],
             pressing: [false; 2],
+            passing_mps: [0.0; 2],
             rig: RigWatch::new(),
             rig_epoch: 0,
             published: None,
@@ -755,6 +952,9 @@ impl State {
             input_at: None,
             input_held: [false; 2],
             input_mode: None,
+            line: Line::new(),
+            settling: None,
+            hung_on_wall: false,
             start_feet_y: 0.0,
             carry: None,
             events: Vec::new(),

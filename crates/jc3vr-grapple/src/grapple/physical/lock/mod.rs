@@ -37,7 +37,8 @@
 //!   ([`handback`]);
 //! - a yank resumes the reel.
 //!
-//! The lock also ends when the character lands (the line let go of), when the line overstretches
+//! The lock also ends when the character lands or a hand takes hold of a ledge or a wall (the line let
+//! go of, as a plain reel's is then; [`climb::caught_from_line`]), when the line overstretches
 //! or the hook's target is gone (the line breaks), and when the reel ends by itself.
 //!
 //! With the boost wingsuit, the turn stick boosts the swing in bursts of the suit's thrusters
@@ -63,7 +64,11 @@ mod tests;
 mod tether;
 mod thrusters;
 
-use std::{num::NonZeroUsize, time::Duration};
+use std::{
+    num::NonZeroUsize,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 
 use glam::{Vec2, Vec3};
 use jc3gi::{
@@ -86,6 +91,7 @@ use jc3vr_input::{
     frame::{self, Hand},
     haptics::cues::{Event, Sustain},
 };
+use jc3vr_physical::controllers::physical_hands::climb;
 use jc3vr_view::{headpose::xr, vr::VR_CONFIG};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -126,6 +132,8 @@ pub enum LockEnd {
     Yanked,
     /// The character landed: the line is let go of.
     Landed,
+    /// A hand took hold of the world: the line is let go of, and the hands climb.
+    Caught,
     /// The line broke.
     Broke(BreakCause),
     /// The reel ended by itself, or the lock was switched off.
@@ -142,6 +150,7 @@ impl LockEnd {
             LockEnd::Released => "released",
             LockEnd::Yanked => "yanked",
             LockEnd::Landed => "landed",
+            LockEnd::Caught => "a hand caught a hold",
             LockEnd::Broke(BreakCause::Stretched) => "broke: overstretched",
             LockEnd::Broke(BreakCause::TargetGone) => "broke: target gone",
             LockEnd::Broke(BreakCause::Invalid) => "broke: bad sample",
@@ -154,13 +163,13 @@ impl LockEnd {
     const fn lets_go(self) -> bool {
         matches!(
             self,
-            LockEnd::Released | LockEnd::Landed | LockEnd::Broke(_)
+            LockEnd::Released | LockEnd::Landed | LockEnd::Caught | LockEnd::Broke(_)
         )
     }
 
     /// Whether the ending hands the character its swing velocity back. A button release and a
     /// line break do; a landing does not, since the game's own landing takes the character from
-    /// there.
+    /// there, and nor does a hand's hold, which has stopped him.
     const fn restores_velocity(self) -> bool {
         matches!(self, LockEnd::Released | LockEnd::Broke(_))
     }
@@ -339,6 +348,10 @@ pub fn lock_tick(game: &GameTick<'_>, input: &LockTickInput) {
         }
     }
     // SAFETY: as above.
+    if unsafe { caught(character, hook, input) } {
+        return;
+    }
+    // SAFETY: as above.
     if unsafe { tether::tick(character, hook, input, pump_sample, pump_tuning) } {
         return;
     }
@@ -437,6 +450,57 @@ pub fn lock_tick(game: &GameTick<'_>, input: &LockTickInput) {
             unsafe { thrusters::tick(character, input) };
         }
     }
+}
+
+/// Let go of the line when a hand has taken hold of the world while it carried the character
+/// ([`climb::caught_from_line`]), or while he hangs on the wall it brought him to: the hands hold him
+/// from here. Returns whether one has, which leaves the lock and a tether's conversion nothing to do.
+///
+/// # Safety
+///
+/// The game thread before the world update; `character` and `hook` must be the local player's.
+unsafe fn caught(
+    character: &mut Character,
+    hook: &mut GrapplingHook,
+    input: &LockTickInput,
+) -> bool {
+    // SAFETY: the caller's contract.
+    if climb::caught_from_wall() && unsafe { engine::leave_wall(character, hook) } {
+        // The act stays queued until the character's state takes it, and is told of once.
+        if !LEAVING_WALL.swap(true, Ordering::Relaxed) {
+            haptics::play(input.hand, Event::LineRelease);
+            tracing::info!(
+                target: "grapple",
+                "grapple: a hand caught a hold from the wall attach, which lets go"
+            );
+        }
+        return true;
+    }
+    LEAVING_WALL.store(false, Ordering::Relaxed);
+    if !climb::caught_from_line() {
+        return false;
+    }
+    SHARED.lock().armed = false;
+    REEL_SPEED.lock().take();
+    tether::cancel();
+    let why = LockEnd::Caught;
+    if facts::lock::holds() {
+        end(
+            Some((character, hook)),
+            why,
+            ended_by(input, why),
+            input.hand,
+        );
+    } else if unsafe { engine::attached_far_end(hook) }.is_some() {
+        // SAFETY: the caller's contract.
+        unsafe { engine::let_go(hook) };
+        haptics::play(input.hand, Event::LineRelease);
+        tracing::info!(
+            target: "grapple",
+            "grapple: a hand caught a hold on the way in, and the line lets go"
+        );
+    }
+    true
 }
 
 /// Let go of the lock without touching the line: the bindings stand down.
@@ -830,7 +894,9 @@ fn end(
     }
     match why {
         LockEnd::Broke(_) => haptics::play(hand, Event::LineSnap),
-        LockEnd::Released | LockEnd::Landed => haptics::play(hand, Event::LineRelease),
+        LockEnd::Released | LockEnd::Landed | LockEnd::Caught => {
+            haptics::play(hand, Event::LineRelease)
+        }
         LockEnd::Tapped | LockEnd::Yanked | LockEnd::ReelEnded | LockEnd::Entering => {}
     }
 }
@@ -847,6 +913,7 @@ fn ended_by(input: &LockTickInput, why: LockEnd) -> &'static str {
         },
         LockEnd::Entering => "the use button",
         LockEnd::Landed => "the landing",
+        LockEnd::Caught => "the hand",
         LockEnd::Broke(_) => "the line",
         LockEnd::ReelEnded => "the reel",
     }
@@ -948,6 +1015,9 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
     last_velocity: None,
     armed: false,
 });
+
+/// Whether the release from the wall a reel ended at is queued ([`caught`]).
+static LEAVING_WALL: AtomicBool = AtomicBool::new(false);
 
 /// The character's speed on the reel's last carrying tick, until the reel ends.
 static REEL_SPEED: Mutex<Option<f32>> = Mutex::new(None);

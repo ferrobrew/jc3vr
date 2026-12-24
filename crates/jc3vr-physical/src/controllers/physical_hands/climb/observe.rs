@@ -95,7 +95,9 @@ pub unsafe fn reach(
 pub fn observe(observed: Observed) {
     let Observed {
         palms,
+        tracked,
         reaches,
+        passing_mps,
         pressing,
         body_rotation,
     } = observed;
@@ -125,7 +127,12 @@ pub fn observe(observed: Observed) {
             state.rig_epoch = state.rig_epoch.wrapping_add(1);
         }
         state.palms = palms;
+        // SAFETY: the game thread outside the physics step (the palms' tick).
+        if let Some(player) = &player {
+            unsafe { state.settle_hands(tracked, player.body, tuning) };
+        }
         state.pressing = pressing;
+        state.passing_mps = passing_mps;
         state.published = player.is_some().then(Stamp::now);
         state.published_step = Some(Step::now());
         for hand in Hand::BOTH {

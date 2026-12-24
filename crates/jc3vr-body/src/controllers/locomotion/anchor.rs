@@ -30,7 +30,7 @@ use crate::{
             torso_weight,
         },
         clock::TimeScale,
-        facts::lock,
+        facts::{climb, lock},
         locomotion::{
             config::LOCOMOTION_CONFIG,
             rest::RestPoints,
@@ -320,6 +320,8 @@ pub(crate) unsafe fn stabilize(
     }
     let blend_s = if state.opening_release {
         tuning.opening_release_s
+    } else if climb::climbing() {
+        tuning.climb_release_s
     } else {
         tuning.blend_s
     };

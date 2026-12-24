@@ -61,10 +61,10 @@ Comfort:
 | --- | --- | --- | --- |
 | Idle | | The game's: a tap fires, a hold tethers | A fire, or a grip on a snatch target |
 | Hook in flight | A fire | Passed to the game | The bite, or a miss |
-| Reel | The bite of a tap | A press locks | The arrival, the lock, or the hang |
-| Locked swing | A press during the reel | Held, it keeps the lock | A quick release or a yank (back to the reel); a long release, a jump, or a break (free flight); the reel ending |
+| Reel | The bite of a tap | A press locks | The arrival, the lock, the hang, or a hand's hold (the climb) |
+| Locked swing | A press during the reel | Held, it keeps the lock | A quick release or a yank (back to the reel); a long release, a jump, or a break (free flight); a hand's hold on a ledge or a wall ([the climb](../input/hand-climbing.md#catching-a-hold-off-the-grapple)); the reel ending |
 | Hang | The reel's arrival at a ceiling or a helicopter's hang entry | Any release lets go | A release, a yank, a jump, or a landing (free flight); the use button below a helicopter (the skid) |
-| Game attachment | The reel's arrival anywhere else: a perch, the game's hang, a wall | The game's | The game's |
+| Game attachment | The reel's arrival anywhere else: a perch, the game's hang, a wall | The game's | The game's; from a wall, a hand's hold too (the climb) |
 | Tethered | A hold released at a second target | Double tap releases, a hold tightens, a tap fires | The release |
 | Tether swing | A jump or a fall while the button holds a tether's first end on the wrist | The lock's, held past a tap | As a locked swing; the button's release before the swing takes the line lets go |
 | Seat hook | A press in a vehicle seat | Held, the wire's car end follows the hand | The bite (a tether), or the call back |

@@ -57,6 +57,11 @@ pub struct LatchTick {
     /// Whether the hand is the grapple's while its line is out or reeling: its fist holds the
     /// line, and from then until it opens, a slow fist past its window takes nothing on the body.
     pub holds_line: bool,
+    /// Whether what the hand could climb rushes past it on the grapple's line
+    /// ([`HandControls::hold_rushes`](crate::controllers::intent::controls::HandControls::hold_rushes)):
+    /// a fist takes it only within its window, or a hand closed since long before would stop the player
+    /// dead on the first wall it brushed.
+    pub hold_rushes: bool,
     /// Whether the hand holds a gun, whatever put it there: the press closed on a gun already in the
     /// open hand, or one came into the closed hand. Its fist is that gun's grip and takes nothing
     /// else, or a free holster it passed would take the gun out of the closed hand.
@@ -75,6 +80,7 @@ impl GripLatch {
             bound,
             slow,
             holds_line,
+            hold_rushes,
             holds_gun,
             dt,
         } = tick;
@@ -107,7 +113,10 @@ impl GripLatch {
             let window = closed_s <= GRAB.get().reach.fist_window_s;
             let takes = |v: GrabVolume| {
                 !holds_gun
-                    && (window || (slow && !(line && v.on_body())))
+                    && (window
+                        || (slow
+                            && !(line && v.on_body())
+                            && !(hold_rushes && v == GrabVolume::Climb)))
                     && Tier::of(v) != Tier::Remote
             };
             // A remote target is armed only by a press aimed at it, never by a closed hand passing
@@ -161,6 +170,7 @@ mod tests {
             bound: false,
             slow: true,
             holds_line: true,
+            hold_rushes: false,
             holds_gun: false,
             dt,
         };
@@ -210,6 +220,7 @@ mod tests {
             bound: false,
             slow: true,
             holds_line,
+            hold_rushes: false,
             holds_gun: false,
             dt: 0.1,
         };

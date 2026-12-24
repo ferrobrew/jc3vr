@@ -68,6 +68,10 @@ lock_release_hold_s = 0.2
 # How long the wingsuit's attitude takes to come into the view after its opening, seconds.
 opening_release_s = 0.8
 
+# How long the view takes to come upright over Rico once a hand has caught a hold off the grapple,
+# seconds.
+climb_release_s = 0.8
+
 # How the steady view smooths height changes, such as stairs, while Rico is on the ground.
 [height]
 # How long the height the smoothing held back takes to catch up once Rico leaves the ground,
