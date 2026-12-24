@@ -156,7 +156,8 @@ fn draw_render_pass_range(
     };
     // An extra view's walk: no eye routing, no foveation, and only the passes the view draws.
     if extra_view::drawing() {
-        views::draw_passes(first..last, draw_runs);
+        // SAFETY: the walk runs on the draw thread, and `draw_runs` is the engine's own range draw.
+        unsafe { views::draw_passes(first..last, draw_runs) };
         return;
     }
 

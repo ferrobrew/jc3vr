@@ -231,6 +231,9 @@ pub struct VisualOverrides {
     /// The models an extra view finds itself (`views.own_models`); without them it draws the eyes'.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) view_own_models: Option<CorrectionOverride>,
+    /// The test view's ambient occlusion, soft foliage, and other effects (`views.test.effects`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) view_effects: Option<CorrectionOverride>,
     /// FSR's sharpening pass, turned on at this strength.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) fsr_sharpness: Option<SharpnessOverride>,
@@ -281,6 +284,7 @@ pub struct VisualOverridesTable {
     detail_distance: Option<CorrectionOverride>,
     extra_view: Option<ShippedOverride>,
     view_own_models: Option<CorrectionOverride>,
+    view_effects: Option<CorrectionOverride>,
     fsr_sharpness: Option<SharpnessOverride>,
     taa_history_weight: Option<TaaTuningOverride>,
     taa_clip_gamma_rest: Option<TaaTuningOverride>,
@@ -380,6 +384,7 @@ impl TryFrom<VisualOverridesTable> for VisualOverrides {
             detail_distance: table.detail_distance,
             extra_view: table.extra_view,
             view_own_models: table.view_own_models,
+            view_effects: table.view_effects,
             fsr_sharpness: table.fsr_sharpness,
             taa_history_weight: table.taa_history_weight,
             taa_clip_gamma_rest: table.taa_clip_gamma_rest,
@@ -401,6 +406,7 @@ impl TryFrom<VisualOverridesTable> for VisualOverrides {
             && overrides.detail_distance.is_none()
             && overrides.extra_view.is_none()
             && overrides.view_own_models.is_none()
+            && overrides.view_effects.is_none()
             && overrides.fsr_sharpness.is_none()
             && overrides.taa_history_weight.is_none()
             && overrides.taa_clip_gamma_rest.is_none()
@@ -489,6 +495,9 @@ impl VisualOverrides {
         }
         if let Some(CorrectionOverride::Disabled) = self.view_own_models {
             config.part_mut(&VIEWS_CONFIG).own_models = false;
+        }
+        if let Some(CorrectionOverride::Disabled) = self.view_effects {
+            config.part_mut(&VIEWS_CONFIG).test.effects = false;
         }
         if let Some(scale) = self.resolution_scale {
             config.part_mut(&VR_CONFIG).resolution_scale = scale.scale();

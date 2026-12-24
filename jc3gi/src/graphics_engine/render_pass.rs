@@ -830,6 +830,48 @@ impl std::convert::AsMut<SortContext> for SortContext {
         self
     }
 }
+#[repr(C, align(8))]
+/// The render pass of the blended foliage (`CVegetationTransparentPass`,
+/// [`RP_VEGETATION_TRANSPARENT_AOIT`](crate::graphics_engine::render_engine::RenderPassId::RP_VEGETATION_TRANSPARENT_AOIT)),
+/// which blends its layers in any order (adaptive order-independent transparency).
+///
+/// Its draw sends the list's blocks to a depth and a colour volume of the display's size, two layers
+/// deep, each fragment at its own pixel, and then blends the volumes over the scene with one draw that
+/// reads them at the pixel and empties them again.
+pub struct VegetationTransparentPass {
+    _field_0: [u8; 2240],
+    /// The depth and the coverage of the two layers.
+    pub m_AOITDepthBuffer: *mut crate::graphics_engine::graphics_engine::HTexture_t,
+    /// The colours of the two layers.
+    pub m_AOITColorBuffer: *mut crate::graphics_engine::graphics_engine::HTexture_t,
+    _field_8d0: [u8; 8],
+    /// The setup the foliage is drawn with: no colour target, the scene's depth, and the volumes for
+    /// writing.
+    pub m_AOITRenderSetup: *mut crate::graphics_engine::graphics_engine::HRenderSetup_t,
+    /// The setup the volumes are blended over the scene with.
+    pub m_AOITResolveRenderSetup: *mut crate::graphics_engine::graphics_engine::HRenderSetup_t,
+    _field_8e8: [u8; 48],
+    /// Whether the volumes and the setups exist.
+    pub m_Initialized: bool,
+    _field_919: [u8; 7],
+}
+fn _VegetationTransparentPass_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x920], VegetationTransparentPass>([0u8; 0x920]);
+    }
+    unreachable!()
+}
+impl VegetationTransparentPass {}
+impl std::convert::AsRef<VegetationTransparentPass> for VegetationTransparentPass {
+    fn as_ref(&self) -> &VegetationTransparentPass {
+        self
+    }
+}
+impl std::convert::AsMut<VegetationTransparentPass> for VegetationTransparentPass {
+    fn as_mut(&mut self) -> &mut VegetationTransparentPass {
+        self
+    }
+}
 pub unsafe fn get_current_add_buffer() -> &'static mut u32 {
     unsafe { &mut *(0x142ED7680 as *mut u32) }
 }

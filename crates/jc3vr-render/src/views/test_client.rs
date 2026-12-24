@@ -48,6 +48,7 @@ fn request() -> Option<ViewRequest> {
             decals: test.decals,
             water: test.water,
             transparents: test.transparents,
+            effects: test.effects,
         },
     })
 }

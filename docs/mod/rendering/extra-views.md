@@ -42,10 +42,20 @@ Only models are found for the view. The terrain, the vegetation, the lights, the
 
 A character's level of detail is part of its pose, and so is one for every camera. While a view is magnified, the characters inside its field are chosen as if nearer by the zoom (`crates/jc3vr-render/src/hooks/graphics_engine/scene/view_detail.rs`), and the eyes draw those few finer too.
 
-A view leaves out the passes that are laid out for the eyes, keep a history of them, or draw into targets the engine does not scale (`passes.rs`). So it has no ambient occlusion, screen-space reflections, volumetric fog, bloom, or order-independent foliage, and its skin is lit without the subsurface blur (`skin.rs`), which makes it slightly brighter than in the eyes. It has no temporal anti-aliasing either: the picture is drawn larger than it is shown and averaged down.
+## The view's own effects
+
+Some passes are laid out for the eyes, keep a history of them, or draw into targets the engine does not scale (`passes.rs`). The view sees to these itself, with `views.test.effects` as the test view's switch:
+
+- **Ambient occlusion** (`occlusion.rs`). The engine's pass is left out, and the same method runs in its place over targets of the view's size, with the game's own settings from the live pass ([`SSAOParams`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::ssao::SSAOParams)). The result goes where the engine's composite puts it, with the occlusion the game places under and around models. At the capital, a view then has the eye's average colour to within one part in 255, where it was an eighth too bright without.
+- **Blended foliage** (`corner.rs`). The pass sorts its layers in two volumes of the eyes' size, each fragment at its own pixel, so it needs only the corner's viewport on its two setups.
+- **Skin** (`skin.rs`) is lit without the subsurface blur, which makes it slightly brighter than in the eyes.
+
+The rest is left out: the screen-space reflections, the volumetric fog, and the bloom. There is no temporal anti-aliasing either: the picture is drawn larger than it is shown and averaged down.
+
+The view's fullscreen passes share the pipeline, the targets, and the constants in `gpu.rs`, which puts back what the engine had bound.
 
 ## Switches and checks
 
 `views.enabled` turns every view off. `views.own_models` off draws the eyes' models, and `views.filter` off draws the eyes' whole lists. The test view (`views.test`) looks from between the eyes, straight ahead unless `views.test_yaw_deg` turns it, and logs its cost and each pass's kept models. All are in the debug UI under Rendering, and the numbers are in the `views` table of `data/render/render.toml`.
 
-The harness turns the test view on with `extra_view` in a comparison's variant or a benchmark's, and its own models off with `view_own_models = false`, and the snapshot's `view` plane holds the picture. `extra_view_capital.toml` compares the eyes with and without the view, and `extra_view_image_capital.toml` saves the view beside the eyes.
+The harness turns the test view on with `extra_view` in a comparison's variant or a benchmark's, and its own models or effects off with `view_own_models = false` or `view_effects = false`, and the snapshot's `view` plane holds the picture. `extra_view_capital.toml` compares the eyes with and without the view, and `extra_view_image_capital.toml` saves the view beside the eyes.

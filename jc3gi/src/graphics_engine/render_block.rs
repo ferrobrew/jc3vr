@@ -3020,6 +3020,137 @@ impl std::convert::AsMut<RenderBlockTypeProp> for RenderBlockTypeProp {
     }
 }
 #[repr(C, align(8))]
+/// The ambient-occlusion render block *type*, with what its blocks share.
+pub struct RenderBlockTypeSSAO {
+    pub base: crate::graphics_engine::render_engine::RenderBlockTypeBase,
+    _field_8: [u8; 48],
+    /// The setup the composite draws with. The occlusion is the alpha of its colour target.
+    pub m_FinalRenderSetup: *mut crate::graphics_engine::graphics_engine::HRenderSetup_t,
+}
+fn _RenderBlockTypeSSAO_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x40], RenderBlockTypeSSAO>([0u8; 0x40]);
+    }
+    unreachable!()
+}
+impl RenderBlockTypeSSAO {
+    pub unsafe fn get() -> Option<&'static mut Self> {
+        unsafe {
+            let ptr: *mut Self = *(5417825768usize as *mut *mut Self);
+            ptr.as_mut()
+        }
+    }
+}
+impl RenderBlockTypeSSAO {
+    pub fn vftable(
+        &self,
+    ) -> *const crate::graphics_engine::render_engine::RenderBlockTypeBaseVftable {
+        self.base.vftable()
+            as *const crate::graphics_engine::render_engine::RenderBlockTypeBaseVftable
+    }
+    /// Creates the type's GPU resources (shaders, buffers) against the given
+    /// `SResourceContext`. Each type's `RegisterType` calls this at startup with the render
+    /// engine's own resource context.
+    pub unsafe fn Create(
+        &mut self,
+        resource_context: *mut crate::graphics_engine::render_engine::ResourceContext,
+    ) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Create).read();
+            f(self as *mut Self as _, resource_context)
+        }
+    }
+    /// Destroys the type's GPU resources.
+    pub unsafe fn Destroy(
+        &mut self,
+        resource_context: *mut crate::graphics_engine::render_engine::ResourceContext,
+    ) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Destroy).read();
+            f(self as *mut Self as _, resource_context)
+        }
+    }
+    /// Recreates the type's GPU resources against the given `SResourceContext`.
+    /// `CRenderEngine::RecreateRenderBlockTypes` calls this on every registered type with the
+    /// render engine's own resource context (the settings-change path). Several types,
+    /// including the terrain setup types, implement it as a no-op; for those, only
+    /// [`Destroy`](crate::graphics_engine::render_block::RenderBlockTypeAddFogVolume::Destroy) followed by [`Create`](crate::graphics_engine::render_block::RenderBlockTypeAddFogVolume::Create) rebuilds the resources.
+    pub unsafe fn Recreate(
+        &mut self,
+        resource_context: *mut crate::graphics_engine::render_engine::ResourceContext,
+    ) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Recreate).read();
+            f(self as *mut Self as _, resource_context)
+        }
+    }
+    /// Returns the type's display name (e.g. `"VolumetricTerrain"`, `"TerrainPatch"`).
+    pub unsafe fn GetTypeName(&self) -> *const u8 {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetTypeName).read();
+            f(self as *const Self as _)
+        }
+    }
+    /// Returns the type's name hash (the registry sort key).
+    pub unsafe fn GetHash(&self) -> u32 {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetHash).read();
+            f(self as *const Self as _)
+        }
+    }
+    /// Whether render passes draw blocks of this type: `CRenderPass::DoDraw` dispatches this
+    /// per type run (vtable slot [`IsEnabled`](crate::graphics_engine::render_block::RenderBlockTypeAddFogVolume::IsEnabled)) and skips every block whose
+    /// type reports disabled. The base implementation is compiled to a
+    /// constant `true`.
+    pub unsafe fn IsEnabled(&self) -> bool {
+        unsafe {
+            let f = (&raw const (*self.vftable()).IsEnabled).read();
+            f(self as *const Self as _)
+        }
+    }
+    /// Enables drawing of this type's blocks. The base implementation is
+    /// compiled to a no-op (the enabled flag was optimized out).
+    pub unsafe fn Enable(&mut self) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Enable).read();
+            f(self as *mut Self as _)
+        }
+    }
+    /// Disables drawing of this type's blocks. The base implementation is
+    /// compiled to a no-op (the enabled flag was optimized out), so a type's
+    /// [`IsEnabled`](crate::graphics_engine::render_block::RenderBlockTypeAddFogVolume::IsEnabled) implementation alone decides whether its blocks draw.
+    pub unsafe fn Disable(&mut self) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Disable).read();
+            f(self as *mut Self as _)
+        }
+    }
+}
+impl std::convert::AsRef<crate::graphics_engine::render_engine::RenderBlockTypeBase>
+for RenderBlockTypeSSAO {
+    fn as_ref(&self) -> &crate::graphics_engine::render_engine::RenderBlockTypeBase {
+        &self.base
+    }
+}
+impl std::convert::AsMut<crate::graphics_engine::render_engine::RenderBlockTypeBase>
+for RenderBlockTypeSSAO {
+    fn as_mut(
+        &mut self,
+    ) -> &mut crate::graphics_engine::render_engine::RenderBlockTypeBase {
+        &mut self.base
+    }
+}
+impl std::convert::AsRef<RenderBlockTypeSSAO> for RenderBlockTypeSSAO {
+    fn as_ref(&self) -> &RenderBlockTypeSSAO {
+        self
+    }
+}
+impl std::convert::AsMut<RenderBlockTypeSSAO> for RenderBlockTypeSSAO {
+    fn as_mut(&mut self) -> &mut RenderBlockTypeSSAO {
+        self
+    }
+}
+#[repr(C, align(8))]
 /// The screen-space decal render block *type*
 /// (`NGraphicsEngine::CRenderBlockSSDecal::CRenderBlockTypeSSDecal`): the per-pass setup shared by
 /// the twelve `ssdecal*` fragment permutations, which project a decal's textures onto whatever the

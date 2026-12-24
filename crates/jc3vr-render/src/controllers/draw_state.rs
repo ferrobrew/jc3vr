@@ -13,11 +13,11 @@ use windows::Win32::Graphics::{
 };
 
 /// The output-merger, rasterizer, input-assembler, and shader state an overlay pass, a scope lens pass,
-/// or an extra view's resolve binds, restored when the guard drops. The viewport is not part of it: each
+/// or one of an extra view's own passes binds, restored when the guard drops. The viewport is not part of it: each
 /// pass binds that through the collapse's own path.
 ///
 /// It covers the slots those passes use: vertex shader resource and constant buffer 0, pixel shader
-/// resources 0 and 1, pixel constant buffers 0 and 1, and pixel sampler 0.
+/// resources 0 to 3, pixel constant buffers 0 and 1, and pixel samplers 0 and 1.
 pub(crate) struct DrawStateGuard {
     context: ID3D11DeviceContext,
     render_targets: [Option<ID3D11RenderTargetView>; 8],
@@ -37,9 +37,9 @@ pub(crate) struct DrawStateGuard {
     pixel_shader: Option<ID3D11PixelShader>,
     vs_resources: [Option<ID3D11ShaderResourceView>; 1],
     vs_constants: [Option<ID3D11Buffer>; 1],
-    ps_resources: [Option<ID3D11ShaderResourceView>; 2],
+    ps_resources: [Option<ID3D11ShaderResourceView>; 4],
     ps_constants: [Option<ID3D11Buffer>; 2],
-    ps_samplers: [Option<ID3D11SamplerState>; 1],
+    ps_samplers: [Option<ID3D11SamplerState>; 2],
 }
 
 impl DrawStateGuard {

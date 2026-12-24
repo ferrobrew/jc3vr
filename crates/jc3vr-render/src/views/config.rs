@@ -37,6 +37,8 @@ pub struct TestViewConfig {
     pub water: bool,
     /// Draw glass, particles, clouds, and the rest of what blends over the scene.
     pub transparents: bool,
+    /// Draw the ambient occlusion and the soft foliage.
+    pub effects: bool,
 }
 
 impl ViewsConfig {
@@ -64,6 +66,7 @@ impl TestViewConfig {
             decals: true,
             water: true,
             transparents: true,
+            effects: true,
         }
     }
 }

@@ -275,6 +275,7 @@ class ScheduleTests(unittest.TestCase):
                             or variant.detail_distance is not None
                             or variant.extra_view is not None
                             or variant.view_own_models is not None
+                            or variant.view_effects is not None
                             for variant in suite.variants))
         detail = {variant.name: variant for variant in suite.variants}["detail-distance-off"]
         self.assertIs(Mode.variant(detail).detail_distance, False)

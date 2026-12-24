@@ -1,37 +1,51 @@
 //! Which of the engine's passes an extra view draws.
 //!
 //! The walk asks the engine for its whole G-buffer and scene ranges, and the pass range detour draws
-//! them in runs around the passes left out here. Five kinds are:
+//! them in runs around the passes a view draws itself ([`OWN`]) and the ones left out. Of the latter there
+//! are four kinds:
 //!
-//! - what is laid out for the eyes' frustum or screen, or keeps a history of it (the ambient
-//!   occlusion, the screen-space reflections, the volumetric fog, and the effects over the whole
-//!   screen);
+//! - what is laid out for the eyes' frustum or screen, or keeps a history of it (the screen-space
+//!   reflections, the volumetric fog, and the effects over the whole screen);
 //! - what the eyes' next frame reads (the scene copy, the capture the screen-space reflections march
 //!   through, the indirect light's update, and the occlusion queries);
-//! - what draws into targets of its own that the engine does not scale to the view's corner (the
-//!   order-independent foliage): it would land elsewhere. The characters' skin is drawn so too, and is
-//!   seen to on its own ([`skin`](crate::views::skin));
 //! - what only the post effects put over the scene (the low-resolution particles);
 //! - what the request's [`ViewQuality`] turns off.
+//!
+//! The characters' skin and the blended foliage draw into targets the engine does not scale to the view's
+//! corner, and are seen to on their own ([`skin`](crate::views::skin), [`corner`](crate::views::corner)).
 
 use std::ops::Range;
 
 use jc3gi::graphics_engine::render_engine::RenderPassId;
 use jc3vr_view::views::ViewQuality;
 
-/// Calls `draw` with each run of consecutive passes of `range` a view of `quality` draws.
-pub(super) fn runs(range: Range<i32>, quality: ViewQuality, mut draw: impl FnMut(i32, i32)) {
+/// One step of a view's walk over a range of passes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Step {
+    /// The engine draws the passes from the first up to the second.
+    Engine(i32, i32),
+    /// The view draws this in the place of the engine's pass.
+    Own(RenderPassId),
+}
+
+/// Calls `take` with each step of `range` for a view of `quality`, in order.
+pub(super) fn steps(range: Range<i32>, quality: ViewQuality, mut take: impl FnMut(Step)) {
     let mut start = range.start;
     for pass in range.clone() {
-        if skipped(pass, quality) {
-            if start < pass {
-                draw(start, pass);
-            }
-            start = pass + 1;
+        let own = OWN.iter().find(|&&id| id as i32 == pass);
+        if own.is_none() && !skipped(pass, quality) {
+            continue;
         }
+        if start < pass {
+            take(Step::Engine(start, pass));
+        }
+        if let Some(&own) = own.filter(|_| quality.effects) {
+            take(Step::Own(own));
+        }
+        start = pass + 1;
     }
     if start < range.end {
-        draw(start, range.end);
+        take(Step::Engine(start, range.end));
     }
 }
 
@@ -41,10 +55,13 @@ fn skipped(pass: i32, quality: ViewQuality) -> bool {
         || (!quality.decals && among(&DECALS))
         || (!quality.water && among(&WATER))
         || (!quality.transparents && among(&TRANSPARENTS))
+        || (!quality.effects && among(&EFFECTS))
 }
 
-const NEVER: [RenderPassId; 20] = [
-    RenderPassId::RP_SSAO,
+/// The passes a view draws itself.
+const OWN: [RenderPassId; 1] = [RenderPassId::RP_SSAO];
+
+const NEVER: [RenderPassId; 18] = [
     RenderPassId::RP_SCREEN_SPACE_REFLECTIONS,
     RenderPassId::RP_GLOBAL_ILLUMINATION,
     RenderPassId::RP_DEBUG_GI,
@@ -62,8 +79,12 @@ const NEVER: [RenderPassId; 20] = [
     RenderPassId::RP_OUTLINE_EFFECT_BLUR,
     RenderPassId::RP_PARTICLE_ONSCREEN,
     RenderPassId::RP_CLEAR_SCREEN_SPACE_SUBSURFACE_SKIN,
-    RenderPassId::RP_VEGETATION_TRANSPARENT_AOIT,
     RenderPassId::RP_PARTICLE_LOWRES,
+];
+
+const EFFECTS: [RenderPassId; 2] = [
+    RenderPassId::RP_AO_VOLUMES,
+    RenderPassId::RP_VEGETATION_TRANSPARENT_AOIT,
 ];
 
 const DECALS: [RenderPassId; 3] = [
@@ -113,9 +134,12 @@ mod tests {
 
     fn drawn(range: Range<i32>, quality: ViewQuality) -> Vec<i32> {
         let mut drawn = Vec::new();
-        runs(range, quality, |lo, hi| {
-            assert!(lo < hi);
-            drawn.extend(lo..hi);
+        steps(range, quality, |step| match step {
+            Step::Engine(lo, hi) => {
+                assert!(lo < hi);
+                drawn.extend(lo..hi);
+            }
+            Step::Own(id) => drawn.push(id as i32),
         });
         drawn
     }
@@ -145,7 +169,29 @@ mod tests {
 
     #[test]
     fn a_range_of_skipped_passes_draws_nothing() {
+        let reflections = RenderPassId::RP_SCREEN_SPACE_REFLECTIONS as i32;
+        let range = reflections..reflections + 1;
+        assert_eq!(drawn(range, ViewQuality::FULL), Vec::<i32>::new());
+    }
+
+    #[test]
+    fn a_view_draws_its_own_occlusion_between_the_engines_passes() {
         let ssao = RenderPassId::RP_SSAO as i32;
-        assert_eq!(drawn(ssao..ssao + 1, ViewQuality::FULL), Vec::<i32>::new());
+        let mut taken = Vec::new();
+        steps(ssao - 1..ssao + 3, ViewQuality::FULL, |step| {
+            taken.push(step);
+        });
+        assert_eq!(
+            taken,
+            [
+                Step::Engine(ssao - 1, ssao),
+                Step::Own(RenderPassId::RP_SSAO),
+            ]
+        );
+        let plain = ViewQuality {
+            effects: false,
+            ..ViewQuality::FULL
+        };
+        assert!(drawn(ssao - 1..ssao + 3, plain).is_empty());
     }
 }

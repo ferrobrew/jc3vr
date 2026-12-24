@@ -101,6 +101,8 @@ pub struct ViewQuality {
     pub water: bool,
     /// Glass, particles, clouds, and the rest of what blends over the scene.
     pub transparents: bool,
+    /// The ambient occlusion and the soft edges of the foliage.
+    pub effects: bool,
 }
 
 impl ViewQuality {
@@ -108,6 +110,7 @@ impl ViewQuality {
         decals: true,
         water: true,
         transparents: true,
+        effects: true,
     };
 }
 

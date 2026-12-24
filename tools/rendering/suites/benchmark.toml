@@ -184,3 +184,10 @@ extra_view = true
 name = "extra-view-eyes-models"
 extra_view = true
 view_own_models = false
+
+# The same view without its ambient occlusion, its soft foliage, and its other effects
+# (`views.test.effects` off).
+[[variant]]
+name = "extra-view-plain"
+extra_view = true
+view_effects = false

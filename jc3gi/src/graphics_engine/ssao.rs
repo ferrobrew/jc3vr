@@ -1,4 +1,49 @@
 #![cfg_attr(any(), rustfmt::skip)]
+#[derive(Copy, Clone)]
+#[repr(C, align(4))]
+/// The settings of the ambient occlusion (`SSAOParams`). The occlusion is gathered from a disc about
+/// each point; the disc's radius, the bias, and the strength each go from a near to a far value over
+/// [`m_Range`](crate::graphics_engine::ssao::SSAOParams::m_Range).
+pub struct SSAOParams {
+    pub m_Radius: f32,
+    pub m_BiasFactor: f32,
+    pub m_DepthFade: f32,
+    pub m_Power: f32,
+    /// The view depth at which the far values are reached and the occlusion has faded out, metres.
+    pub m_Range: f32,
+    pub m_RejectDiff: f32,
+    /// How far apart the blur's taps are, in texels.
+    pub m_BlurAmount: f32,
+    /// The disc's radius at the camera, metres.
+    pub m_RadiusNear: f32,
+    /// The disc's radius at the far end of the range, metres.
+    pub m_RadiusFar: f32,
+    pub m_BiasFactorNear: f32,
+    pub m_BiasFactorFar: f32,
+    pub m_PowerNear: f32,
+    pub m_PowerFar: f32,
+    /// How sharply the blur stops at a step in the depth.
+    pub m_EdgeSharpness: f32,
+    /// The exponent the gathered occlusion is raised to.
+    pub m_OcclusionFalloff: f32,
+}
+fn _SSAOParams_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x3C], SSAOParams>([0u8; 0x3C]);
+    }
+    unreachable!()
+}
+impl SSAOParams {}
+impl std::convert::AsRef<SSAOParams> for SSAOParams {
+    fn as_ref(&self) -> &SSAOParams {
+        self
+    }
+}
+impl std::convert::AsMut<SSAOParams> for SSAOParams {
+    fn as_mut(&mut self) -> &mut SSAOParams {
+        self
+    }
+}
 #[repr(C, align(8))]
 /// The screen-space ambient-occlusion render pass.
 ///
@@ -31,7 +76,17 @@ pub struct SSAOPass {
     /// The "no valid history" lever. When set, it skips the history resolve and weights the temporal
     /// shader fully toward the current AO; the render block clears it after the first apply.
     pub m_FirstPass: bool,
-    _field_9b4: [u8; 224],
+    _field_9b4: [u8; 100],
+    /// The scene depth the pass reads.
+    pub m_DepthBufferCopy: *mut crate::graphics_engine::texture::Texture,
+    /// The scene's normals the pass reads, in world space.
+    pub m_NormalBuffer: *mut crate::graphics_engine::texture::Texture,
+    _field_a28: [u8; 32],
+    pub m_SSAOParams: crate::graphics_engine::ssao::SSAOParams,
+    _field_a84: [u8; 12],
+    /// Whether the pass draws at all.
+    pub m_EnableSSAO: bool,
+    _field_a91: [u8; 3],
     /// The scale of the pass's working size against the display size, 1 by default.
     /// [`ResizeTextures`](crate::graphics_engine::ssao::SSAOPass::ResizeTextures) reads it, and nothing else does, so a change takes
     /// effect at the next resize.

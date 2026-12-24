@@ -215,7 +215,12 @@ pub struct GraphicsEngine {
     _field_ee8: [u8; 184],
     /// Motion-blur velocity buffer.
     pub m_VelocityBufferTexture: *mut crate::graphics_engine::texture::Texture,
-    _field_fa8: [u8; 168],
+    _field_fa8: [u8; 24],
+    /// The occlusion of the volumes placed under and around models, drawn by
+    /// [`RP_AO_VOLUMES`](crate::graphics_engine::render_engine::RenderPassId::RP_AO_VOLUMES). The ambient occlusion's
+    /// composite multiplies it in.
+    pub m_AOVolumeTexture: *mut crate::graphics_engine::texture::Texture,
+    _field_fc8: [u8; 136],
     /// The final composite render setup: colour → [`m_BackBufferLinear`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_BackBufferLinear),
     /// depth → the main depth surface. Built by
     /// [`CreateRenderSetups`](crate::graphics_engine::graphics_engine::GraphicsEngine::CreateRenderSetups) against the live swapchain back

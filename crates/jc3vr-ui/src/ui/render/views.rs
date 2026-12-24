@@ -31,6 +31,7 @@ pub(super) fn section(ui: &mut egui::Ui, views: &mut ViewsConfig) {
             ui.checkbox(&mut test.decals, "Decals");
             ui.checkbox(&mut test.water, "Water");
             ui.checkbox(&mut test.transparents, "Glass, particles, and clouds");
+            ui.checkbox(&mut test.effects, "Ambient occlusion and soft foliage");
         });
     });
 }

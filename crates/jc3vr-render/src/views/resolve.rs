@@ -16,21 +16,14 @@ use jc3vr_view::{
 };
 use parking_lot::Mutex;
 use windows::Win32::Graphics::{
-    Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
     Direct3D11::{
-        D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
-        D3D11_BUFFER_DESC, D3D11_COMPARISON_NEVER, D3D11_CULL_NONE, D3D11_DEPTH_STENCIL_DESC,
-        D3D11_FILL_SOLID, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_RASTERIZER_DESC,
-        D3D11_SAMPLER_DESC, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE_ADDRESS_CLAMP,
-        D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_IMMUTABLE, D3D11_VIEWPORT,
-        ID3D11Buffer, ID3D11DepthStencilState, ID3D11Device, ID3D11DeviceContext,
-        ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView, ID3D11SamplerState,
-        ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
+        D3D11_BIND_CONSTANT_BUFFER, D3D11_BUFFER_DESC, D3D11_USAGE_DEFAULT, ID3D11Buffer,
+        ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader, ID3D11ShaderResourceView,
     },
-    Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC},
+    Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM,
 };
 
-use crate::controllers::draw_state::DrawStateGuard;
+use crate::views::gpu::{Constants, Image, ImageDesc, Kit, Quad, Sampling, Scope};
 
 /// Keep what the engine's composite just drew with, for a view drawn later in the dispatch. Called
 /// after the composite's draw, while its bindings are still in place; costs one load when no view
@@ -194,124 +187,20 @@ const COMPOSITE_CONSTANTS_SLOT: u32 = 1;
 const COMPOSITE_GRADING_SLOT: u32 = 11;
 const COMPOSITE_ROWS: u32 = 17;
 
-/// The fixed pipeline of the resolve's one draw.
+/// The resolve's one draw.
 struct Pipeline {
-    vertex_shader: ID3D11VertexShader,
+    kit: Kit,
     pixel_shader: ID3D11PixelShader,
-    rasterizer: ID3D11RasterizerState,
-    depth_stencil: ID3D11DepthStencilState,
-    sampler: ID3D11SamplerState,
+    constants: Constants<[u32; 4]>,
 }
 
 impl Pipeline {
     fn new(device: &ID3D11Device) -> anyhow::Result<Self> {
-        let mut vertex_shader = None;
-        let mut pixel_shader = None;
-        let mut rasterizer = None;
-        let mut depth_stencil = None;
-        let mut sampler = None;
-        // SAFETY: the live engine device, and descriptions valid for each call.
-        unsafe {
-            device
-                .CreateVertexShader(jc3vr_view::CAPTURE_VS, None, Some(&mut vertex_shader))
-                .context("views: creating the resolve's vertex shader")?;
-            device
-                .CreatePixelShader(PIXEL_DXBC, None, Some(&mut pixel_shader))
-                .context("views: creating the resolve's pixel shader")?;
-            device
-                .CreateRasterizerState(
-                    &D3D11_RASTERIZER_DESC {
-                        FillMode: D3D11_FILL_SOLID,
-                        CullMode: D3D11_CULL_NONE,
-                        ..Default::default()
-                    },
-                    Some(&mut rasterizer),
-                )
-                .context("views: creating the resolve's rasterizer state")?;
-            device
-                .CreateDepthStencilState(
-                    &D3D11_DEPTH_STENCIL_DESC::default(),
-                    Some(&mut depth_stencil),
-                )
-                .context("views: creating the resolve's depth-stencil state")?;
-            device
-                .CreateSamplerState(
-                    &D3D11_SAMPLER_DESC {
-                        Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR,
-                        AddressU: D3D11_TEXTURE_ADDRESS_CLAMP,
-                        AddressV: D3D11_TEXTURE_ADDRESS_CLAMP,
-                        AddressW: D3D11_TEXTURE_ADDRESS_CLAMP,
-                        MaxAnisotropy: 1,
-                        ComparisonFunc: D3D11_COMPARISON_NEVER,
-                        MaxLOD: f32::MAX,
-                        ..Default::default()
-                    },
-                    Some(&mut sampler),
-                )
-                .context("views: creating the resolve's sampler")?;
-        }
+        let kit = Kit::new(device)?;
         Ok(Self {
-            vertex_shader: vertex_shader.context("views: no vertex shader was created")?,
-            pixel_shader: pixel_shader.context("views: no pixel shader was created")?,
-            rasterizer: rasterizer.context("views: no rasterizer state was created")?,
-            depth_stencil: depth_stencil.context("views: no depth-stencil state was created")?,
-            sampler: sampler.context("views: no sampler was created")?,
-        })
-    }
-}
-
-/// One view's image.
-#[derive(Clone)]
-struct Target {
-    texture: ID3D11Texture2D,
-    shader_view: ID3D11ShaderResourceView,
-    render_view: ID3D11RenderTargetView,
-    size: [u32; 2],
-}
-
-impl Target {
-    fn new(device: &ID3D11Device, size: [u32; 2]) -> anyhow::Result<Self> {
-        let [width, height] = size;
-        let mut texture = None;
-        let mut shader_view = None;
-        let mut render_view = None;
-        // SAFETY: the live engine device, and a description valid for a sampled render target.
-        unsafe {
-            device
-                .CreateTexture2D(
-                    &D3D11_TEXTURE2D_DESC {
-                        Width: width,
-                        Height: height,
-                        MipLevels: 1,
-                        ArraySize: 1,
-                        Format: DXGI_FORMAT_R8G8B8A8_UNORM,
-                        SampleDesc: DXGI_SAMPLE_DESC {
-                            Count: 1,
-                            Quality: 0,
-                        },
-                        Usage: D3D11_USAGE_DEFAULT,
-                        BindFlags: (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0)
-                            as u32,
-                        ..Default::default()
-                    },
-                    None,
-                    Some(&mut texture),
-                )
-                .with_context(|| format!("views: creating a {width}x{height} image"))?;
-            let created: &ID3D11Texture2D =
-                texture.as_ref().context("views: no image was created")?;
-            device
-                .CreateShaderResourceView(created, None, Some(&mut shader_view))
-                .context("views: creating the image's shader view")?;
-            device
-                .CreateRenderTargetView(created, None, Some(&mut render_view))
-                .context("views: creating the image's render-target view")?;
-        }
-        Ok(Self {
-            texture: texture.context("views: no image was created")?,
-            shader_view: shader_view.context("views: no shader view was created")?,
-            render_view: render_view.context("views: no render-target view was created")?,
-            size,
+            pixel_shader: kit.pixel_shader(PIXEL_DXBC)?,
+            constants: Constants::new(device)?,
+            kit,
         })
     }
 }
@@ -321,9 +210,7 @@ struct State {
     /// Set once a composite that could not be kept has been logged.
     composite_warned: bool,
     pipeline: Option<Pipeline>,
-    /// The buffer behind the shader's `View` constants, with what it holds.
-    view_constants: Option<([u32; 4], ID3D11Buffer)>,
-    targets: Vec<(ViewId, Target)>,
+    images: Vec<(ViewId, Image)>,
     /// Set by the first failure, so that a broken resolve is neither retried nor logged every frame.
     failed: bool,
 }
@@ -333,8 +220,7 @@ impl State {
         composite: None,
         composite_warned: false,
         pipeline: None,
-        view_constants: None,
-        targets: Vec::new(),
+        images: Vec::new(),
         failed: false,
     };
 
@@ -356,102 +242,62 @@ impl State {
         scene: &ID3D11ShaderResourceView,
         id: ViewId,
         size: [u32; 2],
-    ) -> anyhow::Result<Target> {
-        // SAFETY: the context belongs to the live device.
-        let device = unsafe { ctx.GetDevice() }.context("views: no device")?;
+    ) -> anyhow::Result<Image> {
         let composite = self
             .composite
             .as_ref()
             .context("views: the composite has not run")?;
+        if self.pipeline.is_none() {
+            // SAFETY: the context belongs to the live device.
+            let device = unsafe { ctx.GetDevice() }.context("views: no device")?;
+            self.pipeline = Some(Pipeline::new(&device)?);
+        }
+        let pipeline = self.pipeline.as_ref().context("views: no pipeline")?;
+        let desc = ImageDesc {
+            size,
+            format: DXGI_FORMAT_R8G8B8A8_UNORM,
+            levels: false,
+        };
+        let held = self
+            .images
+            .iter()
+            .position(|(held, image)| *held == id && image.desc == desc);
+        let image = match held {
+            Some(index) => self.images[index].1.clone(),
+            None => {
+                let image = Image::new(pipeline.kit.device(), desc)?;
+                self.images.retain(|(held, _)| *held != id);
+                self.images.push((id, image.clone()));
+                image
+            }
+        };
         let words = [
             composite.operator,
             u32::from(composite.grading.is_some()),
             0,
             0,
         ];
-        let view_constants = match &self.view_constants {
-            Some((held, buffer)) if *held == words => buffer.clone(),
-            _ => {
-                let buffer = immutable_constants(&device, &words)?;
-                self.view_constants = Some((words, buffer.clone()));
-                buffer
-            }
-        };
-        if self.pipeline.is_none() {
-            self.pipeline = Some(Pipeline::new(&device)?);
-        }
-        let pipeline = self.pipeline.as_ref().context("views: no pipeline")?;
-        let held = self
-            .targets
-            .iter()
-            .position(|(held, target)| *held == id && target.size == size);
-        let target = match held {
-            Some(index) => self.targets[index].1.clone(),
-            None => {
-                let target = Target::new(&device, size)?;
-                self.targets.retain(|(held, _)| *held != id);
-                self.targets.push((id, target.clone()));
-                target
-            }
-        };
-
-        // SAFETY: every bound object is live, and the guard puts the engine's back.
+        // SAFETY: per this function's contract; every bound object is live.
         unsafe {
-            let _state = DrawStateGuard::capture(ctx);
-            // The scene's passes come right before, and terrain and water are tessellated.
-            ctx.HSSetShader(None, None);
-            ctx.DSSetShader(None, None);
-            ctx.GSSetShader(None, None);
-            // The image first: it takes the scene off the output, so it can be read.
-            ctx.OMSetRenderTargets(Some(&[Some(target.render_view.clone())]), None);
-            ctx.RSSetViewports(Some(&[D3D11_VIEWPORT {
-                TopLeftX: 0.0,
-                TopLeftY: 0.0,
-                Width: size[0] as f32,
-                Height: size[1] as f32,
-                MinDepth: 0.0,
-                MaxDepth: 1.0,
-            }]));
-            ctx.OMSetBlendState(None, None, 0xffff_ffff);
-            ctx.OMSetDepthStencilState(&pipeline.depth_stencil, 0);
-            ctx.RSSetState(&pipeline.rasterizer);
-            ctx.IASetInputLayout(None);
-            ctx.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            ctx.VSSetShader(&pipeline.vertex_shader, None);
-            ctx.PSSetShader(&pipeline.pixel_shader, None);
-            ctx.PSSetConstantBuffers(
-                0,
-                Some(&[Some(composite.constants.clone()), Some(view_constants)]),
+            let _scope = Scope::enter(ctx);
+            pipeline.kit.draw(
+                ctx,
+                &Quad {
+                    shader: &pipeline.pixel_shader,
+                    target: &image.target,
+                    size,
+                    constants: &[
+                        Some(composite.constants.clone()),
+                        pipeline.constants.upload(ctx, &words),
+                    ],
+                    textures: &[Some(scene.clone()), composite.grading.clone()],
+                    sampling: Sampling::Linear,
+                    blend: None,
+                },
             );
-            ctx.PSSetShaderResources(0, Some(&[Some(scene.clone()), composite.grading.clone()]));
-            ctx.PSSetSamplers(0, Some(&[Some(pipeline.sampler.clone())]));
-            ctx.Draw(3, 0);
-            ctx.PSSetShaderResources(0, Some(&[None, None]));
         }
-        Ok(target)
+        Ok(image)
     }
-}
-
-fn immutable_constants(device: &ID3D11Device, words: &[u32; 4]) -> anyhow::Result<ID3D11Buffer> {
-    let mut buffer = None;
-    // SAFETY: a valid description of an immutable buffer with its whole contents.
-    unsafe {
-        device.CreateBuffer(
-            &D3D11_BUFFER_DESC {
-                ByteWidth: size_of_val(words) as u32,
-                Usage: D3D11_USAGE_IMMUTABLE,
-                BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
-                ..Default::default()
-            },
-            Some(&D3D11_SUBRESOURCE_DATA {
-                pSysMem: words.as_ptr().cast(),
-                ..Default::default()
-            }),
-            Some(&mut buffer),
-        )
-    }
-    .context("views: creating the resolve's constants")?;
-    buffer.context("views: no constant buffer was created")
 }
 
 static STATE: Mutex<State> = Mutex::new(State::NEW);

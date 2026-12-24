@@ -19,9 +19,12 @@
 
 mod cone;
 pub mod config;
+mod corner;
 mod frame;
+mod gpu;
 mod light_grid;
 mod lists;
+mod occlusion;
 pub(crate) mod own;
 mod passes;
 mod resolve;
@@ -62,6 +65,7 @@ use crate::{
         frame::{Lens, corner},
         lists::{Filter, PassCount},
         own::Built,
+        passes::Step,
         schedule::Candidate,
         walk::Walk,
     },
@@ -78,6 +82,7 @@ pub fn release_on_eject() {
     resolve::release();
     light_grid::release();
     own::release();
+    occlusion::release();
 }
 
 /// Choose the view the frame being prepared draws, if any is due: called once a frame on the game
@@ -195,10 +200,24 @@ pub(crate) unsafe fn draw_due(context: *mut HContext_t) {
     }
 }
 
-/// Run the passes of `range` the view this thread draws includes, through `draw`. The pass range
-/// detour's half of the walk.
-pub(crate) fn draw_passes(range: Range<i32>, draw: impl FnMut(i32, i32)) {
-    passes::runs(range, QUALITY.get(), draw);
+/// Run the passes of `range` the view this thread draws includes: the engine's through `draw`, and the
+/// view's own. The pass range detour's half of the walk.
+///
+/// # Safety
+///
+/// Draw thread, inside a walk, with `draw` the engine's own draw of the passes between two.
+pub(crate) unsafe fn draw_passes(range: Range<i32>, mut draw: impl FnMut(i32, i32)) {
+    passes::steps(range, QUALITY.get(), |step| match step {
+        Step::Engine(first, last) => draw(first, last),
+        Step::Own(_) => {
+            // SAFETY: per this function's contract; the engine is live on the draw thread.
+            unsafe {
+                if let Some(engine) = GraphicsEngine::get() {
+                    occlusion::draw(engine);
+                }
+            }
+        }
+    });
 }
 
 /// Run `draw`, the engine's draw of a pass, with the models of the view this thread draws. The pass draw

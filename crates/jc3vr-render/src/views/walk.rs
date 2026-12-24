@@ -23,7 +23,7 @@ use jc3vr_view::stereo::extra_view::{self, ExtraView, ExtraViewScope};
 
 use crate::{
     hooks::graphics_engine::invalidate_terrain_bakes,
-    views::{frame::corner_scale, light_grid::KeptGrid, skin::SkinTargets},
+    views::{corner::CornerSetups, frame::corner_scale, light_grid::KeptGrid, skin::SkinTargets},
 };
 
 /// The engine set up to draw an extra view, until this drops.
@@ -36,6 +36,7 @@ pub(super) struct Walk {
     uv_scale: [f32; 2],
     grid: Option<KeptGrid>,
     skin: Option<SkinTargets>,
+    setups: Option<CornerSetups>,
     scope: Option<ExtraViewScope>,
 }
 
@@ -74,6 +75,7 @@ impl Walk {
                 uv_scale: (*engine).m_UVScale,
                 grid: Some(grid),
                 skin: Some(SkinTargets::keep(size)),
+                setups: Some(CornerSetups::hold(&*renderer, size)),
                 scope: Some(extra_view::enter(ExtraView::new(camera, size, target))),
             };
             let scale = [
@@ -120,6 +122,7 @@ impl Drop for Walk {
             }
             SetRenderSetup(self.context, self.bound, true);
         }
+        self.setups.take();
         self.skin.take();
         self.grid.take();
     }
