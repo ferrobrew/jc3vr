@@ -252,7 +252,11 @@ pub struct ModelInstance {
     pub m_spModel: crate::types::shared_ptr::SharedPtr<
         crate::graphics_engine::model_instance::Model,
     >,
-    _field_30: [u8; 32],
+    /// The instance's bounding box in the world, kept with its transform. The draw-list build measures
+    /// the distance that picks the level of detail from its centre, and a render block without a box
+    /// of its own is bounded by nothing else.
+    pub m_BoundingBox: crate::graphics_engine::model_instance::AABox,
+    _field_48: [u8; 8],
     /// The render info's tagged metadata word (`m_RBIInfo.m_MetaFlags`, the first word of the
     /// instance's render info): the address of the instance's [`MetaData`](crate::graphics_engine::window_damage::MetaData)
     /// block, or zero for none, in the bits outside [`META_TAG_MASK`](crate::graphics_engine::model_instance::ModelInstance::META_TAG_MASK). With

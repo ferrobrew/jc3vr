@@ -171,8 +171,11 @@ pub struct GraphicsEngine {
     /// [`WaitForCPUDrawToFinish`](crate::graphics_engine::graphics_engine::GraphicsEngine::WaitForCPUDrawToFinish) waits on it (infinite)
     /// while [`m_CPUDrawFinished`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_CPUDrawFinished) is clear.
     pub m_CPUFinishedDrawingEvent: *mut ::std::ffi::c_void,
-    /// When a draw fragment is outstanding, points at its completion signal (a `u32` that the
-    /// fragment sets non-zero); null otherwise.
+    /// The completion signal (a `u32` that the fragment sets non-zero) of the last fragment that
+    /// sorted the passes' draw lists
+    /// ([`SortRenderPasses`](crate::graphics_engine::render_engine::RenderEngine::SortRenderPasses)), or null
+    /// before the first. [`HandleDrawThreadTask`](crate::graphics_engine::graphics_engine::GraphicsEngine::HandleDrawThreadTask) starts it beside its
+    /// own drawing, and spins on the signal at its end without stealing work.
     /// [`WaitForCPUDrawToFinish`](crate::graphics_engine::graphics_engine::GraphicsEngine::WaitForCPUDrawToFinish) drains it first, via the
     /// work-stealing `cpu_fragment::CpuFragmentWaitUntilSignalIsNonZero`.
     pub m_DrawFragmentSignal: *mut u32,
@@ -371,7 +374,7 @@ impl GraphicsEngine {
 }
 impl GraphicsEngine {
     pub const WaitForCPUDrawToFinish_ADDRESS: usize = 0x1400C4690;
-    /// Blocks until the frame's CPU draw has completed: first drains an outstanding draw
+    /// Blocks until the frame's CPU draw has completed: first drains an outstanding sort
     /// fragment via [`m_DrawFragmentSignal`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_DrawFragmentSignal) (a
     /// work-stealing wait -- see
     /// `cpu_fragment::CpuFragmentWaitUntilSignalIsNonZero`),

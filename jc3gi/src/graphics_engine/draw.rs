@@ -503,6 +503,22 @@ pub unsafe fn ReleaseThreadOwnership(
         f(ctx)
     }
 }
+pub const ResetContext_ADDRESS: usize = 0x1419562A0;
+/// Returns the context to its default state: clears every Direct3D binding
+/// (`ID3D11DeviceContext::ClearState`), the engine's own record of what is bound, and the bound
+/// render setup. The state setters skip a bind that the record says is already in place, so the
+/// engine calls this wherever other code has drawn on the context: after its interface, after the
+/// WaveWorks ocean, and after its off-screen videos.
+pub unsafe fn ResetContext(
+    ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
+) {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
+        ) = ::std::mem::transmute(ResetContext_ADDRESS);
+        f(ctx)
+    }
+}
 pub const SetVertexProgramConstantBufferNoMutex_ADDRESS: usize = 0x141963DF0;
 /// Binds a constant buffer to a vertex-program slot without the context mutex: issues
 /// `ID3D11DeviceContext::VSSetConstantBuffers` (vtable slot 7) for the one slot, and for the first

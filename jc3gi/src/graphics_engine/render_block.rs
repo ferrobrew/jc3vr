@@ -3485,6 +3485,56 @@ impl std::convert::AsMut<RenderBlockWindow> for RenderBlockWindow {
         self
     }
 }
+#[repr(C, align(8))]
+/// The [`RenderPass`](crate::graphics_engine::render_pass::RenderPass) that lights the characters' skin (`CScreenSpaceSubSurfaceSkinPass`), in
+/// [`RP_SCREEN_SPACE_SUBSURFACE_SKIN`](crate::graphics_engine::render_engine::RenderPassId::RP_SCREEN_SPACE_SUBSURFACE_SKIN).
+/// Its `Draw` appends its one [`RenderBlockScreenSpaceSubSurfaceSkin`](crate::graphics_engine::render_block::RenderBlockScreenSpaceSubSurfaceSkin) to
+/// [`m_CurrentAddList`](crate::graphics_engine::render_pass::RenderPass::m_CurrentAddList), to be drawn the next frame, and then draws the
+/// list. Its targets are of the display's size.
+pub struct ScreenSpaceSubSurfaceSkinPass {
+    _field_0: [u8; 2336],
+    /// The light on the skin (`"ScreenSpaceSkinDiffuse"`), which the block's first draw writes from the
+    /// G-buffer. The blur's later steps add onto it.
+    pub m_SkinDiffuseTexture: *mut crate::graphics_engine::texture::Texture,
+    _field_928: [u8; 40],
+    /// The blurred light (`"ScreenSpaceSubSurfaceSkin"`), which the deferred lighting reads on fragment
+    /// texture slot 25 unless [`m_ClearTargets`](crate::graphics_engine::render_block::ScreenSpaceSubSurfaceSkinPass::m_ClearTargets) is set.
+    pub m_OutputTexture: *mut crate::graphics_engine::texture::Texture,
+    _field_958: [u8; 8],
+    /// The render setups the block's draws bind, each with the main depth buffer: the first for the
+    /// light, and the rest for the blur's steps, the sixth writing
+    /// [`m_OutputTexture`](crate::graphics_engine::render_block::ScreenSpaceSubSurfaceSkinPass::m_OutputTexture).
+    pub m_RenderSetups: [*mut crate::graphics_engine::graphics_engine::HRenderSetup_t; 6],
+    _field_990: [u8; 72],
+    /// Set while the targets have not been cleared since they were made. The block's draw then clears
+    /// them whole; otherwise it relies on
+    /// [`RP_CLEAR_SCREEN_SPACE_SUBSURFACE_SKIN`](crate::graphics_engine::render_engine::RenderPassId::RP_CLEAR_SCREEN_SPACE_SUBSURFACE_SKIN),
+    /// later in the frame, which wipes the skin it drew and clears this.
+    pub m_ClearTargets: bool,
+    _field_9d9: [u8; 7],
+}
+fn _ScreenSpaceSubSurfaceSkinPass_size_check() {
+    unsafe {
+        ::std::mem::transmute::<
+            [u8; 0x9E0],
+            ScreenSpaceSubSurfaceSkinPass,
+        >([0u8; 0x9E0]);
+    }
+    unreachable!()
+}
+impl ScreenSpaceSubSurfaceSkinPass {}
+impl std::convert::AsRef<ScreenSpaceSubSurfaceSkinPass>
+for ScreenSpaceSubSurfaceSkinPass {
+    fn as_ref(&self) -> &ScreenSpaceSubSurfaceSkinPass {
+        self
+    }
+}
+impl std::convert::AsMut<ScreenSpaceSubSurfaceSkinPass>
+for ScreenSpaceSubSurfaceSkinPass {
+    fn as_mut(&mut self) -> &mut ScreenSpaceSubSurfaceSkinPass {
+        self
+    }
+}
 #[derive(Copy, Clone)]
 #[repr(C, align(8))]
 /// A skinned draw batch within a character render block. The vertex data references palette slots;
