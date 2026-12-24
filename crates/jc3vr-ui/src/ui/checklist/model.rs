@@ -446,7 +446,10 @@ const TEXT_KEPT: usize = 80;
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::{
+        collections::BTreeSet,
+        sync::atomic::{AtomicU64, Ordering},
+    };
 
     use super::*;
     use crate::ui::checklist::row_edit;
@@ -927,7 +930,10 @@ mod tests {
         if !SESSION.is_empty() {
             let checks = parse(NOTES);
             assert!(!checks.is_empty());
-            assert!(checks.windows(2).all(|w| w[0].number < w[1].number));
+            // The marks are kept by number, so no two checks may share one. They need not ascend: a new
+            // check takes the next free number wherever its stop is on the route.
+            let numbers: BTreeSet<_> = checks.iter().map(|check| check.number).collect();
+            assert_eq!(numbers.len(), checks.len());
         }
     }
 }
