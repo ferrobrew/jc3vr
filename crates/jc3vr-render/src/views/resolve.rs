@@ -12,7 +12,10 @@ use jc3gi::graphics_engine::{
     texture::Texture,
 };
 use jc3vr_view::{
-    stereo::{engine_context::EngineContext, extra_view},
+    stereo::{
+        engine_context::EngineContext,
+        extra_view::{self, ExtraView},
+    },
     views::{ViewCamera, ViewId, ViewImage, ViewQuality, publish_image, requests},
 };
 use parking_lot::Mutex;
@@ -21,13 +24,14 @@ use windows::Win32::Graphics::{
         D3D11_BIND_CONSTANT_BUFFER, D3D11_BUFFER_DESC, D3D11_USAGE_DEFAULT, ID3D11Buffer,
         ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader, ID3D11ShaderResourceView,
     },
-    Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM,
+    Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT},
 };
 
 use crate::views::{
     bloom,
     gpu::{Constants, Image, ImageDesc, Kit, Quad, Sampling, Scope},
-    history,
+    history::{self, Shown},
+    steady::{self, Blend},
 };
 
 /// Keep what the engine's composite just drew with, for a view drawn later in the dispatch. Called
@@ -97,12 +101,13 @@ pub(super) fn resolve(
     let mut state = STATE.lock();
     // SAFETY: the immediate context under the engine's mutex, on the draw thread.
     let drawn = d3d.with_lock(|ctx| unsafe {
-        let image = state.draw(ctx, scene, id, size, quality)?;
-        if quality.effects
-            && let Some(view) = extra_view::current()
-        {
-            history::keep(ctx, scene, id, &view, frame)?;
-        }
+        let view = extra_view::current().filter(|_| quality.effects);
+        let Some(view) = view else {
+            return state.draw(ctx, scene, id, size, None);
+        };
+        let last = history::last(id, frame);
+        let image = state.draw(ctx, scene, id, size, Some((engine, &view, last.as_ref())))?;
+        history::keep(ctx, scene, id, size, camera, frame)?;
         Ok(image)
     });
     match drawn {
@@ -225,6 +230,8 @@ struct State {
     composite_warned: bool,
     pipeline: Option<Pipeline>,
     images: Vec<(ViewId, Image)>,
+    /// The picture of the view being drawn before it is blended with its last.
+    toned: Option<Image>,
     /// Set by the first failure, so that a broken resolve is neither retried nor logged every frame.
     failed: bool,
 }
@@ -235,6 +242,7 @@ impl State {
         composite_warned: false,
         pipeline: None,
         images: Vec::new(),
+        toned: None,
         failed: false,
     };
 
@@ -244,7 +252,8 @@ impl State {
         }
     }
 
-    /// Draw the resolve into `id`'s image.
+    /// Draw the resolve into `id`'s image, with the effects of the view when it has them: the engine, the
+    /// view, and what it last showed.
     ///
     /// # Safety
     ///
@@ -256,7 +265,7 @@ impl State {
         scene: &Texture,
         id: ViewId,
         size: [u32; 2],
-        quality: ViewQuality,
+        effects: Option<(&GraphicsEngine, &ExtraView, Option<&Shown>)>,
     ) -> anyhow::Result<Image> {
         let composite = self
             .composite
@@ -291,8 +300,8 @@ impl State {
         // SAFETY: per this function's contract; every bound object is live.
         unsafe {
             let _scope = Scope::enter(ctx);
-            let bloom = quality
-                .effects
+            let bloom = effects
+                .is_some()
                 .then(|| bloom::draw(ctx, scene, size, target))
                 .transpose()?
                 .flatten();
@@ -303,11 +312,22 @@ impl State {
                 0,
             ];
             let [bloom, secondary] = bloom.map_or([None, None], |bloom| bloom.map(Some));
+            let toned = match effects {
+                Some(_) => Image::fitted(
+                    &mut self.toned,
+                    pipeline.kit.device(),
+                    ImageDesc {
+                        format: DXGI_FORMAT_R16G16B16A16_FLOAT,
+                        ..desc
+                    },
+                )?,
+                None => &image,
+            };
             pipeline.kit.draw(
                 ctx,
                 &Quad {
                     shader: &pipeline.pixel_shader,
-                    target: &image.target,
+                    target: &toned.target,
                     also: None,
                     size,
                     constants: &[
@@ -324,6 +344,19 @@ impl State {
                     blend: None,
                 },
             );
+            if let Some((engine, view, last)) = effects {
+                steady::draw(
+                    ctx,
+                    &Blend {
+                        engine,
+                        view,
+                        id,
+                        drawn: toned,
+                        last,
+                        shown: &image,
+                    },
+                )?;
+            }
         }
         Ok(image)
     }

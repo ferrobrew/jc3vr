@@ -81,6 +81,11 @@ pub(crate) fn pixel_offset(index: u32, phase_count: u32) -> Vec2 {
     Vec2::new(halton(phase, 2) - 0.5, halton(phase, 3) - 0.5)
 }
 
+/// The sequence's offset for picture `index` of a `width` by `height` image, in its clip space.
+pub fn ndc_offset(index: u32, width: u32, height: u32) -> Vec2 {
+    ndc_from_pixels(pixel_offset(index, phase_count(width)), width, height)
+}
+
 /// The clip-space offset that moves the content by `pixels` in a `width` by `height` eye.
 pub(crate) fn ndc_from_pixels(pixels: Vec2, width: u32, height: u32) -> Vec2 {
     Vec2::new(

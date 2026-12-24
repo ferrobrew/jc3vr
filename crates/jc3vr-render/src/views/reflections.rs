@@ -44,7 +44,7 @@ use crate::{
     views::{
         depth::{self, DepthConstants},
         gpu::{Constants, Image, ImageDesc, Kit, Quad, Sampling, Scope},
-        history::{self, Shown},
+        history::{self, Shown, rows},
     },
 };
 
@@ -374,9 +374,7 @@ impl MarchConstants {
             up: row(axes.y_axis),
             forward: row(-axes.z_axis),
             // With no last picture every place is behind its camera.
-            last: last.map_or([[0.0; 4]; 3], |last| {
-                rows_from(last.view_projection, view.position())
-            }),
+            last: last.map_or([[0.0; 4]; 3], |last| last.rows(view.position())),
             reach: pass.m_SSRayTraceMaxDistance,
             thickness: pass.m_SSRayTraceDepthThickness,
             stride: pass.m_SSRayTracePixelSampleStride,
@@ -393,13 +391,6 @@ impl MarchConstants {
             padding: [0.0; 3],
         }
     }
-}
-
-/// The X, Y, and W rows of `view_projection` for a place given from `camera`, which keeps the places small
-/// far from the world's origin.
-fn rows_from(view_projection: Mat4, camera: Vec3) -> [[f32; 4]; 3] {
-    let from_camera = view_projection * Mat4::from_translation(camera);
-    [0, 1, 3].map(|row| from_camera.row(row).to_array())
 }
 
 /// Where the eyes of the frame see the world on their target: for each, the world to clip space transform
@@ -462,7 +453,7 @@ impl EyesConstants {
             eyes: eyes.0.map(|eye| {
                 eye.map_or_else(EyeConstants::default, |(view_projection, across)| {
                     EyeConstants {
-                        rows: rows_from(view_projection, view.position()),
+                        rows: rows(view_projection * Mat4::from_translation(view.position())),
                         across,
                         padding: [0.0; 2],
                     }
@@ -542,29 +533,3 @@ const BLUR_DXBC: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/shaders/view_reflection_blur_ps.dxbc"
 ));
-
-#[cfg(test)]
-mod tests {
-    use glam::Vec4;
-
-    use super::*;
-
-    /// The rows find a place given from the camera where the last picture showed it.
-    #[test]
-    fn a_place_is_found_in_the_last_picture() {
-        let view_projection = Mat4::perspective_rh(0.5, 1.0, 100.0, 0.1)
-            * Mat4::look_at_rh(
-                Vec3::new(3001.0, 1000.0, 2000.0),
-                Vec3::new(3000.0, 1000.0, 1990.0),
-                Vec3::Y,
-            );
-        let camera = Vec3::new(3000.5, 1000.2, 2000.0);
-        let place = Vec3::new(3000.3, 1001.0, 1985.0);
-        let direct = view_projection * place.extend(1.0);
-        let relative = (place - camera).extend(1.0);
-        let [x, y, w] =
-            rows_from(view_projection, camera).map(|row| Vec4::from_array(row).dot(relative));
-        assert!((x / w - direct.x / direct.w).abs() < 1e-3);
-        assert!((y / w - direct.y / direct.w).abs() < 1e-3);
-    }
-}

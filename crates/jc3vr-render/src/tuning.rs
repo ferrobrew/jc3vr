@@ -185,6 +185,8 @@ impl Data for RenderTuning {
             0.0,
             1.0,
         )?;
+        range("views.steady_share", self.views.steady_share, 0.01, 1.0)?;
+        range("views.steady_width", self.views.steady_width, 0.0, 10.0)?;
         if !(1..=1000).contains(&self.views.history_frames) {
             return Err(Invalid(format!(
                 "views.history_frames must be in [1, 1000], got {}",
@@ -455,6 +457,13 @@ pub(crate) struct ViewsTuning {
     /// take the eye's reflection of it, as a share of the distance. Higher takes more, with reflections of
     /// the wrong thing at edges; lower leaves more of the ground with the sky's light alone.
     pub(crate) eye_match_share: f32,
+    /// The share of a view's new picture in the blend with its last ones. Higher follows changes faster;
+    /// lower leaves less shimmer on fine detail.
+    pub(crate) steady_share: f32,
+    /// How far from the average of the pixels about it a view's old picture may lie and still be blended
+    /// in, in their standard deviations. Higher leaves less shimmer; lower leaves shorter trails behind what
+    /// moves.
+    pub(crate) steady_width: f32,
     /// The test view's vertical field of view, degrees.
     pub(crate) test_fov_deg: f32,
     /// How far to the left of straight ahead the test view looks, degrees. Half a turn looks behind the

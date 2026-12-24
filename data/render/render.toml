@@ -134,6 +134,15 @@ history_frames = 30
 # the wrong thing at edges; lower leaves more of the ground with the sky's light alone.
 eye_match_share = 0.05
 
+# The share of a view's new picture in the blend with its last ones. Higher follows changes faster;
+# lower leaves less shimmer on fine detail.
+steady_share = 0.1
+
+# How far from the average of the pixels about it a view's old picture may lie and still be blended
+# in, in their standard deviations. Higher leaves less shimmer; lower leaves shorter trails behind what
+# moves.
+steady_width = 1.25
+
 # The test view's vertical field of view, degrees.
 test_fov_deg = 5.0
 

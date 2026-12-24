@@ -1,12 +1,13 @@
 //! An extra view's frame: the size of the corner it is drawn into, the scale that makes the engine's
 //! own viewports cover that corner, its projection, and the engine camera built from them.
 
-use glam::Mat4;
+use glam::{Mat4, Vec2};
 use jc3gi::{
     camera::camera::{Camera, CameraState},
     types::math::Matrix4,
 };
 use jc3vr_view::{
+    fsr::jitter::translation,
     views::{Pose, ViewCamera, ViewRequest},
     vr::projection::{Fov, OffAxisProjection},
 };
@@ -137,6 +138,23 @@ impl Lens {
         }
         camera.m_StateBitfield = state;
         camera
+    }
+}
+
+/// Move what `camera` draws by `offset` in its clip space.
+pub(super) fn shift(camera: &mut Camera, offset: Vec2) {
+    let shift = translation(offset);
+    for matrix in [
+        &mut camera.m_Projection,
+        &mut camera.m_ProjectionF,
+        &mut camera.m_ViewProjection,
+        &mut camera.m_ViewProjectionF,
+        &mut camera.m_PreviousProj,
+        &mut camera.m_PreviousProjF,
+        &mut camera.m_PreviousViewProjection,
+        &mut camera.m_PreviousViewProjectionF,
+    ] {
+        *matrix = Matrix4::from(shift * Mat4::from(*matrix));
     }
 }
 

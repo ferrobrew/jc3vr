@@ -35,6 +35,7 @@ mod reflections;
 mod resolve;
 mod schedule;
 mod skin;
+mod steady;
 mod test_client;
 mod walk;
 
@@ -70,7 +71,7 @@ use crate::{
     views::{
         cone::ViewCone,
         config::VIEWS_CONFIG,
-        frame::{Lens, corner},
+        frame::{Lens, corner, shift},
         lists::{Filter, PassCount},
         own::Built,
         passes::Step,
@@ -97,6 +98,7 @@ pub fn release_on_eject() {
     fog::release();
     depth::release();
     history::release();
+    steady::release();
 }
 
 /// Choose the view the frame being prepared draws, if any is due: called once a frame on the game
@@ -370,7 +372,10 @@ unsafe fn draw(
     let pose = request.pose;
     let lens = Lens::new(request, size, [eyes.m_Near, eyes.m_Far]);
     // SAFETY: the engine is up, on the draw thread.
-    let camera = unsafe { lens.engine_camera(eyes, size) };
+    let mut camera = unsafe { lens.engine_camera(eyes, size) };
+    if request.quality.effects {
+        shift(&mut camera, steady::offset(chosen.index, size));
+    }
     let filter = VIEWS_CONFIG.query(|config| config.filter).then(|| Filter {
         cone: ViewCone::new(pose.position, pose.orientation, lens.tan),
         exclude: request.exclude,

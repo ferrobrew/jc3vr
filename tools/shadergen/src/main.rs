@@ -127,6 +127,7 @@ const MOD_SHADERS: &[(&str, &[(&str, &str)])] = &[
             ("view_reflection_ps", "ps_5_0"),
             ("view_reflection_blur_ps", "ps_5_0"),
             ("view_fog_upsample_ps", "ps_5_0"),
+            ("view_steady_ps", "ps_5_0"),
             ("near_stipple_depth_ps", "ps_5_0"),
         ],
     ),
