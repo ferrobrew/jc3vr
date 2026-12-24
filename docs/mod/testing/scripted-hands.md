@@ -10,7 +10,7 @@ A draw, a reload, or a grip on a motorbike's handlebars used to need a headset t
 | --- | --- |
 | `holster` | Draws a pistol from the right hip, fires twice, holsters it, draws it again, and hands it to the left hand, which fires. |
 | `reload` | Fires a pistol, drops its magazine, takes a fresh one from the pouch, seats it, and fires again. |
-| `hydra` | Fires the Hydra's burst of five from one short pull. |
+| `hydra` | Fires the Hydra's burst of five from one short pull, pushes a new pod in by hand, and fires five more. |
 | `handlebars` | Takes the seat of a motorbike and its handlebars in both hands, and turns them from stop to stop. |
 
 The player cannot be hurt in these sessions, because the script's own rockets would kill them.
@@ -19,7 +19,7 @@ The player cannot be hurt in these sessions, because the script's own rockets wo
 
 A script is a TOML file with a `[stage]` table ([`stage.rs`](../../../crates/jc3vr-tooling/src/testing/stage.rs)), the ordered lines the report must hold (`expect`), and the lines it must not (`never`). Each is a part of a line. Lines of the same moment match in any order.
 
-`[stage.hands]` has when the script begins within the settle (`start_s`), its steps, and `hold`, which leaves the hands up once the stage is over so that a visual configuration can capture them. Until the script begins, the hands rest open before the player: the bindings ignore a grip that has been closed since the controllers appeared ([controllers.md](../input/controllers.md)).
+`[stage.hands]` has when the script begins within the settle (`start_s`), its steps, `unlimited_ammo`, for a weapon given with no rounds beyond its own, and `hold`, which leaves the hands up once the stage is over so that a visual configuration can capture them. Until the script begins, the hands rest open before the player: the bindings ignore a grip that has been closed since the controllers appeared ([controllers.md](../input/controllers.md)).
 
 Each step has a time `at_s`, in seconds since the script began, and does one of three things:
 
@@ -27,7 +27,7 @@ Each step has a time `at_s`, in seconds since the script began, and does one of 
 - **Gives a weapon** (`give`, a definition's name in `data/spawn/spawn_defs.toml`), into a `hand` whose grip is closed or onto a `socket`. The weapon can take a few seconds to stream in.
 - **Seats the player** (`seat`, "driver" or "passenger") in the nearest vehicle, which is usually one the stage spawned.
 
-A grab target goes by the label the grip's log gives it (`GrabVolume::label`): "right hip socket", "reload pouch", "magazine well", "gun grip", "handlebars". A hand waits for a target that is not there yet, follows it on the way, and stays there once it arrives. The report says when a target never appeared.
+A grab target goes by the label the grip's log gives it (`GrabVolume::label`): "right hip socket", "reload pouch", "magazine well", "gun grip", "handlebars". A hand waits for a target that is not there yet, follows it on the way, and stays on it until the hand closes or moves on. The report says when a target never appeared.
 
 The places are the drawn hand's. It is the controller's carried onto Rico's arms ([hands-and-aiming.md](../input/hands-and-aiming.md)), up to a hand's breadth away, and a player moves until the hand they see is there, so the script does too. While a hand holds a round for a gun, the place is the round's top, which is what has to meet the well. Between moves the hands sway with the head, because the simulated headset is never still. The body turns to follow the hands, and a drawn arm reaches no farther than Rico's. A left hand sent to the right hip stops short of it, near the left one. Nothing keeps the two scripted controllers apart, though, as their shells do in the player's hands: a hand sent to a gun the other one holds needs a `by` of about 9 cm.
 

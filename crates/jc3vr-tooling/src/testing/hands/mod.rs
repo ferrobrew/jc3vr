@@ -38,18 +38,23 @@ pub(crate) use crate::testing::hands::{
     report::HandsReport,
     script::{HandsError, HandsScript, HandsTable},
 };
-use crate::testing::{
-    hands::{
-        report::Observer,
-        script::{Act, Body, Happening, Player},
+use crate::{
+    director::DIRECTOR_CONFIG,
+    testing::{
+        hands::{
+            report::Observer,
+            script::{Act, Body, Happening, Player},
+        },
+        occupant,
     },
-    occupant,
 };
 
 /// The hands' part of a running stage.
 pub(crate) struct HandsRun {
     start: Duration,
     hold: bool,
+    /// Whether the player had unlimited ammunition before the script.
+    unlimited_ammo_was: bool,
     player: Player,
     observer: Observer,
 }
@@ -64,9 +69,14 @@ impl HandsRun {
             );
         }
         pointer::hide_panel();
+        let unlimited_ammo_was = std::mem::replace(
+            &mut DIRECTOR_CONFIG.edit().unlimited_ammo,
+            script.unlimited_ammo,
+        );
         Ok(Self {
             start: script.start,
             hold: script.hold,
+            unlimited_ammo_was,
             player: Player::new(script),
             observer: Observer::new(),
         })
@@ -97,7 +107,10 @@ impl HandsRun {
                 .or(placed.grips[i]);
             held[i]
                 .zip(seen)
-                .map_or(Vec3::ZERO, |(held, drawn)| drawn - held)
+                // A hand at the end of its arm falls short however far the controller goes.
+                .map_or(Vec3::ZERO, |(held, seen)| {
+                    (seen - held).clamp_length_max(MAX_CARRIED_M)
+                })
         });
         let (controllers, happened) =
             self.player
@@ -117,7 +130,7 @@ impl HandsRun {
         self.observer.observe(now_s);
     }
 
-    /// Let go of the hands, or leave them as they are when the script holds them, and report.
+    /// End the script: leave the hands as they are when it holds them, and report.
     pub(crate) fn finish(mut self, elapsed: Duration) -> HandsReport {
         let now_s = elapsed.as_secs_f32() - self.start.as_secs_f32();
         for happening in self.player.end() {
@@ -125,10 +138,19 @@ impl HandsRun {
         }
         if self.hold {
             *HELD.lock() = Some(self.player.still());
-        } else {
+        }
+        std::mem::replace(&mut self.observer, Observer::new()).report()
+    }
+}
+
+/// However the stage ends, the player gets their own ammunition back, and their hands unless the
+/// script left them up.
+impl Drop for HandsRun {
+    fn drop(&mut self) {
+        DIRECTOR_CONFIG.edit().unlimited_ammo = self.unlimited_ammo_was;
+        if HELD.lock().is_none() {
             scripted::clear();
         }
-        self.observer.report()
     }
 }
 
@@ -206,6 +228,9 @@ unsafe fn perform(act: &Act) -> Result<(), String> {
 
 /// The hands the last stage left up.
 static HELD: Mutex<Option<[Controller; 2]>> = Mutex::new(None);
+
+/// The farthest a drawn hand, or a round's top in it, is taken to be from its controller, metres.
+const MAX_CARRIED_M: f32 = 0.5;
 
 /// How far from the player the vehicle to seat them in may be, metres.
 const SEAT_WITHIN_M: f32 = 30.0;

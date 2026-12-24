@@ -84,8 +84,21 @@ impl Observer {
                 "step {step}: the {} hand sets off for the {label} at {at:.3}",
                 hand.label()
             ),
-            Happening::Arrived { step, hand, at } => {
-                format!("step {step}: the {} hand is at {at:.3}", hand.label())
+            Happening::Arrived {
+                step,
+                hand,
+                at,
+                short_m,
+            } => {
+                let short = if *short_m > SHORT_M {
+                    format!(", {:.0} cm short", short_m * 100.0)
+                } else {
+                    String::new()
+                };
+                format!(
+                    "step {step}: the {} hand is at {at:.3}{short}",
+                    hand.label()
+                )
             }
             Happening::Missing { step, hand, label } => format!(
                 "step {step}: the {} hand found no {label} to go to",
@@ -223,6 +236,8 @@ fn weapon_name(hash: u32) -> String {
         )
 }
 
+/// How far from its goal a hand that is there may be, metres: it moves a little each frame.
+const SHORT_M: f32 = 0.05;
 /// How finely the body's heading is reported, degrees.
 const BODY_STEP_DEG: f32 = 30.0;
 /// The most events a report keeps.

@@ -22,6 +22,10 @@ pub(crate) struct HandsTable {
     /// stage, so that a visual configuration can capture them.
     #[serde(default)]
     hold: bool,
+    /// Whether the player's guns have all the ammunition they ask for while the script plays: a
+    /// weapon just given may come with none beyond what is in it.
+    #[serde(default)]
+    unlimited_ammo: bool,
     #[serde(default)]
     step: Vec<StepTable>,
 }
@@ -71,6 +75,7 @@ enum ScriptButton {
 pub(crate) struct HandsScript {
     pub(super) start: Duration,
     pub(super) hold: bool,
+    pub(super) unlimited_ammo: bool,
     steps: Vec<Step>,
 }
 
@@ -182,6 +187,7 @@ impl HandsScript {
         Ok(Self {
             start,
             hold: table.hold,
+            unlimited_ammo: table.unlimited_ammo,
             steps,
         })
     }
@@ -281,8 +287,14 @@ pub(super) enum Happening {
         label: String,
         at: Vec3,
     },
-    /// A hand reached where its step sends it.
-    Arrived { step: usize, hand: Hand, at: Vec3 },
+    /// A hand's way to where its step sends it is over. The drawn hand is `short_m` from there: an
+    /// arm reaches only so far.
+    Arrived {
+        step: usize,
+        hand: Hand,
+        at: Vec3,
+        short_m: f32,
+    },
     /// The grab target of a hand's step was never placed.
     Missing {
         step: usize,
@@ -403,7 +415,8 @@ struct Playing {
 struct Travel {
     step: usize,
     goal: Goal,
-    /// Where `goal` was last found: a grab target is followed until the hand arrives.
+    /// Where `goal` was last found: a grab target is followed on the way, and then for as long as
+    /// the hand is open, as a player's hand stays on what it reached for until it closes.
     found: Option<Vec3>,
     /// The grip from the head as the hand set off.
     from: Vec3,
@@ -411,6 +424,7 @@ struct Travel {
     to_aim: Quat,
     started_s: f32,
     over_s: f32,
+    arrived: bool,
 }
 
 impl Playing {
@@ -465,7 +479,10 @@ impl Playing {
                 to_aim: change.aim.unwrap_or(self.aim),
                 started_s: now_s,
                 over_s: change.over_s,
+                arrived: false,
             });
+        } else if self.inputs.squeeze > 0.0 {
+            self.travel.take_if(|travel| travel.arrived);
         }
     }
 
@@ -482,7 +499,7 @@ impl Playing {
         self.head = head;
         let mut happened = Vec::new();
         if let Some(travel) = self.travel.as_mut() {
-            let found = match &travel.goal {
+            let found_now = match &travel.goal {
                 Goal::Target { label, by } => placed(label, hand).map(|at| (at + *by, label)),
                 Goal::Point(at) => {
                     travel.found = Some(*at);
@@ -493,7 +510,7 @@ impl Playing {
                     None
                 }
             };
-            if let Some((at, label)) = found {
+            if let Some((at, label)) = found_now {
                 if travel.found.is_none() {
                     travel.started_s = now_s;
                     happened.push(Happening::SetOff {
@@ -505,7 +522,9 @@ impl Playing {
                 }
                 travel.found = Some(at);
             }
-            if let Some(goal) = travel.found {
+            // A target gone since the hand arrived leaves the hand where it is.
+            let gone = travel.arrived && found_now.is_none();
+            if let Some(goal) = travel.found.filter(|_| !gone) {
                 let share = if travel.over_s > 0.0 {
                     ((now_s - travel.started_s) / travel.over_s).clamp(0.0, 1.0)
                 } else {
@@ -515,16 +534,21 @@ impl Playing {
                 let eased = share * share * (3.0 - 2.0 * share);
                 self.grip = travel.from.lerp(goal - carried - head, eased);
                 self.aim = travel.from_aim.slerp(travel.to_aim, eased);
-                if share >= 1.0 {
+                if share >= 1.0 && !travel.arrived {
+                    travel.arrived = true;
                     happened.push(Happening::Arrived {
                         step: travel.step,
                         hand,
                         at: goal,
+                        short_m: (from + carried).distance(goal),
                     });
-                    self.travel = None;
                 }
             }
         }
+        let open = self.inputs.squeeze == 0.0;
+        self.travel.take_if(|travel| {
+            travel.arrived && !(open && matches!(travel.goal, Goal::Target { .. }))
+        });
         if dt > 0.0 {
             self.linear_velocity = (head + self.grip - from) / dt;
             self.angular_velocity = (self.aim * from_aim.inverse()).to_scaled_axis() / dt;
@@ -692,7 +716,8 @@ mod tests {
         assert_eq!(at(0.5, 0.1), rest + Vec3::X * 0.1);
         at(1.0, 0.1);
         assert!((at(1.6, 0.05) - wheel).length() < 1e-6);
-        assert!((at(2.0, 0.15) - wheel - Vec3::X * 0.1).length() < 1e-6);
+        // Open, it stays on the target however the head sways.
+        assert!((at(2.0, 0.15) - wheel).length() < 1e-6);
     }
 
     #[test]
@@ -726,13 +751,22 @@ mod tests {
     }
 
     #[test]
-    fn a_hand_that_arrived_no_longer_follows_its_target() {
-        let mut player =
-            player("[[step]]\nat_s = 0.0\nhand = 'left'\nto = 'wheel'\nover_s = 0.5\n");
+    fn an_open_hand_stays_on_its_target_until_it_closes() {
+        let mut player = player(
+            "[[step]]\nat_s = 0.0\nhand = 'left'\nto = 'wheel'\nover_s = 0.5\n\
+             [[step]]\nat_s = 2.0\nhand = 'left'\nsqueeze = 1.0\n",
+        );
         player.advance(0.0, STILL, |_, _| Some(Vec3::X));
         player.advance(0.6, STILL, |_, _| Some(Vec3::X));
-        let (after, _) = player.advance(1.0, STILL, |_, _| Some(Vec3::Y));
-        assert_eq!(after[0].grip.position, Vec3::X);
+        let (moved, happened) = player.advance(1.0, STILL, |_, _| Some(Vec3::Y));
+        assert_eq!(moved[0].grip.position, Vec3::Y);
+        assert_eq!(happened, []);
+        let (gone, _) = player.advance(1.5, STILL, nowhere);
+        assert_eq!(gone[0].grip.position, Vec3::Y);
+        let (closed, _) = player.advance(2.0, STILL, |_, _| Some(Vec3::Z));
+        assert_eq!(closed[0].grip.position, Vec3::Y);
+        let (after, _) = player.advance(3.0, STILL, |_, _| Some(Vec3::Z));
+        assert_eq!(after[0].grip.position, Vec3::Y);
     }
 
     #[test]
