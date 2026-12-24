@@ -1,5 +1,5 @@
 //! The render layer's tuning, read from the shipped `data/render/render.toml` ([`RENDER`]): the scope
-//! lens's source staleness, the temporal resolve's weights, clipping, and rejection, the camera-cut test FSR
+//! lens's source staleness and depth test, the temporal resolve's weights, clipping, and rejection, the camera-cut test FSR
 //! and the temporal resolve reset on, the cull camera's size-cull field of view, the spawn and
 //! terrain detail budgets' scales, the ambient occlusion's working scale, the menu blur's far focus,
 //! the near-eye stipple's band, the extra views' schedule and test view, and the diagnostic log
@@ -64,6 +64,12 @@ impl Data for RenderTuning {
                 self.scope_lens.max_copy_age_ms
             )));
         }
+        range(
+            "scope_lens.depth_tolerance_m",
+            self.scope_lens.depth_tolerance_m,
+            0.0,
+            0.5,
+        )?;
         range("taa.history_weight", self.taa.history_weight, 0.0, 0.99)?;
         range(
             "taa.motion_history_weight",
@@ -210,16 +216,19 @@ impl Data for RenderTuning {
 
 /// The image seen through a weapon's scope.
 ///
-/// The scope lens's source images (see [`crate::controllers::scope`]).
+/// The scope lens's source images and depth test (see [`crate::controllers::scope`]).
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ScopeLensTuning {
     /// How old an eye's copy of the view may be and still be shown in the scope, milliseconds. A
     /// frame or two at any usable frame rate.
     ///
-    /// The other eye's copy is the previous frame's when the first eye sights in
-    /// two-pass stereo.
+    /// The other eye's copy is the previous frame's when the first eye is at the scope in two-pass
+    /// stereo.
     pub(crate) max_copy_age_ms: u64,
+    /// How much nearer the eye than the scope's glass a thing must be to cover the picture in it,
+    /// metres, so that the gun's own glass, at the same place, does not.
+    pub(crate) depth_tolerance_m: f32,
 }
 
 /// How the anti-aliasing blends each frame with the frames before it.

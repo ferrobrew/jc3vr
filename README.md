@@ -21,7 +21,7 @@ jc3vr is a total VR conversion for Just Cause 3, rebuilding it as a first-person
     - Hand-to-hand weapon passing and four physical body holsters (both hips and both shoulders) with blind-reach attraction, haptic ticks, and swap-on-release.
     - Grabbing weapons directly off world pickups, weapon racks, and military lockers, or disarming enemies by reaching straight into their hands or holsters.
 - Physical firearm handling with per-class weight, grip-scaled physical recoil, two-handed foregrip and stock bracing anywhere along a long gun's frame, full-length barrel and stock wall collision, and pistol-whip or rifle-butt melee strikes.
-- Sniper scopes that work as telescopes: the glass shows the world magnified and drawn afresh, with the crosshair staying on the target as the eye moves and the picture darkening from one side as it leaves the axis.
+- Sniper scopes that work as telescopes: the glass shows both eyes the world magnified and drawn afresh, from the shoulder out to arm's length, with the crosshair staying on the target as the eye moves and the picture darkening from one side as it leaves the axis.
 - Manual reloading with belt-drawn magazines, shotgun shells, rockets, and speedloaders:
     - Button or off-hand magazine release, knocking a spent magazine out of the well with a fresh magazine or hand strike, and one-handed reloading by pressing a weapon against the hip pouch.
     - Physical revolver reloading with wrist-flick cylinder opening, tipping to dump spent casings, and speedloader seating.

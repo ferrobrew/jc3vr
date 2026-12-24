@@ -299,37 +299,51 @@ eyepiece_back_m = 1.0
 # sliver of the model's own glass shows beside it.
 glass_cover = 1.06
 
-# How close an eye must be to the eyepiece for the zoomed view to show. With the stock at the
-# shoulder and the head up, the eye is about 0.17 m from a rifle's eyepiece.
-max_eye_distance_m = 0.25
+# How close an eye must be to the eyepiece to see the zoomed view, about an arm's length. Farther
+# away, the gun's own glass shows.
+show_distance_m = 0.9
 
-# The nearest to the glass the eye is taken to be when the scope's picture is sized. Lower widens the
-# picture for an eye right at the glass, and so makes it coarser there.
-min_eye_relief_m = 0.02
+# How close an eye that sees some of the picture must be to the eyepiece to count as aiming through
+# the scope, which fades the gun's ammunition counter. With the stock at the shoulder and the head
+# up, the eye is about 0.17 m from a rifle's eyepiece.
+sighted_distance_m = 0.25
+
+# How far behind the glass the scope's light comes together, which is where the eye sees the whole
+# picture most easily. A real scope's is about 0.09 m, but a headset keeps the eye about 0.17 m from
+# the glass. The nearer it is to the eye's own distance, the more easily the picture fills the glass
+# with the gun at the shoulder.
+exit_pupil_back_m = 0.12
+
+# How wide the scope's light is where it comes together, as a radius, for an eye that draws back
+# from the scope. It sets how large the lit spot at arm's length is. A real scope of this zoom has
+# about 0.004 m.
+exit_pupil_radius_m = 0.005
+
+# How wide the light is taken to be for an eye at the scope. Larger keeps the picture through
+# unsteady hands, and smaller makes the black crescent come in sooner, as in a real scope.
+exit_pupil_near_radius_m = 0.012
+
+# How far from the eyepiece the eye must be for the light to be as narrow as it is. The light
+# narrows from the distance at which the eye is at the scope up to here.
+exit_pupil_true_from_m = 0.45
 
 # Where the dark rim of the lens starts, as a fraction of its radius.
 vignette_start = 0.7
 
-# The nearest the scope focuses. Nearer would make the view swing between the eyes.
+# The nearest the scope focuses, from the muzzle. Nearer would make the view swing between the eyes.
+# It must be farther than the picture is taken from ahead of the eyepiece.
 min_focus_m = 1.0
 
-# How far off the scope's axis the eye may be and still see the whole picture.
-eye_box_clear_m = 0.01
-
-# How far off the scope's axis the eye must be for the picture to go dark altogether. In between, a
-# black crescent comes in from the side the eye moved to, as in a real scope.
-eye_box_dark_m = 0.03
-
-# How far ahead of the eyepiece the scope's picture is taken from, along the line of sight. It is about
-# where the front glass is, so nothing beside the gun gets in the way.
+# How far ahead of the eyepiece the scope's picture is taken from, along the line of sight. It is
+# about where the front glass is, so nothing beside the gun gets in the way.
 objective_forward_m = 0.35
 
-# How many pixels wide and high the scope's picture is. More is sharper and smoother at the edges, and
-# takes a little longer to draw.
+# How many pixels wide and high the scope's picture is. More is sharper and smoother at the edges,
+# and takes a little longer to draw.
 picture_px = 1024
 
-# How much wider than the lens needs the scope's picture is drawn, as a fraction, so that its edge never
-# shows.
+# How much wider than the lens needs the scope's picture is drawn, as a fraction, so that its edge
+# never shows.
 picture_margin = 0.05
 
 # How a gun is kept from poking through walls.

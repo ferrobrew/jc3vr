@@ -7,6 +7,10 @@
 # two at any usable frame rate.
 max_copy_age_ms = 100
 
+# How much nearer the eye than the scope's glass a thing must be to cover the picture in it, metres,
+# so that the gun's own glass, at the same place, does not.
+depth_tolerance_m = 0.015
+
 # How the anti-aliasing blends each frame with the frames before it.
 [taa]
 # How much of each pixel comes from the past frames when it is still, as a fraction. Higher averages

@@ -50,7 +50,7 @@ The grenade, the C4 charge, and the magazine drawn on the belt and in a hand are
 
 ## An aimed gun and the hands on it stay solid
 
-The stipple is held back on a gun being aimed. A scope shows its picture only with the eye within `scope.lens.max_eye_distance_m` of the eyepiece, where the stipple would leave at most half of the housing, and a shouldered rifle's stock and rear sight lie within the band.
+The stipple is held back on a gun being aimed. The eye at a scope is within `scope.lens.sighted_distance_m` of the eyepiece, where the stipple would leave at most half of the housing, and a shouldered rifle's stock and rear sight lie within the band.
 
 A gun is aimed (`weapons::aimed`) while the aim-down-sights pose has raised it ([physical-weapons.md](../input/physical-weapons.md#aiming-down-the-sights)): its sights or its scope on the eye, or its stock in the shoulder. A gun of any kind is also aimed while it is sighted along, with the hand within `aimed.sight_reach_m` of the eye and pointing within `aimed.sight_cone_deg` of the gaze, which is the test that fades the ammunition counter. The hold-back eases in and out over `aimed.solid_ease_s` (`data/weapons/handling.toml`), a gun leaving the hand included, by raising the least share of pixels drawn.
 

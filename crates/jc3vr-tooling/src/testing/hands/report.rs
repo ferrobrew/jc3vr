@@ -15,10 +15,11 @@ use jc3vr_body::controllers::{
 };
 use jc3vr_input::frame::Hand;
 use jc3vr_physical::controllers::physical_hands::climb;
+use jc3vr_view::controllers::lens_frame::{LensPicture, LensView};
 use jc3vr_weapons::controllers::{
     loadout::live,
     spawn,
-    weapons::{reload, reload::insert::InsertStage, scope, scope::lens::LensPicture},
+    weapons::{reload, reload::insert::InsertStage, scope},
 };
 use serde::Serialize;
 
@@ -261,20 +262,7 @@ fn facts() -> Vec<(String, String)> {
         facts.push((
             "scope".to_owned(),
             match (scope.idle, scope.eyepiece_distance_m) {
-                (None, _) => {
-                    let eye = SIDES[scope.drawn.map_or(0, |drawn| drawn.0)];
-                    match scope.view {
-                        Some(view) if view.picture == LensPicture::Whole => {
-                            format!("the {eye} eye sees {} through it", view.picture.label())
-                        }
-                        Some(view) => format!(
-                            "the {eye} eye sees {} through it, about {:.0} cm off its axis",
-                            view.picture.label(),
-                            view.off_axis_m * 100.0
-                        ),
-                        None => format!("the {eye} eye sees nothing through it"),
-                    }
-                }
+                (None, _) => through_scope(scope.eyes),
                 // Coarse, so that a rifle carried about says little.
                 (Some(why), Some(distance)) => format!(
                     "{}, the nearest eye about {:.0} cm from the {} hand's",
@@ -284,6 +272,13 @@ fn facts() -> Vec<(String, String)> {
                 ),
                 (Some(why), None) => why.label().to_owned(),
             },
+        ));
+        facts.push((
+            "at the scope".to_owned(),
+            scope.sighting.map_or_else(
+                || "neither eye".to_owned(),
+                |eye| format!("the {} eye", SIDES[eye]),
+            ),
         ));
     }
     facts.push((
@@ -304,6 +299,25 @@ fn facts() -> Vec<(String, String)> {
         }
     }
     facts
+}
+
+/// What each eye sees through a held scope, the left one first.
+fn through_scope(eyes: [Option<LensView>; 2]) -> String {
+    let sees = |view: Option<LensView>| match view {
+        None => "no lens".to_owned(),
+        Some(view) if view.picture == LensPicture::Part => format!(
+            "{}, about {:.0} cm off the axis",
+            view.picture.label(),
+            view.off_axis_m * 100.0
+        ),
+        Some(view) => view.picture.label().to_owned(),
+    };
+    let [left, right] = eyes.map(sees);
+    if left == right {
+        format!("both eyes see {left}")
+    } else {
+        format!("the left eye sees {left}; the right eye sees {right}")
+    }
 }
 
 fn weapon_name(hash: u32) -> String {

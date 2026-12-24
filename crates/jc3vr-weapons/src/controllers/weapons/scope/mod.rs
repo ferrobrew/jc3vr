@@ -2,43 +2,51 @@
 //!
 //! - [`suppress`]: the game's precision aim (its camera zoom, its sniper overlay, and its hiding of
 //!   the character) refused under the controller scheme;
-//! - [`lens`]: the lens's geometry: the eyepiece on the sight line, the sighting eye, and the
-//!   magnification;
+//! - [`lens`]: the lens's geometry: the eyepiece on the sight line, what each eye sees of it, the
+//!   sighting eye, and the magnification;
 //! - the render layer's `controllers::scope::renderer`: the D3D11 pipeline that copies the eyes'
 //!   images and draws the lens;
-//! - the render layer's `controllers::scope::pass`: the capture and the draw, which read the
-//!   frame's lens this module plans through the view layer's [`lens_frame`].
+//! - the render layer's `controllers::scope::mask`: the parts of the lens the scene covers;
+//! - the render layer's `controllers::scope::pass`: the capture, the mask, and the draw, which read
+//!   the frame's lens this module plans through the view layer's [`lens_frame`].
 //!
-//! The lens is drawn as a disc at the scope's eyepiece while an eye is within
-//! [`LensTuning::max_eye_distance_m`](lens::LensTuning::max_eye_distance_m) of it. Its picture is a
-//! view of the world of its own, drawn from ahead of the gun ([`view`]).
+//! The lens is drawn as a disc at the scope's eyepiece, for each eye that is behind it and within
+//! [`LensTuning::show_distance_m`](lens::LensTuning::show_distance_m) of it, whichever way the gun is
+//! held. Its picture is a view of the world of its own, drawn from ahead of the gun ([`view`]), and one
+//! serves both eyes. An eye that misses the scope's light sees black glass.
 //!
 //! While there is no such view (the views are off, or one could not be drawn), the lens magnifies a
-//! rendered eye image: the scope is at the eye and looks along almost the same line, so the region
-//! around the sight line's projection is the scope's view, correct in parallax at the aim point,
-//! though as coarse as the eye's image and with the player's hand and gun in it. The sighting eye's own
-//! image has the scope's model in front of that region, so the lens reads the other eye's, which the
-//! scope does not block (the render layer's `pass::source_eye`).
+//! rendered eye image: the region around the sight line's projection is about the scope's view,
+//! correct in parallax at the aim point, though as coarse as the eye's image and with the player's
+//! hand and gun in it. The image is the eye's own, but for the eye at the scope, whose own has the
+//! scope's housing in front of that region: it gets the other eye's, which the scope does not block
+//! (the render layer's `pass::source_eye`).
 //!
-//! The frame runs in four steps at the end of `RenderEngine::PostDraw`, beside the world-space
+//! The frame runs in five steps at the end of `RenderEngine::PostDraw`, beside the world-space
 //! overlay (gameplay's dispatch ticks run [`tick`] after the overlay's):
 //!
 //! 1. [`tick`], once per frame on the first eye, outside the engine's context lock: the scoped
 //!    weapon, its sight line anchored to the holding wrist, the lens placed from the render-time
-//!    wrist, and the sighting eye, handed to the pass through [`lens_frame::set_frame`];
+//!    wrist, and what each eye sees of it, handed to the pass through [`lens_frame::set_frame`];
 //! 2. the pass's `capture`, every dispatch, before the overlay draws: the dispatch's eye images
-//!    copied while a scoped weapon is held and the lens has no view to show;
-//! 3. the scope's view, once per frame, after the eyes' other layers;
-//! 4. the pass's `draw`, on the sighting eye only, over everything else: the lens is nearer the eye than
-//!    anything drawn there.
+//!    copied while either eye sees some of the picture and the lens has no view to show;
+//! 3. the pass's `mask`, for each eye, while the eyes' depth still holds the scene;
+//! 4. the scope's view, once per frame, after the eyes' other layers;
+//! 5. the pass's `draw`, for each eye, over everything else but what the mask says is before the lens.
+//!    The layers the mod draws are not in the mask, so a lens at arm's length covers one nearer than it.
+//!
+//! Whether an eye is at the scope ([`lens_frame::sighted`]) is a narrower question than whether the
+//! lens shows: it takes an eye as close as a shouldered gun's, seeing some of the picture.
 //!
 //! The scoped weapons are identified on the input tick ([`input_tick`]) by their class, the sniper
 //! class, which is what the game gives its scoped rifles: the gun in either hand, the wielded weapon
 //! or one armed beside it. There is one lens, so with a scoped gun in each hand the lens is the one
-//! raised to the eye ([`chosen`]): a scope an eye is at, then the one whose eyepiece is nearest an
-//! eye.
+//! raised to the eye ([`chosen`]): a scope an eye is at, then one an eye sees the picture of, then the
+//! one whose eyepiece is nearest an eye.
 
 pub mod lens;
+#[cfg(test)]
+mod shader_model;
 pub mod suppress;
 pub mod view;
 
@@ -59,14 +67,14 @@ use jc3vr_body::{
 };
 use jc3vr_core::published::{Published, Stage, Window};
 use jc3vr_input::frame::{Hand, Pose};
-use jc3vr_view::controllers::lens_frame::{self, LensFrame, LensSource};
+use jc3vr_view::controllers::lens_frame::{self, LensFrame, LensSource, LensView};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 use serde::Deserialize;
 
 use crate::controllers::weapons::{
     handling_tuning::HANDLING,
-    scope::lens::{Lens, LensPicture, LensTuning, LensView, SightAnchor},
+    scope::lens::{Lens, LensTuning, SightAnchor},
 };
 
 /// How a scope's lens shows its zoomed view.
@@ -100,8 +108,8 @@ pub enum LensIdle {
     NoScope,
     /// The scoped weapon's sight line is not aimed by a tracked hand.
     NoSightLine,
-    /// No eye is at the eyepiece.
-    NotAtEye,
+    /// No eye is behind the eyepiece and within the lens's reach of it.
+    OutOfReach,
 }
 
 impl LensIdle {
@@ -111,7 +119,7 @@ impl LensIdle {
             LensIdle::Inactive => "gamepad scheme, outside gameplay, or clean view",
             LensIdle::NoScope => "no scoped weapon",
             LensIdle::NoSightLine => "no sight line",
-            LensIdle::NotAtEye => "no eye at the eyepiece",
+            LensIdle::OutOfReach => "no eye behind the eyepiece within reach",
         }
     }
 }
@@ -131,18 +139,20 @@ pub struct ScopeReadout {
 /// The scopes' readout for the debug UI.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ScopeStatus {
-    /// The scoped weapon, when one is held and aimed.
+    /// The scoped weapon, when one is held.
     pub scope: Option<ScopeReadout>,
     /// The nearest eye's distance from the eyepiece, metres.
     pub eyepiece_distance_m: Option<f32>,
-    /// What the eye at the eyepiece sees of the picture.
-    pub view: Option<LensView>,
+    /// What each eye sees of the lens, or `None` for one it is not drawn for.
+    pub eyes: [Option<LensView>; 2],
+    /// The eye at the scope ([`lens_frame::sighted`]).
+    pub sighting: Option<usize>,
     /// Why no lens is drawn, when none is.
     pub idle: Option<LensIdle>,
-    /// The eye that sights through the lens, and what the lens shows it.
-    pub drawn: Option<(usize, LensSource)>,
-    /// Frames the lens was drawn in, since the payload loaded.
-    pub frames: u64,
+    /// Where the picture the lens last showed each eye came from.
+    pub drawn: [Option<LensSource>; 2],
+    /// Times the lens was drawn, once for each eye, since the payload loaded.
+    pub draws: u64,
     /// The last failure to build the pipeline, copy an eye, or draw.
     pub error: Option<String>,
 }
@@ -152,7 +162,7 @@ pub fn status() -> ScopeStatus {
     let drawn = lens_frame::draw_status();
     ScopeStatus {
         drawn: drawn.drawn,
-        frames: drawn.frames,
+        draws: drawn.draws,
         error: drawn.error,
         ..STATUS.lock().clone()
     }
@@ -194,14 +204,14 @@ pub fn tick(eye: usize) {
     let mut status = STATUS.lock();
     status.scope = plan.scope;
     status.eyepiece_distance_m = plan.eyepiece_distance_m;
-    status.view = plan.view;
+    status.eyes = plan.eyes;
+    status.sighting = plan.sighting;
     status.idle = plan.idle;
-    // A plan is idle exactly when no eye sights, which is when the pass clears the drawn eyes.
     lens_frame::set_frame(LensFrame {
-        armed: plan.armed,
-        sighting: plan.sighting,
         hand: plan.scope.map(|scope| scope.hand),
         lens: plan.lens.map(|lens| lens::draw_of(&lens, &tuning.lens)),
+        eyes: plan.eyes,
+        sighting: plan.sighting,
         reach: plan.reach,
     });
 }
@@ -209,17 +219,17 @@ pub fn tick(eye: usize) {
 /// The frame's lens plan.
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
 struct Plan {
-    /// Whether a scoped weapon is held and aimed, so the eyes' images are copied.
-    armed: bool,
-    /// The lens, while armed.
+    /// The lens, while a scoped weapon is held and has a sight line.
     lens: Option<Lens>,
-    /// The eye at the eyepiece.
+    /// What each eye sees of the lens, or `None` for one it is not drawn for.
+    eyes: [Option<LensView>; 2],
+    /// The eye at the scope.
     sighting: Option<usize>,
     scope: Option<ScopeReadout>,
     eyepiece_distance_m: Option<f32>,
-    view: Option<LensView>,
-    /// How far off the sight line the sighting eye's picture reaches, as a tangent, when it sees any.
+    /// How far off the sight line the picture reaches for the eyes that see any, as a tangent.
     reach: Option<f32>,
+    /// Why the lens is drawn for no eye, when it is for none.
     idle: Option<LensIdle>,
 }
 
@@ -234,10 +244,11 @@ static STATE: Mutex<State> = Mutex::new(State { anchors: [None; 2] });
 static STATUS: Mutex<ScopeStatus> = Mutex::new(ScopeStatus {
     scope: None,
     eyepiece_distance_m: None,
-    view: None,
+    eyes: [None; 2],
+    sighting: None,
     idle: None,
-    drawn: None,
-    frames: 0,
+    drawn: [None; 2],
+    draws: 0,
     error: None,
 });
 
@@ -350,34 +361,35 @@ fn plan_hand(
     };
     let eyepiece = sights::table_entry(weapon.hash).and_then(|entry| entry.eyepiece);
     let lens = Lens::new(&sight, a.focus_m, eyepiece, frame.config);
-    let nearest = lens::nearest_eye(lens.eyepiece, frame.eyes);
-    let eyepiece_distance_m = nearest.map(|(_, d)| d);
-    let sighting = lens::sighting_eye(&lens, frame.eyes, frame.config.max_eye_distance_m);
-    let at_eye = sighting.and_then(|eye| frame.eyes[eye]);
-    let view = at_eye.map(|eye| lens.view(eye, frame.config));
-    let reach = at_eye
-        .filter(|_| view.is_some_and(|view| view.picture != LensPicture::Dark))
-        .map(|eye| lens.reach(eye, frame.config));
+    let eyes = frame
+        .eyes
+        .map(|eye| eye.and_then(|eye| lens.view(eye, frame.config)));
     Plan {
-        armed: true,
         lens: Some(lens),
-        sighting,
+        eyes,
+        sighting: lens::sighting_eye(&eyes, frame.config),
         scope,
-        eyepiece_distance_m,
-        view,
-        reach,
-        idle: sighting.is_none().then_some(LensIdle::NotAtEye),
+        eyepiece_distance_m: lens::nearest_eye_m(lens.eyepiece, frame.eyes),
+        reach: eyes
+            .iter()
+            .flatten()
+            .filter_map(|view| lens.reach(view, frame.config))
+            .reduce(f32::max),
+        idle: eyes
+            .iter()
+            .all(Option::is_none)
+            .then_some(LensIdle::OutOfReach),
     }
 }
 
 /// The hand whose scope has the lens, of each hand's plan by [`Hand::index`]: the scope raised to
-/// the eye. A scope an eye is at wins over one placed away from the eyes, which wins over one
-/// without a sight line, and between two alike the one whose eyepiece is nearest an eye wins.
+/// the eye. A scope an eye is at wins over one an eye sees the picture of from farther away, which wins
+/// over one that is dark to both, which wins over one without a sight line. Between two alike the one
+/// whose eyepiece is nearest an eye wins.
 fn chosen(plans: &[Option<Plan>; 2]) -> Option<Hand> {
     let rank = |p: &Plan| {
         (
-            p.sighting.is_some(),
-            p.lens.is_some(),
+            [p.sighting.is_some(), p.reach.is_some(), p.lens.is_some()],
             -p.eyepiece_distance_m.unwrap_or(f32::INFINITY),
         )
     };
@@ -386,7 +398,7 @@ fn chosen(plans: &[Option<Plan>; 2]) -> Option<Hand> {
         .filter_map(|hand| Some((hand, plans[hand.index()]?)))
         .max_by(|(_, a), (_, b)| {
             let (a, b) = (rank(a), rank(b));
-            a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.total_cmp(&b.2))
+            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
         })
         .map(|(hand, _)| hand)
 }
@@ -408,7 +420,6 @@ mod tests {
 
     fn at_eye(distance: f32, sighting: bool) -> Plan {
         Plan {
-            armed: true,
             lens: Some(Lens::new(
                 &aim::ray::Ray::new(Vec3::ZERO, Vec3::NEG_Z).unwrap(),
                 100.0,
@@ -416,6 +427,7 @@ mod tests {
                 &HANDLING.get().scope.lens,
             )),
             sighting: sighting.then_some(0),
+            reach: sighting.then_some(0.02),
             eyepiece_distance_m: Some(distance),
             ..Plan::default()
         }
@@ -436,6 +448,13 @@ mod tests {
         // Two at the eyes: the nearer eyepiece.
         plans[right] = Some(at_eye(0.02, true));
         assert_eq!(chosen(&plans), Some(Hand::Right));
+        // Two at arm's length: the one whose picture shows, though the dark one is nearer.
+        plans[left] = Some(Plan {
+            reach: Some(0.02),
+            ..at_eye(0.6, false)
+        });
+        plans[right] = Some(at_eye(0.3, false));
+        assert_eq!(chosen(&plans), Some(Hand::Left));
         // A scope without a sight line loses to one placed.
         plans[right] = Some(idle(LensIdle::NoSightLine));
         plans[left] = Some(at_eye(0.5, false));

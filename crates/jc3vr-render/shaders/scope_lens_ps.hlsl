@@ -1,4 +1,5 @@
-// Scope lens pixel shader: what an eye sees in a telescope's eyepiece, resampled from an eye's image.
+// Scope lens pixel shader: what an eye sees in a telescope's eyepiece, resampled from the scope's own
+// view of the world, or from the eye's image while there is none.
 //
 // A telescope turns each direction in front of it into a beam of parallel light, at that direction's
 // angle off the axis times the zoom. So what the eye sees at a point of the lens depends on the
@@ -6,10 +7,13 @@
 // direction, at its tangents off the sight line over the zoom. As the eye moves aside, the picture
 // slides behind the glass and the crosshair, at the sight line itself, stays on the target.
 //
-// The scene point is taken at the focus distance, relative to the source eye, and projected into the
-// source eye's image. Outside that image, or behind the source eye, the lens is black. It is black
-// too where the eye's line to the lens misses the exit pupil (`EyeBox::pupil`), which draws the
-// crescent of an eye off the axis, and the rim darkens from `VignetteStart` of the radius.
+// The scene point is taken at the focus distance, relative to the source's camera, and projected into
+// the source's image. Outside that image, or behind that camera, the lens is black. It is black too
+// where the eye's line to the lens misses the exit pupil (`ExitPupil`), a disc fixed in the air behind
+// the lens: that draws the crescent of an eye off the axis, and the spot of light an eye at arm's
+// length sees. The rim darkens from `VignetteStart` of the radius.
+//
+// What the scene has before the lens covers it, as the mask says (scope_lens_mask_ps).
 
 cbuffer Lens : register(b0)
 {
@@ -30,7 +34,19 @@ cbuffer Lens : register(b0)
     float2 Padding;
 };
 
+cbuffer Mask : register(b1)
+{
+    float2 MaskOrigin;     // the mask's top-left corner, pixels of the eye's target
+    float2 DepthScale;
+    float2 DepthZRow;
+    float2 DepthMax;
+    float DepthTolerance;
+    float Masked;          // 1 when the lens has a mask
+    float2 MaskPadding;
+};
+
 Texture2D<float4> Source : register(t0);
+Texture2D<float> Clear : register(t1);
 SamplerState Linear : register(s0);
 
 struct VSOut
@@ -55,6 +71,10 @@ float4 main(VSOut i) : SV_Target
     float edge = max(fwidth(r), 1e-4);
     float2 aa = max(fwidth(seen), 1e-6);
     float coverage = saturate((1.0 - r) / edge);
+    if (Masked > 0.5)
+    {
+        coverage *= Clear.Load(int3(int2(i.position.xy - MaskOrigin), 0));
+    }
     if (coverage <= 0.0)
     {
         discard;
@@ -80,7 +100,8 @@ float4 main(VSOut i) : SV_Target
         color *= 1.0 - max(bars.x, bars.y);
     }
 
-    // Where the eye's line to this point crosses the exit pupil's plane, off its centre.
+    // Where the eye's line to this point crosses the exit pupil's plane, off its centre. The share is
+    // past one for an eye nearer the lens than the pupil.
     float2 eye = -float2(dot(EyepieceFromEye, Right), dot(EyepieceFromEye, Up));
     float2 crossing = eye * PupilShare + i.q * Radius * (1.0 - PupilShare);
     color *= 1.0 - smoothstep(PupilRadius * (1.0 - PUPIL_EDGE), PupilRadius, length(crossing));

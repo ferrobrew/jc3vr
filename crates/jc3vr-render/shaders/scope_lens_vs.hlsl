@@ -1,6 +1,6 @@
 // Scope lens vertex shader: a square around the eyepiece, in the lens's plane, facing back along the
-// sight line. The pixel shader cuts the disc out of it. Positions are relative to the sighting eye,
-// projected through its translation-free view-projection.
+// sight line. The pixel shader cuts the disc out of it. Positions are relative to the eye it is drawn
+// for, projected through that eye's translation-free view-projection.
 
 cbuffer Lens : register(b0)
 {

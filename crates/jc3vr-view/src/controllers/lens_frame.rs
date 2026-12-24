@@ -5,6 +5,7 @@
 //! [`set_frame`]; the lens pass reads it with [`frame`] on every dispatch and records what it drew
 //! here.
 
+use body_rig::math::smooth::smoothstep_between;
 use glam::{Mat4, Vec3};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
@@ -22,7 +23,7 @@ pub struct LensDraw {
     pub eyepiece: Vec3,
     /// The sight line's direction, a unit vector.
     pub direction: Vec3,
-    /// The distance along the sight line to the aim point, metres.
+    /// The distance along the sight line from the eyepiece to the aim point, metres.
     pub focus_m: f32,
     /// The lens's radius, metres.
     pub radius_m: f32,
@@ -30,52 +31,99 @@ pub struct LensDraw {
     pub zoom: f32,
     /// Where the dark rim starts, as a fraction of the lens radius.
     pub vignette_start: f32,
-    pub eye_box: EyeBox,
+    pub pupil: ExitPupil,
 }
 
-/// How far off the scope's axis an eye sees its picture, metres.
+/// A scope's exit pupil: the small disc in the air behind the eyepiece, on the scope's axis, that all
+/// of the scope's light leaves through.
+///
+/// A point of the lens is lit for an eye whose line to it passes through the disc. The disc stays
+/// where it is as the eye moves. An eye near it sees the whole lens lit, and one that draws back sees
+/// a lit spot that shrinks and slides across the lens as the eye leaves the axis.
+///
+/// The disc has its own size for an eye that draws back, and is taken to be larger for one at the scope.
+/// A real rifle is held to the eye by the stock and the cheek, and hands in the air are not that steady:
+/// through a disc of its real size the picture would go dark with every tremor.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct EyeBox {
-    /// The whole picture shows up to here.
-    pub clear_m: f32,
-    /// None of it does from here on.
-    pub dark_m: f32,
+pub struct ExitPupil {
+    /// How far behind the lens it is, metres.
+    pub back_m: f32,
+    /// The disc's own radius, metres.
+    pub radius_m: f32,
+    /// The radius it is taken to have for an eye at the scope, metres.
+    pub near_radius_m: f32,
+    /// How far behind the lens an eye is at the scope up to, metres.
+    pub near_m: f32,
+    /// How far behind the lens an eye sees the disc at its own size from, metres.
+    pub far_m: f32,
 }
 
-impl EyeBox {
-    /// The light a scope with a lens of `radius` sends the eye: the radius of the beam, and how far
-    /// from the lens it is that wide, as a share of the way to the eye.
+impl ExitPupil {
+    /// How far along the way from the lens to an eye `behind_m` behind it the disc is, as a share of
+    /// that way, which is past one for an eye nearer the lens than the disc.
     ///
-    /// A telescope's light leaves the eyepiece through a small disc in the air behind it, the exit
-    /// pupil, and a point of the lens is lit for an eye whose line to it passes through that disc.
-    /// The disc is placed a share of the way to the eye, so that the picture is whole on the axis at
-    /// any distance, and sized so that the far edge of the lens goes dark first at `clear_m` off the
-    /// axis and the near edge last at `dark_m`, which draws the crescent between them.
-    pub fn pupil(self, radius: f32) -> Pupil {
-        let clear = self.clear_m.max(0.0);
-        let spread = (self.dark_m - clear).max(1e-4) / (2.0 * radius.max(1e-4));
-        let share = 1.0 / (1.0 + spread);
-        Pupil {
-            share,
-            radius: clear * share + radius * (1.0 - share),
+    /// The line from an eye `x` off the axis through the point `q` of the lens crosses the disc's
+    /// plane at `q * (1 - share) + x * share`.
+    pub fn share(self, behind_m: f32) -> f32 {
+        self.back_m / behind_m.max(MIN_BEHIND_M)
+    }
+
+    /// The disc's radius for an eye `behind_m` behind the lens, metres.
+    pub fn radius(self, behind_m: f32) -> f32 {
+        let back = smoothstep_between(self.near_m, self.far_m, behind_m);
+        self.near_radius_m + (self.radius_m - self.near_radius_m) * back
+    }
+}
+
+/// What an eye behind the lens sees of a scope's picture, and from where.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct LensView {
+    /// How far behind the lens the eye is, along the scope's axis, metres.
+    pub behind_m: f32,
+    /// How far off the scope's axis the eye is, metres.
+    pub off_axis_m: f32,
+    /// How much of the picture it sees there.
+    pub picture: LensPicture,
+}
+
+impl LensView {
+    /// The eye's distance from the lens's centre, metres.
+    pub fn distance_m(&self) -> f32 {
+        self.behind_m.hypot(self.off_axis_m)
+    }
+
+    /// Whether the eye sees any of the picture.
+    pub fn lit(&self) -> bool {
+        self.picture != LensPicture::Dark
+    }
+}
+
+/// How much of a scope's picture an eye sees.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum LensPicture {
+    /// All of it.
+    Whole,
+    /// A part of it, with the rest of the lens black.
+    Part,
+    /// None of it: the lens is black.
+    Dark,
+}
+
+impl LensPicture {
+    pub fn label(self) -> &'static str {
+        match self {
+            LensPicture::Whole => "the whole picture",
+            LensPicture::Part => "part of the picture",
+            LensPicture::Dark => "only black",
         }
     }
 }
 
-/// A scope's exit pupil, as the lens shader takes it.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct Pupil {
-    /// How far along the way from the lens to the eye it is.
-    pub share: f32,
-    /// Metres.
-    pub radius: f32,
-}
-
 impl LensDraw {
-    /// The lens draw's constants for the sighting eye `eye`, reading the image of `source`.
+    /// The lens draw's constants for `eye`, reading the image of `source`.
     pub fn constants(&self, eye: &EyeCamera, source: &EyeCamera) -> LensConstants {
         let (right, up) = lens_basis(self.direction);
-        let pupil = self.eye_box.pupil(self.radius_m);
+        let behind_m = (self.eyepiece - eye.position).dot(self.direction);
         LensConstants {
             view_projection: eye.offset_view_projection.to_cols_array(),
             source_view_projection: source.offset_view_projection.to_cols_array(),
@@ -89,8 +137,8 @@ impl LensDraw {
             vignette_start: self.vignette_start.clamp(0.0, 0.99),
             eyepiece_from_source: (self.eyepiece - source.position).to_array(),
             reticle: 1.0,
-            pupil_radius: pupil.radius,
-            pupil_share: pupil.share,
+            pupil_radius: self.pupil.radius(behind_m),
+            pupil_share: self.pupil.share(behind_m),
             padding: [0.0; 2],
         }
     }
@@ -98,12 +146,12 @@ impl LensDraw {
 
 /// The constants of the lens shaders' `cbuffer Lens`.
 #[repr(C)]
-#[derive(Debug, Copy, Clone, PartialEq)]
+#[derive(Debug, Copy, Clone, PartialEq, Default)]
 pub struct LensConstants {
-    /// The sighting eye's view-projection of a position relative to it.
+    /// The eye's view-projection of a position relative to it.
     pub view_projection: [f32; 16],
     /// The source eye's view-projection of a position relative to it.
-    pub(crate) source_view_projection: [f32; 16],
+    pub source_view_projection: [f32; 16],
     pub eyepiece_from_eye: [f32; 3],
     pub radius: f32,
     pub right: [f32; 3],
@@ -115,10 +163,11 @@ pub struct LensConstants {
     pub eyepiece_from_source: [f32; 3],
     /// 1 to draw the reticle, 0 not to.
     pub reticle: f32,
-    /// The exit pupil's radius, and how far along the way from the lens to the eye it is ([`Pupil`]).
+    /// The exit pupil's radius for the eye ([`ExitPupil::radius`]), and how far along the way from the
+    /// lens to the eye it is ([`ExitPupil::share`]).
     pub pupil_radius: f32,
     pub pupil_share: f32,
-    pub(crate) padding: [f32; 2],
+    pub padding: [f32; 2],
 }
 
 /// An eye's camera as the lens needs it: its position and the view-projection of a position
@@ -144,45 +193,49 @@ pub fn lens_basis(direction: Vec3) -> (Vec3, Vec3) {
 /// The frame's lens, as the scopes planned it.
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
 pub struct LensFrame {
-    /// Whether a scoped weapon is held and aimed, so the eyes' images are copied.
-    pub armed: bool,
-    /// The eye at the eyepiece.
-    pub sighting: Option<usize>,
-    /// The hand that holds the scoped weapon the lens is on, while one is aimed.
+    /// The hand that holds the scoped weapon the lens is on.
     pub hand: Option<Hand>,
-    /// The lens, while armed.
+    /// The lens, while a scoped weapon is held.
     pub lens: Option<LensDraw>,
-    /// How far off the sight line the picture reaches for the eye at the eyepiece, as a tangent, while
-    /// that eye sees any of it.
+    /// What each eye sees of the lens, or `None` for an eye it is not drawn for, which is one before
+    /// the eyepiece or out of reach of it.
+    pub eyes: [Option<LensView>; 2],
+    /// The eye at the scope: close behind the eyepiece and seeing some of the picture. A scope held
+    /// away from the face has none, though the eyes see its lens.
+    pub sighting: Option<usize>,
+    /// How far off the sight line the picture reaches for the eyes that see any of it, as a tangent.
     pub reach: Option<f32>,
 }
 
-/// Where the lens's picture comes from.
+/// Where the picture an eye sees in the lens comes from.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum LensSource {
     /// The scope's own [`VIEW`].
     View,
     /// An enlarged piece of an eye's image, while there is no view.
     Eye(usize),
+    /// Nothing: the lens is black.
+    Black,
 }
 
 /// The draw's readout: what the lens drew and its last failure.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LensDrawStatus {
-    /// The eye that sights through the lens, and what it sees there.
-    pub drawn: Option<(usize, LensSource)>,
-    /// Frames the lens was drawn in, since the payload loaded.
-    pub frames: u64,
+    /// What the lens last showed each eye, while it is drawn for that eye.
+    pub drawn: [Option<LensSource>; 2],
+    /// Times the lens was drawn, once for each eye, since the payload loaded.
+    pub draws: u64,
     /// The last failure to build the pipeline, copy an eye, or draw.
     pub error: Option<String>,
 }
 
-/// Hand the pass the frame's lens. Called once per frame, before the frame's first capture; a
-/// frame without a sighting eye clears the readout.
+/// Hand the pass the frame's lens. Called once per frame, before the frame's first capture; it clears
+/// the readout of an eye the lens is not drawn for.
 pub fn set_frame(frame: LensFrame) {
     *FRAME.lock() = frame;
-    if frame.sighting.is_none() {
-        STATUS.lock().drawn = None;
+    let mut status = STATUS.lock();
+    for (drawn, seen) in status.drawn.iter_mut().zip(frame.eyes) {
+        *drawn = drawn.filter(|_| seen.is_some());
     }
 }
 
@@ -204,8 +257,8 @@ pub fn frame() -> LensFrame {
 /// Record a draw of the lens on `eye`, showing `source`.
 pub fn record_drawn(eye: usize, source: LensSource) {
     let mut status = STATUS.lock();
-    status.drawn = Some((eye, source));
-    status.frames += 1;
+    status.drawn[eye.min(1)] = Some(source);
+    status.draws += 1;
 }
 
 /// Record a failure of the pass, logging it when it differs from the last one.
@@ -218,45 +271,84 @@ pub fn report_error(message: String) {
 }
 
 static FRAME: Mutex<LensFrame> = Mutex::new(LensFrame {
-    armed: false,
-    sighting: None,
     hand: None,
     lens: None,
+    eyes: [None; 2],
+    sighting: None,
     reach: None,
 });
 
 static STATUS: Mutex<LensDrawStatus> = Mutex::new(LensDrawStatus {
-    drawn: None,
-    frames: 0,
+    drawn: [None; 2],
+    draws: 0,
     error: None,
 });
+
+/// The nearest to the lens an eye is taken to be, so that the exit pupil's share stays finite.
+const MIN_BEHIND_M: f32 = 1e-3;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// How much of the way from the pupil's centre to its edge the line from an eye `off` the axis
-    /// to the lens point `q` radii off it passes.
-    fn at_pupil(pupil: Pupil, radius: f32, off: f32, q: f32) -> f32 {
-        (off * pupil.share + q * radius * (1.0 - pupil.share)).abs() / pupil.radius
+    const PUPIL: ExitPupil = ExitPupil {
+        back_m: 0.12,
+        radius_m: 0.005,
+        near_radius_m: 0.012,
+        near_m: 0.25,
+        far_m: 0.45,
+    };
+
+    /// The disc is wide for an eye at the scope, has its own size at arm's length, and narrows without a
+    /// step in between.
+    #[test]
+    fn the_exit_pupil_narrows_as_the_eye_draws_back() {
+        for (behind_m, radius_m) in [(0.0, 0.012), (0.25, 0.012), (0.45, 0.005), (0.9, 0.005)] {
+            assert!((PUPIL.radius(behind_m) - radius_m).abs() < 1e-6);
+        }
+        let between: Vec<f32> = (0..=20)
+            .map(|step| PUPIL.radius(0.25 + 0.01 * step as f32))
+            .collect();
+        assert!(
+            between
+                .windows(2)
+                .all(|pair| pair[1] <= pair[0] && pair[0] - pair[1] < 0.001)
+        );
     }
 
+    /// The exit pupil stays where it is: the share places it at the same distance behind the lens for
+    /// an eye at any distance, and past an eye nearer than it.
     #[test]
-    fn the_picture_is_whole_near_the_axis_and_gone_far_off_it() {
-        let radius = 0.02;
-        let pupil = EyeBox {
-            clear_m: 0.01,
-            dark_m: 0.03,
+    fn the_exit_pupil_is_fixed_behind_the_lens() {
+        let pupil = PUPIL;
+        for behind_m in [0.05, 0.12, 0.17, 0.6] {
+            assert!((pupil.share(behind_m) * behind_m - 0.12).abs() < 1e-6);
         }
-        .pupil(radius);
-        for q in [-1.0, 0.0, 1.0] {
-            assert!(at_pupil(pupil, radius, 0.0, q) < 1.0);
-            assert!(at_pupil(pupil, radius, 0.0099, q) < 1.0);
-            assert!(at_pupil(pupil, radius, 0.0301, q) > 1.0);
-        }
-        // Between the two, the shadow comes in from the side the eye moved to.
-        assert!(at_pupil(pupil, radius, 0.02, 1.0) > 1.0);
-        assert!(at_pupil(pupil, radius, 0.02, -1.0) < 1.0);
+        assert!(pupil.share(0.05) > 1.0);
+        assert!(pupil.share(0.0).is_finite());
+    }
+
+    /// Each eye's constants take the share from its own place behind the lens.
+    #[test]
+    fn each_eye_has_its_own_share_of_the_way_to_the_pupil() {
+        let lens = LensDraw {
+            eyepiece: Vec3::new(1.0, 2.0, 3.0),
+            direction: Vec3::X,
+            focus_m: 100.0,
+            radius_m: 0.013,
+            zoom: 4.0,
+            vignette_start: 0.7,
+            pupil: PUPIL,
+        };
+        let share = |offset: Vec3| {
+            let eye = EyeCamera {
+                position: lens.eyepiece + offset,
+                offset_view_projection: Mat4::IDENTITY,
+            };
+            lens.constants(&eye, &eye).pupil_share
+        };
+        assert!((share(Vec3::new(-0.24, 0.0, 0.032)) - 0.5).abs() < 1e-5);
+        assert!((share(Vec3::new(-0.6, 0.1, -0.032)) - 0.2).abs() < 1e-5);
     }
 
     #[test]

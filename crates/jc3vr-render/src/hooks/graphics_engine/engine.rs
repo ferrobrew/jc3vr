@@ -472,17 +472,20 @@ fn mod_post_draw(context: *mut Context) {
             // collapse the render camera is centered and the target is double-wide, so draw the
             // world-locked layers once per eye into each half with that eye's own VP (see
             // `single_pass::collapse_ui_eye_override`); otherwise the per-dispatch single draw
-            // carries the eye implicitly.
+            // carries the eye implicitly. The scope lens's mask is taken here, while the depth is the
+            // eyes' own.
             #[cfg(feature = "profiler")]
             let overlays_gpu = crate::profiler::gpu::detail_interval("mod: HUD and overlays");
             if collapse_active() {
                 for eye in 0..2 {
                     set_collapse_ui_eye(Some(eye));
                     draw_eye(&context.m_Context, device, back_buffer, eye);
+                    scope_pass::mask(&context.m_Context, device, back_buffer, eye);
                 }
                 set_collapse_ui_eye(None);
             } else {
                 draw_eye(&context.m_Context, device, back_buffer, index);
+                scope_pass::mask(&context.m_Context, device, back_buffer, index);
             }
             #[cfg(feature = "profiler")]
             drop(overlays_gpu);
@@ -500,7 +503,9 @@ fn mod_post_draw(context: *mut Context) {
 
             // Nothing reads the eyes' depth, colour, or G-buffer any more, so an extra view can be
             // drawn there. It comes before the eyes are copied out, so that what shows it, the scope
-            // lens, shows this frame's. The lens is nearer the eye than any layer, so it goes on top.
+            // lens, shows this frame's. That puts the lens over the layers. At the eye it is nearer than
+            // any of them, but at arm's length it can cover one that is nearer than it, such as a wrist
+            // readout or a grab marker, which leave no depth to test it against.
             LeaveCriticalSection(context.m_Mutex);
             views::draw_due(std::ptr::from_mut(context).cast());
             EnterCriticalSection(context.m_Mutex);

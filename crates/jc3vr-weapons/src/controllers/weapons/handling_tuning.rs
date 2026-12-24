@@ -253,15 +253,35 @@ fn validate_scope(scope: &ScopeTuning) -> Result<(), Invalid> {
     positive("scope.lens.lens_radius_m", lens.lens_radius_m, 0.5)?;
     nonnegative("scope.lens.eyepiece_back_m", lens.eyepiece_back_m, 3.0)?;
     range("scope.lens.glass_cover", lens.glass_cover, 1.0, 2.0)?;
+    positive("scope.lens.show_distance_m", lens.show_distance_m, 2.0)?;
     range(
-        "scope.lens.min_eye_relief_m",
-        lens.min_eye_relief_m,
-        0.001,
+        "scope.lens.sighted_distance_m",
+        lens.sighted_distance_m,
+        f32::EPSILON,
+        lens.show_distance_m,
+    )?;
+    range(
+        "scope.lens.exit_pupil_back_m",
+        lens.exit_pupil_back_m,
+        0.01,
         0.5,
     )?;
-    positive(
-        "scope.lens.max_eye_distance_m",
-        lens.max_eye_distance_m,
+    range(
+        "scope.lens.exit_pupil_radius_m",
+        lens.exit_pupil_radius_m,
+        0.0005,
+        0.05,
+    )?;
+    range(
+        "scope.lens.exit_pupil_near_radius_m",
+        lens.exit_pupil_near_radius_m,
+        lens.exit_pupil_radius_m,
+        0.05,
+    )?;
+    range(
+        "scope.lens.exit_pupil_true_from_m",
+        lens.exit_pupil_true_from_m,
+        lens.sighted_distance_m + 0.01,
         2.0,
     )?;
     range("scope.lens.vignette_start", lens.vignette_start, 0.0, 1.0)?;
@@ -278,13 +298,12 @@ fn validate_scope(scope: &ScopeTuning) -> Result<(), Invalid> {
         2048.0,
     )?;
     range("scope.lens.picture_margin", lens.picture_margin, 0.0, 1.0)?;
-    positive("scope.lens.min_focus_m", lens.min_focus_m, 1000.0)?;
-    nonnegative("scope.lens.eye_box_clear_m", lens.eye_box_clear_m, 0.5)?;
+    // The picture's camera must stand nearer than anything the scope focuses on.
     range(
-        "scope.lens.eye_box_dark_m",
-        lens.eye_box_dark_m,
-        lens.eye_box_clear_m + f32::EPSILON,
-        0.5,
+        "scope.lens.min_focus_m",
+        lens.min_focus_m,
+        lens.objective_forward_m + f32::EPSILON,
+        1000.0,
     )
 }
 
@@ -329,5 +348,12 @@ mod tests {
     #[test]
     fn the_shipped_file_loads_and_validates() {
         assert_eq!(HANDLING.get().validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_scope_must_focus_past_where_its_picture_is_taken_from() {
+        let mut tuning = *HANDLING.get();
+        tuning.scope.lens.min_focus_m = tuning.scope.lens.objective_forward_m;
+        assert!(tuning.validate().is_err());
     }
 }

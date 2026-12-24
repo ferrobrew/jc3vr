@@ -1,11 +1,11 @@
 //! Scoped weapons: the aiming rows, each hand against walls, the shares down the sights, whether a
-//! scope is detected, the eyepiece's distance from the nearest eye, the lens's eyes, and the
-//! precision-aim suppression's counts.
+//! scope is detected, the eyepiece's distance from the nearest eye, what each eye sees of the lens, and
+//! the precision-aim suppression's counts.
 
 use egui::Ui;
 use jc3vr_body::controllers::aim::sights::SightSource;
 use jc3vr_input::frame::Hand;
-use jc3vr_view::controllers::lens_frame::LensSource;
+use jc3vr_view::controllers::lens_frame::{LensSource, LensView};
 use jc3vr_weapons::controllers::weapons::{
     ads,
     ads::AdsStatus,
@@ -96,28 +96,40 @@ pub(super) fn scope_readout(ui: &mut Ui, readout: &ScopeReadout) {
         Some(d) => format!("Eyepiece distance: {:.3} m from the nearest eye", d),
         None => "Eyepiece distance: none".to_owned(),
     });
-    if let Some(view) = status.view {
-        ui.label(format!(
-            "The eye sees {}, {:.0} mm off the scope's axis",
-            view.picture.label(),
-            view.off_axis_m * 1000.0
-        ));
+    for (eye, name) in EYES.iter().enumerate() {
+        let readout = eye_readout(eye, status.eyes[eye], status.drawn[eye]);
+        ui.label(format!("{name} eye: {readout}"));
     }
-    ui.label(match (status.idle, status.drawn) {
+    ui.label(match (status.idle, status.sighting) {
         (Some(idle), _) => format!("Lens: {}", idle.label()),
-        (None, Some((sighting, LensSource::View))) => {
-            format!("Lens: eye {sighting} through the scope's own view")
-        }
-        (None, Some((sighting, LensSource::Eye(source)))) if sighting == source => {
-            format!("Lens: eye {sighting} through its own image, enlarged")
-        }
-        (None, Some((sighting, LensSource::Eye(source)))) => {
-            format!("Lens: eye {sighting} through eye {source}'s image, enlarged")
-        }
-        (None, None) => "Lens: at the eye, waiting for a picture".to_owned(),
+        (None, Some(eye)) => format!("Lens: the {} eye is at the scope", EYES[eye].to_lowercase()),
+        (None, None) => "Lens: shown, with no eye at the scope".to_owned(),
     });
-    ui.label(format!("Frames drawn: {}", status.frames));
+    ui.label(format!("Drawn {} times, once for each eye", status.draws));
     if let Some(error) = &status.error {
         ui.colored_label(egui::Color32::LIGHT_RED, error);
     }
 }
+
+/// What `eye` sees of the lens, from where, and where its picture comes from.
+fn eye_readout(eye: usize, view: Option<LensView>, drawn: Option<LensSource>) -> String {
+    let Some(view) = view else {
+        return "no lens".to_owned();
+    };
+    let source = match drawn.filter(|_| view.lit()) {
+        Some(LensSource::View) => ", from the scope's own view",
+        Some(LensSource::Eye(of)) if of == eye => ", enlarged from the eye's own image",
+        Some(LensSource::Eye(_)) => ", enlarged from the other eye's image",
+        Some(LensSource::Black) => ", but there is no picture to show",
+        None => "",
+    };
+    format!(
+        "sees {}{source}, from {:.0} cm behind the glass and {:.0} mm off the scope's axis",
+        view.picture.label(),
+        view.behind_m * 100.0,
+        view.off_axis_m * 1000.0
+    )
+}
+
+/// The eyes' names, by index.
+const EYES: [&str; 2] = ["Left", "Right"];

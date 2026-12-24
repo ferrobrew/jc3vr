@@ -1,10 +1,13 @@
 //! The lens's D3D11 pipeline: each eye's image copied before the overlay draws, and the lens disc
-//! drawn over the sighting eye's final back buffer by `shaders/scope_lens_vs.hlsl` and
+//! drawn over each eye's final back buffer by `shaders/scope_lens_vs.hlsl` and
 //! `shaders/scope_lens_ps.hlsl`, sampling one of the copies or the scope's own view.
 //!
-//! No depth target is bound, and the rasterizer does not clip against the near plane: the lens sits
-//! a few centimetres from the eye, nearer than the engine's near plane, and is drawn over everything.
-//! The draw saves the pipeline state it changes and restores it afterwards, except the viewport,
+//! No depth target is bound, and the rasterizer does not clip against the near plane: a lens at the
+//! eye is nearer than the engine's near plane. What is before the lens covers it through a mask
+//! ([`mask`](crate::controllers::scope::mask)), drawn by the same vertex shader and
+//! `shaders/scope_lens_mask_ps.hlsl`.
+//!
+//! The draws save the pipeline state they change and restore it afterwards, except the viewport,
 //! which every mod draw at this seam sets itself (see the overlay's renderer).
 
 use std::time::Instant;
@@ -33,18 +36,29 @@ use windows::{
     core::Interface as _,
 };
 
-use crate::controllers::draw_state::DrawStateGuard;
+use crate::controllers::{
+    draw_state::DrawStateGuard,
+    scope::mask::{EyeMask, MaskConstants, Region},
+};
 
-/// One eye's copied image and the camera it was rendered with.
+/// One eye's copied image.
 pub struct EyeCopy {
     texture: ID3D11Texture2D,
     pub view: ID3D11ShaderResourceView,
     width: u32,
     height: u32,
     format: DXGI_FORMAT,
-    /// When the copy was taken.
-    pub taken: Instant,
+    pub image: EyeImage,
+}
+
+/// One eye's image on a target.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct EyeImage {
+    pub region: EyeRegion,
+    /// The camera it was rendered with.
     pub camera: EyeCamera,
+    /// When it was copied.
+    pub taken: Instant,
 }
 
 /// The part of the target that holds one eye's image: `width` pixels from `left`.
@@ -54,16 +68,42 @@ pub struct EyeRegion {
     pub width: u32,
 }
 
-/// The lens pipeline and the eyes' copies.
+/// What one eye's draw of the lens needs besides the renderer.
+pub(super) struct LensPass<'a> {
+    pub eye: usize,
+    /// The eye's final back buffer.
+    pub target: &'a ID3D11Resource,
+    pub viewport: D3D11_VIEWPORT,
+    pub lens: LensConstants,
+    /// What the lens shows, or `None` for black.
+    pub picture: Option<ID3D11ShaderResourceView>,
+}
+
+/// What one eye's mask needs besides the renderer.
+pub(super) struct MaskPass<'a> {
+    pub eye: usize,
+    pub scene_depth: &'a ID3D11ShaderResourceView,
+    /// The eye's viewport on its final back buffer, which the lens is drawn through.
+    pub viewport: D3D11_VIEWPORT,
+    /// The part of the back buffer the lens covers.
+    pub region: Region,
+    pub lens: LensConstants,
+    pub mask: MaskConstants,
+}
+
+/// The lens pipeline, the eyes' copies, and their masks.
 pub struct Renderer {
     vertex_shader: ID3D11VertexShader,
     pixel_shader: ID3D11PixelShader,
+    mask_shader: ID3D11PixelShader,
     blend: ID3D11BlendState,
     rasterizer: ID3D11RasterizerState,
     depth_stencil: ID3D11DepthStencilState,
     sampler: ID3D11SamplerState,
     constants: ID3D11Buffer,
+    mask_constants: ID3D11Buffer,
     copies: [Option<EyeCopy>; 2],
+    masks: [Option<EyeMask>; 2],
     /// The render-target view of the last target, kept with the resource it views.
     target: Option<(ID3D11Resource, ID3D11RenderTargetView)>,
 }
@@ -78,6 +118,9 @@ impl Renderer {
             let mut pixel_shader = None;
             d3d.CreatePixelShader(PIXEL_DXBC, None, Some(&mut pixel_shader))
                 .context("scope lens: creating the pixel shader")?;
+            let mut mask_shader = None;
+            d3d.CreatePixelShader(MASK_DXBC, None, Some(&mut mask_shader))
+                .context("scope lens: creating the mask's pixel shader")?;
 
             // Straight alpha, for the antialiased rim.
             let mut blend_desc = D3D11_BLEND_DESC::default();
@@ -133,47 +176,34 @@ impl Renderer {
             )
             .context("scope lens: creating the sampler")?;
 
-            let mut constants = None;
-            d3d.CreateBuffer(
-                &D3D11_BUFFER_DESC {
-                    ByteWidth: size_of::<LensConstants>() as u32,
-                    Usage: D3D11_USAGE_DYNAMIC,
-                    BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
-                    CPUAccessFlags: D3D11_CPU_ACCESS_WRITE.0 as u32,
-                    MiscFlags: 0,
-                    StructureByteStride: 0,
-                },
-                None,
-                Some(&mut constants),
-            )
-            .context("scope lens: creating the constant buffer")?;
-
             Ok(Self {
                 vertex_shader: vertex_shader.context("scope lens: no vertex shader was created")?,
                 pixel_shader: pixel_shader.context("scope lens: no pixel shader was created")?,
+                mask_shader: mask_shader.context("scope lens: no mask shader was created")?,
                 blend: blend.context("scope lens: no blend state was created")?,
                 rasterizer: rasterizer.context("scope lens: no rasterizer state was created")?,
                 depth_stencil: depth_stencil
                     .context("scope lens: no depth-stencil state was created")?,
                 sampler: sampler.context("scope lens: no sampler was created")?,
-                constants: constants.context("scope lens: no constant buffer was created")?,
+                constants: constant_buffer::<LensConstants>(d3d)?,
+                mask_constants: constant_buffer::<MaskConstants>(d3d)?,
                 copies: [None, None],
+                masks: [None, None],
                 target: None,
             })
         }
     }
 
-    /// Copy `region` of `target` as `eye`'s image, rendered with `camera`. The caller must hold the
-    /// engine context mutex.
+    /// Copy `eye`'s `image` off `target`. The caller must hold the engine context mutex.
     pub fn capture(
         &mut self,
         d3d: &ID3D11Device,
         context: &ID3D11DeviceContext,
         target: &Texture,
-        region: EyeRegion,
         eye: usize,
-        camera: EyeCamera,
+        image: EyeImage,
     ) -> anyhow::Result<()> {
+        let region = image.region;
         let source: ID3D11Texture2D = target
             .m_Texture
             .cast()
@@ -193,7 +223,7 @@ impl Renderer {
             c.width == region.width && c.height == desc.Height && c.format == desc.Format
         });
         if !reusable {
-            *slot = Some(EyeCopy::new(d3d, region.width, desc.Height, desc.Format)?);
+            *slot = Some(EyeCopy::new(d3d, desc.Height, desc.Format, image)?);
         }
         let Some(copy) = slot.as_mut() else {
             return Ok(());
@@ -210,8 +240,7 @@ impl Renderer {
         unsafe {
             context.CopySubresourceRegion(&copy.texture, 0, 0, 0, 0, &source, 0, Some(&bounds));
         }
-        copy.taken = Instant::now();
-        copy.camera = camera;
+        copy.image = image;
         Ok(())
     }
 
@@ -220,70 +249,126 @@ impl Renderer {
         self.copies[eye.min(1)].as_ref()
     }
 
-    /// Draw the lens onto `target` within `viewport`, showing `picture`. The caller must hold the engine
-    /// context mutex.
-    pub fn draw(
+    /// Draw the mask of an eye's lens, which the eye's next [`draw`](Self::draw) takes. The caller must
+    /// hold the engine context mutex.
+    pub(super) fn mask(
         &mut self,
         d3d: &ID3D11Device,
         context: &ID3D11DeviceContext,
-        target: &Texture,
-        viewport: D3D11_VIEWPORT,
-        constants: &LensConstants,
-        picture: ID3D11ShaderResourceView,
+        pass: &MaskPass<'_>,
     ) -> anyhow::Result<()> {
-        let rtv = target_view(&mut self.target, d3d, target)?;
+        let slot = &mut self.masks[pass.eye.min(1)];
+        if !slot.as_ref().is_some_and(|m| m.holds(pass.region.size)) {
+            *slot = Some(EyeMask::new(d3d, pass.region.size)?);
+        }
+        let Some(mask) = slot.as_mut() else {
+            return Ok(());
+        };
+        mask.drawn = None;
+        let constants = MaskConstants {
+            origin: [pass.region.left as f32, pass.region.top as f32],
+            masked: 1.0,
+            ..pass.mask
+        };
+        let target = mask.target.clone();
         // SAFETY: every bound object is ours or the engine's live resources; the context is the
         // caller-locked immediate context, and the saved state is restored before returning.
         unsafe {
-            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-            context
-                .Map(
-                    &self.constants,
-                    0,
-                    D3D11_MAP_WRITE_DISCARD,
-                    0,
-                    Some(&mut mapped),
-                )
-                .context("scope lens: mapping the constant buffer")?;
-            std::ptr::write(mapped.pData.cast::<LensConstants>(), *constants);
-            context.Unmap(&self.constants, 0);
+            upload(context, &self.constants, &pass.lens)?;
+            upload(context, &self.mask_constants, &constants)?;
+
+            let _state = DrawStateGuard::capture(context);
+            // The mask first: it takes the scene's depth off the output, so it can be read.
+            context.OMSetRenderTargets(Some(&[Some(target)]), None);
+            context.OMSetBlendState(None, None, 0xffff_ffff);
+            self.bind_quad(context, &pass.region.viewport(&pass.viewport));
+            context.PSSetShader(&self.mask_shader, None);
+            context.PSSetShaderResources(1, Some(&[Some(pass.scene_depth.clone())]));
+
+            context.Draw(4, 0);
+
+            context.PSSetShaderResources(1, Some(&[None]));
+        }
+        if let Some(mask) = &mut self.masks[pass.eye.min(1)] {
+            mask.drawn = Some(constants);
+        }
+        Ok(())
+    }
+
+    /// Draw an eye's lens. The caller must hold the engine context mutex.
+    pub(super) fn draw(
+        &mut self,
+        d3d: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        pass: &LensPass<'_>,
+    ) -> anyhow::Result<()> {
+        let rtv = target_view(&mut self.target, d3d, pass.target)?;
+        let mask = self.masks[pass.eye.min(1)]
+            .as_mut()
+            .and_then(|mask| Some((mask.drawn.take()?, mask.view.clone())));
+        let (constants, clear) = match mask {
+            Some((constants, view)) => (constants, Some(view)),
+            None => (MaskConstants::UNMASKED, None),
+        };
+        // SAFETY: as for the mask.
+        unsafe {
+            upload(context, &self.constants, &pass.lens)?;
+            upload(context, &self.mask_constants, &constants)?;
 
             let _state = DrawStateGuard::capture(context);
             context.OMSetRenderTargets(Some(&[Some(rtv)]), None);
-            match crate::stereo::single_pass::collapse_ui_eye_override() {
-                // The collapse detours the plain viewport call; bind this eye's half through the
-                // original.
-                Some(_) => crate::stereo::single_pass::set_ui_viewport_raw(context, &viewport),
-                None => context.RSSetViewports(Some(&[viewport])),
-            }
             context.OMSetBlendState(&self.blend, None, 0xffff_ffff);
-            context.OMSetDepthStencilState(&self.depth_stencil, 0);
-            context.RSSetState(&self.rasterizer);
-            context.IASetInputLayout(None);
-            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-            let buffers = [Some(self.constants.clone())];
-            context.VSSetShader(&self.vertex_shader, None);
-            context.VSSetConstantBuffers(0, Some(&buffers));
+            self.bind_quad(context, &pass.viewport);
             context.PSSetShader(&self.pixel_shader, None);
-            context.PSSetConstantBuffers(0, Some(&buffers));
-            context.PSSetShaderResources(0, Some(&[Some(picture)]));
+            // No picture reads as black.
+            context.PSSetShaderResources(0, Some(&[pass.picture.clone(), clear]));
             context.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
 
             context.Draw(4, 0);
 
-            context.PSSetShaderResources(0, Some(&[None]));
+            context.PSSetShaderResources(0, Some(&[None, None]));
         }
         Ok(())
+    }
+
+    /// Bind everything but the pixel shader and its resources for a draw of the lens's square through
+    /// `viewport`.
+    ///
+    /// # Safety
+    ///
+    /// `context` must be the caller-locked immediate context, its state saved.
+    unsafe fn bind_quad(&self, context: &ID3D11DeviceContext, viewport: &D3D11_VIEWPORT) {
+        // SAFETY: every bound object is ours, on the context of this function's contract.
+        unsafe {
+            match crate::stereo::single_pass::collapse_ui_eye_override() {
+                // The collapse detours the plain viewport call; bind this eye's half through the
+                // original.
+                Some(_) => crate::stereo::single_pass::set_ui_viewport_raw(context, viewport),
+                None => context.RSSetViewports(Some(&[*viewport])),
+            }
+            context.OMSetDepthStencilState(&self.depth_stencil, 0);
+            context.RSSetState(&self.rasterizer);
+            context.IASetInputLayout(None);
+            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+            let buffers = [
+                Some(self.constants.clone()),
+                Some(self.mask_constants.clone()),
+            ];
+            context.VSSetShader(&self.vertex_shader, None);
+            context.VSSetConstantBuffers(0, Some(&buffers[..1]));
+            context.PSSetConstantBuffers(0, Some(&buffers));
+        }
     }
 }
 
 impl EyeCopy {
     fn new(
         d3d: &ID3D11Device,
-        width: u32,
         height: u32,
         format: DXGI_FORMAT,
+        image: EyeImage,
     ) -> anyhow::Result<EyeCopy> {
+        let width = image.region.width;
         // SAFETY: `d3d` is the live engine device; the descriptor is valid for a sampled texture.
         unsafe {
             let mut texture = None;
@@ -319,11 +404,7 @@ impl EyeCopy {
                 width,
                 height,
                 format,
-                taken: Instant::now(),
-                camera: EyeCamera {
-                    position: glam::Vec3::ZERO,
-                    offset_view_projection: glam::Mat4::IDENTITY,
-                },
+                image,
             })
         }
     }
@@ -338,23 +419,72 @@ const PIXEL_DXBC: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/shaders/scope_lens_ps.dxbc"
 ));
+const MASK_DXBC: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/shaders/scope_lens_mask_ps.dxbc"
+));
+
+/// A dynamic constant buffer that holds a `T`.
+fn constant_buffer<T>(d3d: &ID3D11Device) -> anyhow::Result<ID3D11Buffer> {
+    let mut buffer = None;
+    // SAFETY: `d3d` is the live engine device, and the descriptor is valid for a constant buffer.
+    unsafe {
+        d3d.CreateBuffer(
+            &D3D11_BUFFER_DESC {
+                ByteWidth: size_of::<T>() as u32,
+                Usage: D3D11_USAGE_DYNAMIC,
+                BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
+                CPUAccessFlags: D3D11_CPU_ACCESS_WRITE.0 as u32,
+                MiscFlags: 0,
+                StructureByteStride: 0,
+            },
+            None,
+            Some(&mut buffer),
+        )
+    }
+    .context("scope lens: creating a constant buffer")?;
+    buffer.context("scope lens: no constant buffer was created")
+}
+
+/// Write `value` to `buffer`.
+///
+/// # Safety
+///
+/// `context` must be the caller-locked immediate context, and `buffer` one [`constant_buffer`] made
+/// for a `T` on its device.
+unsafe fn upload<T: Copy>(
+    context: &ID3D11DeviceContext,
+    buffer: &ID3D11Buffer,
+    value: &T,
+) -> anyhow::Result<()> {
+    // SAFETY: per this function's contract, the mapped buffer is writable and holds a `T`.
+    unsafe {
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        context
+            .Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped))
+            .context("scope lens: mapping a constant buffer")?;
+        std::ptr::write(mapped.pData.cast::<T>(), *value);
+        context.Unmap(buffer, 0);
+    }
+    Ok(())
+}
 
 /// The render-target view of `target`, created when the target changes.
 fn target_view(
     cache: &mut Option<(ID3D11Resource, ID3D11RenderTargetView)>,
     d3d: &ID3D11Device,
-    target: &Texture,
+    target: &ID3D11Resource,
 ) -> anyhow::Result<ID3D11RenderTargetView> {
     if let Some((resource, rtv)) = cache
-        && resource.as_raw() == target.m_Texture.as_raw()
+        && resource.as_raw() == target.as_raw()
     {
         return Ok(rtv.clone());
     }
     let mut rtv = None;
-    // SAFETY: `target.m_Texture` is the engine's render-target-capable back buffer.
-    unsafe { d3d.CreateRenderTargetView(&target.m_Texture, None, Some(&mut rtv)) }
+    // SAFETY: `target` is the engine's render-target-capable back buffer.
+    unsafe { d3d.CreateRenderTargetView(target, None, Some(&mut rtv)) }
         .context("scope lens: creating the back buffer's render-target view")?;
     let rtv = rtv.context("scope lens: no render-target view was created")?;
-    *cache = Some((target.m_Texture.clone(), rtv.clone()));
+    *cache = Some((target.clone(), rtv.clone()));
     Ok(rtv)
 }

@@ -2,10 +2,12 @@
 # the whole picture, then slides off its axis and loses a part of it.
 expect = [
     "right hand holds: w162_sniper_rifle_cs111_archangel",
-    "scope: no eye at the eyepiece",
+    "at the scope: neither eye",
+    "scope: both eyes see only black",
     "left hand grip: holding the foregrip",
-    "scope: the right eye sees the whole picture through it",
-    "scope: the right eye sees part of the picture through it",
+    "at the scope: the right eye",
+    "the right eye sees the whole picture",
+    "the right eye sees part of the picture",
 ]
 
 [stage]
@@ -25,6 +27,6 @@ step = [
     { at_s = 11.0, hand = "right", at = [0.022, -0.213, -0.12], over_s = 0.8, aim_deg = [48.0, 0.0, 0.0] },
     { at_s = 11.0, hand = "left", at = [0.022, -0.05, -0.49], over_s = 0.8, aim_deg = [48.0, 0.0, 0.0] },
     # The rifle slides aside, and the crescent comes in.
-    { at_s = 17.0, hand = "right", by = [0.02, 0.0, 0.0], over_s = 0.5 },
-    { at_s = 17.0, hand = "left", by = [0.02, 0.0, 0.0], over_s = 0.5 },
+    { at_s = 17.0, hand = "right", by = [0.02, 0.0, 0.0], over_s = 3.0 },
+    { at_s = 17.0, hand = "left", by = [0.02, 0.0, 0.0], over_s = 3.0 },
 ]
