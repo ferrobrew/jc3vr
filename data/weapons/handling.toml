@@ -292,12 +292,13 @@ zoom = 4.0
 # How large the lens is, as its radius.
 lens_radius_m = 0.02
 
-# Where the eyepiece sits, measured back from the muzzle end of the sight line: roughly from the
-# muzzle to the scope's rear lens.
-eyepiece_back_m = 0.8
+# How far behind the muzzle the eyepiece sits on a scoped gun whose entry in the sight table does
+# not say, along the line of sight.
+eyepiece_back_m = 1.0
 
-# How close an eye must be to the eyepiece for the zoomed view to show.
-max_eye_distance_m = 0.15
+# How close an eye must be to the eyepiece for the zoomed view to show. With the stock at the
+# shoulder and the head up, the eye is about 0.17 m from a rifle's eyepiece.
+max_eye_distance_m = 0.25
 
 # Where the dark rim of the lens starts, as a fraction of its radius.
 vignette_start = 0.7

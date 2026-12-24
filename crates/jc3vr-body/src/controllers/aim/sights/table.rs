@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use glam::{Vec2, Vec3};
 use jc3vr_core::{
-    config::{Invalid, vec2, vec3},
+    config::{Invalid, range, vec2, vec3},
     data::Data,
 };
 use serde::Deserialize;
@@ -65,6 +65,9 @@ pub struct TableEntry {
     pub angles_deg: Vec2,
     /// How far the entry can be trusted, which decides whether it corrects the line of sight.
     pub grade: SightGrade,
+    /// How far behind the muzzle the scope's eyepiece is, in metres, where the zoomed view shows.
+    /// Only a rifle with a scope has one.
+    pub eyepiece_back_m: Option<f32>,
 }
 
 impl TableEntry {
@@ -93,6 +96,9 @@ impl Data for SightFile {
         for entry in &self.sight {
             vec3("sight.offset_m", entry.offset_m, 5.0)?;
             vec2("sight.angles_deg", entry.angles_deg, 360.0)?;
+            if let Some(back) = entry.eyepiece_back_m {
+                range("sight.eyepiece_back_m", back, 0.0, 3.0)?;
+            }
             if !hashes.insert(entry.weapon_hash) {
                 return Err(Invalid(format!(
                     "sight.weapon_hash: {} ({}) repeats",
@@ -130,6 +136,12 @@ mod tests {
         // A scope sits above the bore.
         assert!(scoped.iter().all(|e| e.offset_m.y > 0.0));
         assert!(entries.iter().any(|e| e.grade == SightGrade::Pistol));
+        // Every rifle the game gives a scope has its eyepiece, near the stock.
+        for rifle in ["w161", "w162", "w163"] {
+            let entry = entries.iter().find(|e| e.weapon.starts_with(rifle));
+            let back = entry.and_then(|e| e.eyepiece_back_m).expect(rifle);
+            assert!((0.9..1.2).contains(&back), "{rifle}: {back}");
+        }
     }
 
     fn parse(text: &str) -> Result<SightFile, toml::de::Error> {

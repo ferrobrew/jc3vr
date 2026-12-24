@@ -42,7 +42,11 @@ use jc3gi::equipment::weapon::{WeaponBase, WeaponClass};
 use jc3vr_body::{
     controllers::{
         aim,
-        aim::{AimStatus, HandSource, gun::HeldWeapon, sights::SightSource},
+        aim::{
+            AimStatus, HandSource,
+            gun::HeldWeapon,
+            sights::{self, SightSource},
+        },
         hands::late,
         scheme,
     },
@@ -330,7 +334,8 @@ fn plan_hand(
     let Some(sight) = a.place(wrist) else {
         return no_sight_line;
     };
-    let lens = Lens::new(&sight, a.focus_m, frame.config);
+    let back = sights::table_entry(weapon.hash).and_then(|entry| entry.eyepiece_back_m);
+    let lens = Lens::new(&sight, a.focus_m, back, frame.config);
     let eyepiece_distance_m = lens::nearest_eye(lens.eyepiece, frame.eyes).map(|(_, d)| d);
     let sighting = lens::sighting_eye(&lens, frame.eyes, frame.config.max_eye_distance_m);
     Plan {
@@ -385,6 +390,7 @@ mod tests {
             lens: Some(Lens::new(
                 &aim::ray::Ray::new(Vec3::ZERO, Vec3::NEG_Z).unwrap(),
                 100.0,
+                None,
                 &HANDLING.get().scope.lens,
             )),
             sighting: sighting.then_some(0),

@@ -92,6 +92,7 @@ mod tests {
             offset_m: Vec3::Y * height,
             angles_deg: Vec2::ZERO,
             grade,
+            eyepiece_back_m: None,
         }
     }
 

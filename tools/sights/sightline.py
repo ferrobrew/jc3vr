@@ -52,6 +52,9 @@ class SightLine:
     pitch_deg: float
     # Why an iron-sight result is implausible, if it is.
     doubt: str | None
+    # How far behind the muzzle a scope's tube ends, where the eye looks in, for a scope that ends in
+    # the gun's rear half; a tube nearer the muzzle is no eyepiece.
+    eyepiece_back: float | None = None
 
 
 def derive(weapon: Weapon) -> SightLine:
@@ -79,7 +82,10 @@ def derive(weapon: Weapon) -> SightLine:
             doubt = f"pitch {pitch:.1f} deg exceeds {MAX_PITCH_DEG} deg"
         elif s_rear - s_front < MIN_SPAN_FRACTION * length:
             doubt = f"the sight line spans {s_rear - s_front:.3f} m of a {length:.3f} m gun"
-    return SightLine(kind, front, rear, length, h_front + slope * s_front, pitch, doubt)
+    eyepiece = _tube_end(points, *rear) if kind == "scope" else None
+    if eyepiece is not None and eyepiece < length / 2:
+        eyepiece = None
+    return SightLine(kind, front, rear, length, h_front + slope * s_front, pitch, doubt, eyepiece)
 
 
 def _frame_points(weapon: Weapon, origin) -> list[tuple[float, float, float]]:
@@ -132,6 +138,12 @@ def _scope(points, length: float):
     if best[-1][0] - best[0][0] < SCOPE_MIN_LENGTH:
         return None
     return best
+
+
+def _tube_end(points, s_rear: float, h_rear: float) -> float:
+    """How far behind the muzzle the tube whose last ring is centred on (s_rear, h_rear) ends."""
+    return max(s for x, h, s in points
+               if abs(s - s_rear) <= SLICE and math.hypot(x, h - h_rear) <= RING_MAX_RADIUS)
 
 
 def _iron(points, length: float):

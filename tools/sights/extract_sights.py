@@ -106,7 +106,10 @@ def _keep_tuned(table: list[dict], output: Path) -> list[dict]:
     tuned = {e["weapon_hash"]: e for e in existing if e.get("grade") == "tuned"}
     for entry in tuned.values():
         log.info("%s %#010x: keeping the tuned entry", entry["weapon"], entry["weapon_hash"])
-    return [e for e in table if e["weapon_hash"] not in tuned] + list(tuned.values())
+    # The headset tunes the line alone; where the eyepiece is stays the model's.
+    eyepieces = {e["weapon_hash"]: {"eyepiece_back_m": e["eyepiece_back_m"]} for e in table if "eyepiece_back_m" in e}
+    kept = [{**e, **eyepieces.get(e["weapon_hash"], {})} for e in tuned.values()]
+    return [e for e in table if e["weapon_hash"] not in tuned] + kept
 
 
 def _parse_args():
@@ -178,6 +181,8 @@ def _derive(path: str, archives: GameArchives):
     entry["offset_m"] = [0.0, round(line.height_at_muzzle, 4), 0.0]
     entry["angles_deg"] = [round(line.pitch_deg, 3), 0.0]
     entry["grade"] = grade
+    if line.eyepiece_back is not None:
+        entry["eyepiece_back_m"] = round(line.eyepiece_back, 3)
     log.info(
         "%s %#010x %s: height %.4f m, pitch %.2f deg (.epe: %s)%s",
         entry["weapon"],

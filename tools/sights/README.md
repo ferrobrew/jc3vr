@@ -53,7 +53,9 @@ grade = "scoped"
   - `failed`: no line was derived. The entry carries a zero offset and zero angles, which is the same as no correction.
   - `tuned`: saved into the table by the in-headset tuning tool (see "Tuned entries"). The tool never derives this grade, and keeps these entries when it regenerates the table.
 
-The fields `weapon_hash`, `offset_m`, and `angles_deg` are the serde form of `SightOverride`; `weapon` and `grade` are the entry's other keys, which the table's own type (`TableEntry`) reads.
+- `eyepiece_back_m`, on a scoped rifle alone, is how far behind the muzzle its scope's tube ends, where the eye looks in. The payload draws the scope's lens there. A tube that ends in the gun's front half (the Bavarium Splitter's nozzle, which grades as `scoped`) is no eyepiece and gets none.
+
+The fields `weapon_hash`, `offset_m`, and `angles_deg` are the serde form of `SightOverride`; `weapon`, `grade`, and `eyepiece_back_m` are the entry's other keys, which the table's own type (`TableEntry`) reads.
 
 ## In the payload
 

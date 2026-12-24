@@ -4,8 +4,8 @@
 //!
 //! The sight line is kept in the holding hand's wrist frame between aim updates, so the lens follows
 //! the controller at frame rate while the sight line itself is refreshed at the sim rate. The
-//! eyepiece is on the sight line, [`LensTuning::eyepiece_back_m`] behind its origin, and the lens
-//! is a disc there, facing back along the sight line.
+//! eyepiece is on the sight line, as far behind its origin, which is over the muzzle, as the gun's
+//! scope ends ([`Lens::new`]), and the lens is a disc there, facing back along the sight line.
 //!
 //! The lens magnifies the view around the sight line: a point of the lens that the eye sees at a
 //! tangent `t` off the sight line shows the scene at `t / zoom` off it. The point it shows is taken
@@ -29,14 +29,15 @@ pub struct LensTuning {
     pub zoom: f32,
     /// How large the lens is, as its radius.
     pub(crate) lens_radius_m: f32,
-    /// Where the eyepiece sits, measured back from the muzzle end of the sight line: roughly from the
-    /// muzzle to the scope's rear lens.
+    /// How far behind the muzzle the eyepiece sits on a scoped gun whose entry in the sight table
+    /// does not say, along the line of sight.
     ///
-    /// The eyepiece sits this far behind the sight line's origin along the sight line. The sight
-    /// line's origin is above the muzzle (with the weapon's sight-table entry), so this is
-    /// roughly the distance from the muzzle back to the scope's rear lens.
+    /// The entry's own ([`TableEntry::eyepiece_back_m`]) is measured on the gun's model.
+    ///
+    /// [`TableEntry::eyepiece_back_m`]: jc3vr_body::controllers::aim::sights::table::TableEntry::eyepiece_back_m
     pub(crate) eyepiece_back_m: f32,
-    /// How close an eye must be to the eyepiece for the zoomed view to show.
+    /// How close an eye must be to the eyepiece for the zoomed view to show. With the stock at the
+    /// shoulder and the head up, the eye is about 0.17 m from a rifle's eyepiece.
     pub(crate) max_eye_distance_m: f32,
     /// Where the dark rim of the lens starts, as a fraction of its radius.
     pub vignette_start: f32,
@@ -98,10 +99,11 @@ pub struct Lens {
 }
 
 impl Lens {
-    /// The lens of the scope on `sight`, focused at `focus_m`.
-    pub fn new(sight: &Ray, focus_m: f32, config: &LensTuning) -> Lens {
+    /// The lens of the scope on `sight`, focused at `focus_m`, with its eyepiece `back_m` behind the
+    /// muzzle, or where the tuning puts it for a gun whose eyepiece is not known.
+    pub fn new(sight: &Ray, focus_m: f32, back_m: Option<f32>, config: &LensTuning) -> Lens {
         Lens {
-            eyepiece: sight.at(-config.eyepiece_back_m),
+            eyepiece: sight.at(-back_m.unwrap_or(config.eyepiece_back_m)),
             direction: sight.direction,
             focus_m: focus_m.max(config.min_focus_m),
         }
@@ -187,7 +189,7 @@ mod tests {
     #[test]
     fn the_eyepiece_is_behind_the_sight_origin() {
         let sight = Ray::new(Vec3::ZERO, Vec3::NEG_Z).unwrap();
-        let lens = Lens::new(&sight, 50.0, &config());
+        let lens = Lens::new(&sight, 50.0, None, &config());
         assert!((lens.eyepiece - Vec3::Z * config().eyepiece_back_m).length() < 1e-6);
     }
 
@@ -277,5 +279,21 @@ mod tests {
     fn the_constants_fill_whole_registers() {
         assert_eq!(size_of::<LensConstants>() % 16, 0);
         assert_eq!(size_of::<LensConstants>(), 208);
+    }
+
+    #[test]
+    fn each_scopes_lens_is_at_its_own_eyepiece() {
+        let sight = Ray::new(Vec3::ZERO, Vec3::NEG_Z).unwrap();
+        let config = config();
+        let back = |back| Lens::new(&sight, 50.0, back, &config).eyepiece.z;
+        assert_eq!(back(Some(1.042)), 1.042);
+        assert_eq!(back(None), config.eyepiece_back_m);
+        // With the eye a hand's breadth behind the rifle's eyepiece, it sights through it.
+        let eye = Some(Vec3::new(0.0, 0.0, 1.042 + 0.08));
+        let lens = Lens::new(&sight, 50.0, Some(1.042), &config);
+        assert_eq!(
+            sighting_eye(&lens, [None, eye], config.max_eye_distance_m),
+            Some(1)
+        );
     }
 }
