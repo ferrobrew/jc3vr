@@ -105,6 +105,9 @@ def parse_args(argv=None, keep_alive=False, description=None):
                         help="a per-eye size to seed in place of the runtime's recommended one")
     parser.add_argument("--compositor-fps", type=int, default=DEFAULT_COMPOSITOR_FPS,
                         help="the frame rate the null compositor paces the session at")
+    parser.add_argument("--controllers", action="store_true",
+                        help="start with the controllers on and the player unhurt by anything, for the "
+                             "stages that script the hands")
     parser.add_argument("--gpu", help="Vulkan PCI vendor:device, e.g. 10de:2b85")
     parser.add_argument("--xdotool")
     parser.add_argument("--output", type=Path)

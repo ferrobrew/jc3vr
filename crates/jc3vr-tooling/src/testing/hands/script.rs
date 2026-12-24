@@ -6,7 +6,7 @@ use std::time::Duration;
 use glam::{EulerRot, Quat, Vec2, Vec3};
 use jc3vr_body::controllers::grab::{GrabVolume, socket::Socket};
 use jc3vr_input::frame::{Hand, HandInputs, Pose};
-use jc3vr_view::vr::input::scripted::Controller;
+use jc3vr_view::vr::input::scripted::{Controller, HeadMove};
 use serde::Deserialize;
 
 use crate::testing::occupant::StagedSeat;
@@ -48,6 +48,9 @@ struct StepTable {
     /// Where the head leans to, from where it was held as the script began, along the cockpit frame's
     /// axes. The hands that are not on a target go with it.
     lean: Option<[f32; 3]>,
+    /// Where the head looks: pitch up and yaw to the left, degrees, from level and ahead. The hands stay
+    /// where they are.
+    look_deg: Option<[f32; 2]>,
     /// How long the hand or the head takes to get there, seconds.
     over_s: Option<f32>,
     /// Where the hand points: pitch up, yaw to the left, and roll to the left, degrees.
@@ -90,8 +93,16 @@ struct Step {
 
 #[derive(Debug, Clone, PartialEq)]
 enum Does {
-    Hand { hand: Hand, change: Change },
-    Lean { to: Vec3, over_s: f32 },
+    Hand {
+        hand: Hand,
+        change: Change,
+    },
+    /// What a step leaves out of the head's move stays as it was.
+    Head {
+        lean: Option<Vec3>,
+        look: Option<Vec2>,
+        over_s: f32,
+    },
     Act(Act),
 }
 
@@ -209,16 +220,20 @@ impl StepTable {
             || self.stick.is_some()
             || self.buttons.is_some();
         let acts = usize::from(works_hand)
-            + usize::from(self.lean.is_some())
+            + usize::from(self.lean.is_some() || self.look_deg.is_some())
             + usize::from(self.give.is_some())
             + usize::from(self.seat.is_some());
         if acts != 1 {
             return Err(unclear());
         }
-        if let Some(lean) = self.lean {
-            let to = Vec3::from_array(lean);
+        if self.lean.is_some() || self.look_deg.is_some() {
+            let lean = self.lean.map(Vec3::from_array);
+            let look = self
+                .look_deg
+                .map(|degrees| Vec2::from_array(degrees.map(f32::to_radians)));
+            let finite = lean.is_none_or(Vec3::is_finite) && look.is_none_or(Vec2::is_finite);
             return match (self.hand, self.socket) {
-                (None, None) if to.is_finite() => Ok(Does::Lean { to, over_s }),
+                (None, None) if finite => Ok(Does::Head { lean, look, over_s }),
                 (None, None) => Err(HandsError::Value(index)),
                 _ => Err(unclear()),
             };
@@ -332,23 +347,26 @@ pub(super) struct Player {
     script: HandsScript,
     next: usize,
     hands: [Playing; 2],
-    lean: Lean,
+    head: MovingHead,
     now_s: Option<f32>,
 }
 
-/// The head's lean, on its way or there.
+/// The head's move, on its way or done.
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
-struct Lean {
-    from: Vec3,
-    to: Vec3,
+struct MovingHead {
+    from: HeadMove,
+    to: HeadMove,
     since_s: f32,
     over_s: f32,
 }
 
-impl Lean {
-    fn at(&self, now_s: f32) -> Vec3 {
+impl MovingHead {
+    fn at(&self, now_s: f32) -> HeadMove {
         let (_, eased) = way(self.since_s, self.over_s, now_s);
-        self.from.lerp(self.to, eased)
+        HeadMove {
+            lean: self.from.lean.lerp(self.to.lean, eased),
+            look: self.from.look.lerp(self.to.look, eased),
+        }
     }
 }
 
@@ -369,7 +387,7 @@ impl Player {
             script,
             next: 0,
             hands: Hand::BOTH.map(Playing::at_rest),
-            lean: Lean::default(),
+            head: MovingHead::default(),
             now_s: None,
         }
     }
@@ -395,10 +413,13 @@ impl Player {
                     step: index,
                     act: act.clone(),
                 }),
-                &Does::Lean { to, over_s } => {
-                    self.lean = Lean {
-                        from: self.lean.at(now_s),
-                        to,
+                &Does::Head { lean, look, over_s } => {
+                    self.head = MovingHead {
+                        from: self.head.at(now_s),
+                        to: HeadMove {
+                            lean: lean.unwrap_or(self.head.to.lean),
+                            look: look.unwrap_or(self.head.to.look),
+                        },
                         since_s: now_s,
                         over_s,
                     };
@@ -425,9 +446,10 @@ impl Player {
         (controllers, happened)
     }
 
-    /// How far the head leans, as of the last frame played.
-    pub(super) fn leaning(&self) -> Vec3 {
-        self.now_s.map_or(Vec3::ZERO, |now_s| self.lean.at(now_s))
+    /// Where the head is, as of the last frame played.
+    pub(super) fn head(&self) -> HeadMove {
+        self.now_s
+            .map_or(HeadMove::default(), |now_s| self.head.at(now_s))
     }
 
     /// The hands as they were last played, still: what a script that holds leaves behind.
@@ -886,12 +908,29 @@ mod tests {
             (5.0, 0.0),
         ] {
             player.advance(now_s, STILL, nowhere);
-            let at = player.leaning();
+            let at = player.head().lean;
             assert!((at - Vec3::NEG_Z * ahead).length() < 1e-5, "{now_s}: {at}");
         }
     }
 
+    #[test]
+    fn the_head_turns_and_keeps_its_lean() {
+        let mut player = player(
+            "[[step]]\nat_s = 1.0\nlean = [0.1, 0.0, 0.0]\nover_s = 0.0\n\
+             [[step]]\nat_s = 2.0\nlook_deg = [10.0, 90.0]\nover_s = 1.0\n",
+        );
+        for (now_s, share) in [(1.5, 0.0), (2.0, 0.0), (2.5, 0.5), (4.0, 1.0)] {
+            player.advance(now_s, STILL, nowhere);
+            let head = player.head();
+            assert!(head.lean.distance(Vec3::X * 0.1) < 1e-6);
+            let expected = Vec2::new(10.0, 90.0) * share;
+            let look = head.look * 1.0_f32.to_degrees();
+            assert!(look.distance(expected) < 1e-3, "{now_s}: {look}");
+        }
+    }
+
     #[test_case("[[step]]\nat_s = 1.0\nhand = 'right'\nlean = [0.0, 0.0, 0.0]\n"; "a lean of a hand")]
+    #[test_case("[[step]]\nat_s = 1.0\nhand = 'right'\nlook_deg = [0.0, 0.0]\n"; "a look of a hand")]
     #[test_case("[[step]]\nat_s = 1.0\nhand = 'right'\n"; "nothing to do")]
     #[test_case("[[step]]\nat_s = 1.0\nsqueeze = 1.0\n"; "no hand")]
     #[test_case("[[step]]\nat_s = 1.0\nhand = 'middle'\nsqueeze = 1.0\n"; "no such hand")]

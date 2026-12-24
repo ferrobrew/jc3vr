@@ -23,7 +23,11 @@ use jc3vr_gameplay::controllers::bindings::pointer;
 use jc3vr_input::frame::Hand;
 use jc3vr_view::{
     headpose,
-    vr::input::{config::CONTROLLERS_ENABLED, scripted, scripted::Controller},
+    vr::input::{
+        config::CONTROLLERS_ENABLED,
+        scripted,
+        scripted::{Controller, HeadMove},
+    },
 };
 use jc3vr_weapons::controllers::{
     spawn,
@@ -117,7 +121,7 @@ impl HandsRun {
                 .advance(now_s, Body { head, carried }, |label, hand| {
                     find(&placed.targets, label, hand)
                 });
-        scripted::publish(controllers, self.player.leaning());
+        scripted::publish(controllers, self.player.head());
         for happening in happened {
             self.observer.note_step(now_s, &happening);
             if let Happening::Act { step, act } = happening {
@@ -137,7 +141,7 @@ impl HandsRun {
             self.observer.note_step(now_s, &happening);
         }
         if self.hold {
-            *HELD.lock() = Some((self.player.still(), self.player.leaning()));
+            *HELD.lock() = Some((self.player.still(), self.player.head()));
         }
         std::mem::replace(&mut self.observer, Observer::new()).report()
     }
@@ -156,8 +160,8 @@ impl Drop for HandsRun {
 
 /// Keep the hands a finished stage left up as they are. Game thread, once per frame.
 pub(crate) fn hold_up() {
-    if let Some((controllers, lean)) = *HELD.lock() {
-        scripted::publish(controllers, lean);
+    if let Some((controllers, head)) = *HELD.lock() {
+        scripted::publish(controllers, head);
     }
 }
 
@@ -227,7 +231,7 @@ unsafe fn perform(act: &Act) -> Result<(), String> {
 }
 
 /// The hands the last stage left up.
-static HELD: Mutex<Option<([Controller; 2], Vec3)>> = Mutex::new(None);
+static HELD: Mutex<Option<([Controller; 2], HeadMove)>> = Mutex::new(None);
 
 /// The farthest a drawn hand, or a round's top in it, is taken to be from its controller, metres.
 const MAX_CARRIED_M: f32 = 0.5;

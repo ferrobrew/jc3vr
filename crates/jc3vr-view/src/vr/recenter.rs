@@ -23,6 +23,7 @@ use crate::{
         input::{
             flight_pose,
             flight_pose::{EpochChange, GestureSample},
+            scripted::HeadMove,
         },
         is_running,
         participants::frame_participants,
@@ -596,14 +597,23 @@ impl Baseline {
         })
     }
 
-    /// The located `views` moved by `offset`, along the baseline's axes.
-    pub(super) fn lean(
+    /// The located `views` of a head that faces the baseline's way, with the head moved by `head`.
+    pub(super) fn moved(
         baseline: Option<Self>,
         views: [xr::Posef; 2],
-        offset: glam::Vec3,
+        head: &HeadMove,
     ) -> [xr::Posef; 2] {
-        let offset = baseline.map_or(offset, |baseline| baseline.yaw * offset);
-        views.map(|view| posef(vec3(view.position) + offset, quat(view.orientation)))
+        let ahead = baseline.map_or(glam::Quat::IDENTITY, |baseline| baseline.yaw);
+        let look =
+            glam::Quat::from_rotation_y(head.look.y) * glam::Quat::from_rotation_x(head.look.x);
+        let turn = ahead * look * ahead.conjugate();
+        let at = vec3(mid_pose(views[0], views[1]).position);
+        views.map(|view| {
+            posef(
+                at + ahead * head.lean + turn * (vec3(view.position) - at),
+                (turn * quat(view.orientation)).normalize(),
+            )
+        })
     }
 
     /// Re-base a located pose into the baseline (cockpit) frame: `baseline⁻¹ · pose`.
