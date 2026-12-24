@@ -161,6 +161,7 @@ impl State {
                 &Quad {
                     shader: &pipeline.bright_shader,
                     target: &held[0][1].target,
+                    also: None,
                     size: held[0][1].desc.size,
                     constants: &[pipeline
                         .bright_constants
@@ -331,6 +332,7 @@ impl Pipeline {
                 &Quad {
                     shader: &self.blur_shader,
                     target: &to.target,
+                    also: None,
                     size: to.desc.size,
                     constants: &[self.blur_constants.upload(ctx, constants)],
                     textures: &[Some(from.shader_view.clone())],

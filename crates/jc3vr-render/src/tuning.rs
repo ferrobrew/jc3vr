@@ -179,6 +179,18 @@ impl Data for RenderTuning {
             0.0,
             100.0,
         )?;
+        range(
+            "views.eye_match_share",
+            self.views.eye_match_share,
+            0.0,
+            1.0,
+        )?;
+        if !(1..=1000).contains(&self.views.history_frames) {
+            return Err(Invalid(format!(
+                "views.history_frames must be in [1, 1000], got {}",
+                self.views.history_frames
+            )));
+        }
         range("views.test_fov_deg", self.views.test_fov_deg, 0.1, 170.0)?;
         if !(16..=4096).contains(&self.views.test_size_px) {
             return Err(Invalid(format!(
@@ -436,6 +448,13 @@ pub(crate) struct ViewsTuning {
     /// Used by the character's level of detail in [`crate::hooks::graphics_engine`], which knows a
     /// character only by its position.
     pub(crate) character_reach_m: f32,
+    /// How many frames old a view's last picture may be and still show in its reflections. Higher keeps the
+    /// reflections of a view that is drawn seldom; lower drops them sooner after a view comes back.
+    pub(crate) history_frames: u32,
+    /// How much nearer or further than a view's surface what an eye sees at its place may be for the view to
+    /// take the eye's reflection of it, as a share of the distance. Higher takes more, with reflections of
+    /// the wrong thing at edges; lower leaves more of the ground with the sky's light alone.
+    pub(crate) eye_match_share: f32,
     /// The test view's vertical field of view, degrees.
     pub(crate) test_fov_deg: f32,
     /// How far to the left of straight ahead the test view looks, degrees. Half a turn looks behind the

@@ -1012,7 +1012,8 @@ impl RenderBlockFogVolume {
     /// In
     /// [`RP_FOG_VOLUME_UPSAMPLE`](crate::graphics_engine::render_engine::RenderPassId::RP_FOG_VOLUME_UPSAMPLE)
     /// it bilaterally upsamples that result against the full-resolution depth and the reflection
-    /// proxy depth. When compute upsampling is enabled it restores the saved render setup and issues
+    /// proxy depth. The compute program takes the texel before the first row or column as an unsigned
+    /// number limited to the last, so the target's first two rows and columns blend in its last. When compute upsampling is enabled it restores the saved render setup and issues
     /// one compute dispatch sized from
     /// [`m_HiResTextureWidth`](crate::graphics_engine::render_block::RenderBlockTypeFogVolume::m_HiResTextureWidth) and
     /// [`m_HiResTextureHeight`](crate::graphics_engine::render_block::RenderBlockTypeFogVolume::m_HiResTextureHeight). Otherwise it binds
@@ -1573,27 +1574,10 @@ impl std::convert::AsMut<RenderBlockSSDecal> for RenderBlockSSDecal {
 #[repr(C, align(8))]
 /// The screen-space reflection render block. Its `Draw` reconstructs world position from depth via
 /// [`Matrix4::PerspectiveFovInverse`](crate::types::math::Matrix4) and ray-marches a scene colour capture
-/// taken earlier in the frame.
-pub struct RenderBlockScreenSpaceReflection {
-    _field_0: [u8; 2664],
-    /// The block's own working resolution for the blur: the size the separable blur dispatches and
-    /// constants are derived from.
-    pub m_WorkingWidth: u32,
-    pub m_WorkingHeight: u32,
-    _field_a70: [u8; 4],
-    /// Selects the blur path: the two-draw separable blur when set, the compute blur when clear.
-    pub m_ComputeBlur: bool,
-    _field_a75: [u8; 3],
-}
-fn _RenderBlockScreenSpaceReflection_size_check() {
-    unsafe {
-        ::std::mem::transmute::<
-            [u8; 0xA78],
-            RenderBlockScreenSpaceReflection,
-        >([0u8; 0xA78]);
-    }
-    unreachable!()
-}
+/// taken earlier in the frame. Its settings and targets are its pass's
+/// ([`ScreenSpaceReflectionPass`](crate::graphics_engine::render_pass::ScreenSpaceReflectionPass)), which the
+/// list entry it is drawn from points at.
+pub struct RenderBlockScreenSpaceReflection {}
 impl RenderBlockScreenSpaceReflection {
     pub const Draw_ADDRESS: usize = 0x140191E10;
     /// Draws the screen-space reflection pass.
@@ -1602,7 +1586,7 @@ impl RenderBlockScreenSpaceReflection {
     /// phase that calls [`Matrix4::PerspectiveFovInverse`](crate::types::math::Matrix4) (uploaded as vertex
     /// constants 1..4) and which writes the block's reflection-colour and reflection-alpha targets
     /// through a stencil test; and then a separable blur of those two targets, on one of two mutually
-    /// exclusive paths selected by [`m_ComputeBlur`](crate::graphics_engine::render_block::RenderBlockScreenSpaceReflection::m_ComputeBlur).
+    /// exclusive paths selected by [`m_ComputeBlur`](crate::graphics_engine::render_pass::ScreenSpaceReflectionPass::m_ComputeBlur).
     ///
     /// The pixel-shader path is two fullscreen draws ping-ponging the colour/alpha pair against a
     /// second pair, so the blurred result lands back in the first pair. The compute path is two
@@ -1613,7 +1597,7 @@ impl RenderBlockScreenSpaceReflection {
     /// - The second blurs vertically, dispatched `ceil(height / 256)` by `width` groups, with the
     ///   source and destination pairs exchanged so the result again ends up in the first pair.
     ///
-    /// [`m_WorkingWidth`](crate::graphics_engine::render_block::RenderBlockScreenSpaceReflection::m_WorkingWidth) and [`m_WorkingHeight`](crate::graphics_engine::render_block::RenderBlockScreenSpaceReflection::m_WorkingHeight) are the
+    /// [`m_WorkingWidth`](crate::graphics_engine::render_pass::ScreenSpaceReflectionPass::m_WorkingWidth) and [`m_WorkingHeight`](crate::graphics_engine::render_pass::ScreenSpaceReflectionPass::m_WorkingHeight) are the
     /// block's own working resolution. They are
     /// also uploaded as `x` and `y` of compute constant 0, whose `w` is the axis flag that tells the
     /// program which way to blur (1.0 horizontal, 0.0 vertical) by transposing its thread-id-to-texel
@@ -2369,17 +2353,31 @@ impl std::convert::AsMut<RenderBlockTypeCarPaintMM> for RenderBlockTypeCarPaintM
 /// the shaders, render setups, samplers, and tweak attributes that
 /// [`RenderBlockFogVolume::Draw`](crate::graphics_engine::render_block::RenderBlockFogVolume::Draw) reads.
 pub struct RenderBlockTypeFogVolume {
-    _field_0: [u8; 296],
+    _field_0: [u8; 200],
+    /// The fog the upsample writes and
+    /// [`RP_FOG_VOLUME_APPLY`](crate::graphics_engine::render_engine::RenderPassId::RP_FOG_VOLUME_APPLY) adds to
+    /// the scene, at [`m_HiResTextureWidth`](crate::graphics_engine::render_block::RenderBlockTypeFogVolume::m_HiResTextureWidth) by
+    /// [`m_HiResTextureHeight`](crate::graphics_engine::render_block::RenderBlockTypeFogVolume::m_HiResTextureHeight).
+    pub m_UpsampledTexture: *mut crate::graphics_engine::texture::Texture,
+    /// The fog the generation writes, at half that size.
+    pub m_GeneratedTexture: *mut crate::graphics_engine::texture::Texture,
+    _field_d8: [u8; 80],
     /// The full-resolution fog target width, in pixels, latched from the last
     /// [`ResizeTextures`](crate::graphics_engine::render_block::RenderBlockTypeFogVolume::ResizeTextures) call.
     pub m_HiResTextureWidth: u32,
     /// The full-resolution fog target height, in pixels; see
     /// [`m_HiResTextureWidth`](crate::graphics_engine::render_block::RenderBlockTypeFogVolume::m_HiResTextureWidth).
     pub m_HiResTextureHeight: u32,
+    /// How sharply the upsample stops at a step in the depth: a texel of the fog counts for one less this
+    /// times how much further or nearer it is than the pixel, as a share of the pixel's distance.
+    pub m_EdgeSharpness: f32,
+    /// Whether the block draws anything.
+    pub m_Enabled: bool,
+    _field_135: [u8; 3],
 }
 fn _RenderBlockTypeFogVolume_size_check() {
     unsafe {
-        ::std::mem::transmute::<[u8; 0x130], RenderBlockTypeFogVolume>([0u8; 0x130]);
+        ::std::mem::transmute::<[u8; 0x138], RenderBlockTypeFogVolume>([0u8; 0x138]);
     }
     unreachable!()
 }

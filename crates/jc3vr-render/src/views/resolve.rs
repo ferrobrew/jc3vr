@@ -12,7 +12,7 @@ use jc3gi::graphics_engine::{
     texture::Texture,
 };
 use jc3vr_view::{
-    stereo::engine_context::EngineContext,
+    stereo::{engine_context::EngineContext, extra_view},
     views::{ViewCamera, ViewId, ViewImage, ViewQuality, publish_image, requests},
 };
 use parking_lot::Mutex;
@@ -27,6 +27,7 @@ use windows::Win32::Graphics::{
 use crate::views::{
     bloom,
     gpu::{Constants, Image, ImageDesc, Kit, Quad, Sampling, Scope},
+    history,
 };
 
 /// Keep what the engine's composite just drew with, for a view drawn later in the dispatch. Called
@@ -95,7 +96,15 @@ pub(super) fn resolve(
     };
     let mut state = STATE.lock();
     // SAFETY: the immediate context under the engine's mutex, on the draw thread.
-    let drawn = d3d.with_lock(|ctx| unsafe { state.draw(ctx, scene, id, size, quality) });
+    let drawn = d3d.with_lock(|ctx| unsafe {
+        let image = state.draw(ctx, scene, id, size, quality)?;
+        if quality.effects
+            && let Some(view) = extra_view::current()
+        {
+            history::keep(ctx, scene, id, &view, frame)?;
+        }
+        Ok(image)
+    });
     match drawn {
         Ok(target) => publish_image(
             id,
@@ -299,6 +308,7 @@ impl State {
                 &Quad {
                     shader: &pipeline.pixel_shader,
                     target: &image.target,
+                    also: None,
                     size,
                     constants: &[
                         Some(composite.constants.clone()),

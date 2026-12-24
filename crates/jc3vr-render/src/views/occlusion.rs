@@ -22,12 +22,15 @@ use windows::Win32::Graphics::{
         D3D11_BLEND_SRC_ALPHA, D3D11_BLEND_ZERO, D3D11_COLOR_WRITE_ENABLE_ALPHA, ID3D11BlendState,
         ID3D11DeviceContext, ID3D11PixelShader,
     },
-    Dxgi::Common::{DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32G32_FLOAT},
+    Dxgi::Common::DXGI_FORMAT_R32G32_FLOAT,
 };
 
 use crate::{
     hooks::graphics_engine::ssao::ssao_pass,
-    views::gpu::{Constants, Image, ImageDesc, Kit, Quad, Sampling, Scope},
+    views::{
+        depth,
+        gpu::{Constants, Image, ImageDesc, Kit, Quad, Sampling, Scope},
+    },
 };
 
 /// Draw the occlusion of the view this thread draws, in the place of the engine's pass.
@@ -57,8 +60,6 @@ pub(super) fn release() {
 
 struct State {
     pipeline: Option<Pipeline>,
-    /// The distance from the camera of every pixel, metres, with its smaller levels.
-    depth: Option<Image>,
     /// The occlusion and the depth it was gathered at, and the blur's other target.
     occlusion: [Option<Image>; 2],
     failed: bool,
@@ -67,7 +68,6 @@ struct State {
 impl State {
     const NEW: Self = Self {
         pipeline: None,
-        depth: None,
         occlusion: [None, None],
         failed: false,
     };
@@ -82,7 +82,7 @@ impl State {
         view: &ExtraView,
     ) -> anyhow::Result<()> {
         // SAFETY: the pass, its block type, and the engine's textures live for the process.
-        let (pass, scene_depth, normals, volumes, composite) = unsafe {
+        let (pass, normals, volumes, composite) = unsafe {
             let Some(pass) = ssao_pass().as_ref().filter(|pass| pass.m_EnableSSAO) else {
                 return Ok(());
             };
@@ -92,10 +92,6 @@ impl State {
                 .context("views: the ambient occlusion has no target")?;
             (
                 pass,
-                engine
-                    .m_MainDepthTexture
-                    .as_ref()
-                    .context("views: the scene has no depth")?,
                 pass.m_NormalBuffer
                     .as_ref()
                     .context("views: the scene has no normals")?,
@@ -114,15 +110,6 @@ impl State {
         let pipeline = self.pipeline.as_ref().context("views: no pipeline")?;
         let kit = &pipeline.kit;
         let half = view.size.map(|side| side.div_ceil(2));
-        let depth = Image::fitted(
-            &mut self.depth,
-            kit.device(),
-            ImageDesc {
-                size: view.size,
-                format: DXGI_FORMAT_R32_FLOAT,
-                levels: true,
-            },
-        )?;
         let [first, second] = &mut self.occlusion;
         let desc = ImageDesc {
             size: half,
@@ -135,31 +122,18 @@ impl State {
         // SAFETY: per this function's contract; every bound object is live.
         unsafe {
             let _scope = Scope::enter(ctx);
-            kit.draw(
-                ctx,
-                &Quad {
-                    shader: &pipeline.depth_shader,
-                    target: &depth.target,
-                    size: view.size,
-                    constants: &[pipeline
-                        .depth_constants
-                        .upload(ctx, &DepthConstants::new(view.near, view.far))],
-                    textures: &[Some(scene_depth.m_SRV.clone())],
-                    sampling: Sampling::Point,
-                    blend: None,
-                },
-            );
-            ctx.GenerateMips(&depth.shader_view);
+            let depth = depth::of(ctx, engine, view)?;
             kit.draw(
                 ctx,
                 &Quad {
                     shader: &pipeline.gather_shader,
                     target: &first.target,
+                    also: None,
                     size: half,
                     constants: &[pipeline
                         .gather_constants
                         .upload(ctx, &GatherConstants::new(view, &pass.m_SSAOParams))],
-                    textures: &[Some(depth.shader_view.clone()), Some(normals.m_SRV.clone())],
+                    textures: &[Some(depth), Some(normals.m_SRV.clone())],
                     sampling: Sampling::Point,
                     blend: None,
                 },
@@ -171,6 +145,7 @@ impl State {
                     &Quad {
                         shader: &pipeline.blur_shader,
                         target: &to.target,
+                        also: None,
                         size: half,
                         constants: &[pipeline.blur_constants.upload(ctx, &constants)],
                         textures: &[Some(from.shader_view.clone())],
@@ -184,6 +159,7 @@ impl State {
                 &Quad {
                     shader: &pipeline.apply_shader,
                     target: &composite.m_RTV,
+                    also: None,
                     size: view.size,
                     constants: &[pipeline.apply_constants.upload(
                         ctx,
@@ -201,26 +177,6 @@ impl State {
             );
         }
         Ok(())
-    }
-}
-
-/// The constants of `view_depth_ps.hlsl`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct DepthConstants {
-    scale: f32,
-    bias: f32,
-    padding: [f32; 2],
-}
-
-impl DepthConstants {
-    /// The distance behind a reverse-Z depth between the planes `near` and `far`.
-    fn new(near: f32, far: f32) -> Self {
-        Self {
-            scale: near.recip() - far.recip(),
-            bias: far.recip(),
-            padding: [0.0; 2],
-        }
     }
 }
 
@@ -299,11 +255,9 @@ impl BlurConstants {
 
 struct Pipeline {
     kit: Kit,
-    depth_shader: ID3D11PixelShader,
     gather_shader: ID3D11PixelShader,
     blur_shader: ID3D11PixelShader,
     apply_shader: ID3D11PixelShader,
-    depth_constants: Constants<DepthConstants>,
     gather_constants: Constants<GatherConstants>,
     blur_constants: Constants<BlurConstants>,
     apply_constants: Constants<[f32; 4]>,
@@ -315,11 +269,9 @@ impl Pipeline {
     fn new(device: &windows::Win32::Graphics::Direct3D11::ID3D11Device) -> anyhow::Result<Self> {
         let kit = Kit::new(device)?;
         Ok(Self {
-            depth_shader: kit.pixel_shader(DEPTH_DXBC)?,
             gather_shader: kit.pixel_shader(GATHER_DXBC)?,
             blur_shader: kit.pixel_shader(BLUR_DXBC)?,
             apply_shader: kit.pixel_shader(APPLY_DXBC)?,
-            depth_constants: Constants::new(device)?,
             gather_constants: Constants::new(device)?,
             blur_constants: Constants::new(device)?,
             apply_constants: Constants::new(device)?,
@@ -335,10 +287,6 @@ impl Pipeline {
 
 static STATE: Mutex<State> = Mutex::new(State::NEW);
 
-const DEPTH_DXBC: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/shaders/view_depth_ps.dxbc"
-));
 const GATHER_DXBC: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/shaders/view_occlusion_ps.dxbc"
@@ -351,22 +299,3 @@ const APPLY_DXBC: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/shaders/view_occlusion_apply_ps.dxbc"
 ));
-
-#[cfg(test)]
-mod tests {
-    use test_case::test_case;
-
-    use super::*;
-
-    /// The reverse-Z depth the engine's projection gives a point turns back into its distance.
-    #[test_case(0.1)]
-    #[test_case(25.0)]
-    #[test_case(9_000.0)]
-    fn a_depth_turns_back_into_its_distance(distance: f32) {
-        let (near, far) = (0.1_f64, 10_000.0_f64);
-        let stored = near * (far - f64::from(distance)) / (f64::from(distance) * (far - near));
-        let constants = DepthConstants::new(near as f32, far as f32);
-        let back = 1.0 / (stored * f64::from(constants.scale) + f64::from(constants.bias));
-        assert!((back / f64::from(distance) - 1.0).abs() < 1e-3, "{back}");
-    }
-}

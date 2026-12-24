@@ -12,11 +12,11 @@ use windows::Win32::Graphics::{
     Direct3D11::{
         D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
         D3D11_BLEND, D3D11_BLEND_DESC, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD, D3D11_BLEND_ZERO,
-        D3D11_BUFFER_DESC, D3D11_COMPARISON_NEVER, D3D11_CULL_NONE, D3D11_DEPTH_STENCIL_DESC,
-        D3D11_FILL_SOLID, D3D11_FILTER, D3D11_FILTER_MIN_MAG_MIP_LINEAR,
-        D3D11_FILTER_MIN_MAG_MIP_POINT, D3D11_RASTERIZER_DESC, D3D11_RENDER_TARGET_BLEND_DESC,
-        D3D11_RESOURCE_MISC_GENERATE_MIPS, D3D11_SAMPLER_DESC, D3D11_TEXTURE_ADDRESS_CLAMP,
-        D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_VIEWPORT,
+        D3D11_BUFFER_DESC, D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT, D3D11_COMPARISON_NEVER,
+        D3D11_CULL_NONE, D3D11_DEPTH_STENCIL_DESC, D3D11_FILL_SOLID, D3D11_FILTER,
+        D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_FILTER_MIN_MAG_MIP_POINT, D3D11_RASTERIZER_DESC,
+        D3D11_RENDER_TARGET_BLEND_DESC, D3D11_RESOURCE_MISC_GENERATE_MIPS, D3D11_SAMPLER_DESC,
+        D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_VIEWPORT,
         D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE, ID3D11BlendState, ID3D11Buffer,
         ID3D11DepthStencilState, ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader,
         ID3D11RasterizerState, ID3D11RenderTargetView, ID3D11SamplerState,
@@ -48,6 +48,8 @@ pub(super) enum Sampling {
 pub(super) struct Quad<'a> {
     pub(super) shader: &'a ID3D11PixelShader,
     pub(super) target: &'a ID3D11RenderTargetView,
+    /// The target of the shader's second output, which is of the same size.
+    pub(super) also: Option<&'a ID3D11RenderTargetView>,
     /// The part of the target drawn over, from its top left, pixels.
     pub(super) size: [u32; 2],
     pub(super) constants: &'a [Option<ID3D11Buffer>],
@@ -145,7 +147,7 @@ impl Kit {
         // SAFETY: per this function's contract.
         unsafe {
             // The target first: it takes the last one off the output, so it can be read.
-            ctx.OMSetRenderTargets(Some(&[Some(quad.target.clone())]), None);
+            ctx.OMSetRenderTargets(Some(&[Some(quad.target.clone()), quad.also.cloned()]), None);
             ctx.RSSetViewports(Some(&[D3D11_VIEWPORT {
                 TopLeftX: 0.0,
                 TopLeftY: 0.0,
@@ -179,7 +181,10 @@ impl Kit {
 pub(super) struct Scope<'a> {
     ctx: &'a ID3D11DeviceContext,
     viewports: Vec<D3D11_VIEWPORT>,
-    _state: DrawStateGuard,
+    /// What every slot of the pixel shader reads. Drawing to a texture takes it out of the slots, and the
+    /// engine, whose record still has it there, would not bind it again.
+    textures: Vec<Option<ID3D11ShaderResourceView>>,
+    state: Option<DrawStateGuard>,
 }
 
 impl<'a> Scope<'a> {
@@ -191,9 +196,11 @@ impl<'a> Scope<'a> {
     pub(super) unsafe fn enter(ctx: &'a ID3D11DeviceContext) -> Self {
         let mut count = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
         let mut viewports = vec![D3D11_VIEWPORT::default(); count as usize];
+        let mut textures = vec![None; D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT as usize];
         // SAFETY: per this function's contract, with room for as many viewports as there can be.
         let state = unsafe {
             ctx.RSGetViewports(&mut count, Some(viewports.as_mut_ptr()));
+            ctx.PSGetShaderResources(0, Some(&mut textures));
             let state = DrawStateGuard::capture(ctx);
             // The scene's passes come right before, and terrain and water are tessellated.
             ctx.HSSetShader(None, None);
@@ -205,15 +212,21 @@ impl<'a> Scope<'a> {
         Self {
             ctx,
             viewports,
-            _state: state,
+            textures,
+            state: Some(state),
         }
     }
 }
 
 impl Drop for Scope<'_> {
     fn drop(&mut self) {
+        // The targets first: a texture still drawn to is refused in a slot.
+        self.state.take();
         // SAFETY: per `enter`'s contract.
-        unsafe { self.ctx.RSSetViewports(Some(&self.viewports)) };
+        unsafe {
+            self.ctx.PSSetShaderResources(0, Some(&self.textures));
+            self.ctx.RSSetViewports(Some(&self.viewports));
+        }
     }
 }
 

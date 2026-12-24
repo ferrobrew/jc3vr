@@ -21,13 +21,17 @@ mod bloom;
 mod cone;
 pub mod config;
 mod corner;
+mod depth;
+mod fog;
 mod frame;
 mod gpu;
+mod history;
 mod light_grid;
 mod lists;
 mod occlusion;
 pub(crate) mod own;
 mod passes;
+mod reflections;
 mod resolve;
 mod schedule;
 mod skin;
@@ -51,8 +55,8 @@ use jc3vr_core::render_frame::RenderFrameSlot;
 use jc3vr_view::{
     stereo::last_dispatch,
     views::{
-        MAX_CLIENTS, Requests, ViewClient, ViewQuality, ViewRequest, clients, release_images,
-        requests,
+        MAX_CLIENTS, Requests, ViewClient, ViewId, ViewQuality, ViewRequest, clients,
+        release_images, requests,
     },
 };
 use parking_lot::Mutex;
@@ -70,6 +74,7 @@ use crate::{
         lists::{Filter, PassCount},
         own::Built,
         passes::Step,
+        reflections::EyeViews,
         schedule::Candidate,
         walk::Walk,
     },
@@ -88,6 +93,10 @@ pub fn release_on_eject() {
     own::release();
     occlusion::release();
     bloom::release();
+    reflections::release();
+    fog::release();
+    depth::release();
+    history::release();
 }
 
 /// Choose the view the frame being prepared draws, if any is due: called once a frame on the game
@@ -212,13 +221,31 @@ pub(crate) unsafe fn draw_due(context: *mut HContext_t) {
 ///
 /// Draw thread, inside a walk, with `draw` the engine's own draw of the passes between two.
 pub(crate) unsafe fn draw_passes(range: Range<i32>, mut draw: impl FnMut(i32, i32)) {
-    passes::steps(range, QUALITY.get(), |step| match step {
+    let Some(drawing) = DRAWING.get() else {
+        return;
+    };
+    passes::steps(range, drawing.quality, |step| match step {
         Step::Engine(first, last) => draw(first, last),
-        Step::Own(_) => {
+        Step::Own(pass) => {
             // SAFETY: per this function's contract; the engine is live on the draw thread.
             unsafe {
-                if let Some(engine) = GraphicsEngine::get() {
-                    occlusion::draw(engine);
+                let (Some(engine), Some(renderer)) = (GraphicsEngine::get(), RenderEngine::get())
+                else {
+                    return;
+                };
+                match pass {
+                    RenderPassId::RP_SSAO => occlusion::draw(engine),
+                    RenderPassId::RP_SCREEN_SPACE_REFLECTIONS => {
+                        reflections::draw(
+                            engine,
+                            renderer,
+                            drawing.id,
+                            drawing.frame,
+                            &drawing.eyes,
+                        );
+                    }
+                    RenderPassId::RP_FOG_VOLUME_UPSAMPLE => fog::draw(engine),
+                    _ => {}
                 }
             }
         }
@@ -350,7 +377,13 @@ unsafe fn draw(
         bounds_margin_m: RENDER.get().views.bounds_margin_m,
     });
 
-    QUALITY.set(request.quality);
+    DRAWING.set(Some(Drawing {
+        id: client.id,
+        quality: request.quality,
+        frame,
+        eyes: EyeViews::of_dispatch(eyes),
+    }));
+    depth::begin();
     let own = filter.and(chosen.models).and_then(own::open);
     let filtering = lists::begin(filter, own);
     // SAFETY: per this function's contract; `camera` outlives the walk, which drops first.
@@ -475,7 +508,17 @@ static OVERFLOWED: AtomicBool = AtomicBool::new(false);
 static LAST_LOG: Mutex<Option<Instant>> = Mutex::new(None);
 static WARNED: AtomicBool = AtomicBool::new(false);
 
+/// What the passes of a walk go by.
+#[derive(Clone, Copy)]
+struct Drawing {
+    id: ViewId,
+    /// The parts of the scene the view includes.
+    quality: ViewQuality,
+    frame: u32,
+    eyes: EyeViews,
+}
+
 thread_local! {
-    /// The parts of the scene the view this thread is drawing includes.
-    static QUALITY: Cell<ViewQuality> = const { Cell::new(ViewQuality::FULL) };
+    /// The view this thread last began to draw.
+    static DRAWING: Cell<Option<Drawing>> = const { Cell::new(None) };
 }

@@ -25,8 +25,9 @@
 //! two disjoint masked runs write exactly what one whole-target run would. The upsample pass that
 //! follows reconstructs nothing (it only compares depths at matching UVs) and is left alone.
 //!
-//! An extra view draws both passes over its corner alone ([`draw_view`]), with the same remap for the
-//! corner. The last fog pass, which adds the result to the scene, follows the engine's own scale.
+//! An extra view draws the generation over its corner alone ([`generate_view`]), with the same remap for
+//! the corner, and upsamples it itself. The last fog pass, which adds the result to the scene, follows the
+//! engine's own scale.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -120,13 +121,12 @@ fn fog_volume_draw(
     let Some(context) = (unsafe { rc.as_ref() }) else {
         return call();
     };
-    let generates = context.m_ActiveRenderPass == RenderPassId::RP_FOG_VOLUME_GENERATE as i32;
+    if context.m_ActiveRenderPass != RenderPassId::RP_FOG_VOLUME_GENERATE as i32 {
+        return call();
+    }
     if let Some(view) = extra_view::current() {
         // SAFETY: as above.
-        return unsafe { draw_view(&view, rc, generates, call) };
-    }
-    if !generates {
-        return call();
+        return unsafe { generate_view(&view, rc, call) };
     }
     let ctx = Some(context.m_Context);
     let outcome = reconstruction::split_fullscreen_pass_policy(
@@ -154,30 +154,25 @@ fn fog_volume_draw(
     }
 }
 
-/// Run `draw`, one of the block's passes, over the corner `view` is drawn into.
+/// Run `draw`, the block's generation, over the corner `view` is drawn into.
 ///
 /// # Safety
 ///
 /// `rc` is the live render context `draw` draws with, which holds `view`'s camera.
-unsafe fn draw_view(
-    view: &ExtraView,
-    rc: *mut RenderContext,
-    generates: bool,
-    draw: impl FnOnce(),
-) {
+unsafe fn generate_view(view: &ExtraView, rc: *mut RenderContext, draw: impl FnOnce()) {
     let share = std::array::from_fn(|axis| view.size[axis] as f32 / view.target[axis] as f32);
     // Without the mask the pass would draw the view's fog over the eyes' whole target, at their cost.
     let Some(_mask) = CornerMask::raise(share) else {
         return;
     };
     // SAFETY: per this function's contract; nothing else touches the context during the draw.
-    let staged = unsafe { rc.as_mut() }.filter(|_| generates).map(|rc| {
+    let engine = unsafe { rc.as_mut() }.map(|rc| {
         let staged = corner_view_projection(share, rc.m_ViewProjectionF.into());
         std::mem::replace(&mut rc.m_ViewProjectionF, staged.into())
     });
     draw();
     // SAFETY: as above.
-    if let (Some(engine), Some(rc)) = (staged, unsafe { rc.as_mut() }) {
+    if let (Some(engine), Some(rc)) = (engine, unsafe { rc.as_mut() }) {
         rc.m_ViewProjectionF = engine;
     }
 }

@@ -4,10 +4,9 @@
 //! them in runs around the passes a view draws itself ([`OWN`]) and the ones left out. Of the latter there
 //! are four kinds:
 //!
-//! - what is laid out for the eyes' frustum or screen, or keeps a history of it (the screen-space
-//!   reflections, and the effects over the whole screen);
-//! - what the eyes' next frame reads (the scene copy, the capture the screen-space reflections march
-//!   through, the indirect light's update, and the occlusion queries);
+//! - what is laid out for the eyes' screen, or keeps a history of it (the effects over the whole screen);
+//! - what the eyes' next frame reads (the capture the eyes' reflections look things up in, the indirect
+//!   light's update, and the occlusion queries);
 //! - what only the post effects put over the scene (the low-resolution particles);
 //! - what the request's [`ViewQuality`] turns off.
 //!
@@ -60,14 +59,16 @@ fn skipped(pass: i32, quality: ViewQuality) -> bool {
 }
 
 /// The passes a view draws itself.
-const OWN: [RenderPassId; 1] = [RenderPassId::RP_SSAO];
-
-const NEVER: [RenderPassId; 15] = [
+const OWN: [RenderPassId; 3] = [
+    RenderPassId::RP_SSAO,
     RenderPassId::RP_SCREEN_SPACE_REFLECTIONS,
+    RenderPassId::RP_FOG_VOLUME_UPSAMPLE,
+];
+
+const NEVER: [RenderPassId; 13] = [
     RenderPassId::RP_GLOBAL_ILLUMINATION,
     RenderPassId::RP_DEBUG_GI,
     RenderPassId::RP_OCCLUSION_QUERY,
-    RenderPassId::RP_COPY_FRAMEBUFFER,
     RenderPassId::RP_LENSFLARE,
     RenderPassId::RP_SCENE_CAPTURE,
     RenderPassId::RP_GHOST_EFFECT,
@@ -82,8 +83,8 @@ const NEVER: [RenderPassId; 15] = [
 
 const EFFECTS: [RenderPassId; 5] = [
     RenderPassId::RP_AO_VOLUMES,
+    RenderPassId::RP_COPY_FRAMEBUFFER,
     RenderPassId::RP_FOG_VOLUME_GENERATE,
-    RenderPassId::RP_FOG_VOLUME_UPSAMPLE,
     RenderPassId::RP_FOG_VOLUME_APPLY,
     RenderPassId::RP_VEGETATION_TRANSPARENT_AOIT,
 ];
@@ -170,13 +171,13 @@ mod tests {
 
     #[test]
     fn a_range_of_skipped_passes_draws_nothing() {
-        let reflections = RenderPassId::RP_SCREEN_SPACE_REFLECTIONS as i32;
-        let range = reflections..reflections + 1;
+        let capture = RenderPassId::RP_SCENE_CAPTURE as i32;
+        let range = capture..capture + 1;
         assert_eq!(drawn(range, ViewQuality::FULL), Vec::<i32>::new());
     }
 
     #[test]
-    fn a_view_draws_its_own_occlusion_between_the_engines_passes() {
+    fn a_view_draws_its_own_effects_between_the_engines_passes() {
         let ssao = RenderPassId::RP_SSAO as i32;
         let mut taken = Vec::new();
         steps(ssao - 1..ssao + 3, ViewQuality::FULL, |step| {
@@ -187,6 +188,7 @@ mod tests {
             [
                 Step::Engine(ssao - 1, ssao),
                 Step::Own(RenderPassId::RP_SSAO),
+                Step::Own(RenderPassId::RP_SCREEN_SPACE_REFLECTIONS),
             ]
         );
         let plain = ViewQuality {

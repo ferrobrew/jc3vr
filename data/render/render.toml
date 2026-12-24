@@ -125,6 +125,15 @@ own_margin_deg = 5.0
 # view needs. Higher gives it to characters further outside the picture.
 character_reach_m = 2.0
 
+# How many frames old a view's last picture may be and still show in its reflections. Higher keeps the
+# reflections of a view that is drawn seldom; lower drops them sooner after a view comes back.
+history_frames = 30
+
+# How much nearer or further than a view's surface what an eye sees at its place may be for the view to
+# take the eye's reflection of it, as a share of the distance. Higher takes more, with reflections of
+# the wrong thing at edges; lower leaves more of the ground with the sky's light alone.
+eye_match_share = 0.05
+
 # The test view's vertical field of view, degrees.
 test_fov_deg = 5.0
 

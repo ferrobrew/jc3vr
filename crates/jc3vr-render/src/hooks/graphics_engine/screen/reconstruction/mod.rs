@@ -654,7 +654,7 @@ fn half_target_remap(eye: usize) -> glam::Mat4 {
 /// itself, rather than through [`Matrix4::PerspectiveFovInverse`]: handing it this matrix makes the
 /// inverse it takes equal to `eye`'s inverse with the remap folded in, exactly what
 /// [`offaxis_inverse`] substitutes for the passes that do call it.
-pub(super) fn half_target_view_projection(eye: usize, view_projection: glam::Mat4) -> glam::Mat4 {
+pub(crate) fn half_target_view_projection(eye: usize, view_projection: glam::Mat4) -> glam::Mat4 {
     half_target_remap(eye).inverse() * view_projection
 }
 

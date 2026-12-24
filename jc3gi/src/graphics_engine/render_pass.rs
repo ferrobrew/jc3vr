@@ -795,6 +795,101 @@ fn _RenderStatus_size_check() {
     }
     unreachable!()
 }
+#[repr(C, align(8))]
+/// The render pass of the screen-space reflections (`CScreenSpaceReflectionPass`,
+/// [`RP_SCREEN_SPACE_REFLECTIONS`](crate::graphics_engine::render_engine::RenderPassId::RP_SCREEN_SPACE_REFLECTIONS)).
+///
+/// Its draw first gathers the scene's depth, normals, and gloss at the pass's own size, with the planes laid
+/// over water in place of what lies below them. Then it marches the ray each glossy pixel mirrors through
+/// that depth, looks what it meets up in the last frame's scene, blurs the result as wide as the surface is
+/// rough, and leaves the light and its weight in two targets, which the deferred lighting and the water
+/// read at each pixel's place on the whole screen.
+pub struct ScreenSpaceReflectionPass {
+    _field_0: [u8; 2384],
+    /// The weight of the reflection, from zero to one.
+    pub m_ReflectionAlphaTexture: *mut crate::graphics_engine::texture::Texture,
+    _field_958: [u8; 24],
+    /// The reflected light, multiplied by its weight.
+    pub m_ReflectionTexture: *mut crate::graphics_engine::texture::Texture,
+    _field_978: [u8; 8],
+    /// The setup the march draws with: the light and its weight for targets.
+    pub m_ReflectionRenderSetup: *mut crate::graphics_engine::graphics_engine::HRenderSetup_t,
+    _field_988: [u8; 32],
+    /// The scene as the last frame lit it.
+    pub m_PrevSceneBuffer: *mut crate::graphics_engine::texture::Texture,
+    /// The half-resolution scene depth.
+    pub m_DownsampledDepthBuffer: *mut crate::graphics_engine::texture::Texture,
+    /// The scene's world space normals, packed into zero to one.
+    pub m_NormalBuffer: *mut crate::graphics_engine::texture::Texture,
+    /// The scene's surface properties, whose first channel is the gloss.
+    pub m_GlossBuffer: *mut crate::graphics_engine::texture::Texture,
+    _field_9c8: [u8; 8],
+    /// The depth of the planes laid over water, zero where there are none.
+    pub m_WaterPlaneReflectionProxyTexture: *mut crate::graphics_engine::texture::Texture,
+    /// The gathered distance the march runs through, along the camera's axis, as a share of the far
+    /// plane's, with the water planes in it. One where there is nothing.
+    pub m_CompositeReflectionDepthBuffer: *mut crate::graphics_engine::texture::Texture,
+    _field_9e0: [u8; 72],
+    /// The step of the march, in pixels of the pass's size, for a surface at the camera.
+    pub m_SSRayTracePixelSampleStride: f32,
+    /// The most the start of a ray is moved along, in steps, by a pattern over the pixels.
+    pub m_SSRayTraceJitterFactor: f32,
+    /// How far a ray goes, metres. The reflection fades towards it.
+    pub m_SSRayTraceMaxDistance: f32,
+    /// How far behind a surface a ray still counts as having met it, metres.
+    pub m_SSRayTraceDepthThickness: f32,
+    /// The share of the steps after which the reflection fades.
+    pub m_SSRayTraceMaxStepFadeoutStart: f32,
+    pub m_SSRayTraceMaxDistanceFadeoutStart: f32,
+    /// The distance of the surface at which the step has shrunk to its least, metres.
+    pub m_SSRayTraceMinStrideZDistance: f32,
+    /// The least step, as a share of
+    /// [`m_SSRayTracePixelSampleStride`](crate::graphics_engine::render_pass::ScreenSpaceReflectionPass::m_SSRayTracePixelSampleStride).
+    pub m_SSRayTraceMinStrideFactor: f32,
+    /// The most steps a ray takes.
+    pub m_SSRayTraceMaxSampleSteps: i32,
+    _field_a4c: [u8; 8],
+    /// The gloss every surface has at least for the blur.
+    pub m_MakeItWet: f32,
+    /// The strength of the reflections.
+    pub m_LocalReflectionStrength: f32,
+    /// Added to the cosine between the view ray and the mirrored ray. Below one minus this the
+    /// reflection fades, so rays that lead back to the camera reflect nothing.
+    pub m_TowardsCameraFadeBias: f32,
+    /// The gloss below which a surface reflects nothing.
+    pub m_MinGlossFadeInLevel: f32,
+    _field_a64: [u8; 4],
+    /// The size of the pass's targets, and what the blur's dispatches and constants are derived from.
+    pub m_WorkingWidth: i32,
+    pub m_WorkingHeight: i32,
+    /// Whether the targets exist.
+    pub m_Initialized: bool,
+    /// Whether the reflections are drawn. Clear, the draw clears the targets instead.
+    pub m_EnableReflection: bool,
+    _field_a72: [u8; 2],
+    /// Selects the blur path: the two dispatches when set, the two draws when clear.
+    pub m_ComputeBlur: bool,
+    /// Selects the march: by pixels of the screen when set, by even parts of the ray when clear.
+    pub m_UseSSRayTraceReflections: bool,
+    _field_a76: [u8; 2],
+}
+fn _ScreenSpaceReflectionPass_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0xA78], ScreenSpaceReflectionPass>([0u8; 0xA78]);
+    }
+    unreachable!()
+}
+impl ScreenSpaceReflectionPass {}
+impl std::convert::AsRef<ScreenSpaceReflectionPass> for ScreenSpaceReflectionPass {
+    fn as_ref(&self) -> &ScreenSpaceReflectionPass {
+        self
+    }
+}
+impl std::convert::AsMut<ScreenSpaceReflectionPass> for ScreenSpaceReflectionPass {
+    fn as_mut(&mut self) -> &mut ScreenSpaceReflectionPass {
+        self
+    }
+}
 #[derive(Copy, Clone)]
 #[repr(C, align(8))]
 /// The camera context a render pass sorts against (`NGraphicsEngine::IRenderBlock::SSortContext`).

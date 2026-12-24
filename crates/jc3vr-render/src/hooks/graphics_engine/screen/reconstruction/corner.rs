@@ -3,9 +3,8 @@
 //!
 //! Such a pass covers whichever target it binds and finds its pixel in the scene by its place on that
 //! whole target. The scissor rectangle keeps it to the view's share of the target without moving that
-//! place, as it does for an eye's half ([`enter_per_eye_half_with`]). A dispatch is cut to the
-//! thread groups that reach the corner. A pass that turns the place into a position in the world also needs
-//! [`corner_view_projection`].
+//! place, as it does for an eye's half ([`enter_per_eye_half_with`]). A pass that turns the place into a
+//! position in the world also needs [`corner_view_projection`].
 //!
 //! [`enter_per_eye_half_with`]: crate::hooks::graphics_engine::reconstruction::enter_per_eye_half_with
 
@@ -18,7 +17,7 @@ use crate::hooks::graphics_engine::reconstruction::{
     SavedScissor, current_viewport, scissor, with_immediate_context,
 };
 
-/// Holds this thread's draws and dispatches to a corner of what they draw to, until dropped.
+/// Holds this thread's draws to a corner of what they draw to, until dropped.
 pub(crate) struct CornerMask {
     saved: Option<SavedScissor>,
 }
@@ -60,11 +59,6 @@ pub(super) fn follow() {
     }
 }
 
-/// The thread groups to dispatch of `groups` that cover a whole target from its top left.
-pub(crate) fn dispatch_groups(groups: [u32; 2]) -> [u32; 2] {
-    SHARE.get().map_or(groups, |share| within(groups, share))
-}
-
 /// `view_projection` over a whole target whose `share` from the top left the view is drawn into, so that
 /// its inverse turns a place on the target into the position the view shows there.
 pub(crate) fn corner_view_projection(share: [f32; 2], view_projection: Mat4) -> Mat4 {
@@ -77,14 +71,8 @@ pub(crate) fn corner_view_projection(share: [f32; 2], view_projection: Mat4) -> 
     ) * view_projection
 }
 
-/// How far past the corner the mask reaches, pixels. The pass that reads the result blends a pixel with
-/// those around it.
-const BORDER: f32 = 2.0;
-
 fn clip(viewport: D3D11_VIEWPORT, share: [f32; 2]) {
-    let far = |origin: f32, side: f32, share: f32| {
-        (origin + ((side * share).ceil() + BORDER).min(side)) as i32
-    };
+    let far = |origin: f32, side: f32, share: f32| (origin + (side * share).ceil()) as i32;
     let rect = RECT {
         left: viewport.TopLeftX as i32,
         top: viewport.TopLeftY as i32,
@@ -93,13 +81,6 @@ fn clip(viewport: D3D11_VIEWPORT, share: [f32; 2]) {
     };
     // SAFETY: a two-element slice is a valid scissor-rect array.
     with_immediate_context(|d3d| unsafe { d3d.RSSetScissorRects(Some(&[rect, rect])) });
-}
-
-/// The groups that reach a corner, and one more on each axis for the last, which may be partly filled.
-fn within(groups: [u32; 2], share: [f32; 2]) -> [u32; 2] {
-    std::array::from_fn(|axis| {
-        ((groups[axis] as f32 * share[axis]).ceil() as u32 + 1).min(groups[axis])
-    })
 }
 
 thread_local! {
@@ -128,11 +109,5 @@ mod tests {
             .inverse()
             .project_point3(to_ndc(on_target));
         assert!(shown.distance(found) < 1e-3, "{shown} {found}");
-    }
-
-    #[test]
-    fn a_dispatch_reaches_the_corner_and_stays_on_the_target() {
-        assert_eq!(within([112, 90], [0.25, 0.5]), [29, 46]);
-        assert_eq!(within([112, 90], [1.0, 1.0]), [112, 90]);
     }
 }
