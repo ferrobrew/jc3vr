@@ -5,8 +5,8 @@ use jc3vr_core::config::Invalid;
 use serde::{Deserialize, Serialize};
 
 /// The IK-first on-foot body's settings: whether it gives the firm ragdoll its muscle target, the
-/// feet's contact tuning, which `tracking-synth rig-eval --contact` replays, and the stick gait's
-/// switches.
+/// feet's contact tuning, which `tracking-synth rig-eval --contact` replays, the stick gait's switches,
+/// and whether the feet are heard where they land.
 #[derive(Debug, Copy, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct IkBodyConfig {
@@ -14,6 +14,8 @@ pub struct IkBodyConfig {
     pub ragdoll_target: bool,
     pub contact: ContactTuning,
     pub stick_gait: StickGaitConfig,
+    /// Play a footstep as a foot the mod places lands, rather than as the hidden clip's would.
+    pub footfalls: bool,
 }
 
 /// The stick gait's switches (`docs/mod/body/ik-body.md`, "The stick gait").
@@ -49,6 +51,7 @@ impl IkBodyConfig {
             ragdoll_target: true,
             contact: ContactTuning::new(),
             stick_gait: StickGaitConfig::new(),
+            footfalls: true,
         }
     }
 

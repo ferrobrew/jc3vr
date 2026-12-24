@@ -56,7 +56,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | --- | --- |
 | [body-estimator.md](mod/body/body-estimator.md) | Learned full-body estimation (EgoPoser) from head and wrist tracking on the CPU and D3D11 compute shaders. |
 | [rig.md](mod/body/rig.md) | Grounded body rig, geometric pelvis solver, lean/crouch/step classification, step commit, root arbitration, and two-layer yaw follow. |
-| [ik-body.md](mod/body/ik-body.md) | Estimate-driven on-foot lower body, foot contact and swing solver, moving Havok supports, the stick gait's turned legs and sideways and backward steps, wall-climb foot bracing, and ragdoll muscle targets. |
+| [ik-body.md](mod/body/ik-body.md) | Estimate-driven on-foot lower body, foot contact and swing solver, moving Havok supports, the stick gait's turned legs and sideways and backward steps, the footsteps heard where the feet land, wall-climb foot bracing, and ragdoll muscle targets. |
 | [procedural-body.md](mod/body/procedural-body.md) | Procedural spine, neck, clavicle, and arm shaping through HumanIK and the 16-state animation handover table. |
 | [procedural-states.md](mod/body/procedural-states.md) | Procedural torso behaviour in vehicle seats, stunt positions, wingsuit, parachute, water, and the body mirror overlay. |
 | [unarmed-body.md](mod/body/unarmed-body.md) | Stripping canned upper-body weapon animations on foot so controllers alone place the arms and firearms. |

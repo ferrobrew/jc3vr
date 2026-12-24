@@ -40,6 +40,7 @@ pub struct IkBodyTuning {
     pub probe: ProbeTuning,
     pub support: SupportTuning,
     pub effectors: EffectorsTuning,
+    pub footfalls: FootfallTuning,
     pub check: CheckTuning,
 }
 
@@ -55,6 +56,13 @@ impl Data for IkBodyTuning {
         self.probe.validate()?;
         nonnegative("support.max_predict_s", self.support.max_predict_s, 1.0)?;
         self.effectors.validate()?;
+        nonnegative("footfalls.repeat_s", self.footfalls.repeat_s, 1.0)?;
+        range(
+            "footfalls.held_weight",
+            self.footfalls.held_weight,
+            0.0,
+            1.0,
+        )?;
         positive("check.ankle_gap_m", self.check.ankle_gap_m, 1.0)?;
         positive("check.ankle_gap_s", self.check.ankle_gap_s, 10.0)
     }
@@ -280,6 +288,24 @@ pub struct Gains {
     pub reach: f32,
     /// How much reaching the target drags the rest of the body after it, from 0 to 1.
     pub pull: f32,
+}
+
+/// When a step the mod takes for Rico is heard, and when his animation's own step is.
+///
+/// The footfalls of the feet the IK and the stick gait place
+/// ([`crate::controllers::body::ik_body::footfalls`]).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FootfallTuning {
+    /// How long after a foot is heard to come down a second footstep of the same foot is left out,
+    /// seconds, where the foot changes between his animation and the mod in between. Higher drops
+    /// more doubled steps; lower risks hearing one foot twice.
+    ///
+    /// Two footsteps of one source are never too close.
+    pub(crate) repeat_s: f32,
+    /// How much of a foot the mod must hold before its steps are heard instead of the animation's,
+    /// from 0 to 1.
+    pub(crate) held_weight: f32,
 }
 
 /// Check the braces: the shares ordered so a fresh brace is not let go at once, and the move's

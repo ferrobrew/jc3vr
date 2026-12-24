@@ -132,6 +132,20 @@ At a full push between the side and the back the design is at its weakest. The r
 
 Unverified in the headset: how any of it looks; whether HumanIK reaches the targets the legs can (the log's `planted_missed`); whether it keeps the knees straight under hips turned 90 degrees from the clip's legs; how a chest twisted 70 degrees over the hips reads; and the feet on a moving deck.
 
+## Footfalls
+
+The game plays a footstep, a sound with its dust, when a track message of the playing clip says that a foot comes down. The character queues the effect ([`Character::m_PendingEffectTriggers`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::character::Character##field-m_PendingEffectTriggers)) and starts it at the end of the pose's finalization ([`KickPendingEffectTriggers`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::character::Character##func-KickPendingEffectTriggers)), with the variant for the ground's material.
+
+The clip's feet are not the ones drawn while the IK or the stepper holds them. A standing clip does not step, so a turn on the spot or a step for balance would be silent, and a walk sideways or backward would sound at the hidden clip's pace. So the solve gate edits the queue (`footfalls.rs`), which the same pass then plays:
+
+- The clip's footsteps and scuffs of a foot that the mod holds are taken out. A foot is held from `footfalls.held_weight` of its weight.
+- A foot that lands, by the contacts' step or the stepper's, queues the game's own footstep, which is what the game's clips play for a turn on the spot ([`Character::QueueEffect`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::character::Character##func-QueueEffect)).
+- Where a foot changes hands, the clip's step and the mod's landing can fall within a moment of each other. The second within `footfalls.repeat_s` is left out.
+
+The walk and the run that the clip steps are left alone. The switch is `controllers.body.ik.footfalls` ("Hear Rico's feet where they land", under On foot), and the numbers are in `data/body/lower_body_ik.toml`. The recording's `a footfall` says of each foot when the mod's landed and when the clip's was muted.
+
+The `footsteps` rehearsal ([scripted-hands.md](../testing/scripted-hands.md)) steps Rico on the spot, sideways, backward, and forward. Over three runs each way, 1 of 72 landings had a footstep of that foot at the same moment with the switch off, and all 81 did with it on. The game's sound, recorded in a quiet hangar in two runs each, agrees: with the switch off nothing rises at the landings, and with it on they are about as loud as the forward walk's own steps.
+
 ## Feet on the face
 
 While the hands climb ([hand-climbing.md](../input/hand-climbing.md#the-body)), the IK takes the legs so the idle clip's legs do not dangle off the face (`ik_body::climb`, `body_rig::brace`). Each foot casts from its hip along the facing and from its ankle forward and down, where the ground probes cast; a hit on a face that looks toward the hip, within the leg's reach, becomes a brace, with the sole along the face and the knee hinted toward it. A brace is held in its support's frame, so the foot stays put as the body climbs past; out of reach, the foot arcs to a new candidate or fades into the hanging air pose.

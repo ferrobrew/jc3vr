@@ -1,0 +1,33 @@
+# Rico steps without the stick, then walks sideways, backward, and forward. Each foot the mod sets down is
+# heard as it lands, and the forward walk is heard at its own pace.
+expect = [
+    "foot lands",
+    "footstep is heard",
+]
+
+[stage]
+settle_seconds = 40.0
+location = { position = [3106.1, 1045.2, 1234.0], yaw_deg = 240.0 }
+environment = { hour = 13.0, weather = "sunny" }
+
+[stage.hands]
+start_s = 4.0
+step = [
+    { at_s = 1.0, hand = "left", at = [-0.2, -0.45, -0.25], over_s = 0.5 },
+    { at_s = 1.0, hand = "right", at = [0.2, -0.45, -0.25], over_s = 0.5 },
+    # On the spot: he follows the head to each side, and turns with the view.
+    { at_s = 3.0, lean = [0.45, 0.0, 0.0], over_s = 0.6 },
+    { at_s = 5.0, lean = [-0.45, 0.0, 0.0], over_s = 0.9 },
+    { at_s = 7.0, lean = [0.0, 0.0, 0.0], over_s = 0.6 },
+    { at_s = 9.0, hand = "right", stick = [1.0, 0.0] },
+    { at_s = 9.3, hand = "right", stick = [0.0, 0.0] },
+    { at_s = 11.0, hand = "right", stick = [-1.0, 0.0] },
+    { at_s = 11.3, hand = "right", stick = [0.0, 0.0] },
+    # Sideways, backward, and forward.
+    { at_s = 14.0, hand = "left", stick = [1.0, 0.0] },
+    { at_s = 18.0, hand = "left", stick = [0.0, 0.0] },
+    { at_s = 20.0, hand = "left", stick = [0.0, -1.0] },
+    { at_s = 24.0, hand = "left", stick = [0.0, 0.0] },
+    { at_s = 26.0, hand = "left", stick = [0.0, 1.0] },
+    { at_s = 30.0, hand = "left", stick = [0.0, 0.0] },
+]

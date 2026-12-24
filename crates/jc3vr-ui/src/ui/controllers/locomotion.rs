@@ -93,8 +93,27 @@ pub(super) fn stick_gait_settings(ui: &mut Ui, gait: &mut StickGaitConfig) {
         );
 }
 
+/// The switch of the footsteps heard for the feet the mod places.
+pub(super) fn footfall_settings(ui: &mut Ui, footfalls: &mut bool) {
+    ui.checkbox(footfalls, "Hear Rico's feet where they land")
+        .on_hover_text(
+            "Play a footstep, with its dust, as a foot the mod steps comes down, on the spot, \
+             sideways, and backward, rather than when the hidden walk's would.",
+        );
+}
+
 /// The stick gait's and the backward cap's state.
 pub(super) fn stick_gait_readout(ui: &mut Ui) {
+    let footfalls = ik_body::footfall_status();
+    ui.label(format!(
+        "Placed feet landed {} left, {} right · footsteps heard {} left, {} right · the \
+         animation's muted {}",
+        footfalls.landed[0],
+        footfalls.landed[1],
+        footfalls.heard[0],
+        footfalls.heard[1],
+        footfalls.muted,
+    ));
     let gait = ik_body::gait_status();
     let now = Stamp::now();
     let running = gait.fresh(now);

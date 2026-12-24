@@ -18,6 +18,7 @@
 //!   sideways and backward on the walk and on a vehicle's roof ([`body_rig::stick_gait`]).
 //! - [`solved`]: at the end of the pass, the step the solve ran at and how far the solved hips and
 //!   ankles stand from their targets.
+//! - [`footfalls`]: the sound and the dust of the feet the mod places, in place of the hidden clip's.
 //! - [`probe`]: the feet's ground probes, cast where the head probe casts.
 //! - [`support`]: the bodies the feet stand on, snapshotted where the probes cast and carried
 //!   forward to the gate, so a moving deck carries the planted feet.
@@ -34,6 +35,7 @@ pub(crate) mod climb;
 pub mod config;
 pub(crate) mod effectors;
 pub mod fk;
+pub mod footfalls;
 pub mod gait;
 pub mod gate;
 pub mod onset;
@@ -50,6 +52,7 @@ use parking_lot::Mutex;
 
 pub use crate::controllers::body::ik_body::{
     config::{IkBodyConfig, StickGaitConfig},
+    footfalls::FootfallStatus,
     gait::{GaitMode, GaitStatus},
     gate::{IkStatus, StandDown},
 };
@@ -97,6 +100,11 @@ pub(crate) fn root_target() -> Option<Vec2> {
 /// The last gate's status.
 pub fn status() -> IkStatus {
     STATE.lock().status
+}
+
+/// What the footfalls came to since the session began.
+pub fn footfall_status() -> FootfallStatus {
+    STATE.lock().footfalls.status
 }
 
 /// The stick gait's status at the last gate.

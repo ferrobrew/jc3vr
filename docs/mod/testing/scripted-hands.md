@@ -15,6 +15,7 @@ A draw, a reload, or a grip on a motorbike's handlebars used to need a headset t
 | `scope` | Braces the Archangel in both hands and raises it until an eye sees the whole picture through its scope, then slides it aside until the crescent comes in. |
 | `ledge` | Grapples onto a hangar's wall, takes hold of the roof's edge from there, which lets go of the line, and pulls: with a hand on top of the edge, Rico climbs onto the roof. |
 | `swing` | Locks the grapple's line into a swing at a viaduct's pier, and catches the pier with the free hand. |
+| `footsteps` | Leans and turns until Rico steps on the spot, then walks him sideways, backward, and forward, and says when a foot the mod places lands and when a footstep is heard. |
 
 The scripts are timed to the clock, so a machine busy with other work can fail one: a tap of the grapple button lasts only a few frames, and a frame that takes too long swallows it. Run a failed script again on its own before reading anything into it.
 
@@ -47,4 +48,4 @@ The stage also closes the debug panel, which is open when a harness session star
 
 ## What the report follows
 
-[`report.rs`](../../../crates/jc3vr-tooling/src/testing/hands/report.rs) writes a line whenever one of these changes: the mode, the body's heading, what each hand holds, its grip and what is in its reach, its gun's magazine and chamber and what holds it from firing, the round in a hand, what an eye sees through a held scope, where each of the player's items is, the grapple's reel and whether a hand climbs, and how high Rico's feet are. It adds the script's steps and every one-off haptic cue. Sustained vibrations are not in it. It looks once a frame, so a state shorter than a frame can be missed.
+[`report.rs`](../../../crates/jc3vr-tooling/src/testing/hands/report.rs) writes a line whenever one of these changes: the mode, the body's heading, what each hand holds, its grip and what is in its reach, its gun's magazine and chamber and what holds it from firing, the round in a hand, what an eye sees through a held scope, where each of the player's items is, the grapple's reel and whether a hand climbs, and how high Rico's feet are. It adds the script's steps, every one-off haptic cue, each landing of a foot the mod places, and each footstep the game is left to play ([ik-body.md, "Footfalls"](../body/ik-body.md#footfalls)). Sustained vibrations are not in it. It looks once a frame, so a state shorter than a frame can be missed.

@@ -401,6 +401,8 @@ unsafe fn run_gate(character: &mut Character, dt: f32) -> bool {
         dt,
         now,
     });
+    // SAFETY: the live local character at its solve gate, on the thread running the pass.
+    unsafe { ik_body::footfalls::play(character, ik.feet, ik_config.footfalls, dt) };
     let stance_weight = stance_weight * (1.0 - ik.feet_weight);
     state.status.stance_weight = stance_weight;
     state.status.stance_targets = match visual_hips.or_else(|| state.hips.yaw()) {

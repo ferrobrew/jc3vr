@@ -133,6 +133,17 @@ knee_hint = { reach = 0.2, pull = 0.0 }
 # How the feet reach for their pose in the air.
 air_foot = { reach = 0.6, pull = 0.0 }
 
+# When a step the mod takes for Rico is heard, and when his animation's own step is.
+[footfalls]
+# How long after a foot is heard to come down a second footstep of the same foot is left out, seconds,
+# where the foot changes between his animation and the mod in between. Higher drops more doubled
+# steps; lower risks hearing one foot twice.
+repeat_s = 0.2
+
+# How much of a foot the mod must hold before its steps are heard instead of the animation's, from 0
+# to 1.
+held_weight = 0.5
+
 # When the log reports that the solve left a planted foot off its target.
 [check]
 # How far a planted ankle may end up from its target after the solve before it counts as missing it,

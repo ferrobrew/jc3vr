@@ -1,12 +1,15 @@
 //! What a stage's scripted hands did, as the mod saw it: each thing the hands hold, their grips,
 //! their guns, the holsters, and the grapple's line and the climb, written down when it changes, among
-//! the script's steps and the haptic cues that played.
+//! the script's steps, the haptic cues that played, and Rico's footsteps.
 
 use std::collections::BTreeMap;
 
 use jc3gi::character::character::Character;
 use jc3vr_body::controllers::{
-    body::rig::grounded::body_yaw,
+    body::{
+        ik_body::{self, FootfallStatus},
+        rig::grounded::body_yaw,
+    },
     grab::{latch::GripLatch, tick as grab_tick},
     haptics, mode,
 };
@@ -45,6 +48,8 @@ pub(super) struct Observer {
     facts: BTreeMap<String, String>,
     /// How many haptic cues had played at the last look.
     cues: u64,
+    /// The footfalls at the last look.
+    footfalls: FootfallStatus,
 }
 
 impl Observer {
@@ -54,6 +59,7 @@ impl Observer {
             dropped: 0,
             facts: BTreeMap::new(),
             cues: haptics::status().recent.total(),
+            footfalls: ik_body::footfall_status(),
         }
     }
 
@@ -137,6 +143,21 @@ impl Observer {
                 ),
             );
         }
+        self.observe_feet(at_s);
+    }
+
+    /// Write down the feet the mod landed since the last look, and the footsteps the game was left to play.
+    fn observe_feet(&mut self, at_s: f32) {
+        let now = ik_body::footfall_status();
+        for (i, foot) in SIDES.into_iter().enumerate() {
+            if now.landed[i] != self.footfalls.landed[i] {
+                self.note(at_s, format!("the {foot} foot lands"));
+            }
+            if now.heard[i] != self.footfalls.heard[i] {
+                self.note(at_s, format!("the {foot} footstep is heard"));
+            }
+        }
+        self.footfalls = now;
     }
 
     pub(super) fn report(self) -> HandsReport {
@@ -241,7 +262,7 @@ fn facts() -> Vec<(String, String)> {
             "scope".to_owned(),
             match (scope.idle, scope.eyepiece_distance_m) {
                 (None, _) => {
-                    let eye = EYES[scope.drawn.map_or(0, |drawn| drawn.0)];
+                    let eye = SIDES[scope.drawn.map_or(0, |drawn| drawn.0)];
                     match scope.view {
                         Some(view) if view.picture == LensPicture::Whole => {
                             format!("the {eye} eye sees {} through it", view.picture.label())
@@ -297,8 +318,8 @@ fn weapon_name(hash: u32) -> String {
 
 /// How far from its goal a hand that is there may be, metres: it moves a little each frame.
 const SHORT_M: f32 = 0.05;
-/// The eyes' names, by index.
-const EYES: [&str; 2] = ["left", "right"];
+/// The eyes' and the feet's names, by index.
+const SIDES: [&str; 2] = ["left", "right"];
 /// How finely the body's heading is reported, degrees.
 const BODY_STEP_DEG: f32 = 30.0;
 /// The most events a report keeps.

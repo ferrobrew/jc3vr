@@ -324,6 +324,8 @@ pub(crate) struct LiveGait {
     band_held: Option<(Band, f32)>,
     logged_band: Option<Band>,
     summary: Summary,
+    /// The feet the stepper landed at the last gate.
+    landed: [bool; 2],
     pub status: GaitStatus,
 }
 
@@ -345,6 +347,7 @@ impl LiveGait {
             band_held: None,
             logged_band: None,
             summary: Summary::new(),
+            landed: [false; 2],
             status: GaitStatus {
                 at: None,
                 mode: GaitMode::Off,
@@ -407,8 +410,14 @@ impl LiveGait {
         }))
     }
 
+    /// The feet the stepper landed at the last gate, by [`Side::index`].
+    pub(crate) fn landed(&self) -> [bool; 2] {
+        self.landed
+    }
+
     /// Advance the gait by one gate and say how it draws the legs.
     pub(crate) fn step(&mut self, input: &GaitInput<'_>) -> Option<GaitDraw> {
+        self.landed = [false; 2];
         let file = STICK_GAIT.get();
         let support = input.support.transform;
         let to_local = support.inverse();
@@ -795,6 +804,7 @@ impl LiveGait {
         let moving = out.speed > tuning.stand_mps;
         self.summary.add(out, moving, dt, tuning);
         for landing in out.stepper.iter().flat_map(|step| step.landed).flatten() {
+            self.landed[landing.side.index()] = true;
             self.status.steps += 1;
             if landing.cause == StepCause::Leash {
                 self.status.leash_steps += 1;

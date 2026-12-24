@@ -35,6 +35,7 @@ use crate::controllers::{
             climb::{ClimbFeet, ClimbLegs, ModelBrace},
             config::IkBodyConfig,
             fk::{self, FkPose},
+            footfalls::{FootTick, Footfalls},
             gait::{FootMeasures, GaitDraw, GaitInput, GaitMode, LiveGait, Support, publish_turn},
             onset::{Motion, WalkOnset},
             probe,
@@ -202,6 +203,9 @@ pub(crate) struct GateState {
     recent: VecDeque<Recent>,
     /// The stick gait.
     pub(crate) gait: LiveGait,
+    /// The feet whose contacts landed at the last gate.
+    landed: [bool; 2],
+    pub(crate) footfalls: Footfalls,
 }
 
 /// Where the body stood at one gate, for what it did before a step.
@@ -315,7 +319,27 @@ impl GateState {
             pending_step: None,
             recent: VecDeque::new(),
             gait: LiveGait::new(),
+            landed: [false; 2],
+            footfalls: Footfalls::new(),
         }
+    }
+
+    /// What this gate did with each foot, given how the gait draws them.
+    fn foot_ticks(&self, gait: Option<&GaitDraw>) -> [FootTick; 2] {
+        let held_weight = IK_BODY.get().footfalls.held_weight;
+        let standing =
+            self.status.state == IkState::Idle && self.status.weights.feet >= held_weight;
+        let stepped = self.gait.landed();
+        Side::BOTH.map(|side| {
+            let i = side.index();
+            let gait_holds = gait
+                .and_then(|draw| draw.feet[i])
+                .is_some_and(|foot| foot.weight >= held_weight);
+            FootTick {
+                held: standing || gait_holds,
+                landed: (standing && self.landed[i]) || stepped[i],
+            }
+        })
     }
 
     /// Latch the `MAIN` solve's step, read just before the solve, for the check after it.
@@ -670,6 +694,7 @@ impl GateState {
                 });
             }
             ContactEvent::Landed { side } => {
+                self.landed[side.index()] = true;
                 tracing::debug!(target: "body", foot = side.label(), "ik body: a foot lands");
             }
             ContactEvent::Acquired { side } => {
@@ -717,6 +742,8 @@ pub(crate) struct Prepared {
     /// The furthest the torso's solve twists the chest from the hips, radians, while the stick
     /// gait turns them.
     pub(crate) chest_limit: Option<f32>,
+    /// What became of each foot, for its footfalls.
+    pub(crate) feet: [FootTick; 2],
 }
 
 /// The targets [`prepare`] leaves for the effectors, in model space.
@@ -771,6 +798,7 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
     let fk = fk::latest();
     let mut state = crate::controllers::body::ik_body::STATE.lock();
     let state = &mut *state;
+    state.landed = [false; 2];
     state.check_resets(input.now);
     state.pending_tick = Some(GateTick {
         estimate_weight: fk.as_ref().map_or(0.0, |fk| fk.estimate_weight),
@@ -846,6 +874,7 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
             pose: gait.map(|draw| turned(input.animated, &draw)),
             feet_weight: 0.0,
             chest_limit: gait.map(|draw| draw.chest_limit),
+            feet: state.foot_ticks(gait.as_ref()),
         };
     };
     let geometry = Geometry::of(input, &fk);
@@ -1014,6 +1043,7 @@ pub(crate) fn prepare(input: &GateInput<'_>) -> Prepared {
         pose: Some(pose),
         feet_weight: weights.feet,
         chest_limit: gait.map(|draw| draw.chest_limit),
+        feet: state.foot_ticks(gait.as_ref()),
     }
 }
 
