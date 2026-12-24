@@ -1,0 +1,25 @@
+# The Hydra's whole burst from one short pull and from one held pull.
+expect = [
+    "right hand holds: w144_rpg_capstone_hydra",
+    "right hand gun: 1 of 1 in the magazine, chamber",
+    "right hand feels: shot",
+    "right hand feels: shot",
+    "right hand feels: shot",
+    "right hand feels: shot",
+    "right hand feels: shot",
+    "right hand trigger: the magazine is out",
+]
+
+[stage]
+settle_seconds = 34.0
+location = { position = [3106.1, 1045.2, 1234.0], yaw_deg = 240.0 }
+environment = { hour = 13.0, weather = "sunny" }
+
+[stage.hands]
+start_s = 4.0
+step = [
+    { at_s = 1.0, hand = "right", at = [0.2, -0.25, -0.45], squeeze = 1.0 },
+    { at_s = 2.0, give = "w144_rpg_capstone_hydra", hand = "right" },
+    { at_s = 16.0, hand = "right", trigger = 1.0 },
+    { at_s = 16.15, hand = "right", trigger = 0.0 },
+]

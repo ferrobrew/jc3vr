@@ -127,6 +127,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | [testing/fast-comparison.md](mod/testing/fast-comparison.md) | Sub-minute GPU visual-diffing harness comparing single-pass stereo against isolated-eye ground truth on frozen scenes. |
 | [testing/benchmark.md](mod/testing/benchmark.md) | Automated frame-time, CPU thread, and GPU pass benchmark harness across render modes. |
 | [testing/car-shadow.md](mod/testing/car-shadow.md) | Harness scenes and metric for parked cars' sun shadows against where the sun puts them, the reconstruction error that detached them, and the fix's measurements. |
+| [testing/scripted-hands.md](mod/testing/scripted-hands.md) | Rehearsing draws, reloads, bursts, and vehicle grips in the capture harness with scripted controllers, and the report of what came of them. |
 
 ---
 

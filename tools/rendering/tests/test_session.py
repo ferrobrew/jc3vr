@@ -241,6 +241,21 @@ class KeepAliveTests(SessionTestCase):
         self.assertEqual(settings["vr"]["recommended_size_override"], [3135, 3135])
         self.assertEqual(settings["vr"]["resolution_scale"], 1.0)
 
+    def test_the_controllers_are_seeded_off(self):
+        runner = self.session()
+        runner._seed_settings()
+        settings = tomllib.loads((runner.config_dir / "settings.toml").read_text())
+        self.assertIs(settings["controllers"]["enabled"], False)
+        self.assertNotIn("director", settings)
+
+    def test_a_rehearsal_seeds_the_controllers_on_and_the_player_unhurt(self):
+        runner = self.session(controllers=True)
+        runner._seed_settings()
+        settings = tomllib.loads((runner.config_dir / "settings.toml").read_text())
+        self.assertIs(settings["controllers"]["enabled"], True)
+        self.assertIs(settings["director"]["god_mode"], True)
+        self.assertIs(settings["foveation"]["enabled"], False)
+
     def test_matched_runs_launch_and_stop_sessions_at_their_own_size(self):
         default = matched_run.session_args(7, "10de:2b85")
         self.assertNotIn("--eye-size", default)

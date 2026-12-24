@@ -22,6 +22,7 @@ use jc3vr_input::{
 };
 use openxr as xr;
 use openxr::sys::{self, Handle as _};
+use tracking_format::input::RuntimeChange;
 
 use crate::vr::input::{
     layout,
@@ -85,7 +86,8 @@ struct SetActions {
 pub(crate) struct State<T> {
     pub(crate) value: T,
     pub(crate) active: bool,
-    pub(crate) change: tracking_format::input::RuntimeChange,
+    /// The runtime's change metadata, `None` where the runtime did not give the value.
+    pub(crate) change: Option<RuntimeChange>,
 }
 
 impl Actions {
@@ -255,7 +257,7 @@ impl Actions {
         set: SemanticSet,
         index: usize,
         hand: Hand,
-    ) -> anyhow::Result<(ActionState, tracking_format::input::RuntimeChange)> {
+    ) -> anyhow::Result<(ActionState, Option<RuntimeChange>)> {
         let def = set.actions()[index];
         let action = self.semantic[set.index()].actions[index];
         let read = match def.kind {
@@ -524,10 +526,10 @@ impl Actions {
         Ok(State {
             value: out.current_state.into(),
             active: out.is_active.into(),
-            change: tracking_format::input::RuntimeChange {
+            change: Some(RuntimeChange {
                 changed_since_sync: out.changed_since_last_sync.into(),
                 last_change_time_ns: out.last_change_time.as_nanos(),
-            },
+            }),
         })
     }
 
@@ -554,10 +556,10 @@ impl Actions {
         Ok(State {
             value: out.current_state,
             active: out.is_active.into(),
-            change: tracking_format::input::RuntimeChange {
+            change: Some(RuntimeChange {
                 changed_since_sync: out.changed_since_last_sync.into(),
                 last_change_time_ns: out.last_change_time.as_nanos(),
-            },
+            }),
         })
     }
 
@@ -584,10 +586,10 @@ impl Actions {
         Ok(State {
             value: Vec2::new(out.current_state.x, out.current_state.y),
             active: out.is_active.into(),
-            change: tracking_format::input::RuntimeChange {
+            change: Some(RuntimeChange {
                 changed_since_sync: out.changed_since_last_sync.into(),
                 last_change_time_ns: out.last_change_time.as_nanos(),
-            },
+            }),
         })
     }
 

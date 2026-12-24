@@ -114,6 +114,12 @@ pub fn toggle() -> bool {
     enabled
 }
 
+/// Hide the panel, whether or not it is drawn, and give the controls back to the game.
+pub(crate) fn close() {
+    HUD_CONFIG.edit().egui_panel.enabled = false;
+    request_debug_ui(PanelRequest::Hide);
+}
+
 /// Hide the current debug surface without changing the independent desktop/panel preference.
 /// This queues ownership work because the top-bar callback holds the egui state lock.
 pub fn hide() {

@@ -429,18 +429,20 @@ impl State {
         let prior = self.status.insertion;
         let before_hands = self.status.insert_hands;
         let capture = target.map_or(*reload, |(weapon, _)| reload.for_plan(&weapon.plan));
+        let held = grip.and_then(|(pose, velocity)| {
+            insert::held_round(
+                frames::held_line(pose, hand, capture.held_palm_gap_m),
+                frames::pointing(pose),
+                reload.held_top_m,
+                velocity,
+            )
+        });
+        self.status.round_top = held.map(|held| held.top);
         let event = self.status.insertion.step_with_source(
             InsertInputs {
                 taken,
                 grip_held: inputs.grips[hand.index()].held(),
-                held: grip.and_then(|(pose, velocity)| {
-                    insert::held_round(
-                        frames::held_line(pose, hand, capture.held_palm_gap_m),
-                        frames::pointing(pose),
-                        reload.held_top_m,
-                        velocity,
-                    )
-                }),
+                held,
                 well,
                 occupied,
                 dt: inputs.dt,

@@ -36,10 +36,11 @@ use tracking_format::input::{MAX_SOURCE_PATH, MAX_SOURCES, SourceQuery};
 
 use crate::vr::input::{
     actions::{Actions, SetId},
-    layout::hand_path,
+    layout::{BoolInput, FloatInput, Input, Profile, Vec2Input, binding, hand_path},
     semantic::{
         bound,
         bound::{EnumeratedSource, PhysicalSet, SourceTable},
+        defaults::default_path,
     },
 };
 
@@ -344,6 +345,13 @@ impl SourcesRefresh {
         self.stale = true;
     }
 
+    /// Forget the paths already read, so that the next update publishes every set afresh: something
+    /// else published in between.
+    pub(crate) fn forget(&mut self) {
+        self.stale = true;
+        self.action_paths.clear();
+    }
+
     /// Refresh whatever the rules call for, given the sets active this frame.
     pub(crate) fn update(
         &mut self,
@@ -448,42 +456,96 @@ impl SourcesRefresh {
                 }
             }
         }
-        if fresh.is_empty() {
-            return;
-        }
-        {
-            let mut enumerated = ENUMERATED.lock();
-            for entry in &fresh {
-                if let SetId::Semantic(set) = entry.set {
-                    enumerated[set.index()] = Some(physical_inputs(entry));
-                }
-            }
-        }
-        let mut cache = CACHE.lock();
-        let mut changed = false;
-        for entry in fresh {
-            match cache.iter_mut().find(|c| c.set == entry.set) {
-                Some(slot) => {
-                    changed |= slot.actions != entry.actions;
-                    *slot = entry;
-                }
-                None => {
-                    changed = true;
-                    cache.push(entry);
-                }
-            }
-        }
-        cache.sort_by_key(|c| SetId::all().position(|s| s == c.set));
-        if !changed {
-            return;
-        }
-        let table = source_table(&cache);
-        if refresh_observation_sources(&cache) {
-            note_opaque(&cache);
-        }
-        drop(cache);
-        publish_table(table);
+        publish(fresh);
     }
+}
+
+/// Publish the default bindings of `profile`, for a player whose dominant hand is `dominant`, as
+/// every set's sources: those of a script's controllers.
+pub(crate) fn publish_defaults(profile: Profile, dominant: Hand) {
+    publish(default_sources(profile, dominant, Instant::now()));
+}
+
+/// Every set's actions with the paths the shipped layout suggests for them.
+fn default_sources(profile: Profile, dominant: Hand, now: Instant) -> Vec<SetSources> {
+    let sources = |path: &dyn Fn(Hand) -> Option<&'static str>| {
+        Ok(Hand::BOTH
+            .into_iter()
+            .filter_map(|hand| {
+                Some(BoundSource {
+                    path: format!("{}/{}", hand_path(hand), path(hand)?),
+                    localized: Err("sources: a default binding has no runtime name".to_owned()),
+                    hand: Some(hand),
+                })
+            })
+            .collect())
+    };
+    let raw = BoolInput::ALL
+        .map(|input| (input.name(), Input::Bool(input)))
+        .into_iter()
+        .chain(FloatInput::ALL.map(|input| (input.name(), Input::Float(input))))
+        .chain(Vec2Input::ALL.map(|input| (input.name(), Input::Vec2(input))))
+        .map(|(name, input)| {
+            ActionSources::from_query(name, sources(&|hand| binding(profile, hand, input)))
+        })
+        .collect();
+    let semantic = SemanticSet::ALL.map(|set| {
+        let actions = set.actions().iter().enumerate().map(|(index, def)| {
+            ActionSources::from_query(
+                def.name,
+                sources(&|hand| default_path(set, index, profile, hand, dominant)),
+            )
+        });
+        (SetId::Semantic(set), actions.collect())
+    });
+    std::iter::once((SetId::Hands, raw))
+        .chain(semantic)
+        .map(|(set, actions)| SetSources {
+            set,
+            refreshed_at: now,
+            active: true,
+            actions,
+        })
+        .collect()
+}
+
+/// Publish newly read sets to every reader.
+fn publish(fresh: Vec<SetSources>) {
+    if fresh.is_empty() {
+        return;
+    }
+    {
+        let mut enumerated = ENUMERATED.lock();
+        for entry in &fresh {
+            if let SetId::Semantic(set) = entry.set {
+                enumerated[set.index()] = Some(physical_inputs(entry));
+            }
+        }
+    }
+    let mut cache = CACHE.lock();
+    let mut changed = false;
+    for entry in fresh {
+        match cache.iter_mut().find(|c| c.set == entry.set) {
+            Some(slot) => {
+                changed |= slot.actions != entry.actions;
+                *slot = entry;
+            }
+            None => {
+                changed = true;
+                cache.push(entry);
+            }
+        }
+    }
+    cache.sort_by_key(|c| SetId::all().position(|s| s == c.set));
+    if !changed {
+        return;
+    }
+    let table = source_table(&cache);
+    if refresh_observation_sources(&cache) {
+        note_opaque(&cache);
+    }
+    drop(cache);
+    publish_table(table);
 }
 
 /// How long after the last [`note_viewed`] the page counts as showing.

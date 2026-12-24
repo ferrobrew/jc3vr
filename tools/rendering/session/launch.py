@@ -495,9 +495,12 @@ class RenderingSession(RequestChannel):
     def _seed_settings(self):
         eye_size = self.options.eye_size
         override = "" if eye_size is None else f"recommended_size_override = [{eye_size[0]}, {eye_size[1]}]\n"
+        controllers = self.options.controllers
+        director = "[director]\ngod_mode = true\n" if controllers else ""
         (self.config_dir / "settings.toml").write_text(
             f"version = 1\n[vr]\nmirror = false\nresolution_scale = {self.options.resolution_scale!r}\n"
-            f"{override}[controllers]\nenabled = false\n[foveation]\nenabled = false\n"
+            f"{override}[controllers]\nenabled = {json.dumps(controllers)}\n"
+            f"{director}[foveation]\nenabled = false\n"
         )
 
     def _base_env(self):

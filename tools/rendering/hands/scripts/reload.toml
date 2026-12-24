@@ -1,0 +1,37 @@
+# A pistol's magazine dropped, a fresh one taken from the pouch and seated, and the gun fired.
+expect = [
+    "right hand holds: w011_pistol_u_pozhar_98",
+    "right hand feels: shot",
+    "right hand feels: eject",
+    "(out)",
+    "left hand is by: reload pouch",
+    "left hand feels: pouch take",
+    "round: in the hand",
+    "feels: magazine seat",
+    "round: none in a hand",
+    "right hand feels: shot",
+]
+
+[stage]
+settle_seconds = 34.0
+location = { position = [3106.1, 1045.2, 1234.0], yaw_deg = 240.0 }
+environment = { hour = 13.0, weather = "sunny" }
+
+[stage.hands]
+start_s = 4.0
+step = [
+    { at_s = 1.0, hand = "right", at = [0.15, -0.25, -0.45], squeeze = 1.0 },
+    { at_s = 2.0, give = "w011_pistol_u_pozhar_98", hand = "right" },
+    { at_s = 11.0, hand = "right", trigger = 1.0 },
+    { at_s = 11.2, hand = "right", trigger = 0.0 },
+    { at_s = 13.0, hand = "left", buttons = ["a"] },
+    { at_s = 13.2, hand = "left", buttons = [] },
+    { at_s = 14.0, hand = "left", to = "reload pouch", over_s = 0.6 },
+    { at_s = 15.0, hand = "left", squeeze = 1.0 },
+    { at_s = 15.5, hand = "left", to = "magazine well", by = [0.0, -0.12, 0.0], over_s = 0.6 },
+    { at_s = 16.5, hand = "left", to = "magazine well", by = [0.0, 0.05, 0.0], over_s = 0.4 },
+    { at_s = 18.0, hand = "left", squeeze = 0.0 },
+    { at_s = 19.0, hand = "left", at = [-0.3, -0.3, -0.4] },
+    { at_s = 20.0, hand = "right", trigger = 1.0 },
+    { at_s = 20.2, hand = "right", trigger = 0.0 },
+]

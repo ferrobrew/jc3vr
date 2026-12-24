@@ -7,6 +7,7 @@
 //! [`update`] drives the tools from the top of the game's update on the game thread.
 
 mod config;
+pub(crate) mod hands;
 mod occupant;
 pub mod request;
 pub(crate) mod stage;
@@ -29,6 +30,7 @@ pub fn update() {
 /// Stop the tools and wait for their threads, for eject. Returns whether none is left running.
 #[must_use = "a thread that did not finish means the payload must stay mapped"]
 pub fn shutdown() -> bool {
+    hands::let_go();
     benchmark::shutdown();
     visual::shutdown();
     jc3vr_capture::harness::snapshot::shutdown()

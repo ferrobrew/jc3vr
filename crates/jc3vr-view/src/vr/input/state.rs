@@ -57,6 +57,8 @@ pub(crate) struct InputState {
     pub(super) dominant: Hand,
     pub(super) self_check: SelfCheck,
     pub(super) sources: SourcesRefresh,
+    /// Whether a script held the controllers on the last frame ([`crate::vr::input::scripted`]).
+    pub(super) scripted: bool,
     /// Whether the per-frame update is in a failure streak, and its length, for rate-limited
     /// logging.
     pub(super) failing: bool,
@@ -324,6 +326,7 @@ impl InputState {
             dominant,
             self_check: SelfCheck::new(),
             sources: SourcesRefresh::new(),
+            scripted: false,
             failing: false,
             failure_count: 0,
         };

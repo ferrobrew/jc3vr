@@ -139,13 +139,13 @@ impl OccupantRequest {
 /// A front seat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum StagedSeat {
+pub(crate) enum StagedSeat {
     Driver,
     Passenger,
 }
 
 impl StagedSeat {
-    const fn seat(self) -> Seat {
+    pub(super) const fn seat(self) -> Seat {
         match self {
             Self::Driver => Seat::EDriverSeat,
             Self::Passenger => Seat::EPassengerSeat,
@@ -349,7 +349,7 @@ impl OccupantRun {
 
     /// Seat the nearest character on foot in the nearest vehicle.
     unsafe fn seat(&self) -> Result<Chosen, String> {
-        let near = unsafe { nearby(&self.request) }?;
+        let near = unsafe { nearby(self.request.near, self.request.within_m) }?;
         let (vehicle_at, vehicle_body, _) = near
             .vehicles
             .first()
@@ -378,7 +378,7 @@ impl OccupantRun {
 
     /// The nearest vehicle whose seat is taken, and who sits there.
     unsafe fn find_occupied(&self) -> Result<Chosen, String> {
-        let near = unsafe { nearby(&self.request) }?;
+        let near = unsafe { nearby(self.request.near, self.request.within_m) }?;
         near.vehicles
             .iter()
             .find_map(|&(at, body, _)| {
@@ -507,7 +507,7 @@ impl Chosen {
     }
 }
 
-/// The vehicles and the characters near a request's place, each with one of its bodies and how far
+/// The vehicles and the characters near a place, each with one of its bodies and how far
 /// it is, the nearest first.
 struct Nearby {
     vehicles: Vec<(NonZeroUsize, u32, f32)>,
@@ -517,7 +517,7 @@ struct Nearby {
 /// # Safety
 ///
 /// The game thread, outside the physics step.
-unsafe fn nearby(request: &OccupantRequest) -> Result<Nearby, String> {
+unsafe fn nearby(near_to: Vec3, within_m: f32) -> Result<Nearby, String> {
     let mut near = Nearby {
         vehicles: Vec::new(),
         characters: Vec::new(),
@@ -526,8 +526,8 @@ unsafe fn nearby(request: &OccupantRequest) -> Result<Nearby, String> {
     // SAFETY: forwarded from the caller.
     unsafe {
         scan::walk_dynamic(0, u32::MAX, |body, bounds| {
-            let distance = bounds.distance(request.near);
-            if distance <= request.within_m {
+            let distance = bounds.distance(near_to);
+            if distance <= within_m {
                 found.push((body, distance));
             }
         })
@@ -554,6 +554,20 @@ unsafe fn nearby(request: &OccupantRequest) -> Result<Nearby, String> {
     near.vehicles.sort_by(|a, b| a.2.total_cmp(&b.2));
     near.characters.sort_by(|a, b| a.2.total_cmp(&b.2));
     Ok(near)
+}
+
+/// The vehicle nearest `to`, within `within_m` metres.
+///
+/// # Safety
+///
+/// The game thread, outside the physics step.
+pub(super) unsafe fn nearest_vehicle(to: Vec3, within_m: f32) -> Result<NonZeroUsize, String> {
+    // SAFETY: forwarded from the caller.
+    unsafe { nearby(to, within_m) }?
+        .vehicles
+        .first()
+        .map(|&(vehicle, _, _)| vehicle)
+        .ok_or_else(|| "no vehicle is near".to_owned())
 }
 
 /// # Safety

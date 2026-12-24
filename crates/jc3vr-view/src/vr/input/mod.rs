@@ -32,7 +32,8 @@
 //!
 //! [`self_check`] probes, once per runtime and controller, how the runtime treats this layout, and
 //! [`sources`] caches the runtime's bound sources for the debug UI, the bindings' masks, and the
-//! controls summary's glyphs.
+//! controls summary's glyphs. A script can stand in for both controllers ([`scripted`]), which the
+//! harness's stages use to work the hands without a headset.
 //!
 //! # Handedness
 //!
@@ -63,8 +64,10 @@ pub mod actions;
 pub mod config;
 pub mod flight_pose;
 pub mod layout;
+mod reads;
 pub mod restart;
 mod sample;
+pub mod scripted;
 pub mod self_check;
 pub mod semantic;
 pub mod sources;

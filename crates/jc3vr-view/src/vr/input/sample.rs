@@ -32,7 +32,9 @@ use crate::{
             config::{SamplingConfig, press_rules},
             flight_pose,
             flight_pose::PendingHead,
-            layout::{BoolInput, FloatInput, HandsAction, Vec2Input},
+            layout::{BoolInput, FloatInput, Vec2Input},
+            reads::Reads,
+            scripted,
             self_check::CheckFrame,
             semantic::{
                 admission, frame as semantic_frame,
@@ -81,22 +83,34 @@ impl InputState {
             }
         };
         let observed_at = history::observation_time();
-        let profiles_changed = self.refresh_profiles(session);
-        if profiles_changed {
-            self.sources.mark_stale();
+        let script = scripted::latest(Instant::now());
+        self.follow_script(script.is_some());
+        let focused = focused || script.is_some();
+        let active_sets = [
+            SetId::Hands,
+            SetId::Semantic(SemanticSet::Global),
+            SetId::Semantic(SemanticSet::of(mode)),
+        ];
+        let profiles_changed = script.is_none() && self.refresh_profiles(session);
+        if script.is_none() {
+            if profiles_changed {
+                self.sources.mark_stale();
+            }
+            self.sources.update(session, &self.actions, &active_sets);
         }
-        self.sources.update(
-            session,
-            &self.actions,
-            &[
-                SetId::Hands,
-                SetId::Semantic(SemanticSet::Global),
-                SetId::Semantic(SemanticSet::of(mode)),
-            ],
-        );
+        let reads = match &script {
+            Some(controllers) => Reads::Script {
+                controllers,
+                dominant: self.dominant,
+            },
+            None => Reads::Runtime {
+                actions: &self.actions,
+                session,
+            },
+        };
 
         let sampling = Sampling {
-            session,
+            reads,
             local,
             time,
             baseline,
@@ -118,7 +132,7 @@ impl InputState {
         .into_iter()
         .enumerate()
         {
-            match self.actions.bool_state(session, input, hand) {
+            match reads.bool_state(input, hand) {
                 Ok(state) => {
                     raw[index] = state;
                     observed.push(RouteSample {
@@ -126,7 +140,7 @@ impl InputState {
                         value: ValueBits::Bool(state.value),
                         active: state.active,
                         down: state.value,
-                        change: Some(state.change),
+                        change: state.change,
                         sources: sources::observation_sources(SetId::Hands, input.name()),
                     });
                 }
@@ -165,30 +179,28 @@ impl InputState {
         let semantic = SemanticFrame {
             published_at: Instant::now(),
             action_set: mode,
-            global: self.read_set(
-                session,
-                SemanticSet::Global,
-                &mut first_error,
-                &mut observed,
-            ),
+            global: self.read_set(&reads, SemanticSet::Global, &mut first_error, &mut observed),
             mode: self.read_set(
-                session,
+                &reads,
                 SemanticSet::of(mode),
                 &mut first_error,
                 &mut observed,
             ),
         };
-        self.self_check.update(&CheckFrame {
-            session,
-            actions: &self.actions,
-            profiles: self.profiles,
-            profiles_changed,
-            mode,
-            focused,
-            dominant: self.dominant,
-            hands: &frame.hands,
-            semantic: &semantic,
-        });
+        // The check is of how the runtime treats the layout, which a script says nothing of.
+        if script.is_none() {
+            self.self_check.update(&CheckFrame {
+                session,
+                actions: &self.actions,
+                profiles: self.profiles,
+                profiles_changed,
+                mode,
+                focused,
+                dominant: self.dominant,
+                hands: &frame.hands,
+                semantic: &semantic,
+            });
+        }
         let flight_controllers = flight_head
             .as_ref()
             .filter(|_| first_error.is_none())
@@ -233,7 +245,7 @@ impl InputState {
     /// reads at rest and inactive, and the first error rides alongside.
     fn read_set(
         &self,
-        session: &xr::Session<xr::D3D11>,
+        reads: &Reads,
         set: SemanticSet,
         first_error: &mut Option<anyhow::Error>,
         observed: &mut Vec<RouteSample>,
@@ -246,11 +258,8 @@ impl InputState {
             .enumerate()
             .map(|(index, def)| {
                 Hand::BOTH.map(|hand| {
-                    let (mut state, change) = self
-                        .actions
-                        .semantic_observation(session, set, index, hand)
-                        .map(|(state, change)| (state, Some(change)))
-                        .unwrap_or_else(|e| {
+                    let (mut state, change) =
+                        reads.semantic(set, index, hand).unwrap_or_else(|e| {
                             first_error.get_or_insert(e);
                             (ActionState::rest(def.kind), None)
                         });
@@ -290,6 +299,24 @@ impl InputState {
         SetState { set, actions }
     }
 
+    /// Take the hands over from the runtime's controllers when a script begins, and give them back
+    /// when it ends: their profile and their bound sources are the script's until then.
+    fn follow_script(&mut self, active: bool) {
+        if self.scripted == active {
+            return;
+        }
+        self.scripted = active;
+        if active {
+            self.profiles = [InteractionProfile::ValveIndex; 2];
+            STATUS.lock().profiles = self.profiles;
+            sources::publish_defaults(scripted::PROFILE, self.dominant);
+        } else {
+            PROFILES_DIRTY.store(true, Ordering::Relaxed);
+            self.sources.forget();
+        }
+        tracing::info!(target: "vr", active, "input: a script holds the controllers");
+    }
+
     /// Re-query each hand's interaction profile after the runtime reported a change. Returns
     /// whether it re-queried.
     fn refresh_profiles(&mut self, session: &xr::Session<xr::D3D11>) -> bool {
@@ -325,19 +352,18 @@ impl InputState {
         raw: &[State<bool>; PROTECTED_CONTROLS],
     ) -> anyhow::Result<(HandFrame, Option<anyhow::Error>)> {
         let Sampling {
-            session,
+            reads,
             local,
             time,
             baseline,
         } = *sampling;
-        let actions = &self.actions;
         let mut active = false;
         let mut read_bool = |input| -> anyhow::Result<bool> {
             let state = match input {
                 BoolInput::ThumbstickClick => raw[hand.index()],
                 BoolInput::BClick if hand == Hand::Right => raw[2],
                 BoolInput::AClick if hand == Hand::Right => raw[3],
-                _ => actions.bool_state(session, input, hand)?,
+                _ => reads.bool_state(input, hand)?,
             };
             active |= state.active;
             Ok(state.value)
@@ -354,7 +380,7 @@ impl InputState {
         let system_click = read_bool(BoolInput::SystemClick)?;
 
         let mut read_float = |input| -> anyhow::Result<f32> {
-            let state = actions.float_state(session, input, hand)?;
+            let state = reads.float_state(input, hand)?;
             active |= state.active;
             Ok(state.value)
         };
@@ -364,14 +390,14 @@ impl InputState {
         let trackpad_force = read_float(FloatInput::TrackpadForce)?;
 
         let mut read_vec2 = |input| -> anyhow::Result<glam::Vec2> {
-            let state = actions.vec2_state(session, input, hand)?;
+            let state = reads.vec2_state(input, hand)?;
             active |= state.active;
             Ok(state.value)
         };
         let thumbstick = read_vec2(Vec2Input::Thumbstick)?;
         let trackpad = read_vec2(Vec2Input::Trackpad)?;
 
-        active |= actions.pose_active(session, HandsAction::GripPose, hand)?;
+        active |= reads.grip_active(hand)?;
 
         let inputs = HandInputs {
             trigger,
@@ -398,16 +424,23 @@ impl InputState {
             &press_rules(profile, hand),
         );
 
-        let locate = |space: &xr::Space| -> anyhow::Result<TrackedPose> {
-            let (location, velocity) = space.relate(local, time)?;
-            Ok(tracked_pose(&location, Some(&velocity), baseline))
+        let (grip, aim) = match &reads {
+            Reads::Runtime { .. } => {
+                let locate = |space: &xr::Space| -> anyhow::Result<TrackedPose> {
+                    let (location, velocity) = space.relate(local, time)?;
+                    Ok(tracked_pose(&location, Some(&velocity), baseline))
+                };
+                (
+                    locate(&self.grip[hand.index()])?,
+                    locate(&self.aim[hand.index()])?,
+                )
+            }
+            Reads::Script { controllers, .. } => (controllers.grip(hand), controllers.aim(hand)),
         };
-        let grip = locate(&self.grip[hand.index()])?;
-        let aim = locate(&self.aim[hand.index()])?;
 
         let mut joints_error = None;
-        let joints = match (&self.trackers, self.locate_hand_joints) {
-            (Some(trackers), Some(locate)) => {
+        let joints = match (&self.trackers, self.locate_hand_joints, &reads) {
+            (Some(trackers), Some(locate), Reads::Runtime { .. }) => {
                 let motion_range = self
                     .conforming_motion_range
                     .then_some(sys::HandJointsMotionRangeEXT::CONFORMING_TO_CONTROLLER);
@@ -506,7 +539,7 @@ fn accept_hand(
 
 /// What one frame's sample reads against.
 struct Sampling<'a> {
-    session: &'a xr::Session<xr::D3D11>,
+    reads: Reads<'a>,
     /// The LOCAL reference space, the base every location is taken in.
     local: &'a xr::Space,
     /// The frame's predicted display time.

@@ -1,4 +1,5 @@
 use super::*;
+use crate::vr::input::semantic::defaults;
 
 fn failure(kind: QueryFailureKind, diagnostic: &str) -> Result<Vec<BoundSource>, QueryFailure> {
     Err(QueryFailure {
@@ -182,4 +183,33 @@ fn refresh_revision_tracks_evidence_not_localized_or_error_text() {
         advance_interpretation(&mut generation, key(published.revision)),
         before + 1
     );
+}
+
+#[test]
+fn a_scripts_sources_are_the_default_bindings_the_masks_and_glyphs_understand() {
+    let sources = default_sources(Profile::ValveIndex, Hand::Right, Instant::now());
+    assert_eq!(sources.len(), SetId::all().count());
+    for entry in &sources {
+        let SetId::Semantic(set) = entry.set else {
+            continue;
+        };
+        let expected = bound::BoundSet::defaults(
+            set,
+            [InteractionProfile::ValveIndex; 2],
+            Hand::Right,
+            defaults::default_binding,
+        );
+        for (index, inputs) in physical_inputs(entry).into_iter().enumerate() {
+            let inputs = inputs.expect("a default binding is no opaque path");
+            for hand in Hand::BOTH {
+                assert_eq!(
+                    inputs[hand.index()],
+                    expected.get(index, hand),
+                    "{} on the {} hand",
+                    set.actions()[index].name,
+                    hand.label()
+                );
+            }
+        }
+    }
 }

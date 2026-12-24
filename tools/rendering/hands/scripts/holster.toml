@@ -1,0 +1,46 @@
+# A pistol drawn from the right hip, fired, holstered, drawn again, and handed to the left hand.
+expect = [
+    "give w011_pistol_u_pozhar_98 to the right hip",
+    "right hand is by: right hip socket",
+    "right hand feels: holster or pouch entered",
+    "right hand feels: draw, holster, or foregrip",
+    "right hand holds: w011_pistol_u_pozhar_98",
+    "right hand gun: 7 of 8",
+    "right hand gun: 6 of 8",
+    "right hand is by: right hip socket",
+    "a pistol of the pistols slot (0xf0d3387a) in the right hip",
+    "right hand gun: 6 of 8",
+    "left hand is by: gun grip",
+    "left hand holds: w011_pistol_u_pozhar_98",
+    "left hand gun: 5 of 8",
+]
+
+[stage]
+settle_seconds = 34.0
+location = { position = [3106.1, 1045.2, 1234.0], yaw_deg = 240.0 }
+environment = { hour = 13.0, weather = "sunny" }
+
+[stage.hands]
+start_s = 4.0
+step = [
+    { at_s = 0.0, give = "w011_pistol_u_pozhar_98", socket = "right hip socket" },
+    { at_s = 8.0, hand = "right", to = "right hip socket", over_s = 0.6 },
+    { at_s = 9.0, hand = "right", squeeze = 1.0 },
+    { at_s = 9.5, hand = "right", at = [0.15, -0.2, -0.5], over_s = 0.5 },
+    { at_s = 11.0, hand = "right", trigger = 1.0 },
+    { at_s = 11.2, hand = "right", trigger = 0.0 },
+    { at_s = 12.0, hand = "right", trigger = 1.0 },
+    { at_s = 12.2, hand = "right", trigger = 0.0 },
+    { at_s = 13.0, hand = "right", to = "right hip socket", over_s = 0.6 },
+    { at_s = 14.0, hand = "right", squeeze = 0.0 },
+    { at_s = 15.2, hand = "right", to = "right hip socket", over_s = 0.3 },
+    { at_s = 16.0, hand = "right", squeeze = 1.0 },
+    { at_s = 16.5, hand = "right", at = [0.1, -0.3, -0.4], over_s = 0.5 },
+    # Beside the right hand, as two controllers meet: a hand inside it is at the magazine instead.
+    { at_s = 18.0, hand = "left", to = "gun grip", by = [-0.09, 0.0, 0.0], over_s = 0.6 },
+    { at_s = 19.5, hand = "left", squeeze = 1.0 },
+    { at_s = 20.5, hand = "right", squeeze = 0.0 },
+    { at_s = 21.0, hand = "left", at = [-0.15, -0.2, -0.5], over_s = 0.5 },
+    { at_s = 23.0, hand = "left", trigger = 1.0 },
+    { at_s = 23.2, hand = "left", trigger = 0.0 },
+]

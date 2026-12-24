@@ -59,6 +59,8 @@ pub struct PointerHud {
     pub end_grab: fn(),
     /// Show or hide the egui panel. Returns whether it is now shown.
     pub toggle_panel: fn() -> bool,
+    /// Hide the egui panel and give the controls back to the game.
+    pub hide_panel: fn(),
 }
 
 /// Register the HUD's side of the pointers. Only one table is held: the first registration wins
@@ -78,6 +80,13 @@ pub fn hud_registered() -> bool {
 /// is no panel to show.
 pub(crate) fn toggle_panel() -> bool {
     registered_hud().is_some_and(|hud| (hud.toggle_panel)())
+}
+
+/// Hide the egui panel and give the controls back to the game, for the test tools.
+pub fn hide_panel() {
+    if let Some(hud) = registered_hud() {
+        (hud.hide_panel)();
+    }
 }
 
 /// The registered HUD. Without one (only in a test that registers none), the pointers behave as

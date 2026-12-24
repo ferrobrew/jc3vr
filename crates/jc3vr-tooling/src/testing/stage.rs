@@ -20,6 +20,10 @@
 //! during the settle, likewise at the times it names before the end, and the result says what became
 //! of the seat, the body, and the vehicle. Such a stage is never reused either.
 //!
+//! A stage's hands ([`crate::testing::hands`]) stand in for the player's controllers over the settle
+//! and work a script, and the result says what they held, felt, and fired. Such a stage is never
+//! reused either, and it can leave the hands up for the configuration that follows.
+//!
 //! A stage that sets `reuse_within_m` is acknowledged at once, with its environment set but no
 //! teleport, spawns, or settle, when the player already stands that close to its location: the
 //! requester staged the same scene last, so the world there has streamed in and settled.
@@ -48,8 +52,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     director::teleport::{self, TeleportMode},
-    testing::occupant::{
-        OccupantError, OccupantReport, OccupantRequest, OccupantRun, OccupantTable,
+    testing::{
+        hands,
+        hands::{HandsError, HandsReport, HandsRun, HandsScript, HandsTable},
+        occupant::{OccupantError, OccupantReport, OccupantRequest, OccupantRun, OccupantTable},
     },
     tuning::TOOLING,
 };
@@ -66,6 +72,8 @@ pub(crate) struct StageRequest {
     explosions: Vec<ExplosionRequest>,
     /// An occupant pulled out of a vehicle's seat during the settle.
     occupant: Option<OccupantRequest>,
+    /// What the player's hands do during the settle.
+    hands: Option<HandsScript>,
     /// Skip the teleport, the spawns, and the settle when the player already stands within this
     /// many metres of the location: the requester staged this scene last and nothing has moved the
     /// player since.
@@ -84,6 +92,7 @@ pub(crate) struct StageTable {
     #[serde(default)]
     explosion: Vec<ExplosionTable>,
     occupant: Option<OccupantTable>,
+    hands: Option<HandsTable>,
     reuse_within_m: Option<f32>,
 }
 
@@ -118,6 +127,7 @@ pub(crate) enum StageError {
     Explosion(ExplosionError),
     ExplosionAfterSettle(f32),
     Occupant(OccupantError),
+    Hands(HandsError),
 }
 
 impl std::fmt::Display for StageError {
@@ -151,6 +161,7 @@ impl std::fmt::Display for StageError {
             ),
             Self::Explosion(error) => write!(f, "visual stage: {error}"),
             Self::Occupant(error) => write!(f, "visual stage: {error}"),
+            Self::Hands(error) => write!(f, "visual stage: {error}"),
             Self::ExplosionAfterSettle(seconds) => write!(
                 f,
                 "visual stage: an explosion {seconds} s before the settle ends is longer than the \
@@ -225,6 +236,11 @@ impl StageRequest {
             .map(|occupant| OccupantRequest::new(occupant, settle))
             .transpose()
             .map_err(StageError::Occupant)?;
+        let hands = table
+            .hands
+            .map(|hands| HandsScript::new(hands, settle))
+            .transpose()
+            .map_err(StageError::Hands)?;
         Ok(Self {
             id,
             location,
@@ -233,6 +249,7 @@ impl StageRequest {
             spawns,
             explosions,
             occupant,
+            hands,
             reuse_within_m: table.reuse_within_m,
         })
     }
@@ -254,6 +271,7 @@ pub(crate) fn enqueue(request: StageRequest) {
 /// Advance the stage. Game thread, once per frame, after the director's pass (which services the
 /// teleport and the spawns it queues).
 pub(crate) fn update() {
+    hands::hold_up();
     let mut state = STATE.lock();
     if let Some(request) = state.pending.take() {
         if visual::is_active() {
@@ -277,6 +295,17 @@ pub(crate) fn update() {
             publish(&result);
             return;
         }
+        hands::let_go();
+        let hands = match request.hands.clone().map(HandsRun::new).transpose() {
+            Ok(hands) => hands,
+            Err(error) => {
+                publish(&StageResult::failed(
+                    &request.id,
+                    &format!("visual stage: {error}"),
+                ));
+                return;
+            }
+        };
         let phase = match request.location {
             Some(location) => {
                 teleport::request_transform(location.transform().data, TeleportMode::Auto);
@@ -286,6 +315,7 @@ pub(crate) fn update() {
         };
         state.running = Some(Running {
             occupant: request.occupant.map(OccupantRun::new),
+            hands,
             request,
             started: Instant::now(),
             phase,
@@ -370,6 +400,10 @@ pub(crate) fn update() {
                 publish(&result);
                 return;
             }
+            if let Some(hands) = run.hands.as_mut() {
+                // SAFETY: as above.
+                unsafe { hands.update(elapsed) };
+            }
             if let Some(explosion) = run.request.explosions.get(exploded)
                 && elapsed + explosion.before_end >= run.request.settle
             {
@@ -405,6 +439,7 @@ pub(crate) fn update() {
                 spawns_present: present,
                 reused: false,
                 occupant: run.occupant.take().and_then(OccupantRun::report),
+                hands: run.hands.take().map(|hands| hands.finish(elapsed)),
             };
             tracing::info!(
                 id = ?run.request.id,
@@ -423,7 +458,7 @@ pub(crate) fn update() {
 /// The staged result for a request that may reuse the scene the player already stands in, or
 /// `None` when it must be staged afresh. The environment is set again either way.
 fn reused(request: &StageRequest) -> Option<StageResult> {
-    if !request.explosions.is_empty() || request.occupant.is_some() {
+    if !request.explosions.is_empty() || request.occupant.is_some() || request.hands.is_some() {
         return None;
     }
     let within = request.reuse_within_m?;
@@ -443,6 +478,7 @@ fn reused(request: &StageRequest) -> Option<StageResult> {
         spawns_present: request.spawns.len(),
         reused: true,
         occupant: None,
+        hands: None,
     })
 }
 
@@ -522,6 +558,8 @@ struct Running {
     request: StageRequest,
     /// The occupant's part of the settle.
     occupant: Option<OccupantRun>,
+    /// The hands' part of the settle.
+    hands: Option<HandsRun>,
     started: Instant,
     phase: Phase,
 }
@@ -573,6 +611,9 @@ struct StageResult {
     /// What became of the stage's occupant.
     #[serde(skip_serializing_if = "Option::is_none")]
     occupant: Option<OccupantReport>,
+    /// What the stage's hands did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hands: Option<HandsReport>,
 }
 
 impl StageResult {
@@ -588,6 +629,7 @@ impl StageResult {
             spawns_present: 0,
             reused: false,
             occupant: None,
+            hands: None,
         }
     }
 }
@@ -684,6 +726,21 @@ mod tests {
         for late in [27.0, 13.0] {
             assert!(stage(late).unwrap_err().contains("occupant"), "{late}");
         }
+    }
+
+    #[test]
+    fn hands_parse_within_their_settle_and_disable_reuse() {
+        let stage = |at_s: f32| {
+            table(&format!(
+                "settle_seconds = 12.0\nreuse_within_m = 3.0\n[location]\n\
+                 position = [1.0, 2.0, 3.0]\n[hands]\nstart_s = 2.0\n[[hands.step]]\n\
+                 at_s = {at_s:?}\nhand = 'right'\nto = 'right hip socket'\n"
+            ))
+        };
+        let request = stage(4.0).unwrap();
+        assert!(request.hands.is_some());
+        assert!(reused(&request).is_none());
+        assert!(stage(11.0).unwrap_err().contains("hands"));
     }
 
     #[test]

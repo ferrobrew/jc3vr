@@ -132,6 +132,9 @@ pub struct ReloadStatus {
     pub insertion: Insertion,
     /// The hand holding a round, and the gun's hand it is for.
     pub insert_hands: Option<(Hand, Hand)>,
+    /// Where the top of the round in a hand last was, in the cockpit frame: the point that enters
+    /// the well first. It counts only while [`insert_hands`](Self::insert_hands) has a hand.
+    pub round_top: Option<Vec3>,
     /// Each gun hand's belt push, by [`Hand::index`].
     pub belt: [PushStage; 2],
     /// Why each hand's gun may not fire, by [`Hand::index`].
@@ -598,6 +601,7 @@ static STATE: Mutex<State> = Mutex::new(State {
         weapons: [None; 2],
         insertion: Insertion::new(),
         insert_hands: None,
+        round_top: None,
         belt: [PushStage::Outside; 2],
         fire_held: [None; 2],
         counts: ReloadCounts {

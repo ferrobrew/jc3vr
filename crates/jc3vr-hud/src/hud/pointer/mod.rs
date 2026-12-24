@@ -51,6 +51,7 @@ pub(crate) static POINTER_HUD: PointerHud = PointerHud {
     hold_grab: egui_panel::hold_grab,
     end_grab: egui_panel::end_grab,
     toggle_panel: egui_panel::toggle,
+    hide_panel: egui_panel::close,
 };
 
 fn native_pointer_enabled() -> bool {

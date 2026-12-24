@@ -200,6 +200,11 @@ pub fn finish(finish: &Finish) {
         Some(frame) => markers::submit(&tick.targets, &tick.resolved, &frame),
         None => markers::clear(),
     }
+    {
+        let mut placed = PLACED.lock();
+        placed.targets.clone_from(&tick.targets);
+        placed.grips = tick.grips;
+    }
     let mut published = STATUS.lock();
     published.1 = Some(Stamp::now());
     let status = &mut published.0;
@@ -223,6 +228,7 @@ pub fn stand_down() {
     *LINE_DECLINED.lock() = [None; 2];
     *LATCHES.lock() = [GripLatch::Open; 2];
     *SEATED_DECLINED.lock() = [None; 2];
+    *PLACED.lock() = Placed::default();
     markers::clear();
     let mut published = STATUS.lock();
     published.0.live = false;
@@ -265,6 +271,24 @@ pub fn status() -> GrabStatus {
         ..status
     }
 }
+
+/// What the last input tick placed, for the test tools that bring a hand to a target by name.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Placed {
+    pub targets: Vec<GripTarget>,
+    /// Each hand's grip as it is drawn, by [`Hand::index`].
+    pub grips: [Option<Vec3>; 2],
+}
+
+/// The latest [`Placed`]. Safe from any thread: it takes only a leaf lock.
+pub fn placed() -> Placed {
+    PLACED.lock().clone()
+}
+
+static PLACED: Mutex<Placed> = Mutex::new(Placed {
+    targets: Vec::new(),
+    grips: [None; 2],
+});
 
 /// Log a grip press of `hand` (or what its fist took, with `acquired`): what it was within reach
 /// of, what it took or why not, and why the others lost.

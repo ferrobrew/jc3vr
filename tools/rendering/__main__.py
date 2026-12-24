@@ -17,6 +17,7 @@ commands:
   constants  write native constants diagnostics for a suite manifest
   census     print a capture's draw census with its shaders named
   car-shadow measure parked cars' sun shadows against where the sun puts them
+  rehearse   work the player's hands from scripts and check what the mod makes of them
   pause-probe
              open the pause menu in a live session and keep its first frames
   fsr-motion check the motion vectors FSR is handed against the camera's motion
@@ -38,6 +39,7 @@ COMMANDS = {
     "constants": "tools.rendering.comparison.constants",
     "census": "tools.rendering.comparison.draw_census",
     "car-shadow": "tools.rendering.comparison.car_shadow",
+    "rehearse": "tools.rendering.hands.cli",
     "pause-probe": "tools.rendering.session.pause_probe",
     "fsr-motion": "tools.rendering.comparison.fsr_motion",
     "fsr-jitter": "tools.rendering.comparison.fsr_jitter",

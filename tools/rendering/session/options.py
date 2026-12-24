@@ -47,6 +47,9 @@ class Options:
     # The frame rate Monado's null compositor paces the session at. Every harness wait counts frames,
     # so a faster pace shortens them; the GPU bounds it at a large eye size.
     compositor_fps: int = DEFAULT_COMPOSITOR_FPS
+    # Start with the controllers on, for the stages that script the hands, and with the player unhurt
+    # by anything, since a script's own rockets are as deadly as the player's.
+    controllers: bool = False
     single_pass_probe: bool = False
     probe_yaw: float = 0.0
     probe_pitch: float = 0.0
