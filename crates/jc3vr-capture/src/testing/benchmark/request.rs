@@ -64,6 +64,8 @@ pub struct BenchmarkTable {
     single_pass: Option<BTreeMap<String, bool>>,
     /// `vr.overlap_render_update` for the run; `None` keeps the configured one.
     overlap_render_update: Option<bool>,
+    /// `camera.full_detail_distance` for the run; `None` keeps the configured one.
+    detail_distance: Option<bool>,
     /// FSR for the run (`fsr.antialiasing` FSR, or the engine's anti-aliasing when false); `None`
     /// runs FSR, the benchmark's baseline.
     fsr: Option<bool>,
@@ -138,6 +140,7 @@ pub struct BenchmarkRequest {
     pub(crate) restore: bool,
     pub switches: SinglePassOverrides,
     pub(crate) overlap_render_update: Option<bool>,
+    pub(crate) detail_distance: Option<bool>,
     pub(crate) fsr: Option<bool>,
     pub(crate) taa: Option<bool>,
     pub(crate) antialiasing: Option<bool>,
@@ -271,6 +274,7 @@ impl BenchmarkRequest {
             restore: table.restore,
             switches,
             overlap_render_update: table.overlap_render_update,
+            detail_distance: table.detail_distance,
             fsr: table.fsr,
             taa: table.taa,
             antialiasing: table.antialiasing,

@@ -273,6 +273,13 @@ pub struct CameraTuning {
     ///
     /// Written into the camera context the game reads after the update.
     pub(crate) context_fov_deg: f32,
+    /// The field of view that models' level of detail is chosen for, degrees. Lower keeps detailed
+    /// models further away, at some cost in speed.
+    ///
+    /// The active camera's level-of-detail factor is raised to this field of view's
+    /// ([`crate::hooks::camera`]), from that of `context_fov_deg`. The default is the flat game's
+    /// own, so models change level where they do there.
+    pub(crate) lod_fov_deg: f32,
 }
 
 /// How much beyond the headset's view the game draws, so objects do not pop in at the edges.
@@ -709,6 +716,7 @@ impl Data for ViewTuning {
         let camera = &self.camera;
         positive("camera.flatscreen_ipd_m", camera.flatscreen_ipd_m, 0.2)?;
         range("camera.context_fov_deg", camera.context_fov_deg, 1.0, 179.0)?;
+        range("camera.lod_fov_deg", camera.lod_fov_deg, 1.0, 179.0)?;
 
         nonnegative("frame.cull_fov_padding", self.frame.cull_fov_padding, 4.0)?;
 

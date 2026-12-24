@@ -15,6 +15,7 @@ use jc3vr_render::{
 };
 use jc3vr_view::{
     fsr::{AntiAliasing, FSR_CONFIG, FsrConfig},
+    hooks::camera::config::CAMERA_CONFIG,
     stereo::{
         config::{STEREO_CONFIG, SinglePassConfig, SinglePassSwitch},
         dispatch::RenderMode,
@@ -220,6 +221,9 @@ pub struct VisualOverrides {
     /// The near-eye stipple of the player's geometry (`stereo.near_stipple`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) near_stipple: Option<CorrectionOverride>,
+    /// The level of detail chosen for a flat screen's field of view (`camera.full_detail_distance`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) detail_distance: Option<CorrectionOverride>,
     /// FSR's sharpening pass, turned on at this strength.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) fsr_sharpness: Option<SharpnessOverride>,
@@ -267,6 +271,7 @@ pub struct VisualOverridesTable {
     anti_aliasing: Option<CorrectionOverride>,
     fsr_sharpen: Option<CorrectionOverride>,
     near_stipple: Option<CorrectionOverride>,
+    detail_distance: Option<CorrectionOverride>,
     fsr_sharpness: Option<SharpnessOverride>,
     taa_history_weight: Option<TaaTuningOverride>,
     taa_clip_gamma_rest: Option<TaaTuningOverride>,
@@ -363,6 +368,7 @@ impl TryFrom<VisualOverridesTable> for VisualOverrides {
             anti_aliasing: table.anti_aliasing,
             fsr_sharpen: table.fsr_sharpen,
             near_stipple: table.near_stipple,
+            detail_distance: table.detail_distance,
             fsr_sharpness: table.fsr_sharpness,
             taa_history_weight: table.taa_history_weight,
             taa_clip_gamma_rest: table.taa_clip_gamma_rest,
@@ -381,6 +387,7 @@ impl TryFrom<VisualOverridesTable> for VisualOverrides {
             && overrides.anti_aliasing.is_none()
             && overrides.fsr_sharpen.is_none()
             && overrides.near_stipple.is_none()
+            && overrides.detail_distance.is_none()
             && overrides.fsr_sharpness.is_none()
             && overrides.taa_history_weight.is_none()
             && overrides.taa_clip_gamma_rest.is_none()
@@ -460,6 +467,9 @@ impl VisualOverrides {
         }
         if let Some(CorrectionOverride::Disabled) = self.near_stipple {
             config.part_mut(&STEREO_CONFIG).near_stipple = false;
+        }
+        if let Some(CorrectionOverride::Disabled) = self.detail_distance {
+            config.part_mut(&CAMERA_CONFIG).full_detail_distance = false;
         }
         if let Some(scale) = self.resolution_scale {
             config.part_mut(&VR_CONFIG).resolution_scale = scale.scale();

@@ -37,6 +37,7 @@ use crate::{
 };
 
 pub mod config;
+mod detail;
 mod participants;
 mod world_state;
 pub use config::{CameraConfig, SCENE_NEAR_CLIP_M};
@@ -434,6 +435,11 @@ fn camera_update_render(camera: *mut Camera, dt: f32, dtf: f32) {
     }
 
     CAMERA_UPDATE_RENDER.get().unwrap().call(camera, dt, dtf);
+
+    // SAFETY: the engine passes its live camera, which outlives its own update.
+    if is_active_camera && let Some(camera) = unsafe { camera.as_mut() } {
+        detail::raise_fov_factor(camera);
+    }
 }
 
 /// Place the light-propagation volume around the held pose while the capture harness holds the

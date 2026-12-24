@@ -20,6 +20,7 @@ use jc3vr_render::{
 use jc3vr_view::{
     fsr::{AntiAliasing, FSR_CONFIG},
     gpu_passes::{GpuPassLabel, GpuPassTotal},
+    hooks::camera::config::CAMERA_CONFIG,
     stereo::layout,
     vr::{FOVEATION_CONFIG, VR_CONFIG},
 };
@@ -75,6 +76,8 @@ pub(super) struct Environment {
     fsr_jitter: bool,
     foveation_enabled: bool,
     overlap_render_update: bool,
+    /// Whether models' level of detail is chosen for a flat screen's field of view.
+    detail_distance: bool,
     /// The cores `vr.large_cache_cores` narrowed the process to, if it did.
     large_cache_mask: Option<u64>,
     clock_pair_ns: f64,
@@ -113,6 +116,7 @@ impl Environment {
             fsr_jitter: fsr.jitter,
             foveation_enabled: foveation,
             overlap_render_update: overlap,
+            detail_distance: CAMERA_CONFIG.query(|camera| camera.full_detail_distance),
             large_cache_mask: jc3vr_core::cpu_placement::applied_mask().map(|mask| mask as u64),
             clock_pair_ns: detour_timing::clock_pair_ns(10_000),
         }
@@ -167,6 +171,7 @@ struct RequestEcho<'a> {
     install_draw_detours: bool,
     switches: &'a SinglePassOverrides,
     overlap_render_update: Option<bool>,
+    detail_distance: Option<bool>,
     fsr: Option<bool>,
     taa: Option<bool>,
     antialiasing: Option<bool>,
@@ -192,6 +197,7 @@ impl<'a> From<&'a BenchmarkRequest> for RequestEcho<'a> {
             install_draw_detours: request.install_draw_detours,
             switches: &request.switches,
             overlap_render_update: request.overlap_render_update,
+            detail_distance: request.detail_distance,
             fsr: request.fsr,
             taa: request.taa,
             antialiasing: request.antialiasing,

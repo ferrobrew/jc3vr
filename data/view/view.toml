@@ -110,6 +110,10 @@ flatscreen_ipd_m = 0.068
 # The field of view the game is told the camera has, degrees.
 context_fov_deg = 90.0
 
+# The field of view that models' level of detail is chosen for, degrees. Lower keeps detailed models
+# further away, at some cost in speed.
+lod_fov_deg = 50.0
+
 # How much beyond the headset's view the game draws, so objects do not pop in at the edges.
 [frame]
 # How much wider than the headset's view the game draws on every side, as a fraction. Higher stops

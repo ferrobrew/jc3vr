@@ -14,7 +14,12 @@ use jc3vr_view::{
 
 pub(crate) fn head_view(ui: &mut egui::Ui) {
     let mut cfg = edit_parts();
-    ui.checkbox(&mut cfg.part_mut(&CAMERA_CONFIG).enabled, "Enabled");
+    let camera = cfg.part_mut(&CAMERA_CONFIG);
+    ui.checkbox(&mut camera.enabled, "Enabled");
+    ui.checkbox(
+        &mut camera.full_detail_distance,
+        "Keep detailed models as far away as on a flat screen",
+    );
     ui.collapsing("Frozen pose (diagnostic)", |ui| {
         egui_frozen_pose(ui, cfg.part_mut(&VR_CONFIG));
     });

@@ -29,4 +29,10 @@ Terrain patches are selected against [`STerrainPatchSystem::m_TerrainCamera`](ht
 
 The detail rock skin allocates from fixed GPU buffers sized for the flatscreen view, and overflowing tiles render black ([terrain.md](../../engine/rendering/terrain.md#the-detail-skin)). At the first frame after injection, `scene::terrain` scales the buffer sizes by `terrain.detail_budget_scale` and re-creates the two terrain setup types.
 
+## Level of detail
+
+The game chooses each model's level of detail from its distance and the active camera's [`Camera::m_FOVFactor`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/camera::camera::Camera##field-m_FOVFactor) ([model-culling.md](../../engine/rendering/model-culling.md#level-of-detail)). The mod tells the game that the camera's field of view is the headset's, which gives a factor less than half the flat game's, so static models and characters would change level at about 47% of the flat game's distance. A headset spreads its pixels about as densely as a monitor, so nothing makes up for that.
+
+`camera_update_render` therefore raises the factor after the engine's own update (`crates/jc3vr-view/src/hooks/camera/detail.rs`) to that of the view tuning's `camera.lod_fov_deg`, never below the engine's own. The switch is `camera.full_detail_distance`, under Head and view in the debug UI. What it costs is in [performance.md](../performance/performance.md#detail-distance).
+
 Every widen changes visibility only. The sun-shadow cascade fit is widened separately ([lighting-shadow-vr-interactions.md](lighting-shadow-vr-interactions.md#the-shadow-lookups-anchor)).

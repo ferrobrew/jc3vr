@@ -167,3 +167,9 @@ large_cache_cores = false
 name = "multipass-large-cache-off"
 base = "multipass"
 large_cache_cores = false
+
+# Models' level of detail chosen for the headset's field of view, as the game would, instead of a flat
+# screen's (`camera.full_detail_distance` off).
+[[variant]]
+name = "detail-distance-off"
+detail_distance = false

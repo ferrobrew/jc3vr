@@ -44,6 +44,7 @@ use jc3vr_render::{
 use jc3vr_view::{
     fsr::{AntiAliasing, FSR_CONFIG, FsrConfig},
     gpu_passes::{self, GpuPassTotal},
+    hooks::camera::config::CAMERA_CONFIG,
     stereo::{
         config::{STEREO_CONFIG, set_single_pass_feature},
         layout,
@@ -284,6 +285,9 @@ fn start(state: &mut State, request: BenchmarkRequest, now: Instant) -> Result<R
         }
         if let Some(overlap) = request.overlap_render_update {
             next.part_mut(&VR_CONFIG).overlap_render_update = overlap;
+        }
+        if let Some(detail_distance) = request.detail_distance {
+            next.part_mut(&CAMERA_CONFIG).full_detail_distance = detail_distance;
         }
         if let Some(large_cache_cores) = request.large_cache_cores {
             next.part_mut(&VR_CONFIG).large_cache_cores = large_cache_cores;

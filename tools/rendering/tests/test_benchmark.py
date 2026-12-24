@@ -272,7 +272,12 @@ class ScheduleTests(unittest.TestCase):
                             or variant.large_cache_cores is not None or variant.jitter is not None
                             or variant.foveation is not None or variant.taa is not None
                             or variant.antialiasing is not None
+                            or variant.detail_distance is not None
                             for variant in suite.variants))
+        detail = {variant.name: variant for variant in suite.variants}["detail-distance-off"]
+        self.assertIs(Mode.variant(detail).detail_distance, False)
+        self.assertIn("detail_distance = false",
+                      BenchmarkRequest("b1", "x", "single_pass", 1.0, detail_distance=False).to_toml())
         jitter_off = {variant.name: variant for variant in suite.variants}["fsr-jitter-off"]
         self.assertIs(Mode.variant(jitter_off).jitter, False)
         taa = {variant.name: variant for variant in suite.variants}["taa"]

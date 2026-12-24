@@ -13,10 +13,16 @@ pub static CAMERA_CONFIG: ConfigSlot<CameraConfig> = ConfigSlot::new("camera");
 pub struct CameraConfig {
     /// Place the game's camera at the player's eyes.
     pub enabled: bool,
+    /// Choose models' level of detail for a flat screen's field of view instead of the headset's
+    /// wider one, which would bring the simpler models closer.
+    pub full_detail_distance: bool,
 }
 impl CameraConfig {
     pub const fn new() -> Self {
-        Self { enabled: true }
+        Self {
+            enabled: true,
+            full_detail_distance: true,
+        }
     }
 }
 
