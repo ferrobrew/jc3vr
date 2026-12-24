@@ -6,8 +6,6 @@
 //! resolution as the engine does at half the eyes', blurs, and multiplies the result into the alpha the
 //! engine's composite writes, where the lighting looks for it. The occlusion the game places under and
 //! around models is drawn for a view already, and joins in the same step.
-//!
-//! The depth is kept for the view's other effects ([`depth`]).
 
 use anyhow::Context as _;
 use glam::{Mat3, Vec3};
@@ -22,7 +20,7 @@ use parking_lot::Mutex;
 use windows::Win32::Graphics::{
     Direct3D11::{
         D3D11_BLEND_SRC_ALPHA, D3D11_BLEND_ZERO, D3D11_COLOR_WRITE_ENABLE_ALPHA, ID3D11BlendState,
-        ID3D11DeviceContext, ID3D11PixelShader, ID3D11ShaderResourceView,
+        ID3D11DeviceContext, ID3D11PixelShader,
     },
     Dxgi::Common::{DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32G32_FLOAT},
 };
@@ -52,13 +50,6 @@ pub(super) unsafe fn draw(engine: &GraphicsEngine) {
     }
 }
 
-/// The distance from the camera of every pixel of the view last drawn here, metres, with its smaller
-/// levels.
-pub(super) fn depth() -> Option<ID3D11ShaderResourceView> {
-    let state = STATE.lock();
-    Some(state.depth.as_ref()?.shader_view.clone())
-}
-
 /// Release the targets and the shaders, for eject.
 pub(super) fn release() {
     *STATE.lock() = State::NEW;
@@ -66,6 +57,7 @@ pub(super) fn release() {
 
 struct State {
     pipeline: Option<Pipeline>,
+    /// The distance from the camera of every pixel, metres, with its smaller levels.
     depth: Option<Image>,
     /// The occlusion and the depth it was gathered at, and the blur's other target.
     occlusion: [Option<Image>; 2],
