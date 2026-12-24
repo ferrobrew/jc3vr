@@ -69,6 +69,9 @@ fn attracted(grip: Vec3, speed: f32) -> Option<Socket> {
     attract(&attractors, Hand::Right, grip, speed, tuning()).map(|a| a.socket)
 }
 
+/// Out in front, in no attraction.
+const AWAY: Vec3 = Vec3::new(0.0, 1.3, -1.0);
+
 #[test]
 fn a_hand_let_open_over_the_shoulder_docks_on_the_back() {
     // Above the shoulder, well outside the socket's own reach behind the shoulder blade.
@@ -289,8 +292,8 @@ fn the_tick_keeps_the_front_limit_and_stops_with_nothing_to_dock() {
     };
     // In front of the chest, within the back's radius: no tick.
     assert!(!step(&mut watch, Some(Vec3::new(0.2, 1.4, -0.25))));
-    // Over the shoulder: a tick. Losing the grip (the gun docked, braced, or the attraction off)
-    // forgets the zone, so the next time in ticks again.
+    // Over the shoulder: a tick. Losing the grip (the gun braced, or the attraction off) forgets the
+    // zone, so the next time in ticks again.
     let over = Some(Vec3::new(0.18, 1.62, 0.0));
     assert!(step(&mut watch, over));
     assert!(!step(&mut watch, None));
@@ -300,12 +303,27 @@ fn the_tick_keeps_the_front_limit_and_stops_with_nothing_to_dock() {
 }
 
 #[test]
+fn a_hand_that_draws_inside_an_attraction_does_not_tick_for_it() {
+    let attractors = attractors_for_both();
+    let mut watch = ZoneWatch::new();
+    let hip = Some(Vec3::new(0.32, 0.95, 0.05));
+    // An empty hand at the hip has nothing to dock; the draw puts a gun in it there.
+    assert!(!watch.step(Hand::Right, &[], hip, tuning()));
+    assert!(!watch.step(Hand::Right, &attractors, hip, tuning()));
+    assert_eq!(watch.inside(Hand::Right), Some(Socket::Hip(Hand::Right)));
+    // Away with it and back: it ticks.
+    assert!(!watch.step(Hand::Right, &attractors, Some(AWAY), tuning()));
+    assert!(watch.step(Hand::Right, &attractors, hip, tuning()));
+}
+
+#[test]
 fn moving_from_one_attraction_straight_into_another_ticks_for_the_new_socket() {
     let attractors = attractors_for_both();
     let mut watch = ZoneWatch::new();
     let step = |watch: &mut ZoneWatch, grip: Vec3| {
         watch.step(Hand::Right, &attractors, Some(grip), tuning())
     };
+    assert!(!step(&mut watch, AWAY));
     assert!(step(&mut watch, Vec3::new(0.32, 0.95, 0.05)));
     // Up to the shoulder, out of the hip's attraction by more than the margin.
     assert!(step(&mut watch, Vec3::new(0.18, 1.62, 0.0)));
@@ -374,11 +392,13 @@ fn the_hand_feels_the_free_socket_a_release_would_take_before_a_swap() {
             < share(Vec3::new(0.2, 1.0, 0.0), tuning().hip_m)
     );
     let mut watch = ZoneWatch::new();
+    assert!(!watch.step(Hand::Right, &all, Some(AWAY), tuning()));
     assert!(watch.step(Hand::Right, &all, Some(grip), tuning()));
     assert_eq!(watch.inside(Hand::Right), Some(Socket::Hip(Hand::Right)));
     // Starting in the shoulder's swap alone, then coming within the free hip's reach: the hand
     // moves to the hip, and ticks for it.
     let mut watch = ZoneWatch::new();
+    assert!(!watch.step(Hand::Right, &all, Some(AWAY), tuning()));
     assert!(watch.step(Hand::Right, &all, Some(Vec3::new(0.25, 1.5, 0.1)), tuning()));
     assert_eq!(
         watch.inside(Hand::Right),

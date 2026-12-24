@@ -24,7 +24,9 @@
 //! A hand holding a weapon that comes into a socket's attraction feels one tick ([`ZoneWatch`]),
 //! which says that letting go there docks it: the back's sockets cannot be seen, so the hand finds
 //! them by feel. The tick does not repeat while the hand stays, and comes again only once the hand
-//! has left the attraction by a margin, so a hand resting on its edge does not buzz.
+//! has left the attraction by a margin, so a hand resting on its edge does not buzz. A hand that gets
+//! its weapon where it already is in an attraction, as a draw does, came into nothing and feels only
+//! the draw's click.
 
 use glam::Vec3;
 use jc3vr_body::controllers::grab::{Candidate, GrabVolume};
@@ -294,11 +296,16 @@ pub(crate) fn travel_s(distance: f32, snap_s: f32, tuning: &AttractionTuning) ->
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
 pub(crate) struct ZoneWatch {
     inside: [Option<Socket>; 2],
+    /// Whether each hand had something to dock on the last step.
+    carrying: [bool; 2],
 }
 
 impl ZoneWatch {
     pub(crate) const fn new() -> Self {
-        Self { inside: [None; 2] }
+        Self {
+            inside: [None; 2],
+            carrying: [false; 2],
+        }
     }
 
     /// The socket whose attraction `hand` is in, as of the last [`step`](Self::step).
@@ -308,7 +315,8 @@ impl ZoneWatch {
 
     /// Follow `hand`, with its grip at `grip` (`None` while it has nothing to dock, or its gun is
     /// braced, or the attraction is off), among `attractors`: whether it came into a socket's
-    /// attraction this tick, which plays the tick. The hand stays in the socket it is in until it
+    /// attraction this tick, which plays the tick. A hand with something to dock that had nothing on
+    /// the last step got it where it is, and does not tick for the attraction it is in. The hand stays in the socket it is in until it
     /// is past the attraction's radius or its front limit by the exit margin; coming into the
     /// attraction of a socket it is not already in ticks.
     pub(crate) fn step(
@@ -318,6 +326,8 @@ impl ZoneWatch {
         grip: Option<Vec3>,
         tuning: &AttractionTuning,
     ) -> bool {
+        let carries = attractors.iter().any(|a| a.hand == hand);
+        let carried = std::mem::replace(&mut self.carrying[hand.index()], carries);
         let slot = &mut self.inside[hand.index()];
         let Some(grip) = grip.filter(|g| g.is_finite()) else {
             *slot = None;
@@ -357,7 +367,7 @@ impl ZoneWatch {
         }
         let entered = best.map(|(_, _, socket)| socket);
         *slot = entered;
-        entered.is_some()
+        carried && entered.is_some()
     }
 }
 

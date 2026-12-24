@@ -105,6 +105,10 @@ pub struct VolumesTuning {
     /// Measured from the shoulder joints' line, beyond the eyes' own offset in front of the
     /// shoulders.
     pub(crate) chest_front_m: f32,
+    /// How long a hand must have been out of a holster or a pouch for coming back to it to tick
+    /// again. A gun let go of in its holster takes a moment to settle there, and a hand on the edge
+    /// comes and goes; neither is a new visit.
+    pub(crate) return_s: f32,
     /// How the belt and its pouches are held steady while Rico runs.
     pub stride: StrideTuning,
 }
@@ -177,6 +181,7 @@ impl VolumesTuning {
             1.0,
         )?;
         range("volumes.chest_front_m", self.chest_front_m, -0.5, 0.5)?;
+        range("volumes.return_s", self.return_s, 0.0, 5.0)?;
         self.stride.validate()
     }
 }

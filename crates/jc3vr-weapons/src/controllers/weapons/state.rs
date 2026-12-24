@@ -3,15 +3,13 @@
 //! measured geometry, and the bookkeeping the two tick halves share.
 
 use glam::Vec3;
-use jc3vr_body::controllers::{
-    grab::{GrabVolume, GripTarget},
-    hands::ik,
-};
+use jc3vr_body::controllers::{grab::GripTarget, hands::ik};
 use jc3vr_core::published::EventLog;
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
 use crate::controllers::weapons::{
+    begin::BodyVolumes,
     context::TickContext,
     docks::attract::{Attractor, ZoneWatch},
     engine,
@@ -55,8 +53,8 @@ pub(super) struct State {
     pub(super) zones: ZoneWatch,
     /// The hand that last held a gun, kept while none is drawn.
     pub(super) last_holder: Option<Hand>,
-    /// The volume each hand was in on the last tick, for the cue on entering one.
-    pub(super) last_volumes: [Option<GrabVolume>; 2],
+    /// The socket or pouch each hand was last in, for the cue on entering one.
+    pub(super) body_volumes: BodyVolumes,
     /// The tick's hand the pouches are laid out around
     /// ([`crate::controllers::weapons::volumes::gun_side`]).
     pub(super) gun_side: Hand,
@@ -86,7 +84,7 @@ impl State {
         self.points = [None; 2];
         self.attractors.clear();
         self.zones = ZoneWatch::new();
-        self.last_volumes = [None; 2];
+        self.body_volumes = BodyVolumes::new();
     }
 
     /// The two-handed geometry of `weapon` in `holder`, measured afresh when possible.
@@ -133,7 +131,7 @@ pub(super) static STATE: Mutex<State> = Mutex::new(State {
     attractors: Vec::new(),
     zones: ZoneWatch::new(),
     last_holder: None,
-    last_volumes: [None; 2],
+    body_volumes: BodyVolumes::new(),
     gun_side: Hand::Right,
     opening: OpenWatch::new(),
 });

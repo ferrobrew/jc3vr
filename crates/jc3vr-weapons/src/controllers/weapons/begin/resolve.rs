@@ -7,13 +7,13 @@ use jc3vr_body::controllers::{
     hands, haptics, intent,
     physics::local_player::LocalPlayer,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_tick::GameTick, published::Stamp};
 use jc3vr_input::{frame::Hand, haptics::cues::Event};
 
 use crate::controllers::{
     loadout::{grab::fits, live},
     weapons::{
-        begin::{Begin, entered_body_volumes, hint},
+        begin::{Begin, hint},
         heft, hold,
         hold::tuning::HOLSTERS,
         reload,
@@ -92,8 +92,8 @@ pub(super) fn publish(game: &GameTick<'_>, b: &mut Begin) {
     });
     state.tick = Some(b.context.clone());
     state.attractors = std::mem::take(&mut b.attractors);
-    let entered = entered_body_volumes(state.last_volumes, volumes);
-    state.last_volumes = volumes;
+    let return_s = HOLSTERS.get().volumes.return_s;
+    let entered = state.body_volumes.step(volumes, Stamp::now(), return_s);
     // A hand whose gun the other hand braces keeps it on letting go, so its socket does not call.
     let braced = b.hold.map(|h| h.holder);
     let tracked = &mut *state;

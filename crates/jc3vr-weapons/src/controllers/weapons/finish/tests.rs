@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use jc3gi::{character::inventory::WeaponSlot, input::input_action_map::Action};
 use jc3vr_body::controllers::{
     grab::GrabVolume,
@@ -6,6 +8,7 @@ use jc3vr_body::controllers::{
         hold::{Desired, MapKind, Target, Want},
     },
 };
+use jc3vr_core::published::Stamp;
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::{
@@ -15,7 +18,7 @@ use crate::controllers::{
         grab::SocketRefusal,
     },
     weapons::{
-        begin::entered_body_volumes,
+        begin::BodyVolumes,
         capabilities::{GunHand, NativePair},
         engine::{HeldWeapon, Wielded},
         finish::{
@@ -317,23 +320,27 @@ fn a_hand_entering_a_socket_or_a_pouch_is_cued_once() {
     let hip = Some(GrabVolume::Socket(Socket::Hip(Hand::Right)));
     let pouch = Some(GrabVolume::MagazinePouch);
     let foregrip = Some(GrabVolume::Foregrip);
+    let start = Stamp::now();
+    let after = |ms| start + Duration::from_millis(ms);
+    let mut watch = BodyVolumes::new();
+    assert_eq!(watch.step([pouch, hip], start, 0.3), [true, true]);
+    // Staying in a volume is not entering it again, however long.
+    assert_eq!(watch.step([pouch, hip], after(200), 0.3), [false, false]);
+    assert_eq!(watch.step([pouch, hip], after(400), 0.3), [false, false]);
+    // Moving from one body volume straight into another is.
+    assert_eq!(watch.step([hip, hip], after(450), 0.3), [true, false]);
+    // A gun let go of in the holster hides it for a moment: the hand never left.
+    assert_eq!(watch.step([hip, None], after(500), 0.3), [false, false]);
+    assert_eq!(watch.step([hip, hip], after(700), 0.3), [false, false]);
+    // Away for longer, it did, and what it held meanwhile does not matter.
     assert_eq!(
-        entered_body_volumes([None, None], [pouch, hip]),
-        [true, true]
-    );
-    // Staying in a volume is not entering it again.
-    assert_eq!(
-        entered_body_volumes([pouch, hip], [pouch, hip]),
+        watch.step([hip, foregrip], after(1000), 0.3),
         [false, false]
     );
-    // Moving from one body volume straight into another is.
-    assert_eq!(
-        entered_body_volumes([hip, None], [pouch, None]),
-        [true, false]
-    );
+    assert_eq!(watch.step([hip, hip], after(1200), 0.3), [false, true]);
     // The foregrip is not on the body; its grab is cued instead.
     assert_eq!(
-        entered_body_volumes([None; 2], [foregrip, None]),
+        BodyVolumes::new().step([foregrip, None], start, 0.3),
         [false, false]
     );
     assert!(cues_grab(GrabOutcome::Foregrip(Transition::Grabbed)));

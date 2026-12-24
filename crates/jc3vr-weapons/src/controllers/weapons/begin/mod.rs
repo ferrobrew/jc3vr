@@ -16,7 +16,7 @@ use jc3vr_body::controllers::{
     hands::{ActiveHands, CockpitHand},
     mode::Mode,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_tick::GameTick, published::Stamp};
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::weapons::{
@@ -262,17 +262,39 @@ pub(super) fn with_holder(mut weapon: HeldWeapon, holder: Option<Hand>) -> HeldW
     weapon
 }
 
-/// Which hands entered a body volume this tick, by [`Hand::index`]: a hand in a socket or a pouch
-/// that it was not in on the last tick. Moving straight from one body volume to another counts as
-/// entering the new one.
-pub(super) fn entered_body_volumes(
-    previous: [Option<GrabVolume>; 2],
-    now: [Option<GrabVolume>; 2],
-) -> [bool; 2] {
-    Hand::BOTH.map(|hand| {
-        let i = hand.index();
-        now[i].is_some_and(|v| v.on_body() && previous[i] != Some(v))
-    })
+/// The socket or pouch each hand was last in and when, by [`Hand::index`], for the cue on entering
+/// one.
+#[derive(Debug, Copy, Clone, PartialEq, Default)]
+pub(super) struct BodyVolumes {
+    last: [Option<(GrabVolume, Stamp)>; 2],
+}
+
+impl BodyVolumes {
+    pub(super) const fn new() -> Self {
+        Self { last: [None; 2] }
+    }
+
+    /// Follow the hands, which are in `volumes` at `now`, and return which entered a body volume.
+    /// Moving straight from one body volume to another counts as entering the new one. A hand back
+    /// in the one it was in within `return_s` never left it: a weapon let go of there takes a moment
+    /// to dock, in which the socket takes nothing, and a hand on the edge comes and goes.
+    pub(super) fn step(
+        &mut self,
+        volumes: [Option<GrabVolume>; 2],
+        now: Stamp,
+        return_s: f32,
+    ) -> [bool; 2] {
+        Hand::BOTH.map(|hand| {
+            let i = hand.index();
+            let Some(volume) = volumes[i].filter(|v| v.on_body()) else {
+                return false;
+            };
+            let last = self.last[i].replace((volume, now));
+            !last.is_some_and(|(was, at)| {
+                was == volume && now.saturating_duration_since(at).as_secs_f32() <= return_s
+            })
+        })
+    }
 }
 
 #[cfg(test)]

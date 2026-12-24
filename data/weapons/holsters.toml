@@ -97,6 +97,11 @@ chest_pouch_out_fraction = 0.52
 # deeper than the belly.
 chest_front_m = 0.02
 
+# How long a hand must have been out of a holster or a pouch for coming back to it to tick again. A
+# gun let go of in its holster takes a moment to settle there, and a hand on the edge comes and
+# goes; neither is a new visit.
+return_s = 0.3
+
 # How near a hand must come to each holster to draw from it.
 [volumes.sockets]
 # How near a hip holster a hand must come to draw from it. Generous, since a hand reaching for the
