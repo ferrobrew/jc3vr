@@ -30,8 +30,8 @@ pub(crate) struct HandsTable {
     step: Vec<StepTable>,
 }
 
-/// One `[[stage.hands.step]]`: a hand's move, its inputs, or both; a weapon given; or the player
-/// seated.
+/// One `[[stage.hands.step]]`: a hand's move, its inputs, or both; the head's lean; a weapon given; or
+/// the player seated.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 struct StepTable {
@@ -45,7 +45,10 @@ struct StepTable {
     at: Option<[f32; 3]>,
     /// Added to where `to` or `at` is, or on its own a move from where the hand is.
     by: Option<[f32; 3]>,
-    /// How long the hand takes to get there, seconds.
+    /// Where the head leans to, from where it was held as the script began, along the cockpit frame's
+    /// axes. The hands that are not on a target go with it.
+    lean: Option<[f32; 3]>,
+    /// How long the hand or the head takes to get there, seconds.
     over_s: Option<f32>,
     /// Where the hand points: pitch up, yaw to the left, and roll to the left, degrees.
     aim_deg: Option<[f32; 3]>,
@@ -88,6 +91,7 @@ struct Step {
 #[derive(Debug, Clone, PartialEq)]
 enum Does {
     Hand { hand: Hand, change: Change },
+    Lean { to: Vec3, over_s: f32 },
     Act(Act),
 }
 
@@ -205,10 +209,19 @@ impl StepTable {
             || self.stick.is_some()
             || self.buttons.is_some();
         let acts = usize::from(works_hand)
+            + usize::from(self.lean.is_some())
             + usize::from(self.give.is_some())
             + usize::from(self.seat.is_some());
         if acts != 1 {
             return Err(unclear());
+        }
+        if let Some(lean) = self.lean {
+            let to = Vec3::from_array(lean);
+            return match (self.hand, self.socket) {
+                (None, None) if to.is_finite() => Ok(Does::Lean { to, over_s }),
+                (None, None) => Err(HandsError::Value(index)),
+                _ => Err(unclear()),
+            };
         }
         if let Some(seat) = self.seat {
             return match (self.hand, self.socket) {
@@ -319,7 +332,35 @@ pub(super) struct Player {
     script: HandsScript,
     next: usize,
     hands: [Playing; 2],
+    lean: Lean,
     now_s: Option<f32>,
+}
+
+/// The head's lean, on its way or there.
+#[derive(Debug, Copy, Clone, PartialEq, Default)]
+struct Lean {
+    from: Vec3,
+    to: Vec3,
+    since_s: f32,
+    over_s: f32,
+}
+
+impl Lean {
+    fn at(&self, now_s: f32) -> Vec3 {
+        let (_, eased) = way(self.since_s, self.over_s, now_s);
+        self.from.lerp(self.to, eased)
+    }
+}
+
+/// How much of a move begun at `started_s` and `over_s` long is done at `now_s`, in time and in
+/// distance: a body starts and stops its reach gently.
+fn way(started_s: f32, over_s: f32, now_s: f32) -> (f32, f32) {
+    let share = if over_s > 0.0 {
+        ((now_s - started_s) / over_s).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    (share, share * share * (3.0 - 2.0 * share))
 }
 
 impl Player {
@@ -328,6 +369,7 @@ impl Player {
             script,
             next: 0,
             hands: Hand::BOTH.map(Playing::at_rest),
+            lean: Lean::default(),
             now_s: None,
         }
     }
@@ -353,6 +395,14 @@ impl Player {
                     step: index,
                     act: act.clone(),
                 }),
+                &Does::Lean { to, over_s } => {
+                    self.lean = Lean {
+                        from: self.lean.at(now_s),
+                        to,
+                        since_s: now_s,
+                        over_s,
+                    };
+                }
                 Does::Hand { hand, change } => {
                     let playing = &mut self.hands[hand.index()];
                     happened.extend(playing.missing(*hand));
@@ -373,6 +423,11 @@ impl Player {
             playing.controller(hand)
         });
         (controllers, happened)
+    }
+
+    /// How far the head leans, as of the last frame played.
+    pub(super) fn leaning(&self) -> Vec3 {
+        self.now_s.map_or(Vec3::ZERO, |now_s| self.lean.at(now_s))
     }
 
     /// The hands as they were last played, still: what a script that holds leaves behind.
@@ -525,13 +580,7 @@ impl Playing {
             // A target gone since the hand arrived leaves the hand where it is.
             let gone = travel.arrived && found_now.is_none();
             if let Some(goal) = travel.found.filter(|_| !gone) {
-                let share = if travel.over_s > 0.0 {
-                    ((now_s - travel.started_s) / travel.over_s).clamp(0.0, 1.0)
-                } else {
-                    1.0
-                };
-                // An arm starts and stops its reach gently.
-                let eased = share * share * (3.0 - 2.0 * share);
+                let (share, eased) = way(travel.started_s, travel.over_s, now_s);
                 self.grip = travel.from.lerp(goal - carried - head, eased);
                 self.aim = travel.from_aim.slerp(travel.to_aim, eased);
                 if share >= 1.0 && !travel.arrived {
@@ -821,6 +870,28 @@ mod tests {
         assert_eq!(later[1], Act::Seat(StagedSeat::Driver));
     }
 
+    #[test]
+    fn the_head_leans_and_comes_back() {
+        let mut player = player(
+            "[[step]]\nat_s = 1.0\nlean = [0.0, 0.0, -0.4]\nover_s = 1.0\n\
+             [[step]]\nat_s = 3.0\nlean = [0.0, 0.0, 0.0]\nover_s = 1.0\n",
+        );
+        for (now_s, ahead) in [
+            (0.5, 0.0),
+            (1.0, 0.0),
+            (1.5, 0.2),
+            (2.5, 0.4),
+            (3.0, 0.4),
+            (3.5, 0.2),
+            (5.0, 0.0),
+        ] {
+            player.advance(now_s, STILL, nowhere);
+            let at = player.leaning();
+            assert!((at - Vec3::NEG_Z * ahead).length() < 1e-5, "{now_s}: {at}");
+        }
+    }
+
+    #[test_case("[[step]]\nat_s = 1.0\nhand = 'right'\nlean = [0.0, 0.0, 0.0]\n"; "a lean of a hand")]
     #[test_case("[[step]]\nat_s = 1.0\nhand = 'right'\n"; "nothing to do")]
     #[test_case("[[step]]\nat_s = 1.0\nsqueeze = 1.0\n"; "no hand")]
     #[test_case("[[step]]\nat_s = 1.0\nhand = 'middle'\nsqueeze = 1.0\n"; "no such hand")]

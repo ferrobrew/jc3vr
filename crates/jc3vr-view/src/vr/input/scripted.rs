@@ -65,10 +65,15 @@ impl Default for Controller {
     }
 }
 
-/// Hold both controllers as `controllers`, by [`Hand::index`], until the next call or until the
-/// script falls silent. Any thread.
-pub fn publish(controllers: [Controller; 2]) {
-    *SLOT.lock() = Some((Instant::now(), Controllers(controllers)));
+/// Hold both controllers as `controllers`, by [`Hand::index`], and the head `lean` from where it was
+/// as the script began, along the cockpit frame's axes, until the next call or until the script falls
+/// silent. Any thread.
+pub fn publish(controllers: [Controller; 2], lean: Vec3) {
+    *SLOT.lock() = Some(Published {
+        at: Instant::now(),
+        controllers: Controllers(controllers),
+        lean,
+    });
 }
 
 /// Give the hands back to the runtime's controllers.
@@ -76,29 +81,40 @@ pub fn clear() {
     *SLOT.lock() = None;
 }
 
-/// While a script holds the controllers, hold the located `views` where they were when it began, the
-/// head level and facing the way of the cockpit's `baseline`. Called by the frame loop once per
-/// frame, as it locates them.
+/// While a script holds the controllers, hold the located `views` where they were when it began, but
+/// for the script's lean, the head level and facing the way of the cockpit's `baseline`. Called by the
+/// frame loop once per frame, as it locates them.
 pub(crate) fn hold_head(views: &mut [xr::View], baseline: Option<Baseline>, now: Instant) {
     let mut held = HELD_HEAD.lock();
-    if latest(now).is_none() {
+    let Some(lean) = published(now).map(|published| published.lean) else {
         *held = None;
         return;
-    }
+    };
     let [left, right] = views else {
         return;
     };
     let poses =
         *held.get_or_insert_with(|| Baseline::face_ahead(baseline, [left.pose, right.pose]));
-    [left.pose, right.pose] = poses;
+    [left.pose, right.pose] = Baseline::lean(baseline, poses, lean);
 }
 
 /// The scripted controllers at `now`, while a script holds them.
 pub(crate) fn latest(now: Instant) -> Option<Controllers> {
+    published(now).map(|published| published.controllers)
+}
+
+fn published(now: Instant) -> Option<Published> {
     SLOT.lock()
-        .as_ref()
-        .filter(|(at, _)| now.saturating_duration_since(*at) <= MAX_SILENCE)
-        .map(|(_, controllers)| *controllers)
+        .filter(|published| now.saturating_duration_since(published.at) <= MAX_SILENCE)
+}
+
+/// What the script last published.
+#[derive(Debug, Copy, Clone)]
+struct Published {
+    at: Instant,
+    controllers: Controllers,
+    /// The head's offset from where it is held, along the cockpit frame's axes, metres.
+    lean: Vec3,
 }
 
 /// Both scripted controllers, read by the paths the actions are bound to.
@@ -235,7 +251,7 @@ fn read(inputs: &HandInputs, path: &str) -> Option<Value> {
 /// to outlast the stall: hands gone for one frame put every weapon away.
 const MAX_SILENCE: Duration = Duration::from_secs(3);
 
-static SLOT: Mutex<Option<(Instant, Controllers)>> = Mutex::new(None);
+static SLOT: Mutex<Option<Published>> = Mutex::new(None);
 
 /// The pose each view is held at, while a script runs ([`hold_head`]).
 static HELD_HEAD: Mutex<Option<[xr::Posef; 2]>> = Mutex::new(None);
@@ -311,7 +327,7 @@ mod tests {
 
     #[test]
     fn a_silent_script_gives_the_hands_back() {
-        publish([Controller::default(); 2]);
+        publish([Controller::default(); 2], Vec3::ZERO);
         let now = Instant::now();
         assert!(latest(now + Duration::from_secs(1)).is_some(), "a stall");
         assert!(latest(now + MAX_SILENCE * 2).is_none());
@@ -351,6 +367,10 @@ mod tests {
             near(left, 0.1 - 0.03);
             near(right, 0.1 + 0.03);
         }
+        // A lean moves both eyes.
+        publish([Controller::default(); 2], Vec3::X * 0.2);
+        let [left, _] = held_at(0.3, Instant::now());
+        near(left, 0.1 + 0.2 - 0.03);
         clear();
         assert!(latest(now).is_none());
         let [left, _] = held_at(0.3, now);

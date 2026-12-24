@@ -117,7 +117,7 @@ impl HandsRun {
                 .advance(now_s, Body { head, carried }, |label, hand| {
                     find(&placed.targets, label, hand)
                 });
-        scripted::publish(controllers);
+        scripted::publish(controllers, self.player.leaning());
         for happening in happened {
             self.observer.note_step(now_s, &happening);
             if let Happening::Act { step, act } = happening {
@@ -137,7 +137,7 @@ impl HandsRun {
             self.observer.note_step(now_s, &happening);
         }
         if self.hold {
-            *HELD.lock() = Some(self.player.still());
+            *HELD.lock() = Some((self.player.still(), self.player.leaning()));
         }
         std::mem::replace(&mut self.observer, Observer::new()).report()
     }
@@ -156,8 +156,8 @@ impl Drop for HandsRun {
 
 /// Keep the hands a finished stage left up as they are. Game thread, once per frame.
 pub(crate) fn hold_up() {
-    if let Some(controllers) = *HELD.lock() {
-        scripted::publish(controllers);
+    if let Some((controllers, lean)) = *HELD.lock() {
+        scripted::publish(controllers, lean);
     }
 }
 
@@ -227,7 +227,7 @@ unsafe fn perform(act: &Act) -> Result<(), String> {
 }
 
 /// The hands the last stage left up.
-static HELD: Mutex<Option<[Controller; 2]>> = Mutex::new(None);
+static HELD: Mutex<Option<([Controller; 2], Vec3)>> = Mutex::new(None);
 
 /// The farthest a drawn hand, or a round's top in it, is taken to be from its controller, metres.
 const MAX_CARRIED_M: f32 = 0.5;

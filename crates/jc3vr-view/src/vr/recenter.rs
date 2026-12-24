@@ -596,6 +596,16 @@ impl Baseline {
         })
     }
 
+    /// The located `views` moved by `offset`, along the baseline's axes.
+    pub(super) fn lean(
+        baseline: Option<Self>,
+        views: [xr::Posef; 2],
+        offset: glam::Vec3,
+    ) -> [xr::Posef; 2] {
+        let offset = baseline.map_or(offset, |baseline| baseline.yaw * offset);
+        views.map(|view| posef(vec3(view.position) + offset, quat(view.orientation)))
+    }
+
     /// Re-base a located pose into the baseline (cockpit) frame: `baseline⁻¹ · pose`.
     pub(super) fn rebase(&self, pose: xr::Posef) -> xr::Posef {
         let inv_yaw = self.yaw.conjugate();

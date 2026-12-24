@@ -1,15 +1,17 @@
 //! What a stage's scripted hands did, as the mod saw it: each thing the hands hold, their grips,
-//! their guns, and the holsters, written down when it changes, among the script's steps and the
-//! haptic cues that played.
+//! their guns, the holsters, and the grapple's line and the climb, written down when it changes, among
+//! the script's steps and the haptic cues that played.
 
 use std::collections::BTreeMap;
 
+use jc3gi::character::character::Character;
 use jc3vr_body::controllers::{
     body::rig::grounded::body_yaw,
     grab::{latch::GripLatch, tick as grab_tick},
     haptics, mode,
 };
 use jc3vr_input::frame::Hand;
+use jc3vr_physical::controllers::physical_hands::climb;
 use jc3vr_weapons::controllers::{
     loadout::live,
     spawn,
@@ -147,7 +149,34 @@ impl Observer {
 
 /// What the report follows, as it is now: each subject and its value.
 fn facts() -> Vec<(String, String)> {
-    let mut facts = vec![("mode".to_owned(), format!("{:?}", mode::current().mode))];
+    let detection = mode::current();
+    let mut facts = vec![("mode".to_owned(), format!("{:?}", detection.mode))];
+    facts.push((
+        "line".to_owned(),
+        match detection.traversal {
+            Some(traversal) => format!("{traversal:?}"),
+            None => "none".to_owned(),
+        },
+    ));
+    // SAFETY: the report looks from the game tick, where the local character is live or null.
+    if let Some(character) = unsafe { Character::GetLocalPlayerCharacter().as_ref() } {
+        // To the half metre, so that a step or a bend says nothing.
+        let height = (character.m_WorldMatrixT1.data[13] * 2.0).round() / 2.0;
+        facts.push(("feet".to_owned(), format!("{height:.1} m high")));
+    }
+    let climb = climb::status();
+    facts.push((
+        "climb".to_owned(),
+        match (climb.mantling, climb.hands.map(|hand| hand.grip.is_some())) {
+            (true, _) => "over the ledge".to_owned(),
+            (false, [false, false]) => "none".to_owned(),
+            (false, [true, true]) => "both hands hold on".to_owned(),
+            (false, [left, _]) => {
+                let hand = if left { Hand::Left } else { Hand::Right };
+                format!("the {} hand holds on", hand.label())
+            }
+        },
+    ));
     if let Some(yaw) = body_yaw() {
         // Coarse, so that a body following the head's small movements says nothing.
         let degrees = (yaw.to_degrees() / BODY_STEP_DEG).round() * BODY_STEP_DEG;
