@@ -81,6 +81,11 @@ impl EventIdSymbolTable {
     /// The full-ragdoll act accepted by guarded global transitions, including the civilian and
     /// soldier motorcycle states. Leaving a seat runs the native seat task's exit cleanup.
     pub const ACT_FULL_RAGDOLL: &::std::ffi::CStr = c"ACT_FULL_RAGDOLL";
+    /// The release of a reeled grapple: in `rico_base.afsmb` the wall attach (`S_GRAPPLE_ATTACH_0`,
+    /// where a reel onto a wall ends, and its turned variants) takes it to `S_GRAPPLE_RELEASE`, whose
+    /// tasks detach the wire, right the character, and let him fall, and the upside-down hangs take it
+    /// to their own release into a fall.
+    pub const ACT_GRPL_RELEASE: &::std::ffi::CStr = c"ACT_GRPL_RELEASE";
     /// The knock-back a player takes from an explosion's impulse:
     /// [`Character::HitReaction`](crate::character::character::Character::HitReaction) queues it when
     /// the state machine accepts it, and the full ragdoll otherwise. In `rico_base.afsmb` it leads
