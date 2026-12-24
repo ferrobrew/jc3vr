@@ -108,8 +108,8 @@ impl AnimatedModel {
     pub const BODY_MODEL_SLOT: u64 = 0;
     /// The offset of a model instance's embedded render-block-instance info (`CRBIInfo`) within
     /// `NModelSystem::CModelInstance` (`CModelInstance::AddToPass` passes this offset to
-    /// `ForEachRb`); that pointer is the `info` every one of its block draws receives. A constant
-    /// rather than a field because the instance type itself is unmapped.
+    /// `ForEachRb`); that pointer is the `info` every one of its block draws receives. The same
+    /// member as [`ModelInstance::m_RBIInfo`](crate::graphics_engine::model_instance::ModelInstance::m_RBIInfo).
     pub const MODEL_INSTANCE_RBI_INFO_OFFSET: u64 = 80;
     /// The number of [`m_ModelInstances`](crate::character::character::AnimatedModel::m_ModelInstances) slots. Keep in sync
     /// with that array's length.

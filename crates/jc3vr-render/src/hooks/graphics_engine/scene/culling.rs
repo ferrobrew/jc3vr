@@ -23,9 +23,8 @@
 //! [`crate::tuning::CullingTuning::size_cull_fov_deg`], and [`relax_main_view_occlusion`].
 //!
 //! A second path widens the active camera's projection for callers that pass `m_ActiveCamera` instead
-//! of the cull camera -- `CSpawnSystem::Update` and
-//! `CGameWorldObjectManager::ProcessCharacterOcclusion` both build their BFBC frustums against the
-//! active camera, so the cull-camera widen does not reach them. The active camera's `m_ProjectionF`
+//! of the cull camera -- `CSpawnSystem::Update` and the particle cull
+//! (`RenderBlockTypeParticle::AddToRenderTask`) both build their BFBC frustums against the active camera, so the cull-camera widen does not reach them. The active camera's `m_ProjectionF`
 //! is widened before the original call and fully restored (all 16 floats) after, so the per-eye
 //! render projections are untouched.
 //!
@@ -42,7 +41,8 @@ use detours_macro::detour;
 use jc3gi::{
     camera::{camera::Camera, camera_manager::CameraManager},
     graphics_engine::{
-        graphics_engine::{BFBCFrustumCullParameters, OccluderCollectionManager},
+        bfbc::{BFBCFrustumCullParameters, BFBCProcessState},
+        graphics_engine::OccluderCollectionManager,
         render_engine::STerrainPatchSystem,
     },
     spawn_system::SpawnSystem,
@@ -69,7 +69,7 @@ fn get_bfbc_frustum_params(
     camera: *const Camera,
     time: i32,
     out_params: *mut *mut BFBCFrustumCullParameters,
-    out_state: *mut u64,
+    out_state: *mut *mut BFBCProcessState,
 ) {
     // The main cull camera is the manager's own `m_CullingCamera` at
     // [`OccluderCollectionManager::CULLING_CAMERA_OFFSET`] -- the exact identity every main-view
@@ -81,7 +81,7 @@ fn get_bfbc_frustum_params(
         widen_main_cull_camera(camera);
     }
 
-    // The active-camera widen: spawn system and character occlusion pass `m_ActiveCamera` (not the cull
+    // The active-camera widen: the spawn system and the particle cull pass `m_ActiveCamera` (not the cull
     // camera), so the cull-camera widen above does not reach them. Stamp the union projection, call the
     // original (which builds the BFBC frustum from it), then restore the full projection so the per-eye
     // render projections are untouched. No `m_FOVT1` relaxation or occlusion drop -- those are
@@ -128,7 +128,7 @@ fn is_main_cull_camera(this: *const OccluderCollectionManager, camera: *const Ca
 }
 
 /// Whether `camera` is the camera manager's active camera -- the one gameplay drives and the spawn
-/// system / character occlusion build their BFBC frustums against. Null-safe: returns false if the
+/// system and the particle cull build their BFBC frustums against. Null-safe: returns false if the
 /// camera manager singleton or `m_ActiveCamera` is null.
 fn is_active_camera(camera: *const Camera) -> bool {
     if camera.is_null() {
@@ -306,10 +306,10 @@ unsafe fn relax_main_view_occlusion(out_params: *mut *mut BFBCFrustumCullParamet
     let Some(params) = (unsafe { (*out_params).as_mut() }) else {
         return;
     };
-    // The count is the occluder count plus one, bounded by the occluder slot capacity (one means the
-    // camera frustum only, nothing to drop). Anything outside that range is not a frustum count -- a
-    // sign the offset is wrong -- so skip the write rather than corrupt whatever the field actually is.
-    if (2..=33).contains(&params.m_FrustumCount) {
+    // One means the camera frustum only, nothing to drop. More than there are slots is not a frustum
+    // count -- a sign the layout is wrong -- so skip the write rather than corrupt whatever the field
+    // actually is.
+    if (2..=params.m_OccluderFrustums.len() as u32).contains(&params.m_FrustumCount) {
         params.m_FrustumCount = 1;
     }
 }

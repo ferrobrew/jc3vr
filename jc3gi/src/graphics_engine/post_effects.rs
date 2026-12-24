@@ -760,13 +760,13 @@ impl RenderBlockPostEffects {
     pub unsafe fn Draw(
         &mut self,
         ctx: *mut crate::graphics_engine::graphics_engine::RenderContext,
-        info: *const crate::graphics_engine::render_pass::RBIInfo,
+        info: *const crate::graphics_engine::render_block::RBIInfo,
     ) -> u64 {
         unsafe {
             let f: unsafe extern "system" fn(
                 this: *mut Self,
                 ctx: *mut crate::graphics_engine::graphics_engine::RenderContext,
-                info: *const crate::graphics_engine::render_pass::RBIInfo,
+                info: *const crate::graphics_engine::render_block::RBIInfo,
             ) -> u64 = ::std::mem::transmute(Self::Draw_ADDRESS);
             f(self as *mut Self as _, ctx, info)
         }

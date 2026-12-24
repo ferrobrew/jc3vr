@@ -245,10 +245,75 @@ for NvWaterHighEndRenderBlockType {
     }
 }
 #[repr(C, align(8))]
-/// The per-draw render block instance info: the instance's constant buffers, LOD state, and world
-/// transforms.
-pub struct RBIInfo {}
+/// The per-draw render block instance info (`CRBIInfo`): the instance's constant buffers, LOD state,
+/// colours, and world transforms. Every block of a model instance is drawn with the one its instance
+/// embeds.
+///
+/// The constant buffers are a ring. [`UpdateConstantBuffer`](crate::graphics_engine::render_block::RBIInfo::UpdateConstantBuffer) writes the next
+/// one while a frame is prepared, and
+/// [`CalculateConstantBufferIndices`](crate::graphics_engine::render_engine::RenderEngine::CalculateConstantBufferIndices)
+/// records, before a frame is dispatched, which one its draws read.
+pub struct RBIInfo {
+    /// The tagged metadata word: the address of the instance's
+    /// [`MetaData`](crate::graphics_engine::window_damage::MetaData) block, or zero for none, in the bits outside
+    /// [`META_TAG_MASK`](crate::graphics_engine::model_instance::ModelInstance::META_TAG_MASK). With
+    /// [`META_INDIRECT`](crate::graphics_engine::model_instance::ModelInstance::META_INDIRECT) set the address is
+    /// of a shared record instead, which holds the block's address at
+    /// [`META_INDIRECT_OFFSET`](crate::graphics_engine::model_instance::ModelInstance::META_INDIRECT_OFFSET). The
+    /// window render block, the bullets' window damage, and the vehicle parts' window damage all
+    /// resolve the block this way.
+    pub m_MetaFlags: u64,
+    /// The ring of constant buffers. Only the first
+    /// [`m_NumConstantBuffers`](crate::graphics_engine::render_block::RBIInfo::m_NumConstantBuffers) are used.
+    pub m_ConstantBuffers: [*mut crate::graphics_engine::graphics_engine::HConstantBuffer_t; 3],
+    /// How many times the constants have been written, above
+    /// [`UPDATE_COUNT_SHIFT`](crate::graphics_engine::render_block::RBIInfo::UPDATE_COUNT_SHIFT), and whether they have changed since
+    /// ([`CONSTANTS_DIRTY`](crate::graphics_engine::render_block::RBIInfo::CONSTANTS_DIRTY)). Written atomically. A change of the transform or of
+    /// a colour sets the bit.
+    pub m_ConstantBufferUpdates: u32,
+    /// The constant buffer the dispatched frame's draws read: the last one written when the frame was
+    /// dispatched.
+    pub m_ConstantBufferDrawIndex: u8,
+    /// How many constant buffers the ring has. Zero until the first is created.
+    pub m_NumConstantBuffers: u8,
+    /// The level of detail, for the odd and the even frames.
+    pub m_LOD: [u8; 2],
+    /// How far the instance is through its level of detail, for the odd and the even frames.
+    pub m_LODFraction: [u8; 2],
+    /// Which shadow cascades hold the instance, for the odd and the even frames.
+    pub m_Shadows: [u8; 2],
+    /// The colours the constants carry, each as red, green, blue, and alpha. The alpha of the first is
+    /// the instance's fade, 255 for fully shown.
+    pub m_aColor: [[u8; 4]; 5],
+    /// The world transforms, one for each slot of the frame ring.
+    pub m_Transform: [crate::graphics_engine::render_block::RBIInfoTransform; 3],
+}
+fn _RBIInfo_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0xD0], RBIInfo>([0u8; 0xD0]);
+    }
+    unreachable!()
+}
 impl RBIInfo {
+    pub const UpdateConstantBuffer_ADDRESS: usize = 0x1404CBA20;
+    /// Writes the instance's constants (the current and the previous transform and the colours) to the
+    /// next buffer of the ring and clears [`CONSTANTS_DIRTY`](crate::graphics_engine::render_block::RBIInfo::CONSTANTS_DIRTY), or does nothing when
+    /// the bit is not set. The bit is taken atomically, so of two callers one writes. `context` is the
+    /// device's master context; `device` is unused.
+    pub unsafe fn UpdateConstantBuffer(
+        &mut self,
+        device: *mut crate::graphics_engine::device::Device,
+        context: *mut crate::graphics_engine::device::Context,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                device: *mut crate::graphics_engine::device::Device,
+                context: *mut crate::graphics_engine::device::Context,
+            ) = ::std::mem::transmute(Self::UpdateConstantBuffer_ADDRESS);
+            f(self as *mut Self as _, device, context)
+        }
+    }
     pub const GetMatrix_ADDRESS: usize = 0x1400B1850;
     /// Writes the instance world transform for the given transform slot into `out` (also returned).
     /// The render blocks pass [`RenderContext::m_RenderFrameIndex`](crate::graphics_engine::graphics_engine::RenderContext::m_RenderFrameIndex)
@@ -270,6 +335,13 @@ impl RBIInfo {
         }
     }
 }
+impl RBIInfo {
+    /// The bit of [`m_ConstantBufferUpdates`](crate::graphics_engine::render_block::RBIInfo::m_ConstantBufferUpdates) that marks the constants as
+    /// changed.
+    pub const CONSTANTS_DIRTY: u32 = 1;
+    /// How far the count in [`m_ConstantBufferUpdates`](crate::graphics_engine::render_block::RBIInfo::m_ConstantBufferUpdates) is shifted.
+    pub const UPDATE_COUNT_SHIFT: u32 = 1;
+}
 impl std::convert::AsRef<RBIInfo> for RBIInfo {
     fn as_ref(&self) -> &RBIInfo {
         self
@@ -277,6 +349,31 @@ impl std::convert::AsRef<RBIInfo> for RBIInfo {
 }
 impl std::convert::AsMut<RBIInfo> for RBIInfo {
     fn as_mut(&mut self) -> &mut RBIInfo {
+        self
+    }
+}
+#[derive(Copy, Clone)]
+#[repr(C, align(4))]
+/// One transform of a [`RBIInfo`](crate::graphics_engine::render_block::RBIInfo) (`CRBIInfo::Transform`).
+pub struct RBIInfoTransform {
+    pub m_WorldTrans: crate::types::math::Vector3,
+    /// The rotation and scale, by rows.
+    pub m_WorldMatrix: [f32; 9],
+}
+fn _RBIInfoTransform_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x30], RBIInfoTransform>([0u8; 0x30]);
+    }
+    unreachable!()
+}
+impl RBIInfoTransform {}
+impl std::convert::AsRef<RBIInfoTransform> for RBIInfoTransform {
+    fn as_ref(&self) -> &RBIInfoTransform {
+        self
+    }
+}
+impl std::convert::AsMut<RBIInfoTransform> for RBIInfoTransform {
+    fn as_mut(&mut self) -> &mut RBIInfoTransform {
         self
     }
 }
@@ -2702,7 +2799,12 @@ impl std::convert::AsMut<RenderBlockTypeMeshParticle> for RenderBlockTypeMeshPar
 /// site checked against `CRenderBlockFactory::AddType`.
 pub struct RenderBlockTypeParticle {
     pub base: crate::graphics_engine::render_engine::RenderBlockTypeBase,
-    _field_8: [u8; 2685],
+    _field_8: [u8; 2544],
+    /// The camera the particle cull uses, set each frame by
+    /// [`BeginAddToRender`](crate::graphics_engine::render_block::RenderBlockTypeParticle::BeginAddToRender) from
+    /// [`CameraManager::m_ActiveCamera`](crate::camera::camera_manager::CameraManager::m_ActiveCamera).
+    pub m_Camera: *const crate::camera::camera::Camera,
+    _field_a00: [u8; 133],
     /// When set, a particle render block whose effect opts in and that falls below the low-resolution
     /// distance threshold routes its draw to the low-resolution particle pass (later composited back
     /// up by the low-res upsampling pass); when clear, that particle routes to the full-resolution
@@ -2714,11 +2816,13 @@ pub struct RenderBlockTypeParticle {
     /// per-effect opt-in or the distance threshold, ORed with
     /// [`m_LowResRendering`](crate::graphics_engine::render_block::RenderBlockTypeParticle::m_LowResRendering).
     pub m_ForceLowResRendering: bool,
-    _field_a87: [u8; 1],
+    _field_a87: [u8; 65545],
+    /// The cull world of the particle effects.
+    pub m_BFBC: *mut crate::graphics_engine::bfbc::BFBCContext,
 }
 fn _RenderBlockTypeParticle_size_check() {
     unsafe {
-        ::std::mem::transmute::<[u8; 0xA88], RenderBlockTypeParticle>([0u8; 0xA88]);
+        ::std::mem::transmute::<[u8; 0x10A98], RenderBlockTypeParticle>([0u8; 0x10A98]);
     }
     unreachable!()
 }
@@ -2751,6 +2855,35 @@ impl RenderBlockTypeParticle {
                 render_context: *mut crate::graphics_engine::graphics_engine::RenderContext,
             ) = ::std::mem::transmute(Self::Setup_ADDRESS);
             f(self as *const Self as _, render_context)
+        }
+    }
+    pub const BeginAddToRender_ADDRESS: usize = 0x1404BB8B0;
+    /// Starts the frame's particle cull: takes the active camera into [`m_Camera`](crate::graphics_engine::render_block::RenderBlockTypeParticle::m_Camera), with
+    /// its view and projection, and dispatches [`AddToRenderTask`](crate::graphics_engine::render_block::RenderBlockTypeParticle::AddToRenderTask) as a CPU
+    /// fragment. IDA labels this address `CGameWorldObjectManager::StartCommitAddRemove`.
+    pub unsafe fn BeginAddToRender(&mut self) {
+        unsafe {
+            let f: unsafe extern "system" fn(this: *mut Self) = ::std::mem::transmute(
+                Self::BeginAddToRender_ADDRESS,
+            );
+            f(self as *mut Self as _)
+        }
+    }
+    pub const AddToRenderTask_ADDRESS: usize = 0x1404BB7E0;
+    /// The particle cull: runs the frustum test over [`m_BFBC`](crate::graphics_engine::render_block::RenderBlockTypeParticle::m_BFBC) with the cached
+    /// parameters of [`m_Camera`](crate::graphics_engine::render_block::RenderBlockTypeParticle::m_Camera)
+    /// ([`GetBFBCFrustumParamsForCameraAndTime`](crate::graphics_engine::graphics_engine::OccluderCollectionManager::GetBFBCFrustumParamsForCameraAndTime)),
+    /// gathers the render details of the effects that pass, and sorts them. Static; the argument is
+    /// unused. IDA labels this address
+    /// `CCharacterManager::SCharacterOcclusionHandler::ProcessCharacterOcclusion`.
+    pub unsafe fn AddToRenderTask(
+        this: *mut crate::graphics_engine::render_block::RenderBlockTypeParticle,
+    ) -> u64 {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut crate::graphics_engine::render_block::RenderBlockTypeParticle,
+            ) -> u64 = ::std::mem::transmute(Self::AddToRenderTask_ADDRESS);
+            f(this)
         }
     }
     /// Creates the type's GPU resources (shaders, buffers) against the given
@@ -3449,7 +3582,7 @@ pub struct RenderBlockWindow {}
 impl RenderBlockWindow {
     pub const Draw_ADDRESS: usize = 0x1401A2C70;
     /// Draws the block for the current pass. Nothing is drawn while the instance's colour alpha
-    /// (the byte [`ModelInstance::m_FadeAlpha`](crate::graphics_engine::model_instance::ModelInstance::m_FadeAlpha)
+    /// (the byte [`RBIInfo::m_aColor`](crate::graphics_engine::render_block::RBIInfo::m_aColor)
     /// holds) is zero, nor in the two outline-effect passes. Otherwise it sets the world and
     /// world-view-projection constants and the damage weights and the alpha for the window shader,
     /// binds the damage points of the instance's window metadata, when it has some, through the

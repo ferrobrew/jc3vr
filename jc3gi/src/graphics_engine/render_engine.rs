@@ -340,7 +340,19 @@ impl std::convert::AsMut<RenderBlockTypeRegistry> for RenderBlockTypeRegistry {
 }
 #[repr(C, align(8))]
 pub struct RenderEngine {
-    _field_0: [u8; 64],
+    _field_0: [u8; 8],
+    /// The coarse depth pre-pass, [`RP_Z_COARSE_PASS`](crate::graphics_engine::render_engine::RenderPassId::RP_Z_COARSE_PASS).
+    pub m_CoarseZPass: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The depth pre-pass, [`RP_Z_PASS`](crate::graphics_engine::render_engine::RenderPassId::RP_Z_PASS).
+    pub m_ZPass: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The depth and velocity pass, [`RP_Z_AND_VELOCITY_PASS`](crate::graphics_engine::render_engine::RenderPassId::RP_Z_AND_VELOCITY_PASS).
+    pub m_ZAndVelocityPass: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The road junctions' pass, [`RP_ROAD_JUNCTION`](crate::graphics_engine::render_engine::RenderPassId::RP_ROAD_JUNCTION).
+    pub m_RoadJunctionPass: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The opaque road junctions' pass,
+    /// [`RP_ROAD_JUNCTION_OPAQUE`](crate::graphics_engine::render_engine::RenderPassId::RP_ROAD_JUNCTION_OPAQUE).
+    pub m_RoadJunctionOpaquePass: *mut crate::graphics_engine::render_pass::RenderPass,
+    _field_30: [u8; 16],
     /// The particle tessellation factor scale, adapted each frame by
     /// [`BeginParticlePassGpuTimingQuery`](crate::graphics_engine::render_engine::RenderEngine::BeginParticlePassGpuTimingQuery): lowered by 0.1 while
     /// the particle pass's average GPU time exceeds 5 ms, raised by 0.1 below 4 ms, and clamped to at
@@ -711,6 +723,28 @@ impl RenderEngine {
                 ctx: *const crate::graphics_engine::graphics_engine::RenderContext,
             ) = ::std::mem::transmute(Self::SetAllGlobalShaderProgramConstants_ADDRESS);
             f(self as *mut Self as _, ctx)
+        }
+    }
+    pub const CalculateConstantBufferIndices_ADDRESS: usize = 0x1401866D0;
+    /// Records, for every entry of every pass's
+    /// [`m_CurrentDrawList`](crate::graphics_engine::render_pass::RenderPass::m_CurrentDrawList), the constant
+    /// buffer its draws read
+    /// ([`RBIInfo::m_ConstantBufferDrawIndex`](crate::graphics_engine::render_block::RBIInfo::m_ConstantBufferDrawIndex)):
+    /// the last one written. Called from the [`GraphicsEngine::Draw`](crate::graphics_engine::graphics_engine::GraphicsEngine::Draw)
+    /// prologue, after the list rotation and just before the draw task is dispatched, so the buffers
+    /// written for the next frame meanwhile are not the ones being drawn from.
+    pub unsafe fn CalculateConstantBufferIndices(
+        &mut self,
+        context: *mut crate::graphics_engine::graphics_engine::HContext_t,
+        device: *mut crate::graphics_engine::graphics_engine::HDevice_t,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                context: *mut crate::graphics_engine::graphics_engine::HContext_t,
+                device: *mut crate::graphics_engine::graphics_engine::HDevice_t,
+            ) = ::std::mem::transmute(Self::CalculateConstantBufferIndices_ADDRESS);
+            f(self as *mut Self as _, context, device)
         }
     }
     pub const SetGlobalVertexProgramConstants_ADDRESS: usize = 0x1401738F0;

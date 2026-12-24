@@ -2,7 +2,7 @@
 //! to an eye, the usual signal that an object is too close, instead of filling the view.
 //!
 //! The engine has no fade it applies to a character by its distance from the camera (its
-//! per-instance fade, [`ModelInstance::m_FadeAlpha`], moves the whole model to a forward-lit alpha
+//! per-instance fade, the first alpha of [`RBIInfo::m_aColor`], moves the whole model to a forward-lit alpha
 //! blend), so the stipple is a pixel-shader prologue ([`dxbc_stereo::stipple_near_eye`]) that drops
 //! an ordered share of a draw's pixels by their distance from the eye along the view ray.
 //!
@@ -36,7 +36,7 @@
 //! player's geometry under it along the camera's motion, which is not the geometry's own, so it is
 //! given a reactive mask over what is near enough to be stippled ([`reactive_mask`]).
 //!
-//! [`ModelInstance::m_FadeAlpha`]: jc3gi::graphics_engine::model_instance::ModelInstance::m_FadeAlpha
+//! [`RBIInfo::m_aColor`]: jc3gi::graphics_engine::render_block::RBIInfo::m_aColor
 //! [`PlayerDraw::solid`]: jc3vr_view::hooks::graphics_engine::player_draw::PlayerDraw::solid
 //! [`SetFragmentProgram`]: jc3gi::graphics_engine::draw::SetFragmentProgram
 

@@ -23,11 +23,42 @@ impl std::convert::AsMut<AABox> for AABox {
         self
     }
 }
+#[derive(Copy, Clone)]
 #[repr(C, align(8))]
 /// The draw-list build context `CModelInstance::AddToRender` fills and hands to the
 /// `ForEachRb` instantiations (`CModelInstance::SAddtoRenderContext`): the target passes and the
-/// camera the render blocks are tested against. Opaque.
-pub struct AddToRenderContext {}
+/// camera the render blocks are tested against.
+///
+/// An entry goes to a pass's [`m_CurrentAddList`](crate::graphics_engine::render_pass::RenderPass::m_CurrentAddList), and of the pass itself
+/// nothing else is read, but for the opaque pass's [`m_Index`](crate::graphics_engine::render_pass::RenderPass::m_Index). A block is set
+/// aside for hardware instancing ([`ModelInstance::ProcessInstancing`](crate::graphics_engine::model_instance::ModelInstance::ProcessInstancing)) only when the opaque pass is one
+/// of the two the instancing serves, by its address.
+pub struct AddToRenderContext {
+    /// Read only by the instantiations that route to the coarse depth pre-pass.
+    pub m_CoarseZPass: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The depth pre-pass, or null for none.
+    pub m_ZPass: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The depth and velocity pass, or null for none.
+    pub m_VelocityPass: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The road junctions' pass. Used without a check.
+    pub m_RoadJunction: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The opaque road junctions' pass. Used without a check.
+    pub m_RoadJunctionOpaque: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The opaque pass, or null for none.
+    pub m_OpaquePass: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The refracting pass, or null for none.
+    pub m_RefractPass: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The transparent pass, or null for none.
+    pub m_TransparentPass: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The camera whose frustum each block's box is tested against.
+    pub m_Camera: *const crate::camera::camera::Camera,
+}
+fn _AddToRenderContext_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x48], AddToRenderContext>([0u8; 0x48]);
+    }
+    unreachable!()
+}
 impl AddToRenderContext {}
 impl std::convert::AsRef<AddToRenderContext> for AddToRenderContext {
     fn as_ref(&self) -> &AddToRenderContext {
@@ -36,20 +67,6 @@ impl std::convert::AsRef<AddToRenderContext> for AddToRenderContext {
 }
 impl std::convert::AsMut<AddToRenderContext> for AddToRenderContext {
     fn as_mut(&mut self) -> &mut AddToRenderContext {
-        self
-    }
-}
-#[repr(C, align(8))]
-/// The BFBC result context the model collection cull runs in. Opaque.
-pub struct BFBCContext {}
-impl BFBCContext {}
-impl std::convert::AsRef<BFBCContext> for BFBCContext {
-    fn as_ref(&self) -> &BFBCContext {
-        self
-    }
-}
-impl std::convert::AsMut<BFBCContext> for BFBCContext {
-    fn as_mut(&mut self) -> &mut BFBCContext {
         self
     }
 }
@@ -133,7 +150,7 @@ pub struct ModelCollection {
     pub m_ModelInstances: *mut *mut crate::graphics_engine::model_instance::ModelInstance,
     _field_18: [u8; 8],
     /// The broad-phase culling context shared by this collection's instances.
-    pub m_Bfbc: *mut crate::graphics_engine::model_instance::BFBCContext,
+    pub m_Bfbc: *mut crate::graphics_engine::bfbc::BFBCContext,
     /// The collection's axis-aligned bounds.
     pub m_AABB: crate::graphics_engine::model_instance::AABox,
     _field_40: [u8; 8],
@@ -188,13 +205,13 @@ impl ModelCollection {
     /// accumulating `cull_stat`. Static. IDA labels this address
     /// `CAOVolumeManager::AddToRenderThread`; it is `CModelCollection::DoCulling`.
     pub unsafe fn DoCulling(
-        bfbc: *mut crate::graphics_engine::model_instance::BFBCContext,
-        cull_stat: *mut ::std::ffi::c_void,
+        bfbc: *mut crate::graphics_engine::bfbc::BFBCContext,
+        cull_stat: *mut crate::graphics_engine::bfbc::BFBCStat,
     ) {
         unsafe {
             let f: unsafe extern "system" fn(
-                bfbc: *mut crate::graphics_engine::model_instance::BFBCContext,
-                cull_stat: *mut ::std::ffi::c_void,
+                bfbc: *mut crate::graphics_engine::bfbc::BFBCContext,
+                cull_stat: *mut crate::graphics_engine::bfbc::BFBCStat,
             ) = ::std::mem::transmute(Self::DoCulling_ADDRESS);
             f(bfbc, cull_stat)
         }
@@ -228,7 +245,12 @@ impl std::convert::AsMut<ModelCollection> for ModelCollection {
 /// there each frame and adds its render blocks to the passes, so the owner only keeps its matrix
 /// current with [`UpdateMatrix`](crate::graphics_engine::model_instance::ModelInstance::UpdateMatrix). Only some members are mapped.
 pub struct ModelInstance {
-    _field_0: [u8; 12],
+    /// The instance's own multiplier on the distances at which it changes its level of detail.
+    pub m_LodFactor: f32,
+    /// The inverse square of [`m_LodFactor`](crate::graphics_engine::model_instance::ModelInstance::m_LodFactor) times the global factor, as the
+    /// draw-list build last had it.
+    pub m_ooLodFactorSqr: f32,
+    _field_8: [u8; 4],
     /// The instance's status bits (`m_Flags`). The weapon's visibility virtual
     /// ([`WeaponBase::SetVisible`](crate::equipment::weapon::WeaponBase::SetVisible)) and the model
     /// parts' ([`WeaponComponentBase::SetVisible`](crate::equipment::weapon::WeaponComponentBase::SetVisible))
@@ -237,7 +259,10 @@ pub struct ModelInstance {
     /// only when [`VISIBLE`](crate::graphics_engine::model_instance::ModelInstanceFlags::VISIBLE) differs from the wanted state. Adding the
     /// instance to the world sets both, and removing it clears both.
     pub m_Flags: crate::graphics_engine::model_instance::ModelInstanceFlags,
-    _field_10: [u8; 2],
+    /// The instance's level of detail: in the low byte how far through the current one it is, then how
+    /// many there are ([`LOD_COUNT_SHIFT`](crate::graphics_engine::model_instance::ModelInstance::LOD_COUNT_SHIFT)), then the current one
+    /// ([`LOD_SHIFT`](crate::graphics_engine::model_instance::ModelInstance::LOD_SHIFT)).
+    pub m_LodState: u16,
     /// The instance's entry in its BFBC context ([`m_BFBC`](crate::graphics_engine::model_instance::ModelInstance::m_BFBC)), or all bits set while
     /// the instance is not in the world. [`AddToWorld`](crate::graphics_engine::model_instance::ModelInstance::AddToWorld) sets it and
     /// [`RemoveFromWorld`](crate::graphics_engine::model_instance::ModelInstance::RemoveFromWorld) resets it.
@@ -246,7 +271,7 @@ pub struct ModelInstance {
     /// The BFBC context the instance is registered with while in the world, or null. The model
     /// instance manager's creators and [`ModelInstanceManager::ShowModelInstance`](crate::graphics_engine::model_instance::ModelInstanceManager::ShowModelInstance) assign the
     /// manager's [`m_BFBC`](crate::graphics_engine::model_instance::ModelInstanceManager::m_BFBC).
-    pub m_BFBC: *mut crate::graphics_engine::model_instance::BFBCContext,
+    pub m_BFBC: *mut crate::graphics_engine::bfbc::BFBCContext,
     /// The model the instance draws. The constructor takes a reference to it, so the model lives
     /// at least as long as the instance.
     pub m_spModel: crate::types::shared_ptr::SharedPtr<
@@ -257,24 +282,10 @@ pub struct ModelInstance {
     /// of its own is bounded by nothing else.
     pub m_BoundingBox: crate::graphics_engine::model_instance::AABox,
     _field_48: [u8; 8],
-    /// The render info's tagged metadata word (`m_RBIInfo.m_MetaFlags`, the first word of the
-    /// instance's render info): the address of the instance's [`MetaData`](crate::graphics_engine::window_damage::MetaData)
-    /// block, or zero for none, in the bits outside [`META_TAG_MASK`](crate::graphics_engine::model_instance::ModelInstance::META_TAG_MASK). With
-    /// [`META_INDIRECT`](crate::graphics_engine::model_instance::ModelInstance::META_INDIRECT) set the address is of a shared record instead, which
-    /// holds the block's address at [`META_INDIRECT_OFFSET`](crate::graphics_engine::model_instance::ModelInstance::META_INDIRECT_OFFSET). The
-    /// window render block, the bullets' window damage, and the vehicle parts' window damage all
-    /// resolve the block this way.
-    pub m_MetaFlags: u64,
-    _field_58: [u8; 24],
-    /// A dirty bit for the instance's render info, set (atomically) whenever
-    /// [`m_FadeAlpha`](crate::graphics_engine::model_instance::ModelInstance::m_FadeAlpha) is written.
-    pub m_RenderInfoDirty: u32,
-    _field_74: [u8; 11],
-    /// The instance's fade alpha, 255 for fully shown. Showing without a fade sets it to 255 at
-    /// once; showing with a fade sets it to zero and starts the model instance manager's fade.
-    /// Hiding leaves it as it was.
-    pub m_FadeAlpha: u8,
-    _field_80: [u8; 160],
+    /// The render info each of the instance's blocks is drawn with. Its first alpha is the instance's
+    /// fade: showing without a fade sets it to 255 at once; showing with a fade sets it to zero and starts
+    /// the model instance manager's fade. Hiding leaves it as it was.
+    pub m_RBIInfo: crate::graphics_engine::render_block::RBIInfo,
 }
 fn _ModelInstance_size_check() {
     unsafe {
@@ -355,6 +366,20 @@ impl ModelInstance {
             f(self as *const Self as _, result)
         }
     }
+    pub const ProcessInstancing_ADDRESS: usize = 0x14031F490;
+    /// Ends the frame's draw-list build: sorts the blocks set aside for hardware instancing by block, and
+    /// adds one entry for each run of the same block to the pass and, where the blocks write it, to the
+    /// depth pre-pass, or an ordinary entry for a block that is alone. Called once a frame from
+    /// `CGameStateRun::UpdateRender`, after every model cull has finished and before the wait for the
+    /// previous frame's draw task. A paused frame does not reach it. Static.
+    pub unsafe fn ProcessInstancing() {
+        unsafe {
+            let f: unsafe extern "system" fn() = ::std::mem::transmute(
+                Self::ProcessInstancing_ADDRESS,
+            );
+            f()
+        }
+    }
     pub const AddToWorld_ADDRESS: usize = 0x140319B60;
     /// Registers the instance with its BFBC context ([`m_BFBC`](crate::graphics_engine::model_instance::ModelInstance::m_BFBC), which must be
     /// set) unless it already is: recomputes its world bounding box from its current transform,
@@ -390,12 +415,12 @@ impl ModelInstance {
     /// world must be removed first.
     pub unsafe fn SetBFBC(
         &mut self,
-        bfbc: *mut crate::graphics_engine::model_instance::BFBCContext,
+        bfbc: *mut crate::graphics_engine::bfbc::BFBCContext,
     ) {
         unsafe {
             let f: unsafe extern "system" fn(
                 this: *mut Self,
-                bfbc: *mut crate::graphics_engine::model_instance::BFBCContext,
+                bfbc: *mut crate::graphics_engine::bfbc::BFBCContext,
             ) = ::std::mem::transmute(Self::SetBFBC_ADDRESS);
             f(self as *mut Self as _, bfbc)
         }
@@ -427,7 +452,7 @@ impl ModelInstance {
     /// are set, as they are by default. Static.
     pub unsafe fn ForEachRb_1_1(
         context: *mut crate::graphics_engine::model_instance::AddToRenderContext,
-        info: *mut crate::graphics_engine::render_pass::RBIInfo,
+        info: *mut crate::graphics_engine::render_block::RBIInfo,
         render_blocks: *mut *mut crate::graphics_engine::render_pass::RenderBlock,
         count: u32,
         flags: u32,
@@ -436,7 +461,7 @@ impl ModelInstance {
         unsafe {
             let f: unsafe extern "system" fn(
                 context: *mut crate::graphics_engine::model_instance::AddToRenderContext,
-                info: *mut crate::graphics_engine::render_pass::RBIInfo,
+                info: *mut crate::graphics_engine::render_block::RBIInfo,
                 render_blocks: *mut *mut crate::graphics_engine::render_pass::RenderBlock,
                 count: u32,
                 flags: u32,
@@ -451,7 +476,7 @@ impl ModelInstance {
     /// frustum-tests each block. Static.
     pub unsafe fn ForEachRb_0_1(
         context: *mut crate::graphics_engine::model_instance::AddToRenderContext,
-        info: *mut crate::graphics_engine::render_pass::RBIInfo,
+        info: *mut crate::graphics_engine::render_block::RBIInfo,
         render_blocks: *mut *mut crate::graphics_engine::render_pass::RenderBlock,
         count: u32,
         flags: u32,
@@ -460,7 +485,7 @@ impl ModelInstance {
         unsafe {
             let f: unsafe extern "system" fn(
                 context: *mut crate::graphics_engine::model_instance::AddToRenderContext,
-                info: *mut crate::graphics_engine::render_pass::RBIInfo,
+                info: *mut crate::graphics_engine::render_block::RBIInfo,
                 render_blocks: *mut *mut crate::graphics_engine::render_pass::RenderBlock,
                 count: u32,
                 flags: u32,
@@ -474,7 +499,7 @@ impl ModelInstance {
     /// selected when [`enable_coarse_pre_z_models`](get_enable_coarse_pre_z_models) is clear. Static.
     pub unsafe fn ForEachRb_1_0(
         context: *mut crate::graphics_engine::model_instance::AddToRenderContext,
-        info: *mut crate::graphics_engine::render_pass::RBIInfo,
+        info: *mut crate::graphics_engine::render_block::RBIInfo,
         render_blocks: *mut *mut crate::graphics_engine::render_pass::RenderBlock,
         count: u32,
         flags: u32,
@@ -483,7 +508,7 @@ impl ModelInstance {
         unsafe {
             let f: unsafe extern "system" fn(
                 context: *mut crate::graphics_engine::model_instance::AddToRenderContext,
-                info: *mut crate::graphics_engine::render_pass::RBIInfo,
+                info: *mut crate::graphics_engine::render_block::RBIInfo,
                 render_blocks: *mut *mut crate::graphics_engine::render_pass::RenderBlock,
                 count: u32,
                 flags: u32,
@@ -497,7 +522,7 @@ impl ModelInstance {
     /// per-block frustum test nor the coarse pre-Z routing. Static.
     pub unsafe fn ForEachRb_0_0(
         context: *mut crate::graphics_engine::model_instance::AddToRenderContext,
-        info: *mut crate::graphics_engine::render_pass::RBIInfo,
+        info: *mut crate::graphics_engine::render_block::RBIInfo,
         render_blocks: *mut *mut crate::graphics_engine::render_pass::RenderBlock,
         count: u32,
         flags: u32,
@@ -506,7 +531,7 @@ impl ModelInstance {
         unsafe {
             let f: unsafe extern "system" fn(
                 context: *mut crate::graphics_engine::model_instance::AddToRenderContext,
-                info: *mut crate::graphics_engine::render_pass::RBIInfo,
+                info: *mut crate::graphics_engine::render_block::RBIInfo,
                 render_blocks: *mut *mut crate::graphics_engine::render_pass::RenderBlock,
                 count: u32,
                 flags: u32,
@@ -517,11 +542,17 @@ impl ModelInstance {
     }
 }
 impl ModelInstance {
-    /// The tag bit of [`m_MetaFlags`](crate::graphics_engine::model_instance::ModelInstance::m_MetaFlags) that marks an indirect metadata address.
+    /// How far the number of levels of detail is shifted in [`m_LodState`](crate::graphics_engine::model_instance::ModelInstance::m_LodState).
+    pub const LOD_COUNT_SHIFT: u16 = 8;
+    /// The bits of a level of detail, or of their number, once shifted down.
+    pub const LOD_MASK: u16 = 7;
+    /// How far the current level of detail is shifted in [`m_LodState`](crate::graphics_engine::model_instance::ModelInstance::m_LodState).
+    pub const LOD_SHIFT: u16 = 11;
+    /// The tag bit of [`RBIInfo::m_MetaFlags`](crate::graphics_engine::render_block::RBIInfo::m_MetaFlags) that marks an indirect metadata address.
     pub const META_INDIRECT: u64 = 1;
     /// Where an indirect record holds the metadata block's address.
     pub const META_INDIRECT_OFFSET: u64 = 40;
-    /// The tag bits of [`m_MetaFlags`](crate::graphics_engine::model_instance::ModelInstance::m_MetaFlags).
+    /// The tag bits of [`RBIInfo::m_MetaFlags`](crate::graphics_engine::render_block::RBIInfo::m_MetaFlags).
     pub const META_TAG_MASK: u64 = 3;
 }
 impl std::convert::AsRef<ModelInstance> for ModelInstance {
@@ -581,8 +612,13 @@ crate::__bitflags! {
     pub struct ModelInstanceFlags : u32 { const FLAG_ENABLED = 1usize as _; const
     FLAG_CLIPONDISTANCE = 2usize as _; const FLAG_UPDATELOD = 4usize as _; const
     FLAG_DELETED = 8usize as _; const VISIBLE = 16usize as _; const DYNAMIC = 32usize as
-    _; const SHADOW = 128usize as _; const REFLECTION = 256usize as _; const
-    FADE_OUT_ON_DELETE = 2048usize as _; const NO_SSSIZECULLING = 16384usize as _; }
+    _; const GLINT = 64usize as _; const SHADOW = 128usize as _; const REFLECTION =
+    256usize as _; const FINAL_TRANSPARENT = 512usize as _; const FADE_OUT_ON_DELETE =
+    2048usize as _; const CLIP_OUT_LOD = 4096usize as _; const PREZ_HIGHLOD = 8192usize
+    as _; const NO_SSSIZECULLING = 16384usize as _; const CURRENTLY_FADING = 32768usize
+    as _; const CURRENTLY_LODFADING = 65536usize as _; const MASK_FROM_DAMAGE_POST_EFFECT
+    = 262144usize as _; const VISIBLE_FOR_DECAL = 524288usize as _; const GHOST_EFFECT =
+    2097152usize as _; }
 }
 fn _ModelInstanceFlags_size_check() {
     unsafe {
@@ -601,15 +637,32 @@ fn _ModelInstanceFlags_size_check() {
 /// each frame while [`VISIBLE`](crate::graphics_engine::model_instance::ModelInstanceFlags::VISIBLE), from the transform its owner last
 /// pushed with [`ModelInstance::UpdateMatrix`](crate::graphics_engine::model_instance::ModelInstance::UpdateMatrix); the owner never adds it to a pass itself.
 pub struct ModelInstanceManager {
-    _field_0: [u8; 544],
+    _field_0: [u8; 208],
+    /// The static models' opaque pass, [`RP_MODELS_STATIC`](crate::graphics_engine::render_engine::RenderPassId::RP_MODELS_STATIC).
+    pub StaticModelOpaquePass: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The dynamic models' opaque pass, [`RP_MODELS_DYNAMIC`](crate::graphics_engine::render_engine::RenderPassId::RP_MODELS_DYNAMIC).
+    pub DynamicModelOpaquePass: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The opaque pass of the dynamic models with
+    /// [`MASK_FROM_DAMAGE_POST_EFFECT`](crate::graphics_engine::model_instance::ModelInstanceFlags::MASK_FROM_DAMAGE_POST_EFFECT), while the
+    /// damage effect shows.
+    pub DamageEffectMaskedDynamicPass: *mut crate::graphics_engine::render_pass::RenderPass,
+    /// The transparent pass of all models, [`RP_MODELS_TRANSPARENT`](crate::graphics_engine::render_engine::RenderPassId::RP_MODELS_TRANSPARENT).
+    pub ModelTransparentPass: *mut crate::graphics_engine::render_pass::RenderPass,
+    _field_f0: [u8; 168],
+    /// The refracting pass of all models, [`RP_MODELS_REFRACT`](crate::graphics_engine::render_engine::RenderPassId::RP_MODELS_REFRACT).
+    pub ModelRefractPass: *mut crate::graphics_engine::render_pass::RenderPass,
+    _field_1a0: [u8; 128],
     /// The dynamic BFBC context: the one [`ShowModelInstance`](crate::graphics_engine::model_instance::ModelInstanceManager::ShowModelInstance) and the
     /// creators register instances with, and whose per-frame cull hands each surviving
     /// [`VISIBLE`](crate::graphics_engine::model_instance::ModelInstanceFlags::VISIBLE) instance to [`ShowUpdate`](crate::graphics_engine::model_instance::ModelInstanceManager::ShowUpdate).
-    pub m_BFBC: *mut crate::graphics_engine::model_instance::BFBCContext,
+    pub m_BFBC: *mut crate::graphics_engine::bfbc::BFBCContext,
+    /// The share of the screen's height below which the cull drops a model, in hundredths.
+    pub m_minScreenspacePercentage: f32,
+    _field_22c: [u8; 4],
 }
 fn _ModelInstanceManager_size_check() {
     unsafe {
-        ::std::mem::transmute::<[u8; 0x228], ModelInstanceManager>([0u8; 0x228]);
+        ::std::mem::transmute::<[u8; 0x230], ModelInstanceManager>([0u8; 0x230]);
     }
     unreachable!()
 }
@@ -909,11 +962,11 @@ impl ModelInstanceManager {
     /// IDA labels this address `CModelInstanceManager::DumpModelInstanceHistogram`; it is
     /// `CModelInstanceManager::TextureStreamingTask`.
     pub unsafe fn TextureStreamingTask(
-        bfbc: *mut crate::graphics_engine::model_instance::BFBCContext,
+        bfbc: *mut crate::graphics_engine::bfbc::BFBCContext,
     ) -> i64 {
         unsafe {
             let f: unsafe extern "system" fn(
-                bfbc: *mut crate::graphics_engine::model_instance::BFBCContext,
+                bfbc: *mut crate::graphics_engine::bfbc::BFBCContext,
             ) -> i64 = ::std::mem::transmute(Self::TextureStreamingTask_ADDRESS);
             f(bfbc)
         }
@@ -1253,6 +1306,18 @@ pub unsafe fn get_enable_coarse_pre_z_models() -> &'static mut bool {
 /// multiply it by the active camera's [`m_FOVFactor`](crate::camera::camera::Camera::m_FOVFactor).
 pub unsafe fn get_global_lod_factor() -> &'static mut f32 {
     unsafe { &mut *(0x142D4B7B0 as *mut f32) }
+}
+/// The furthest squared distance of each level of detail, for an instance whose LOD factor is one. An
+/// instance is somewhere in level `n` between the entry before `n` and entry `n`, and
+/// [`FLAG_CLIPONDISTANCE`](crate::graphics_engine::model_instance::ModelInstanceFlags::FLAG_CLIPONDISTANCE) drops it past the entry of its last
+/// level.
+pub unsafe fn get_lod_distances_sq() -> &'static mut [f32; 5] {
+    unsafe { &mut *(0x142357D20 as *mut [f32; 5]) }
+}
+/// The world of the static models: one box for each [`ModelCollection`](crate::graphics_engine::model_instance::ModelCollection) in the world, whose user data is
+/// the collection's own context ([`ModelCollection::m_Bfbc`](crate::graphics_engine::model_instance::ModelCollection::m_Bfbc)).
+pub unsafe fn get_static_bfbc() -> &'static mut *mut crate::graphics_engine::bfbc::BFBCContext {
+    unsafe { &mut *(0x142F17DF8 as *mut *mut crate::graphics_engine::bfbc::BFBCContext) }
 }
 /// Whether the per-render-block draw-list build frustum-tests each render block's world bounding
 /// box (`g_useBoundingBoxModelRBView`). Together with [`enable_coarse_pre_z_models`](get_enable_coarse_pre_z_models) it selects which

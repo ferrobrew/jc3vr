@@ -1,7 +1,7 @@
 #![cfg_attr(any(), rustfmt::skip)]
 #[repr(C, align(8))]
 /// A block of per-instance render metadata (`CMetaData`): a model instance's render info points at
-/// one through its tagged metadata word ([`ModelInstance::m_MetaFlags`](crate::graphics_engine::model_instance::ModelInstance::m_MetaFlags)),
+/// one through its tagged metadata word ([`RBIInfo::m_MetaFlags`](crate::graphics_engine::render_block::RBIInfo::m_MetaFlags)),
 /// and the render blocks that understand a kind read it while drawing the instance. Blocks are
 /// reference counted, and one released while referenced is destroyed only on a later frame, from a
 /// deletion list, so a block found through a live instance stays valid for the frame it was found

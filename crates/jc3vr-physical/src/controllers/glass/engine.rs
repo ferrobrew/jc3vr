@@ -224,7 +224,7 @@ unsafe fn pane_of(instance: NonNull<ModelInstance>) -> Option<Pane> {
 ///
 /// `instance` must be live.
 unsafe fn window_of(instance: &ModelInstance) -> Option<NonNull<MetaWindow>> {
-    let word = instance.m_MetaFlags;
+    let word = instance.m_RBIInfo.m_MetaFlags;
     let address = word & !ModelInstance::META_TAG_MASK;
     if address == 0 {
         return None;

@@ -7,7 +7,7 @@ In the 18 December take (`t` 192.443), the wingsuit's left wing membrane, on the
 The engine has no fade it applies to a character by its distance from the camera:
 
 - The character and skin pixel shaders (`charactergear*`, `characterskin*`, and `characterhair*`) build no screen-door hash. Their masked permutations discard only on a texture's alpha ([shaders.md](../../engine/rendering/shaders.md#the-screen-door-hash)).
-- A model instance's fade ([`ModelInstance::m_FadeAlpha`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstance##field-m_FadeAlpha)) moves the whole instance off the opaque lists. A character then draws with its forward-lit blend shaders: a uniform alpha blend of the whole model, the hands included, with no G-buffer, no prepass, and no subsurface skin.
+- A model instance's fade (the first alpha of [`RBIInfo::m_aColor`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_block::RBIInfo##field-m_aColor)) moves the whole instance off the opaque lists. A character then draws with its forward-lit blend shaders: a uniform alpha blend of the whole model, the hands included, with no G-buffer, no prepass, and no subsurface skin.
 - The general block's alpha-test permutation does build the screen-door hash, against a per-instance coverage its vertex shader passes down. That coverage is uniform over the instance, and the block takes the permutation only while the instance fades.
 
 None of these depends on the distance from the eye, so the stipple is a patch of the pixel shaders.

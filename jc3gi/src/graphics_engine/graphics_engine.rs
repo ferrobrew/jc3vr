@@ -14,34 +14,6 @@ fn _ActiveCursor_size_check() {
     }
     unreachable!()
 }
-#[repr(C, align(8))]
-/// The per-camera beam-frustum-based-culling parameters cached by
-/// [`GetBFBCFrustumParamsForCameraAndTime`](crate::graphics_engine::graphics_engine::OccluderCollectionManager::GetBFBCFrustumParamsForCameraAndTime),
-/// pointed at by its `out_params`.
-pub struct BFBCFrustumCullParameters {
-    _field_0: [u8; 4736],
-    /// The number of active cull frustums: the camera frustum plus one per active occluder
-    /// (`occluderCount + 1`), with up to 32 occluder slots (so `1..=33`; `1` = camera frustum only).
-    pub m_FrustumCount: u32,
-    _field_1284: [u8; 12],
-}
-fn _BFBCFrustumCullParameters_size_check() {
-    unsafe {
-        ::std::mem::transmute::<[u8; 0x1290], BFBCFrustumCullParameters>([0u8; 0x1290]);
-    }
-    unreachable!()
-}
-impl BFBCFrustumCullParameters {}
-impl std::convert::AsRef<BFBCFrustumCullParameters> for BFBCFrustumCullParameters {
-    fn as_ref(&self) -> &BFBCFrustumCullParameters {
-        self
-    }
-}
-impl std::convert::AsMut<BFBCFrustumCullParameters> for BFBCFrustumCullParameters {
-    fn as_mut(&mut self) -> &mut BFBCFrustumCullParameters {
-        self
-    }
-}
 #[repr(C, align(4))]
 /// A D3D11 rasterizer viewport (`D3D11_VIEWPORT`): the screen-space output rectangle the rasterizer
 /// maps NDC into and clips to, plus its depth range.
@@ -716,6 +688,20 @@ impl std::convert::AsMut<GraphicsParams> for GraphicsParams {
     }
 }
 #[repr(C, align(8))]
+/// A constant buffer handle.
+pub struct HConstantBuffer_t {}
+impl HConstantBuffer_t {}
+impl std::convert::AsRef<HConstantBuffer_t> for HConstantBuffer_t {
+    fn as_ref(&self) -> &HConstantBuffer_t {
+        self
+    }
+}
+impl std::convert::AsMut<HConstantBuffer_t> for HConstantBuffer_t {
+    fn as_mut(&mut self) -> &mut HConstantBuffer_t {
+        self
+    }
+}
+#[repr(C, align(8))]
 /// A GPU context handle: the engine's wrapper over the D3D11 immediate context, carrying the deferred,
 /// dirty-tracked pipeline state that [`SetupRenderStates`](crate::graphics_engine::graphics_engine::SetupRenderStates) flushes to D3D before each draw. Partial:
 /// only the depth-stencil state index and stencil ref are mapped.
@@ -938,21 +924,21 @@ impl OccluderCollectionManager {
     /// Build or fetch the cached BFBC cull-frustum parameters for `camera` at `time`. The frustum is
     /// derived from `camera.m_View` combined with `camera.m_ProjectionF`.
     /// `out_params` and `out_state` receive pointers into the manager's per-camera cache slot;
-    /// `*out_params` is the [`BFBCFrustumCullParameters`](crate::graphics_engine::graphics_engine::BFBCFrustumCullParameters).
+    /// `*out_params` is the [`BFBCFrustumCullParameters`](crate::graphics_engine::bfbc::BFBCFrustumCullParameters).
     pub unsafe fn GetBFBCFrustumParamsForCameraAndTime(
         &mut self,
         camera: *const crate::camera::camera::Camera,
         time: i32,
-        out_params: *mut *mut crate::graphics_engine::graphics_engine::BFBCFrustumCullParameters,
-        out_state: *mut u64,
+        out_params: *mut *mut crate::graphics_engine::bfbc::BFBCFrustumCullParameters,
+        out_state: *mut *mut crate::graphics_engine::bfbc::BFBCProcessState,
     ) {
         unsafe {
             let f: unsafe extern "system" fn(
                 this: *mut Self,
                 camera: *const crate::camera::camera::Camera,
                 time: i32,
-                out_params: *mut *mut crate::graphics_engine::graphics_engine::BFBCFrustumCullParameters,
-                out_state: *mut u64,
+                out_params: *mut *mut crate::graphics_engine::bfbc::BFBCFrustumCullParameters,
+                out_state: *mut *mut crate::graphics_engine::bfbc::BFBCProcessState,
             ) = ::std::mem::transmute(
                 Self::GetBFBCFrustumParamsForCameraAndTime_ADDRESS,
             );

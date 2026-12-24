@@ -3971,7 +3971,7 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 [[package]]
 name = "pyxis"
 version = "0.1.0"
-source = "git+https://github.com/ferrobrew/pyxis.git#f95ea87092ea66b821d6350bb6d6617f2da691ba"
+source = "git+https://github.com/ferrobrew/pyxis.git#ff7457613fda7b68c28c2a487950a528d1fc29fa"
 dependencies = [
  "ariadne",
  "glob",
@@ -3989,7 +3989,7 @@ dependencies = [
 [[package]]
 name = "pyxis_macros"
 version = "0.1.0"
-source = "git+https://github.com/ferrobrew/pyxis.git#f95ea87092ea66b821d6350bb6d6617f2da691ba"
+source = "git+https://github.com/ferrobrew/pyxis.git#ff7457613fda7b68c28c2a487950a528d1fc29fa"
 dependencies = [
  "proc-macro2",
  "quote",

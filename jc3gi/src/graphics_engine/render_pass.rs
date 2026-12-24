@@ -53,21 +53,6 @@ impl std::convert::AsMut<LRParticleRenderPass> for LRParticleRenderPass {
     }
 }
 #[repr(C, align(8))]
-/// The per-item info accompanying a render block on a draw list (transform, sort key, and the like).
-/// Opaque; handled only behind pointers.
-pub struct RBIInfo {}
-impl RBIInfo {}
-impl std::convert::AsRef<RBIInfo> for RBIInfo {
-    fn as_ref(&self) -> &RBIInfo {
-        self
-    }
-}
-impl std::convert::AsMut<RBIInfo> for RBIInfo {
-    fn as_mut(&mut self) -> &mut RBIInfo {
-        self
-    }
-}
-#[repr(C, align(8))]
 /// One of a render pass's double-buffered render-block-item lists.
 ///
 /// [`Add`](crate::graphics_engine::render_pass::RBILists::Add) appends entries; on overflow (`m_NumElements >= m_ListSize`) it spills into
@@ -95,14 +80,14 @@ impl RBILists {
         &mut self,
         a2: i32,
         block: *mut crate::graphics_engine::render_pass::RenderBlock,
-        info: *mut crate::graphics_engine::render_pass::RBIInfo,
+        info: *mut crate::graphics_engine::render_block::RBIInfo,
     ) -> u64 {
         unsafe {
             let f: unsafe extern "system" fn(
                 this: *mut Self,
                 a2: i32,
                 block: *mut crate::graphics_engine::render_pass::RenderBlock,
-                info: *mut crate::graphics_engine::render_pass::RBIInfo,
+                info: *mut crate::graphics_engine::render_block::RBIInfo,
             ) -> u64 = ::std::mem::transmute(Self::Add_ADDRESS);
             f(self as *mut Self as _, a2, block, info)
         }
@@ -152,7 +137,7 @@ impl RenderBlock {
     pub unsafe fn GetSortID(
         &mut self,
         sc: *const crate::graphics_engine::render_pass::SortContext,
-        info: *const crate::graphics_engine::render_pass::RBIInfo,
+        info: *const crate::graphics_engine::render_block::RBIInfo,
     ) -> u64 {
         unsafe {
             let f = (&raw const (*self.vftable()).GetSortID).read();
@@ -166,7 +151,7 @@ impl RenderBlock {
     pub unsafe fn GetSqDistanceToCamera(
         &mut self,
         sc: *const crate::graphics_engine::render_pass::SortContext,
-        info: *const crate::graphics_engine::render_pass::RBIInfo,
+        info: *const crate::graphics_engine::render_block::RBIInfo,
     ) -> f32 {
         unsafe {
             let f = (&raw const (*self.vftable()).GetSqDistanceToCamera).read();
@@ -202,7 +187,7 @@ impl RenderBlock {
     pub unsafe fn Draw(
         &mut self,
         ctx: *mut crate::graphics_engine::graphics_engine::RenderContext,
-        info: *const crate::graphics_engine::render_pass::RBIInfo,
+        info: *const crate::graphics_engine::render_block::RBIInfo,
     ) {
         unsafe {
             let f = (&raw const (*self.vftable()).Draw).read();
@@ -213,7 +198,7 @@ impl RenderBlock {
     pub unsafe fn DrawZ(
         &mut self,
         ctx: *mut crate::graphics_engine::graphics_engine::RenderContext,
-        info: *const crate::graphics_engine::render_pass::RBIInfo,
+        info: *const crate::graphics_engine::render_block::RBIInfo,
     ) {
         unsafe {
             let f = (&raw const (*self.vftable()).DrawZ).read();
@@ -330,7 +315,7 @@ pub struct RenderBlockVftable {
     pub GetSortID: unsafe extern "system" fn(
         this: *mut crate::graphics_engine::render_pass::RenderBlock,
         sc: *const crate::graphics_engine::render_pass::SortContext,
-        info: *const crate::graphics_engine::render_pass::RBIInfo,
+        info: *const crate::graphics_engine::render_block::RBIInfo,
     ) -> u64,
     /// Returns the squared distance from the instance's world translation
     /// (`info.m_Transform[sc.m_RenderFrameIndex]`) to [`SortContext::m_CameraPosition`](crate::graphics_engine::render_pass::SortContext::m_CameraPosition). The
@@ -339,7 +324,7 @@ pub struct RenderBlockVftable {
     pub GetSqDistanceToCamera: unsafe extern "system" fn(
         this: *mut crate::graphics_engine::render_pass::RenderBlock,
         sc: *const crate::graphics_engine::render_pass::SortContext,
-        info: *const crate::graphics_engine::render_pass::RBIInfo,
+        info: *const crate::graphics_engine::render_block::RBIInfo,
     ) -> f32,
     /// Per-block state setup for the colour path, called by [`RenderPass::DoDraw`](crate::graphics_engine::render_pass::RenderPass::DoDraw) when the
     /// block pointer changes within a type run.
@@ -360,13 +345,13 @@ pub struct RenderBlockVftable {
     pub Draw: unsafe extern "system" fn(
         this: *mut crate::graphics_engine::render_pass::RenderBlock,
         ctx: *mut crate::graphics_engine::graphics_engine::RenderContext,
-        info: *const crate::graphics_engine::render_pass::RBIInfo,
+        info: *const crate::graphics_engine::render_block::RBIInfo,
     ),
     /// Issues the block's draw calls for the depth-only path (the Z passes).
     pub DrawZ: unsafe extern "system" fn(
         this: *mut crate::graphics_engine::render_pass::RenderBlock,
         ctx: *mut crate::graphics_engine::graphics_engine::RenderContext,
-        info: *const crate::graphics_engine::render_pass::RBIInfo,
+        info: *const crate::graphics_engine::render_block::RBIInfo,
     ),
     _vfunc_32: unsafe extern "system" fn(
         this: *mut crate::graphics_engine::render_pass::RenderBlock,
@@ -407,7 +392,7 @@ pub struct RenderInstance {
     /// The render block.
     pub m_RenderBlock: *mut crate::graphics_engine::render_pass::RenderBlock,
     /// The per-instance info handed to the block's draw call.
-    pub m_Info: *mut crate::graphics_engine::render_pass::RBIInfo,
+    pub m_Info: *mut crate::graphics_engine::render_block::RBIInfo,
     /// The block's type index, the second ordering key. Written by [`RBILists::Add`](crate::graphics_engine::render_pass::RBILists::Add).
     pub m_RenderBlockType: i32,
     /// The primary ordering key, written per frame by the sort-ID computation in

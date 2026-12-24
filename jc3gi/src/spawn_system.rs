@@ -1,53 +1,5 @@
 #![cfg_attr(any(), rustfmt::skip)]
 #[repr(C, align(8))]
-/// The opaque BFBC context: the per-system beam-frustum-based-culling state that `BFBCProcess` reads
-/// and writes. Its layout is internal to the BFBC backend and not mapped here.
-pub struct SBFBCContext {}
-impl SBFBCContext {}
-impl std::convert::AsRef<SBFBCContext> for SBFBCContext {
-    fn as_ref(&self) -> &SBFBCContext {
-        self
-    }
-}
-impl std::convert::AsMut<SBFBCContext> for SBFBCContext {
-    fn as_mut(&mut self) -> &mut SBFBCContext {
-        self
-    }
-}
-#[repr(C, align(8))]
-/// The opaque BFBC process parameter block: the per-camera cull-frustum parameters produced by
-/// [`GetBFBCFrustumParamsForCameraAndTime`](crate::graphics_engine::graphics_engine::OccluderCollectionManager::GetBFBCFrustumParamsForCameraAndTime)
-/// and consumed by `BFBCProcess`. See
-/// [`BFBCFrustumCullParameters`](crate::graphics_engine::graphics_engine::BFBCFrustumCullParameters) for the
-/// one mapped field (`m_FrustumCount`).
-pub struct SBFBCProcessParameter {}
-impl SBFBCProcessParameter {}
-impl std::convert::AsRef<SBFBCProcessParameter> for SBFBCProcessParameter {
-    fn as_ref(&self) -> &SBFBCProcessParameter {
-        self
-    }
-}
-impl std::convert::AsMut<SBFBCProcessParameter> for SBFBCProcessParameter {
-    fn as_mut(&mut self) -> &mut SBFBCProcessParameter {
-        self
-    }
-}
-#[repr(C, align(8))]
-/// The opaque BFBC process state: the per-camera cache slot handle returned alongside the parameter
-/// block.
-pub struct SBFBCProcessState {}
-impl SBFBCProcessState {}
-impl std::convert::AsRef<SBFBCProcessState> for SBFBCProcessState {
-    fn as_ref(&self) -> &SBFBCProcessState {
-        self
-    }
-}
-impl std::convert::AsMut<SBFBCProcessState> for SBFBCProcessState {
-    fn as_mut(&mut self) -> &mut SBFBCProcessState {
-        self
-    }
-}
-#[repr(C, align(8))]
 /// One per-tag spawn budget entry. `CSpawnSystem::Update` iterates these each frame; when the live
 /// count exceeds the budget, the highest-despawn-rank object is despawned. Partial: only the budget
 /// field is mapped.
@@ -220,13 +172,13 @@ pub struct SpawnSystem {
     pub m_ThreadSignal: u32,
     _field_14c: [u8; 28],
     /// The BFBC cull context the spawn system's visibility gate runs against.
-    pub m_SpawnBFBC: *mut crate::spawn_system::SBFBCContext,
+    pub m_SpawnBFBC: *mut crate::graphics_engine::bfbc::BFBCContext,
     /// The BFBC cull-frustum parameters, populated each frame by
     /// [`GetBFBCFrustumParamsForCameraAndTime`](crate::graphics_engine::graphics_engine::OccluderCollectionManager::GetBFBCFrustumParamsForCameraAndTime)
     /// against the active camera.
-    pub m_SpawnBFBCParams: *const crate::spawn_system::SBFBCProcessParameter,
+    pub m_SpawnBFBCParams: *const crate::graphics_engine::bfbc::BFBCProcessParameter,
     /// The BFBC cache-slot state handle, populated alongside the parameters.
-    pub m_SpawnBFBCState: *mut crate::spawn_system::SBFBCProcessState,
+    pub m_SpawnBFBCState: *mut crate::graphics_engine::bfbc::BFBCProcessState,
     _field_180: [u8; 4],
     /// The center position the spawn system streams around, set by
     /// [`SetCenterPosition`](crate::spawn_system::SpawnSystem::SetCenterPosition).
