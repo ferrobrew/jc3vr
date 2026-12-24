@@ -33,8 +33,20 @@ pub struct Camera {
     pub m_ConeAngleOuterCosReci: f32,
     pub m_FOVT0: f32,
     pub m_FOVT1: f32,
+    /// The vertical field of view in radians, interpolated between `m_FOVT0` and `m_FOVT1` by
+    /// [`UpdateRender`](crate::camera::camera::Camera::UpdateRender).
     pub m_FOV: f32,
     pub m_FOVProjFactor: f32,
+    /// How much larger this field of view shows things than the engine's reference one does: the
+    /// ratio of the half-angle tangents, so it is one at the reference and rises as the view narrows
+    /// ([`CalculateFovFactor`](crate::camera::camera::Camera::CalculateFovFactor)). [`UpdateRender`](crate::camera::camera::Camera::UpdateRender)
+    /// writes it last.
+    ///
+    /// The active camera's value scales the distances at which detail is chosen, with
+    /// [`global_lod_factor`](crate::graphics_engine::model_instance::get_global_lod_factor): static models
+    /// take it as it is, models in the dynamic context take it raised to at least one, and characters
+    /// take it as it is ([`Character::CalculateModelLod`](crate::character::character::Character::CalculateModelLod)).
+    /// `CLandscapeManager::SetupUpdateCtx` also copies it into the vegetation's update context.
     pub m_FOVFactor: f32,
     pub m_Near: f32,
     pub m_Far: f32,
@@ -118,6 +130,17 @@ impl Camera {
                 Self::SetComputeView_ADDRESS,
             );
             f(self as *mut Self as _, enable)
+        }
+    }
+    pub const CalculateFovFactor_ADDRESS: usize = 0x1400B2310;
+    /// Computes [`m_FOVFactor`](crate::camera::camera::Camera::m_FOVFactor) from `m_FOVProjFactor`: the reference field of
+    /// view's half-angle tangent over this one's.
+    pub unsafe fn CalculateFovFactor(&self) -> f32 {
+        unsafe {
+            let f: unsafe extern "system" fn(this: *const Self) -> f32 = ::std::mem::transmute(
+                Self::CalculateFovFactor_ADDRESS,
+            );
+            f(self as *const Self as _)
         }
     }
     pub const RecalcProjection_ADDRESS: usize = 0x1400B24F0;

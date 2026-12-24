@@ -19,6 +19,12 @@ Both are statically enabled, so the game always runs the `<1,1>` instantiation (
 
 So a model's render blocks are re-culled against the active camera's frustum after the BFBC pass, a frustum distinct from the occluder-cull and terrain cameras; a view wider than it loses a large multi-block building's blocks at its edge even though the BFBC pass admitted the instance. Sprites (`CRenderBlockParticle`) and gathered lights take other paths, not `ForEachRb`.
 
+## Level of detail
+
+[`ModelInstanceManager::ShowUpdate`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstanceManager##func-ShowUpdate) picks an instance's level once per frame, as the instance passes the broad-phase cull, and only that level's blocks reach the draw lists. The level follows from the distance to the active camera divided by a detail factor and by the instance's own scale. A level without a mesh falls back to the next that has one.
+
+The detail factor is the object-detail setting's [`global_lod_factor`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::global_lod_factor) times the active camera's [`Camera::m_FOVFactor`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/camera::camera::Camera##field-m_FOVFactor), which compares the size the camera shows things at with a reference field of view's, so a narrow, zoomed view keeps detail further away and a wide one drops it closer. Static models take the factor as it is. Models in the dynamic context take the camera's part raised to at least one, so a wide view does not coarsen them. Characters choose separately, in [`Character::CalculateModelLod`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::character::Character##func-CalculateModelLod), with the factor as it is, and the vegetation's update context takes a copy of the camera's part; what it scales there is not traced.
+
 ## The same active-camera frustum elsewhere
 
 `Camera::IsBoxVisible` against `m_ActiveCamera` also gates:

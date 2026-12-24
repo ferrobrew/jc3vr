@@ -702,6 +702,23 @@ impl Character {
             f()
         }
     }
+    pub const CalculateModelLod_ADDRESS: usize = 0x14075E1F0;
+    /// The level of detail the character's model is drawn at when it stands at `position`, as a
+    /// fractional level. It comes from the distance to the active camera over
+    /// [`global_lod_factor`](crate::graphics_engine::model_instance::get_global_lod_factor) times that camera's
+    /// [`m_FOVFactor`](crate::camera::camera::Camera::m_FOVFactor) and the model instance's own scale.
+    pub unsafe fn CalculateModelLod(
+        &self,
+        position: *const crate::types::math::Vector3,
+    ) -> f32 {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                position: *const crate::types::math::Vector3,
+            ) -> f32 = ::std::mem::transmute(Self::CalculateModelLod_ADDRESS);
+            f(self as *const Self as _, position)
+        }
+    }
     pub const TYPE_ID_ADDRESS: usize = 0x14060F370;
     /// `CCharacter::TYPE_ID`: the run-time type id of `CCharacter`, for
     /// [`GameObject::IsType`](crate::game::GameObject::IsType). Registers it on first use.

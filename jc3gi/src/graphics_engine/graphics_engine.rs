@@ -278,21 +278,32 @@ pub struct GraphicsEngine {
     /// [`m_DeviceDisplayWidth`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_DeviceDisplayWidth).
     pub m_DeviceDisplayHeight: u32,
     _field_124c: [u8; 12],
-    /// The title-safe area width, `max(32, 4 * width / 5)`, recomputed by
-    /// [`ApplyResize`](crate::graphics_engine::graphics_engine::GraphicsEngine::ApplyResize) and [`ApplyMode`](crate::graphics_engine::graphics_engine::GraphicsEngine::ApplyMode).
-    pub m_TitleSafeWidth: u32,
-    /// The title-safe area height, `max(32, 4 * height / 5)`.
-    pub m_TitleSafeHeight: u32,
-    _field_1260: [u8; 40],
+    /// The smallest width [`UpdateDynamicResolution`](crate::graphics_engine::graphics_engine::GraphicsEngine::UpdateDynamicResolution) renders at,
+    /// `max(32, 4 * width / 5)`, recomputed by [`ApplyResize`](crate::graphics_engine::graphics_engine::GraphicsEngine::ApplyResize) and
+    /// [`ApplyMode`](crate::graphics_engine::graphics_engine::GraphicsEngine::ApplyMode).
+    pub m_MinRenderWidth: u32,
+    /// The smallest height [`UpdateDynamicResolution`](crate::graphics_engine::graphics_engine::GraphicsEngine::UpdateDynamicResolution) renders at,
+    /// `max(32, 4 * height / 5)`.
+    pub m_MinRenderHeight: u32,
+    _field_1260: [u8; 8],
+    /// The render setups [`UpdateDynamicResolution`](crate::graphics_engine::graphics_engine::GraphicsEngine::UpdateDynamicResolution) gives a viewport
+    /// of the current render size.
+    pub m_DynamicResolutionSetups: crate::types::std_vector::Vector<
+        *mut crate::graphics_engine::graphics_engine::HRenderSetup_t,
+    >,
     /// The applied window width, written by [`ApplyResize`](crate::graphics_engine::graphics_engine::GraphicsEngine::ApplyResize) (the clamped resize
     /// width) and [`ApplyMode`](crate::graphics_engine::graphics_engine::GraphicsEngine::ApplyMode) (the new mode's width).
+    /// [`UpdateDynamicResolution`](crate::graphics_engine::graphics_engine::GraphicsEngine::UpdateDynamicResolution) then keeps the current render
+    /// width here, between [`m_MinRenderWidth`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_MinRenderWidth) and
+    /// [`m_DeviceDisplayWidth`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_DeviceDisplayWidth).
     pub m_AppliedWidth: u32,
     /// The applied window height, written alongside [`m_AppliedWidth`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_AppliedWidth).
     pub m_AppliedHeight: u32,
     /// The G-buffer UV scale the fullscreen reconstruction vertex shaders apply (`UVScale`, their
     /// vertex `cb1[5].xy`). `CRenderPass::SetupRenderContext` copies it into
     /// [`RenderContext::m_UVScale`](crate::graphics_engine::graphics_engine::RenderContext::m_UVScale) each pass, and the clustered lighting
-    /// resolve uploads it from there. The writer has not been traced.
+    /// resolve uploads it from there. [`UpdateDynamicResolution`](crate::graphics_engine::graphics_engine::GraphicsEngine::UpdateDynamicResolution)
+    /// writes it as the current render size over the display size.
     pub m_UVScale: [f32; 2],
     _field_1298: [u8; 4],
     /// Set to request an output-gamma change; [`Draw`](crate::graphics_engine::graphics_engine::GraphicsEngine::Draw) applies it through
@@ -373,6 +384,31 @@ impl GraphicsEngine {
                 Self::WaitForCPUDrawToFinish_ADDRESS,
             );
             f(self as *mut Self as _)
+        }
+    }
+    pub const UpdateDynamicResolution_ADDRESS: usize = 0x1400B8C60;
+    /// The dynamic resolution's per-frame step, called from the [`Draw`](crate::graphics_engine::graphics_engine::GraphicsEngine::Draw) prologue with
+    /// the engine's copy of the previous frame's camera and the active camera. When its two enable
+    /// flags are set, it lowers the render size ([`m_AppliedWidth`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_AppliedWidth) and
+    /// [`m_AppliedHeight`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_AppliedHeight)) by a step while the device's reported frame time
+    /// is over a target and the camera is moving, and raises it again under the target; it only ever
+    /// lowers it on an Intel adapter. Otherwise it holds the display size.
+    ///
+    /// Either way it clamps the size, writes [`m_UVScale`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_UVScale), and hands it to
+    /// [`ScaleRenderSetups`](crate::graphics_engine::graphics_engine::ScaleRenderSetups) for [`m_DynamicResolutionSetups`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_DynamicResolutionSetups).
+    /// IDA labels this address `CGameStateRun::UpdatePostEffectEdit`.
+    pub unsafe fn UpdateDynamicResolution(
+        &mut self,
+        previous_camera: *const crate::camera::camera::Camera,
+        camera: *const crate::camera::camera::Camera,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                previous_camera: *const crate::camera::camera::Camera,
+                camera: *const crate::camera::camera::Camera,
+            ) = ::std::mem::transmute(Self::UpdateDynamicResolution_ADDRESS);
+            f(self as *mut Self as _, previous_camera, camera)
         }
     }
     pub const Draw_ADDRESS: usize = 0x1400F4170;
@@ -520,7 +556,7 @@ impl GraphicsEngine {
     /// parameters, updates the graphics params, the cursor,
     /// [`m_DeviceDisplayWidth`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_DeviceDisplayWidth)/[`m_DeviceDisplayHeight`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_DeviceDisplayHeight),
     /// [`m_AppliedWidth`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_AppliedWidth)/[`m_AppliedHeight`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_AppliedHeight), and the
-    /// title-safe area, re-binds [`m_BackBufferRenderSetup`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_BackBufferRenderSetup), and
+    /// smallest render size, re-binds [`m_BackBufferRenderSetup`](crate::graphics_engine::graphics_engine::GraphicsEngine::m_BackBufferRenderSetup), and
     /// restores the UI. Returns whether the device reset succeeded.
     pub unsafe fn ApplyMode(&mut self) -> bool {
         unsafe {
@@ -1576,6 +1612,81 @@ pub unsafe fn SetRenderSetup(
             force: bool,
         ) = ::std::mem::transmute(SetRenderSetup_ADDRESS);
         f(context, setup, force)
+    }
+}
+pub const ScaleRenderSetups_ADDRESS: usize = 0x1400B8AA0;
+/// Gives each render setup in the vector a custom viewport of its own full size times the scale,
+/// rounded up, at the target's top left. A scale of one still sets the custom viewport.
+pub unsafe fn ScaleRenderSetups(
+    setups: *mut crate::types::std_vector::Vector<
+        *mut crate::graphics_engine::graphics_engine::HRenderSetup_t,
+    >,
+    scale_x: f32,
+    scale_y: f32,
+) {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            setups: *mut crate::types::std_vector::Vector<
+                *mut crate::graphics_engine::graphics_engine::HRenderSetup_t,
+            >,
+            scale_x: f32,
+            scale_y: f32,
+        ) = ::std::mem::transmute(ScaleRenderSetups_ADDRESS);
+        f(setups, scale_x, scale_y)
+    }
+}
+pub const SetRenderSetupViewport_ADDRESS: usize = 0x141956540;
+/// Sets or clears a render setup's custom viewport ([`HRenderSetup_t::m_HasCustomViewport`](crate::graphics_engine::graphics_engine::HRenderSetup_t::m_HasCustomViewport) and
+/// [`HRenderSetup_t::m_Viewport`](crate::graphics_engine::graphics_engine::HRenderSetup_t::m_Viewport)). With `enable` clear, the other arguments are ignored.
+pub unsafe fn SetRenderSetupViewport(
+    setup: *mut crate::graphics_engine::graphics_engine::HRenderSetup_t,
+    enable: bool,
+    width: i32,
+    x: i32,
+    height: i32,
+    y: i32,
+    depth_range: f32,
+    min_depth: f32,
+) {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            setup: *mut crate::graphics_engine::graphics_engine::HRenderSetup_t,
+            enable: bool,
+            width: i32,
+            x: i32,
+            height: i32,
+            y: i32,
+            depth_range: f32,
+            min_depth: f32,
+        ) = ::std::mem::transmute(SetRenderSetupViewport_ADDRESS);
+        f(setup, enable, width, x, height, y, depth_range, min_depth)
+    }
+}
+pub const GetRenderSetupViewport_ADDRESS: usize = 0x141956460;
+/// Reads a render setup's viewport: the custom one when it is set, and otherwise the size of its
+/// first colour target or, without one, its depth target.
+pub unsafe fn GetRenderSetupViewport(
+    setup: *const crate::graphics_engine::graphics_engine::HRenderSetup_t,
+    enabled: *mut bool,
+    width: *mut i32,
+    x: *mut i32,
+    height: *mut i32,
+    y: *mut i32,
+    depth_range: *mut f32,
+    min_depth: *mut f32,
+) {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            setup: *const crate::graphics_engine::graphics_engine::HRenderSetup_t,
+            enabled: *mut bool,
+            width: *mut i32,
+            x: *mut i32,
+            height: *mut i32,
+            y: *mut i32,
+            depth_range: *mut f32,
+            min_depth: *mut f32,
+        ) = ::std::mem::transmute(GetRenderSetupViewport_ADDRESS);
+        f(setup, enabled, width, x, height, y, depth_range, min_depth)
     }
 }
 pub const CreateTimeStampQuery_ADDRESS: usize = 0x141955850;

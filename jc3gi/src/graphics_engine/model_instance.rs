@@ -851,7 +851,8 @@ impl ModelInstanceManager {
         }
     }
     pub const ShowUpdate_ADDRESS: usize = 0x1404E1840;
-    /// The dynamic draw-list build for one culled instance (the dynamic cull's per-instance step).
+    /// The draw-list build for one culled instance, called by both the static collections' and the
+    /// dynamic context's cull callbacks.
     /// It sets [`FLAG_ENABLED`](crate::graphics_engine::model_instance::ModelInstanceFlags::FLAG_ENABLED), then returns false, adding
     /// nothing, when the instance is clipped by distance
     /// ([`FLAG_CLIPONDISTANCE`](crate::graphics_engine::model_instance::ModelInstanceFlags::FLAG_CLIPONDISTANCE)) or its model reports
@@ -859,6 +860,11 @@ impl ModelInstanceManager {
     /// ([`FLAG_UPDATELOD`](crate::graphics_engine::model_instance::ModelInstanceFlags::FLAG_UPDATELOD)), updates the instance's constant
     /// buffer, and adds it to `opaque_pass` and `transparent_pass` (and the effect and
     /// reflection passes its flags select) through [`ModelInstance::AddToRender`](crate::graphics_engine::model_instance::ModelInstance::AddToRender).
+    ///
+    /// The level comes from `sq_distance` over the square of `global_lod_factor` times the instance's
+    /// own scale. `global_lod_factor` is [`global_lod_factor`](get_global_lod_factor) times the active camera's
+    /// [`m_FOVFactor`](crate::camera::camera::Camera::m_FOVFactor), which the dynamic callback first
+    /// raises to at least one and the static callback does not.
     pub unsafe fn ShowUpdate(
         &mut self,
         instance: *mut crate::graphics_engine::model_instance::ModelInstance,
@@ -1236,6 +1242,13 @@ pub unsafe fn get_coarse_pre_z_models_distance_threshold() -> &'static mut f32 {
 /// (depth prepass) list (`g_EnableCoarsePreZModels`). Statically initialised to `true`.
 pub unsafe fn get_enable_coarse_pre_z_models() -> &'static mut bool {
     unsafe { &mut *(0x142D4B7B4 as *mut bool) }
+}
+/// The object-detail setting's multiplier on the distances at which a model changes level
+/// (`CModelInstanceManager::m_GlobalLodFactor`), written by `CSettingsManager::UpdateSettings`. The
+/// draw-list builds and [`Character::CalculateModelLod`](crate::character::character::Character::CalculateModelLod)
+/// multiply it by the active camera's [`m_FOVFactor`](crate::camera::camera::Camera::m_FOVFactor).
+pub unsafe fn get_global_lod_factor() -> &'static mut f32 {
+    unsafe { &mut *(0x142D4B7B0 as *mut f32) }
 }
 /// Whether the per-render-block draw-list build frustum-tests each render block's world bounding
 /// box (`g_useBoundingBoxModelRBView`). Together with [`enable_coarse_pre_z_models`](get_enable_coarse_pre_z_models) it selects which
