@@ -50,6 +50,7 @@ fn request() -> Option<ViewRequest> {
             transparents: test.transparents,
             effects: test.effects,
         },
+        world: test.world,
     })
 }
 

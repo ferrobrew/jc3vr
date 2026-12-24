@@ -10,7 +10,7 @@
 //!
 //! This detour makes three main-view-only corrections, all at the same hook. Before the engine builds
 //! the frustum it overwrites the cull camera's `m_ProjectionF` with a symmetric union-FOV projection
-//! that bounds both eyes' frusta (built per frame in [`jc3vr_view::vr::cull_projection_standard`]), so the
+//! that bounds both eyes' frusta (built per frame in [`cull_projection`]), so the
 //! visible set covers everything either eye can see, and relaxes the camera's `m_FOVT1` so the
 //! separate *screen-space size cull* (which scales with `tan(FOV/2)` and is ~2x too aggressive under
 //! the mod's injected 90 deg FOV) stops dropping small/distant geometry and vehicle sub-meshes. After
@@ -31,6 +31,9 @@
 //! Terrain patches are decided by a separate landscape system that does not read this cull frustum;
 //! [`terrain_patch_system_update`] widens its camera instead. Model render blocks re-cull against the
 //! active camera's frustum planes, which [`camera_update_frustum`] widens.
+//!
+//! While an extra view has the world, all of these take that view's frustum in place of the eyes'
+//! ([`jc3vr_view::world_view`]).
 
 use std::{
     ffi::c_void,
@@ -48,7 +51,7 @@ use jc3gi::{
     spawn_system::SpawnSystem,
     types::math::Matrix4,
 };
-use jc3vr_view::vr::cull_projection_standard;
+use jc3vr_view::world_view::cull_projection;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::tuning::RENDER;
@@ -144,10 +147,10 @@ fn is_active_camera(camera: *const Camera) -> bool {
 /// Returns `None` on flatscreen (no cull projection published) or if the camera is null. The caller is
 /// responsible for restoring the saved value when a temporary widen is needed.
 fn stamp_union_projection(camera: *const Camera) -> Option<Matrix4> {
-    let cull = cull_projection_standard()?;
     // SAFETY: `camera` is the live active camera the engine passes by const reference; the projection
     // field is written and the previous value returned for restoration.
     let cam = unsafe { (camera as *mut Camera).as_mut()? };
+    let cull = cull_projection(&cam.m_View)?;
     let saved = cam.m_ProjectionF;
     cam.m_ProjectionF = cull;
     Some(saved)
@@ -185,12 +188,12 @@ fn widen_main_cull_camera(camera: *const Camera) {
 #[detour(address = jc3gi::graphics_engine::render_engine::TerrainPatchSystemUpdate_ADDRESS)]
 fn terrain_patch_system_update(handle: *mut STerrainPatchSystem, ctx: *mut c_void) {
     TERRAIN_PATCH_SYSTEM_UPDATE.get().unwrap().call(handle, ctx);
-    let Some(cull) = cull_projection_standard() else {
-        return;
-    };
     // SAFETY: the original just populated the patch system; `m_TerrainCamera` is a fresh copy of the
     // active camera, so its `m_View`/`m_TransformF` are valid.
     let Some(sys) = (unsafe { handle.as_mut() }) else {
+        return;
+    };
+    let Some(cull) = cull_projection(&sys.m_TerrainCamera.m_View) else {
         return;
     };
     make_union_camera(&mut sys.m_TerrainCamera, cull);
@@ -199,7 +202,7 @@ fn terrain_patch_system_update(handle: *mut STerrainPatchSystem, ctx: *mut c_voi
 /// Make `camera` represent the binocular union view: stamp the union projection and rebuild every
 /// frustum field derived from it -- the view-projection and the six world-space frustum planes that
 /// precomputed-plane cull consumers (terrain patches) read. The union projection is
-/// [`jc3vr_view::vr::cull_projection_standard`], synthesised from both eyes' FOVs plus the lateral IPD
+/// [`cull_projection`], synthesised from both eyes' FOVs plus the lateral IPD
 /// margin. `UpdateFrustum` reads the standard-depth `m_ViewProjection`, so rebuild it from the union
 /// first (`m_ViewProjection = m_View * union`).
 fn make_union_camera(camera: &mut Camera, union: Matrix4) {
@@ -226,9 +229,6 @@ fn make_union_camera(camera: &mut Camera, union: Matrix4) {
 fn camera_update_frustum(this: *mut Camera, transform: *const Matrix4) {
     let original = CAMERA_UPDATE_FRUSTUM.get().unwrap();
     original.call(this, transform);
-    let Some(union) = cull_projection_standard() else {
-        return;
-    };
     // Scope the widen to the active camera -- other cameras (terrain, reflection, shadow) rebuild their
     // own planes through here and must stay narrow.
     let active = unsafe { CameraManager::get() }
@@ -241,6 +241,9 @@ fn camera_update_frustum(this: *mut Camera, transform: *const Matrix4) {
     // rebuilds the planes from the union, and restores it, all through raw pointers (no aliasing `&mut`
     // across the trampoline call).
     unsafe {
+        let Some(union) = cull_projection(&(*this).m_View) else {
+            return;
+        };
         let vp = &raw mut (*this).m_ViewProjection;
         let saved_vp = *vp;
         *vp = (*this).m_View * union;

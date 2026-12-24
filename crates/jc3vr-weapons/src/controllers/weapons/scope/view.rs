@@ -51,6 +51,7 @@ fn request(frame: &LensFrame, tuning: &LensTuning) -> Option<ViewRequest> {
         rate: 1,
         priority: PRIORITY,
         quality: ViewQuality::FULL,
+        world: false,
     })
 }
 

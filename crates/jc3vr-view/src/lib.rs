@@ -35,6 +35,7 @@ pub mod stereo;
 pub mod tuning;
 pub mod views;
 pub mod vr;
+pub mod world_view;
 
 #[cfg(test)]
 mod test_config;

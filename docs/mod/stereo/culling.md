@@ -4,6 +4,8 @@ The engine culls against the centre camera, a symmetric frustum narrower than th
 
 The engine has several visibility gates against three cameras: the occluder manager's cull camera, the camera manager's active camera, and the landscape system's terrain camera ([model-culling.md](../../engine/rendering/model-culling.md), and [terrain.md](../../engine/rendering/terrain.md) for terrain). The hooks are in `crates/jc3vr-render/src/hooks/graphics_engine/scene/culling.rs` and `scene/terrain_cull.rs`, and the union projection in `crates/jc3vr-view/src/vr/frame.rs`. The tuning is the view tuning's `frame.cull_fov_padding` and the render tuning's `culling.size_cull_fov_deg` and `culling.spawn_budget_scale` ([tuning.md](../tuning.md)).
 
+The hooks take their projection from `world_view::cull_projection`, which answers with the union below or, while an extra view has the world, with what that view sees ([extra-views.md](../rendering/extra-views.md#the-world-of-a-frame)).
+
 ## The union projection
 
 `begin_render_frame` builds one cull projection per VR frame and publishes it through `cull_projection_standard()`: the outermost tangent of the two eyes on each side, scaled outward by the padding, plus a margin of half the IPD over the near plane, with each half-angle clamped short of a degenerate frustum. The padding covers motion, since the engine culls at one interpolated pose and fast flight would otherwise pop geometry in at the edges; it applies vertically too.

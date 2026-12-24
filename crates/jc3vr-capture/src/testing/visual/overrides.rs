@@ -234,6 +234,9 @@ pub struct VisualOverrides {
     /// The test view's ambient occlusion, soft foliage, and other effects (`views.test.effects`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) view_effects: Option<CorrectionOverride>,
+    /// The world the engine picks, for the test view rather than the eyes (`views.test.world`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) view_world: Option<ShippedOverride>,
     /// FSR's sharpening pass, turned on at this strength.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) fsr_sharpness: Option<SharpnessOverride>,
@@ -285,6 +288,7 @@ pub struct VisualOverridesTable {
     extra_view: Option<ShippedOverride>,
     view_own_models: Option<CorrectionOverride>,
     view_effects: Option<CorrectionOverride>,
+    view_world: Option<ShippedOverride>,
     fsr_sharpness: Option<SharpnessOverride>,
     taa_history_weight: Option<TaaTuningOverride>,
     taa_clip_gamma_rest: Option<TaaTuningOverride>,
@@ -385,6 +389,7 @@ impl TryFrom<VisualOverridesTable> for VisualOverrides {
             extra_view: table.extra_view,
             view_own_models: table.view_own_models,
             view_effects: table.view_effects,
+            view_world: table.view_world,
             fsr_sharpness: table.fsr_sharpness,
             taa_history_weight: table.taa_history_weight,
             taa_clip_gamma_rest: table.taa_clip_gamma_rest,
@@ -407,6 +412,7 @@ impl TryFrom<VisualOverridesTable> for VisualOverrides {
             && overrides.extra_view.is_none()
             && overrides.view_own_models.is_none()
             && overrides.view_effects.is_none()
+            && overrides.view_world.is_none()
             && overrides.fsr_sharpness.is_none()
             && overrides.taa_history_weight.is_none()
             && overrides.taa_clip_gamma_rest.is_none()
@@ -498,6 +504,9 @@ impl VisualOverrides {
         }
         if let Some(CorrectionOverride::Disabled) = self.view_effects {
             config.part_mut(&VIEWS_CONFIG).test.effects = false;
+        }
+        if let Some(ShippedOverride::Enabled) = self.view_world {
+            config.part_mut(&VIEWS_CONFIG).test.world = true;
         }
         if let Some(scale) = self.resolution_scale {
             config.part_mut(&VR_CONFIG).resolution_scale = scale.scale();

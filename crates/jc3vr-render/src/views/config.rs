@@ -37,8 +37,10 @@ pub struct TestViewConfig {
     pub water: bool,
     /// Draw glass, particles, clouds, and the rest of what blends over the scene.
     pub transparents: bool,
-    /// Draw the ambient occlusion and the soft foliage.
+    /// Draw the ambient occlusion, the reflections, the fog, and the rest of the view's own effects.
     pub effects: bool,
+    /// Pick the world for this view rather than for the eyes, which then lack what lies outside its field.
+    pub world: bool,
 }
 
 impl ViewsConfig {
@@ -67,6 +69,7 @@ impl TestViewConfig {
             water: true,
             transparents: true,
             effects: true,
+            world: false,
         }
     }
 }

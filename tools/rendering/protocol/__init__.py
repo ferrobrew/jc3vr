@@ -279,7 +279,7 @@ DISABLING_OVERRIDES = ("fsr_mv_correction", "fsr_hybrid_velocity", "fsr_jitter",
 # Mirrors `VisualOverrides::shipped` in `crates/jc3vr-capture/src/testing/visual/overrides.rs`.
 SHIPPED_OVERRIDES = ("fsr", "taa", "foveation", "auto_exposure", "screen_fade", "player_damage")
 # Settings that ship off, turned on in every mode.
-ENABLING_OVERRIDES = ("extra_view",)
+ENABLING_OVERRIDES = ("extra_view", "view_world")
 NAMED_OVERRIDES = (*DISABLING_OVERRIDES, *SHIPPED_OVERRIDES, *ENABLING_OVERRIDES)
 # The mod's temporal resolve's tuning values, each within [0, 4]. Mirrors `TaaTuningOverride` in
 # `crates/jc3vr-capture/src/testing/visual/overrides.rs`.
@@ -323,6 +323,8 @@ class VisualOverrides:
     view_own_models: str | None = None
     # The test extra view's ambient occlusion, soft foliage, and other effects left out.
     view_effects: str | None = None
+    # The world the engine picks, for the test extra view rather than the eyes.
+    view_world: str | None = None
     # FSR's sharpening pass turned on in every mode at this strength, within [0, 1], to three decimals.
     fsr_sharpness: float | None = None
     # The mod's temporal resolve's history share and clip box at rest, within [0, 4], to three

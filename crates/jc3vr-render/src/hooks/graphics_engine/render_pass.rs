@@ -28,6 +28,7 @@ use jc3vr_view::{
             FoveationParams, MASK_BIT, packed_stencil_test,
         },
     },
+    world_view,
 };
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -444,10 +445,12 @@ fn shadow_manager_update_render(this: *mut c_void, dt: f32, dtf: f32) -> u64 {
     }
     // The widen uses the eyes' exact union (or the padded cull projection with the switch off);
     // `None` on flatscreen, so widening is VR-only.
-    let union = if flags.shadow_fit_unpadded() {
-        jc3vr_view::vr::shadow_fit_projection_standard()
-    } else {
-        jc3vr_view::vr::cull_projection_standard()
+    // While an extra view has the world, the shadows cover the ground it looks at.
+    let world = world_view::current();
+    let union = match &world {
+        Some(world) => Some(world.projection()),
+        None if flags.shadow_fit_unpadded() => jc3vr_view::vr::shadow_fit_projection_standard(),
+        None => jc3vr_view::vr::cull_projection_standard(),
     };
     // SAFETY: the camera-manager singleton and the active camera are live on the game thread for
     // the duration of this call; the projection and transform writes are scoped save/restore.
@@ -480,11 +483,12 @@ fn shadow_manager_update_render(this: *mut c_void, dt: f32, dtf: f32) -> u64 {
             camera.m_TransformT1.data[9],
             camera.m_TransformT1.data[10],
         ];
-        let len = (saved_row2[0] * saved_row2[0] + saved_row2[2] * saved_row2[2]).sqrt();
+        let back = world.map_or(saved_row2, |world| world.back().to_array());
+        let len = back[0].hypot(back[2]);
         if len > 1e-4 {
-            camera.m_TransformT1.data[8] = saved_row2[0] / len;
+            camera.m_TransformT1.data[8] = back[0] / len;
             camera.m_TransformT1.data[9] = 0.0;
-            camera.m_TransformT1.data[10] = saved_row2[2] / len;
+            camera.m_TransformT1.data[10] = back[2] / len;
         }
         let result = original.call(this, dt, dtf);
         camera.m_ProjectionF.data[0] = saved_proj[0];

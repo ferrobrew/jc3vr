@@ -10,6 +10,7 @@ use jc3vr_view::{
     fsr::jitter::translation,
     views::{Pose, ViewCamera, ViewRequest},
     vr::projection::{Fov, OffAxisProjection},
+    world_view::WorldView,
 };
 
 /// The pixels a view covers of targets of size `target`: what it asks for, kept inside them.
@@ -85,6 +86,14 @@ impl Lens {
             pose: self.pose,
             projection: Mat4::from(self.projection().reverse_z),
         }
+    }
+
+    /// The camera the engine picks the world for, while a view with this lens has it.
+    pub(super) fn world_view(&self) -> WorldView {
+        WorldView::new(
+            Mat4::from_rotation_translation(self.pose.orientation, self.pose.position),
+            Mat4::from(self.projection().standard_depth),
+        )
     }
 
     /// The engine camera the passes draw with: `eyes`, the frame's render camera, with everything the
@@ -214,6 +223,7 @@ mod tests {
             rate: 1,
             priority: 0,
             quality: ViewQuality::FULL,
+            world: false,
         };
         Lens::new(&request, request.size, [0.1, 10_000.0])
     }

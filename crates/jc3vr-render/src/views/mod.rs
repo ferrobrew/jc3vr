@@ -47,10 +47,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use jc3gi::graphics_engine::{
-    graphics_engine::{GraphicsEngine, HContext_t, RenderContext, get_render_frame_counters},
-    render_engine::{RenderEngine, RenderPassId},
-    render_pass::RenderPass,
+use jc3gi::{
+    camera::camera_manager::CameraManager,
+    graphics_engine::{
+        graphics_engine::{GraphicsEngine, HContext_t, RenderContext, get_render_frame_counters},
+        render_engine::{RenderEngine, RenderPassId},
+        render_pass::RenderPass,
+    },
 };
 use jc3vr_core::render_frame::RenderFrameSlot;
 use jc3vr_view::{
@@ -59,6 +62,7 @@ use jc3vr_view::{
         MAX_CLIENTS, Requests, ViewClient, ViewId, ViewQuality, ViewRequest, clients,
         release_images, requests,
     },
+    world_view::{self, WorldView},
 };
 use parking_lot::Mutex;
 
@@ -88,6 +92,7 @@ pub(crate) fn register_clients() {
 
 /// Release the views' GPU resources and images, for eject.
 pub fn release_on_eject() {
+    world_view::set(None);
     release_images();
     resolve::release();
     light_grid::release();
@@ -106,9 +111,13 @@ pub fn release_on_eject() {
 pub fn prepare() {
     let config = VIEWS_CONFIG.query(|config| (config.enabled, config.filter && config.own_models));
     OWN_MODELS.store(config.0 && config.1, Ordering::Relaxed);
-    let chosen = requests()
-        .filter(|_| config.0 && !jc3vr_core::is_shutting_down() && jc3vr_core::hooks::in_gameplay())
-        .and_then(|requests| due(&requests, FRAME.fetch_add(1, Ordering::Relaxed)));
+    let wanted = requests().filter(|_| {
+        config.0 && !jc3vr_core::is_shutting_down() && jc3vr_core::hooks::in_gameplay()
+    });
+    // Every frame, whichever view it draws: the engine has one world, which must not change hands between
+    // the frames of a view that is drawn seldom.
+    world_view::set(wanted.as_ref().and_then(world_of));
+    let chosen = wanted.and_then(|requests| due(&requests, FRAME.fetch_add(1, Ordering::Relaxed)));
     if let Some(mut chosen) = chosen {
         chosen.set = finds_own_models().then(own::begin);
         CHOSEN.set(Some(chosen));
@@ -310,6 +319,24 @@ fn chosen() -> Option<Chosen> {
         .load(Ordering::Acquire)
         .then(|| CHOSEN.get().flatten())
         .flatten()
+}
+
+/// The camera of the most important view that takes the world, its field wider by the margin its models are
+/// looked for with.
+fn world_of(requests: &Requests) -> Option<WorldView> {
+    let request = requests
+        .iter()
+        .flatten()
+        .filter(|request| request.world)
+        .max_by_key(|request| request.priority)?;
+    // SAFETY: the camera is live on the game thread between two updates.
+    let eyes = unsafe { CameraManager::get()?.m_ActiveCamera.as_ref()? };
+    let margin = RENDER.get().views.own_margin_deg.to_radians();
+    Some(
+        Lens::new(request, request.size, [eyes.m_Near, eyes.m_Far])
+            .widened(margin)
+            .world_view(),
+    )
 }
 
 /// The view to draw on `frame`, which counts as drawn from here on.

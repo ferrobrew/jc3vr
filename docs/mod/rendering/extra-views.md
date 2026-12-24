@@ -38,9 +38,15 @@ There are two sets of lists, since a frame is prepared while the last one is dra
 
 Every list a view draws is shortened to what its camera can see (`lists.rs`, `cone.rs`). An entry is tested by its render block's box, or by [`ModelInstance::m_BoundingBox`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstance##field-m_BoundingBox) where the block has none, as those of characters, cars, and windows do not. What has no usable box is drawn. The same filter leaves out the player's body and what the player carries.
 
-Only models are found for the view. The terrain, the vegetation, the lights, the roads, the water, and the particles are the eyes', and so is the area the sun's shadows cover, so a view that looks away from the eyes' field lacks them. The characters behind the eyes need nothing: the engine marks them off screen ([`CharacterLodFlags::OFFSCREEN`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::character::CharacterLodFlags##flag-OFFSCREEN)) and still moves them.
+Only models are found for the view. The terrain, the vegetation, the lights, the roads, the water, and the particles are picked by the engine once a frame, and so is the area the sun's shadows cover. They are picked for the eyes, so a view that looks away from the eyes' field lacks them, unless it takes the world ([below](#the-world-of-a-frame)). The characters behind the eyes need nothing: the engine marks them off screen ([`CharacterLodFlags::OFFSCREEN`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::character::CharacterLodFlags##flag-OFFSCREEN)) and still moves them.
 
 A character's level of detail is part of its pose, and so is one for every camera. While a view is magnified, the characters inside its field are chosen as if nearer by the zoom (`crates/jc3vr-render/src/hooks/graphics_engine/scene/view_detail.rs`), and the eyes draw those few finer too.
+
+## The world of a frame
+
+The engine picks one world a frame. The mod already widens each of its picks from the centre camera to both eyes ([culling.md](../stereo/culling.md)), and every one of those hooks asks `world_view::cull_projection` (`crates/jc3vr-view/src/world_view.rs`) for the projection to use. A view whose request sets `world` takes that answer over: the hook gets the projection that shows the engine's camera what the view sees, whatever that camera's own pose. So the terrain, the vegetation, the roads, the lights, the particles, and the sun's shadows follow the view, with no second pick and at no extra cost.
+
+The eyes then lack all of it outside the view's field. This is for a view that shows the outside to someone who cannot see it, such as a screen in an enclosed vehicle. The hand-over is per request and not per drawn view, so a view drawn every few frames keeps the world in between. `views.test.world` gives it to the test view, and with `views.test_yaw_deg` at half a turn it shows what lies behind the player.
 
 ## The view's own effects
 

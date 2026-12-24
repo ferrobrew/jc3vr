@@ -82,6 +82,10 @@ pub struct ViewRequest {
     /// Which view is drawn first when several are due: the highest.
     pub priority: i32,
     pub quality: ViewQuality,
+    /// Whether the engine picks the world it draws for this view rather than for the eyes: the terrain,
+    /// the vegetation, the roads, the lights, the particles, and the area the sun's shadows cover. A view
+    /// that looks where the eyes do not needs it, and the eyes then lack what they see outside its field.
+    pub world: bool,
 }
 
 /// The models a view leaves out.
@@ -331,6 +335,7 @@ mod tests {
             rate: 1,
             priority: 0,
             quality: ViewQuality::FULL,
+            world: false,
         }
     }
 
