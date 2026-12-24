@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use glam::{Vec2, Vec3};
 use jc3vr_core::{
-    config::{Invalid, range, vec2, vec3},
+    config::{Invalid, positive, range, vec2, vec3},
     data::Data,
 };
 use serde::Deserialize;
@@ -65,9 +65,19 @@ pub struct TableEntry {
     pub angles_deg: Vec2,
     /// How far the entry can be trusted, which decides whether it corrects the line of sight.
     pub grade: SightGrade,
-    /// How far behind the muzzle the scope's eyepiece is, in metres, where the zoomed view shows.
-    /// Only a rifle with a scope has one.
-    pub eyepiece_back_m: Option<f32>,
+    /// The glass at the back of the scope, where the zoomed view shows. Only a rifle with a scope has
+    /// one.
+    pub eyepiece: Option<Eyepiece>,
+}
+
+/// The glass at the back of a scope, as far as the rim around it leaves it visible.
+#[derive(Debug, Copy, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Eyepiece {
+    /// How far behind the muzzle the glass's rim is, in metres.
+    pub back_m: f32,
+    /// How large the glass is, as its radius, in metres.
+    pub radius_m: f32,
 }
 
 impl TableEntry {
@@ -96,8 +106,9 @@ impl Data for SightFile {
         for entry in &self.sight {
             vec3("sight.offset_m", entry.offset_m, 5.0)?;
             vec2("sight.angles_deg", entry.angles_deg, 360.0)?;
-            if let Some(back) = entry.eyepiece_back_m {
-                range("sight.eyepiece_back_m", back, 0.0, 3.0)?;
+            if let Some(eyepiece) = entry.eyepiece {
+                range("sight.eyepiece.back_m", eyepiece.back_m, 0.0, 3.0)?;
+                positive("sight.eyepiece.radius_m", eyepiece.radius_m, 0.1)?;
             }
             if !hashes.insert(entry.weapon_hash) {
                 return Err(Invalid(format!(
@@ -136,11 +147,19 @@ mod tests {
         // A scope sits above the bore.
         assert!(scoped.iter().all(|e| e.offset_m.y > 0.0));
         assert!(entries.iter().any(|e| e.grade == SightGrade::Pistol));
-        // Every rifle the game gives a scope has its eyepiece, near the stock.
+        // Every rifle the game gives a scope has its eyepiece near the stock, and its glass is well
+        // within the tube's housing, about 2 cm in radius.
         for rifle in ["w161", "w162", "w163"] {
             let entry = entries.iter().find(|e| e.weapon.starts_with(rifle));
-            let back = entry.and_then(|e| e.eyepiece_back_m).expect(rifle);
-            assert!((0.9..1.2).contains(&back), "{rifle}: {back}");
+            let eyepiece = entry.and_then(|e| e.eyepiece).expect(rifle);
+            assert!(
+                (0.9..1.2).contains(&eyepiece.back_m),
+                "{rifle}: {eyepiece:?}"
+            );
+            assert!(
+                (0.008..0.017).contains(&eyepiece.radius_m),
+                "{rifle}: {eyepiece:?}"
+            );
         }
     }
 

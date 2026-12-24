@@ -252,13 +252,21 @@ fn validate_scope(scope: &ScopeTuning) -> Result<(), Invalid> {
     positive("scope.lens.zoom", lens.zoom, 100.0)?;
     positive("scope.lens.lens_radius_m", lens.lens_radius_m, 0.5)?;
     nonnegative("scope.lens.eyepiece_back_m", lens.eyepiece_back_m, 3.0)?;
+    range("scope.lens.glass_cover", lens.glass_cover, 1.0, 2.0)?;
     positive(
         "scope.lens.max_eye_distance_m",
         lens.max_eye_distance_m,
         2.0,
     )?;
     range("scope.lens.vignette_start", lens.vignette_start, 0.0, 1.0)?;
-    positive("scope.lens.min_focus_m", lens.min_focus_m, 1000.0)
+    positive("scope.lens.min_focus_m", lens.min_focus_m, 1000.0)?;
+    nonnegative("scope.lens.eye_box_clear_m", lens.eye_box_clear_m, 0.5)?;
+    range(
+        "scope.lens.eye_box_dark_m",
+        lens.eye_box_dark_m,
+        lens.eye_box_clear_m + f32::EPSILON,
+        0.5,
+    )
 }
 
 fn validate_collide(collide: &CollideTuning) -> Result<(), Invalid> {

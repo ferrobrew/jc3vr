@@ -1,13 +1,15 @@
-# The Archangel braced in both hands and raised to the right eye, which sees through its scope.
+# The Archangel braced in both hands and raised to the right eye, which settles onto its scope and sees
+# the whole picture, then slides off its axis and loses a part of it.
 expect = [
     "right hand holds: w162_sniper_rifle_cs111_archangel",
     "scope: no eye at the eyepiece",
     "left hand grip: holding the foregrip",
-    "scope: the right eye sees through it",
+    "scope: the right eye sees the whole picture through it",
+    "scope: the right eye sees part of the picture through it",
 ]
 
 [stage]
-settle_seconds = 24.0
+settle_seconds = 34.0
 location = { position = [3106.1, 1045.2, 1234.0], yaw_deg = 240.0 }
 environment = { hour = 13.0, weather = "sunny" }
 
@@ -19,6 +21,10 @@ step = [
     { at_s = 8.0, hand = "left", at = [0.12, -0.28, -0.6], over_s = 0.6 },
     { at_s = 9.0, hand = "left", to = "foregrip", over_s = 0.4 },
     { at_s = 9.6, hand = "left", squeeze = 1.0 },
-    { at_s = 11.0, hand = "right", at = [0.032, -0.16, -0.05], over_s = 0.8, aim_deg = [30.0, 0.0, 0.0] },
-    { at_s = 11.0, hand = "left", at = [0.032, -0.12, -0.45], over_s = 0.8, aim_deg = [30.0, 0.0, 0.0] },
+    # The rifle level, its eyepiece a hand's breadth before the eye.
+    { at_s = 11.0, hand = "right", at = [0.022, -0.213, -0.12], over_s = 0.8, aim_deg = [48.0, 0.0, 0.0] },
+    { at_s = 11.0, hand = "left", at = [0.022, -0.05, -0.49], over_s = 0.8, aim_deg = [48.0, 0.0, 0.0] },
+    # The rifle slides aside, and the crescent comes in.
+    { at_s = 17.0, hand = "right", by = [0.02, 0.0, 0.0], over_s = 0.5 },
+    { at_s = 17.0, hand = "left", by = [0.02, 0.0, 0.0], over_s = 0.5 },
 ]

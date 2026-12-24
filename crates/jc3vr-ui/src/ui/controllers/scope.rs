@@ -95,6 +95,13 @@ pub(super) fn scope_readout(ui: &mut Ui, readout: &ScopeReadout) {
         Some(d) => format!("Eyepiece distance: {:.3} m from the nearest eye", d),
         None => "Eyepiece distance: none".to_owned(),
     });
+    if let Some(view) = status.view {
+        ui.label(format!(
+            "The eye sees {}, {:.0} mm off the scope's axis",
+            view.picture.label(),
+            view.off_axis_m * 1000.0
+        ));
+    }
     ui.label(match (status.idle, status.eyes) {
         (Some(idle), _) => format!("Lens: {}", idle.label()),
         (None, Some((sighting, source))) if sighting == source => {

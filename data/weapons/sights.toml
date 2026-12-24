@@ -197,7 +197,10 @@ weapon_hash = 3923877588
 offset_m = [0.0, 0.0869, 0.0]
 angles_deg = [0.0, 0.0]
 grade = "scoped"
-eyepiece_back_m = 1.042
+
+[sight.eyepiece]
+back_m = 1.036
+radius_m = 0.0127
 
 [[sight]]
 weapon = "w162_sniper_rifle_cs111_archangel"
@@ -205,7 +208,10 @@ weapon_hash = 37039781
 offset_m = [0.0, 0.0649, 0.0]
 angles_deg = [0.013, 0.0]
 grade = "scoped"
-eyepiece_back_m = 0.993
+
+[sight.eyepiece]
+back_m = 0.987
+radius_m = 0.0154
 
 [[sight]]
 weapon = "w163_sniper_rifle_final_argument"
@@ -213,7 +219,10 @@ weapon_hash = 3874867350
 offset_m = [0.0, 0.0823, 0.0]
 angles_deg = [0.405, 0.0]
 grade = "scoped"
-eyepiece_back_m = 1.094
+
+[sight.eyepiece]
+back_m = 1.091
+radius_m = 0.01
 
 [[sight]]
 weapon = "w173_ragnarok"

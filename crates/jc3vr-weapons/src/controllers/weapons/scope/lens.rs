@@ -4,18 +4,22 @@
 //!
 //! The sight line is kept in the holding hand's wrist frame between aim updates, so the lens follows
 //! the controller at frame rate while the sight line itself is refreshed at the sim rate. The
-//! eyepiece is on the sight line, as far behind its origin, which is over the muzzle, as the gun's
-//! scope ends ([`Lens::new`]), and the lens is a disc there, facing back along the sight line.
+//! eyepiece is on the sight line, as far behind its origin, which is over the muzzle, as the glass of
+//! the gun's scope is ([`Lens::new`]), and the lens is a disc there, facing back along the sight line
+//! and as large as the glass, so the scope's housing stays visible around it.
 //!
 //! The lens magnifies the view around the sight line: a point of the lens that the eye sees at a
-//! tangent `t` off the sight line shows the scene at `t / zoom` off it. The point it shows is taken
+//! tangent `t` off the sight line shows the scene at `t / zoom` off it, wherever the eye is, as a
+//! telescope does. So the picture slides behind the glass as the eye moves, and the crosshair stays on
+//! the target. An eye off the axis by more than the eye box ([`EyeBox`]) sees a black crescent come
+//! in, and then nothing. The point the lens shows is taken
 //! at the sight line's focus distance (the aim point's distance), projected into the source eye's
 //! image, so the image is correct at the target and the parallax between the eyes vanishes there.
 
 use glam::Vec3;
-use jc3vr_body::controllers::aim::ray::Ray;
+use jc3vr_body::controllers::aim::{ray::Ray, sights::table::Eyepiece};
 use jc3vr_input::frame::{Hand, Pose};
-use jc3vr_view::controllers::lens_frame::LensDraw;
+use jc3vr_view::controllers::lens_frame::{EyeBox, LensDraw};
 use serde::Deserialize;
 
 /// How large the scope's lens is, how much it zooms, and when it shows.
@@ -27,15 +31,18 @@ use serde::Deserialize;
 pub struct LensTuning {
     /// How much the scope magnifies.
     pub zoom: f32,
-    /// How large the lens is, as its radius.
+    /// How large the lens is, as its radius, on a scoped gun whose entry in the sight table does not
+    /// say.
+    ///
+    /// The entry's own ([`TableEntry::eyepiece`]) is measured on the gun's model.
+    ///
+    /// [`TableEntry::eyepiece`]: jc3vr_body::controllers::aim::sights::table::TableEntry::eyepiece
     pub(crate) lens_radius_m: f32,
-    /// How far behind the muzzle the eyepiece sits on a scoped gun whose entry in the sight table
-    /// does not say, along the line of sight.
-    ///
-    /// The entry's own ([`TableEntry::eyepiece_back_m`]) is measured on the gun's model.
-    ///
-    /// [`TableEntry::eyepiece_back_m`]: jc3vr_body::controllers::aim::sights::table::TableEntry::eyepiece_back_m
+    /// How far behind the muzzle the eyepiece sits on such a gun, along the line of sight.
     pub(crate) eyepiece_back_m: f32,
+    /// How much larger than the scope's glass the lens is drawn, as a factor of its radius, so that no
+    /// sliver of the model's own glass shows beside it.
+    pub(crate) glass_cover: f32,
     /// How close an eye must be to the eyepiece for the zoomed view to show. With the stock at the
     /// shoulder and the head up, the eye is about 0.17 m from a rifle's eyepiece.
     pub(crate) max_eye_distance_m: f32,
@@ -46,6 +53,16 @@ pub struct LensTuning {
     /// A closer aim point would make the other eye's image swing with the tiny parallax between the
     /// eyes.
     pub(crate) min_focus_m: f32,
+    /// How far off the scope's axis the eye may be and still see the whole picture.
+    ///
+    /// The cheek weld brings the gun the rest of the way ([`AdsTuning::weld_lock_m`]), so the picture
+    /// clears as the gun settles onto the eye.
+    ///
+    /// [`AdsTuning::weld_lock_m`]: crate::controllers::weapons::ads::AdsTuning::weld_lock_m
+    pub(crate) eye_box_clear_m: f32,
+    /// How far off the scope's axis the eye must be for the picture to go dark altogether. In between,
+    /// a black crescent comes in from the side the eye moved to, as in a real scope.
+    pub(crate) eye_box_dark_m: f32,
 }
 
 /// The sight line in the holding hand's wrist frame.
@@ -96,16 +113,70 @@ pub struct Lens {
     pub direction: Vec3,
     /// The distance along the sight line to the aim point, metres.
     pub focus_m: f32,
+    /// The lens's radius: that of the glass the scope's housing leaves visible.
+    pub radius_m: f32,
 }
 
 impl Lens {
-    /// The lens of the scope on `sight`, focused at `focus_m`, with its eyepiece `back_m` behind the
-    /// muzzle, or where the tuning puts it for a gun whose eyepiece is not known.
-    pub fn new(sight: &Ray, focus_m: f32, back_m: Option<f32>, config: &LensTuning) -> Lens {
+    /// The lens of the scope on `sight`, focused at `focus_m`, over the glass of its `eyepiece`, or
+    /// as the tuning has it for a gun whose eyepiece is not known.
+    pub fn new(sight: &Ray, focus_m: f32, eyepiece: Option<Eyepiece>, config: &LensTuning) -> Lens {
+        let eyepiece = eyepiece.unwrap_or(Eyepiece {
+            back_m: config.eyepiece_back_m,
+            radius_m: config.lens_radius_m,
+        });
         Lens {
-            eyepiece: sight.at(-back_m.unwrap_or(config.eyepiece_back_m)),
+            eyepiece: sight.at(-eyepiece.back_m),
+            radius_m: eyepiece.radius_m,
             direction: sight.direction,
             focus_m: focus_m.max(config.min_focus_m),
+        }
+    }
+
+    /// What an eye at `eye` behind the lens sees of the picture.
+    pub(crate) fn view(&self, eye: Vec3, config: &LensTuning) -> LensView {
+        let off_axis_m = (eye - self.eyepiece)
+            .reject_from_normalized(self.direction)
+            .length();
+        LensView {
+            off_axis_m,
+            picture: if off_axis_m <= config.eye_box_clear_m {
+                LensPicture::Whole
+            } else if off_axis_m < config.eye_box_dark_m {
+                LensPicture::Shaded
+            } else {
+                LensPicture::Dark
+            },
+        }
+    }
+}
+
+/// What an eye sees of a scope's picture.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct LensView {
+    /// How far the eye is off the scope's axis, metres.
+    pub off_axis_m: f32,
+    /// How much of the picture it sees there.
+    pub picture: LensPicture,
+}
+
+/// How much of a scope's picture an eye sees, by how far off the scope's axis it is.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum LensPicture {
+    /// All of it.
+    Whole,
+    /// A crescent of it is black.
+    Shaded,
+    /// All of it is black.
+    Dark,
+}
+
+impl LensPicture {
+    pub fn label(self) -> &'static str {
+        match self {
+            LensPicture::Whole => "the whole picture",
+            LensPicture::Shaded => "part of the picture",
+            LensPicture::Dark => "only black",
         }
     }
 }
@@ -137,29 +208,51 @@ pub(crate) fn draw_of(lens: &Lens, config: &LensTuning) -> LensDraw {
         eyepiece: lens.eyepiece,
         direction: lens.direction,
         focus_m: lens.focus_m,
-        radius_m: config.lens_radius_m,
+        radius_m: lens.radius_m * config.glass_cover,
         zoom: config.zoom,
         vignette_start: config.vignette_start,
+        eye_box: EyeBox {
+            clear_m: config.eye_box_clear_m,
+            dark_m: config.eye_box_dark_m,
+        },
     }
 }
 
 #[cfg(test)]
 mod tests {
     use glam::{Mat4, Quat, Vec2, Vec4};
-    use jc3vr_view::controllers::lens_frame::{
-        EyeCamera, LensConstants, field_tangent, lens_basis,
-    };
+    use jc3vr_view::controllers::lens_frame::{EyeCamera, LensConstants};
 
     use super::*;
     use crate::controllers::weapons::handling_tuning::HANDLING;
 
-    /// The scene point the lens shows at `q` (the lens's unit disc, +x right and +y up), relative to
-    /// the source eye: `eyepiece_from_source` is the eyepiece relative to that eye. The lens pixel
-    /// shader computes the same.
-    fn sample_point(lens: &Lens, eyepiece_from_source: Vec3, tangent: f32, q: glam::Vec2) -> Vec3 {
-        let (right, up) = lens_basis(lens.direction);
-        let direction = (lens.direction + (right * q.x + up * q.y) * tangent).normalize();
-        eyepiece_from_source + direction * lens.focus_m
+    /// Where the lens pixel shader looks for what an eye sees at `q` (the lens's unit disc, +x right
+    /// and +y up): the scene point relative to the source eye, and the tangents off the sight line
+    /// the eye sees that point of the lens at, where the crosshair is at zero.
+    fn sample_point(c: &LensConstants, q: Vec2) -> (Vec3, Vec2) {
+        let [right, up, direction] = [c.right, c.up, c.direction].map(Vec3::from_array);
+        let from_eye = Vec3::from_array(c.eyepiece_from_eye) + (right * q.x + up * q.y) * c.radius;
+        let seen = Vec2::new(from_eye.dot(right), from_eye.dot(up)) / from_eye.dot(direction);
+        let along = (direction + (right * seen.x + up * seen.y) / c.zoom).normalize();
+        (
+            Vec3::from_array(c.eyepiece_from_source) + along * c.focus,
+            seen,
+        )
+    }
+
+    /// The constants for a lens at the origin along -Z, seen by an eye at `eye`.
+    fn seen_from(eye: Vec3) -> LensConstants {
+        let lens = Lens {
+            eyepiece: Vec3::ZERO,
+            direction: Vec3::NEG_Z,
+            focus_m: 200.0,
+            radius_m: 0.013,
+        };
+        let camera = EyeCamera {
+            position: eye,
+            offset_view_projection: Mat4::IDENTITY,
+        };
+        draw_of(&lens, &config()).constants(&camera, &camera)
     }
 
     fn config() -> LensTuning {
@@ -199,6 +292,7 @@ mod tests {
             eyepiece: Vec3::new(-0.03, 0.0, 0.0),
             direction: Vec3::NEG_Z,
             focus_m: 100.0,
+            radius_m: 0.013,
         };
         let cases: [([Option<Vec3>; 2], Option<usize>); 4] = [
             // The left eye is nearer.
@@ -228,28 +322,41 @@ mod tests {
     }
 
     #[test]
-    fn the_lens_magnifies_by_the_zoom() {
-        let eye_distance = 0.08;
-        let lens = Lens {
-            eyepiece: Vec3::new(0.0, 0.0, -eye_distance),
-            direction: Vec3::NEG_Z,
-            focus_m: 200.0,
-        };
-        let c = config();
-        let tangent = field_tangent(c.lens_radius_m, eye_distance, c.zoom);
-        // The rim, seen at radius / distance off the sight line, shows the scene at that over the
-        // zoom.
-        let point = sample_point(&lens, lens.eyepiece, tangent, Vec2::X);
-        let shown = point.x / -point.z;
-        let seen = c.lens_radius_m / eye_distance;
-        assert!(
-            (shown * c.zoom - seen).abs() < 1e-3 * seen,
-            "{shown} vs {seen}"
-        );
-        // The centre shows the aim point, and right on the lens is right in the scene.
-        let centre = sample_point(&lens, lens.eyepiece, tangent, Vec2::ZERO);
-        assert!(centre.distance(Vec3::new(0.0, 0.0, -eye_distance - 200.0)) < 1e-2);
-        assert!(point.x > 0.0);
+    fn the_lens_magnifies_by_the_zoom_wherever_the_eye_is() {
+        let zoom = config().zoom;
+        for eye in [
+            Vec3::new(0.0, 0.0, 0.08),
+            Vec3::new(0.0, 0.0, 0.2),
+            Vec3::new(0.012, -0.008, 0.17),
+        ] {
+            let c = seen_from(eye);
+            // Two points of the lens apart by an angle show scene points apart by that over the zoom.
+            let shown = |q| {
+                let (point, seen) = sample_point(&c, q);
+                (Vec2::new(point.x, point.y) / -point.z, seen)
+            };
+            let ((a, seen_a), (b, seen_b)) = (shown(Vec2::NEG_X), shown(Vec2::X));
+            let (apart, seen) = ((b.x - a.x) * zoom, seen_b.x - seen_a.x);
+            assert!((apart - seen).abs() < 2e-3 * seen, "{apart} vs {seen}");
+            assert!(apart > 0.0, "right on the lens is right in the scene");
+        }
+    }
+
+    #[test]
+    fn the_crosshair_stays_on_the_target_as_the_eye_moves() {
+        for eye in [
+            Vec3::ZERO,
+            Vec3::new(0.009, 0.0, 0.0),
+            Vec3::new(-0.004, 0.007, 0.0),
+        ] {
+            let c = seen_from(eye + Vec3::Z * 0.15);
+            // The point of the lens straight ahead of the eye, along the axis.
+            let q = Vec2::new(eye.x, eye.y) / c.radius;
+            let (point, seen) = sample_point(&c, q);
+            assert!(seen.length() < 1e-5, "{seen}");
+            let target = Vec3::new(0.0, 0.0, -200.0) - (eye + Vec3::Z * 0.15);
+            assert!(point.distance(target) < 1e-2, "{point} vs {target}");
+        }
     }
 
     #[test]
@@ -259,6 +366,7 @@ mod tests {
             eyepiece: Vec3::new(-0.03, 0.0, -0.08),
             direction: Vec3::NEG_Z,
             focus_m: 300.0,
+            radius_m: 0.013,
         };
         let aim_point = lens.eyepiece + lens.direction * lens.focus_m;
         for eye in [Vec3::new(-0.032, 0.0, 0.0), Vec3::new(0.032, 0.0, 0.0)] {
@@ -267,8 +375,8 @@ mod tests {
                 offset_view_projection: projection,
             };
             let c = draw_of(&lens, &config()).constants(&camera, &camera);
-            let from_source = Vec3::from_array(c.eyepiece_from_source);
-            let p = sample_point(&lens, from_source, c.tangent, Vec2::ZERO);
+            let ahead = Vec2::new(eye.x - lens.eyepiece.x, eye.y) / c.radius;
+            let (p, _) = sample_point(&c, ahead);
             let clip: Vec4 = projection * p.extend(1.0);
             let expected: Vec4 = projection * (aim_point - eye).extend(1.0);
             assert!((clip.truncate() / clip.w - expected.truncate() / expected.w).length() < 1e-4);
@@ -276,21 +384,47 @@ mod tests {
     }
 
     #[test]
-    fn the_constants_fill_whole_registers() {
-        assert_eq!(size_of::<LensConstants>() % 16, 0);
-        assert_eq!(size_of::<LensConstants>(), 208);
+    fn an_eye_off_the_axis_loses_the_picture() {
+        let config = config();
+        let sight = Ray::new(Vec3::ZERO, Vec3::NEG_Z).unwrap();
+        let lens = Lens::new(&sight, 50.0, None, &config);
+        let seen_at = |off: f32| {
+            let eye = lens.eyepiece + Vec3::new(off, 0.0, 0.1);
+            lens.view(eye, &config).picture
+        };
+        let between = (config.eye_box_clear_m + config.eye_box_dark_m) / 2.0;
+        assert_eq!(seen_at(0.0), LensPicture::Whole);
+        assert_eq!(seen_at(between), LensPicture::Shaded);
+        assert_eq!(seen_at(config.eye_box_dark_m * 1.1), LensPicture::Dark);
     }
 
     #[test]
-    fn each_scopes_lens_is_at_its_own_eyepiece() {
+    fn the_constants_fill_whole_registers() {
+        assert_eq!(size_of::<LensConstants>() % 16, 0);
+        assert_eq!(size_of::<LensConstants>(), 224);
+    }
+
+    #[test]
+    fn each_scopes_lens_covers_its_own_glass() {
         let sight = Ray::new(Vec3::ZERO, Vec3::NEG_Z).unwrap();
         let config = config();
-        let back = |back| Lens::new(&sight, 50.0, back, &config).eyepiece.z;
-        assert_eq!(back(Some(1.042)), 1.042);
-        assert_eq!(back(None), config.eyepiece_back_m);
+        let glass = Eyepiece {
+            back_m: 1.042,
+            radius_m: 0.013,
+        };
+        let of = |eyepiece| {
+            let lens = Lens::new(&sight, 50.0, eyepiece, &config);
+            (lens.eyepiece.z, draw_of(&lens, &config).radius_m)
+        };
+        let covering = |radius_m| radius_m * config.glass_cover;
+        assert_eq!(of(Some(glass)), (1.042, covering(0.013)));
+        assert_eq!(
+            of(None),
+            (config.eyepiece_back_m, covering(config.lens_radius_m))
+        );
         // With the eye a hand's breadth behind the rifle's eyepiece, it sights through it.
         let eye = Some(Vec3::new(0.0, 0.0, 1.042 + 0.08));
-        let lens = Lens::new(&sight, 50.0, Some(1.042), &config);
+        let lens = Lens::new(&sight, 50.0, Some(glass), &config);
         assert_eq!(
             sighting_eye(&lens, [None, eye], config.max_eye_distance_m),
             Some(1)

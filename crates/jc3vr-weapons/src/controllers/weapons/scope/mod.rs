@@ -61,7 +61,7 @@ use serde::Deserialize;
 
 use crate::controllers::weapons::{
     handling_tuning::HANDLING,
-    scope::lens::{Lens, LensTuning, SightAnchor},
+    scope::lens::{Lens, LensTuning, LensView, SightAnchor},
 };
 
 /// How a scope's lens shows its zoomed view.
@@ -130,6 +130,8 @@ pub struct ScopeStatus {
     pub scope: Option<ScopeReadout>,
     /// The nearest eye's distance from the eyepiece, metres.
     pub eyepiece_distance_m: Option<f32>,
+    /// What the eye at the eyepiece sees of the picture.
+    pub view: Option<LensView>,
     /// Why no lens is drawn, when none is.
     pub idle: Option<LensIdle>,
     /// The eye that sights through the lens and the eye whose image it reads.
@@ -187,6 +189,7 @@ pub fn tick(eye: usize) {
     let mut status = STATUS.lock();
     status.scope = plan.scope;
     status.eyepiece_distance_m = plan.eyepiece_distance_m;
+    status.view = plan.view;
     status.idle = plan.idle;
     // A plan is idle exactly when no eye sights, which is when the pass clears the drawn eyes.
     lens_frame::set_frame(LensFrame {
@@ -207,6 +210,7 @@ struct Plan {
     sighting: Option<usize>,
     scope: Option<ScopeReadout>,
     eyepiece_distance_m: Option<f32>,
+    view: Option<LensView>,
     idle: Option<LensIdle>,
 }
 
@@ -221,6 +225,7 @@ static STATE: Mutex<State> = Mutex::new(State { anchors: [None; 2] });
 static STATUS: Mutex<ScopeStatus> = Mutex::new(ScopeStatus {
     scope: None,
     eyepiece_distance_m: None,
+    view: None,
     idle: None,
     eyes: None,
     frames: 0,
@@ -334,16 +339,19 @@ fn plan_hand(
     let Some(sight) = a.place(wrist) else {
         return no_sight_line;
     };
-    let back = sights::table_entry(weapon.hash).and_then(|entry| entry.eyepiece_back_m);
-    let lens = Lens::new(&sight, a.focus_m, back, frame.config);
-    let eyepiece_distance_m = lens::nearest_eye(lens.eyepiece, frame.eyes).map(|(_, d)| d);
+    let eyepiece = sights::table_entry(weapon.hash).and_then(|entry| entry.eyepiece);
+    let lens = Lens::new(&sight, a.focus_m, eyepiece, frame.config);
+    let nearest = lens::nearest_eye(lens.eyepiece, frame.eyes);
+    let eyepiece_distance_m = nearest.map(|(_, d)| d);
     let sighting = lens::sighting_eye(&lens, frame.eyes, frame.config.max_eye_distance_m);
+    let view = sighting.and_then(|eye| Some(lens.view(frame.eyes[eye]?, frame.config)));
     Plan {
         armed: true,
         lens: Some(lens),
         sighting,
         scope,
         eyepiece_distance_m,
+        view,
         idle: sighting.is_none().then_some(LensIdle::NotAtEye),
     }
 }

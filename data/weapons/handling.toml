@@ -289,12 +289,15 @@ scoped_ms = 250
 # How much the scope magnifies.
 zoom = 4.0
 
-# How large the lens is, as its radius.
+# How large the lens is, as its radius, on a scoped gun whose entry in the sight table does not say.
 lens_radius_m = 0.02
 
-# How far behind the muzzle the eyepiece sits on a scoped gun whose entry in the sight table does
-# not say, along the line of sight.
+# How far behind the muzzle the eyepiece sits on such a gun, along the line of sight.
 eyepiece_back_m = 1.0
+
+# How much larger than the scope's glass the lens is drawn, as a factor of its radius, so that no
+# sliver of the model's own glass shows beside it.
+glass_cover = 1.06
 
 # How close an eye must be to the eyepiece for the zoomed view to show. With the stock at the
 # shoulder and the head up, the eye is about 0.17 m from a rifle's eyepiece.
@@ -305,6 +308,13 @@ vignette_start = 0.7
 
 # The nearest the scope focuses. Nearer would make the view swing between the eyes.
 min_focus_m = 1.0
+
+# How far off the scope's axis the eye may be and still see the whole picture.
+eye_box_clear_m = 0.01
+
+# How far off the scope's axis the eye must be for the picture to go dark altogether. In between, a
+# black crescent comes in from the side the eye moved to, as in a real scope.
+eye_box_dark_m = 0.03
 
 # How a gun is kept from poking through walls.
 [collide]

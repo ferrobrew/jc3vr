@@ -23,26 +23,68 @@ pub struct LensDraw {
     pub zoom: f32,
     /// Where the dark rim starts, as a fraction of the lens radius.
     pub vignette_start: f32,
+    pub eye_box: EyeBox,
+}
+
+/// How far off the scope's axis an eye sees its picture, metres.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct EyeBox {
+    /// The whole picture shows up to here.
+    pub clear_m: f32,
+    /// None of it does from here on.
+    pub dark_m: f32,
+}
+
+impl EyeBox {
+    /// The light a scope with a lens of `radius` sends the eye: the radius of the beam, and how far
+    /// from the lens it is that wide, as a share of the way to the eye.
+    ///
+    /// A telescope's light leaves the eyepiece through a small disc in the air behind it, the exit
+    /// pupil, and a point of the lens is lit for an eye whose line to it passes through that disc.
+    /// The disc is placed a share of the way to the eye, so that the picture is whole on the axis at
+    /// any distance, and sized so that the far edge of the lens goes dark first at `clear_m` off the
+    /// axis and the near edge last at `dark_m`, which draws the crescent between them.
+    pub fn pupil(self, radius: f32) -> Pupil {
+        let clear = self.clear_m.max(0.0);
+        let spread = (self.dark_m - clear).max(1e-4) / (2.0 * radius.max(1e-4));
+        let share = 1.0 / (1.0 + spread);
+        Pupil {
+            share,
+            radius: clear * share + radius * (1.0 - share),
+        }
+    }
+}
+
+/// A scope's exit pupil, as the lens shader takes it.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Pupil {
+    /// How far along the way from the lens to the eye it is.
+    pub share: f32,
+    /// Metres.
+    pub radius: f32,
 }
 
 impl LensDraw {
     /// The lens draw's constants for the sighting eye `eye`, reading the image of `source`.
     pub fn constants(&self, eye: &EyeCamera, source: &EyeCamera) -> LensConstants {
         let (right, up) = lens_basis(self.direction);
-        let eyepiece_from_eye = self.eyepiece - eye.position;
+        let pupil = self.eye_box.pupil(self.radius_m);
         LensConstants {
             view_projection: eye.offset_view_projection.to_cols_array(),
             source_view_projection: source.offset_view_projection.to_cols_array(),
-            eyepiece_from_eye: eyepiece_from_eye.to_array(),
+            eyepiece_from_eye: (self.eyepiece - eye.position).to_array(),
             radius: self.radius_m,
             right: right.to_array(),
-            tangent: field_tangent(self.radius_m, eyepiece_from_eye.length(), self.zoom),
+            zoom: self.zoom.max(1.0),
             up: up.to_array(),
             focus: self.focus_m,
             direction: self.direction.to_array(),
             vignette_start: self.vignette_start.clamp(0.0, 0.99),
             eyepiece_from_source: (self.eyepiece - source.position).to_array(),
             reticle: 1.0,
+            pupil_radius: pupil.radius,
+            pupil_share: pupil.share,
+            padding: [0.0; 2],
         }
     }
 }
@@ -55,10 +97,10 @@ pub struct LensConstants {
     pub view_projection: [f32; 16],
     /// The source eye's view-projection of a position relative to it.
     pub(crate) source_view_projection: [f32; 16],
-    pub(crate) eyepiece_from_eye: [f32; 3],
+    pub eyepiece_from_eye: [f32; 3],
     pub radius: f32,
     pub right: [f32; 3],
-    pub tangent: f32,
+    pub zoom: f32,
     pub up: [f32; 3],
     pub focus: f32,
     pub direction: [f32; 3],
@@ -66,6 +108,10 @@ pub struct LensConstants {
     pub eyepiece_from_source: [f32; 3],
     /// 1 to draw the reticle, 0 not to.
     pub reticle: f32,
+    /// The exit pupil's radius, and how far along the way from the lens to the eye it is ([`Pupil`]).
+    pub pupil_radius: f32,
+    pub pupil_share: f32,
+    pub(crate) padding: [f32; 2],
 }
 
 /// An eye's camera as the lens needs it: its position and the view-projection of a position
@@ -86,12 +132,6 @@ pub fn lens_basis(direction: Vec3) -> (Vec3, Vec3) {
         .unwrap_or_else(|| direction.cross(Vec3::Z).normalize());
     let up = right.cross(direction);
     (right, up)
-}
-
-/// The tangent off the sight line that the lens's rim shows: the rim's tangent from an eye
-/// `eye_distance` from the lens, divided by the zoom.
-pub fn field_tangent(radius: f32, eye_distance: f32, zoom: f32) -> f32 {
-    radius / eye_distance.max(MIN_EYE_DISTANCE_M) / zoom.max(1.0)
 }
 
 /// The frame's lens, as the scopes planned it.
@@ -162,12 +202,33 @@ static STATUS: Mutex<LensDrawStatus> = Mutex::new(LensDrawStatus {
     error: None,
 });
 
-/// The nearest an eye is taken to be to the lens, so the field stays finite.
-const MIN_EYE_DISTANCE_M: f32 = 0.01;
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// How much of the way from the pupil's centre to its edge the line from an eye `off` the axis
+    /// to the lens point `q` radii off it passes.
+    fn at_pupil(pupil: Pupil, radius: f32, off: f32, q: f32) -> f32 {
+        (off * pupil.share + q * radius * (1.0 - pupil.share)).abs() / pupil.radius
+    }
+
+    #[test]
+    fn the_picture_is_whole_near_the_axis_and_gone_far_off_it() {
+        let radius = 0.02;
+        let pupil = EyeBox {
+            clear_m: 0.01,
+            dark_m: 0.03,
+        }
+        .pupil(radius);
+        for q in [-1.0, 0.0, 1.0] {
+            assert!(at_pupil(pupil, radius, 0.0, q) < 1.0);
+            assert!(at_pupil(pupil, radius, 0.0099, q) < 1.0);
+            assert!(at_pupil(pupil, radius, 0.0301, q) > 1.0);
+        }
+        // Between the two, the shadow comes in from the side the eye moved to.
+        assert!(at_pupil(pupil, radius, 0.02, 1.0) > 1.0);
+        assert!(at_pupil(pupil, radius, 0.02, -1.0) < 1.0);
+    }
 
     #[test]
     fn the_basis_is_orthonormal_even_looking_straight_up() {

@@ -13,7 +13,7 @@ use jc3vr_input::frame::Hand;
 use jc3vr_weapons::controllers::{
     loadout::live,
     spawn,
-    weapons::{reload, reload::insert::InsertStage, scope},
+    weapons::{reload, reload::insert::InsertStage, scope, scope::lens::LensPicture},
 };
 use serde::Serialize;
 
@@ -211,10 +211,20 @@ fn facts() -> Vec<(String, String)> {
         facts.push((
             "scope".to_owned(),
             match (scope.idle, scope.eyepiece_distance_m) {
-                (None, _) => format!(
-                    "the {} eye sees through it",
-                    EYES[scope.eyes.map_or(0, |e| e.0)]
-                ),
+                (None, _) => {
+                    let eye = EYES[scope.eyes.map_or(0, |e| e.0)];
+                    match scope.view {
+                        Some(view) if view.picture == LensPicture::Whole => {
+                            format!("the {eye} eye sees {} through it", view.picture.label())
+                        }
+                        Some(view) => format!(
+                            "the {eye} eye sees {} through it, about {:.0} cm off its axis",
+                            view.picture.label(),
+                            view.off_axis_m * 100.0
+                        ),
+                        None => format!("the {eye} eye sees nothing through it"),
+                    }
+                }
                 // Coarse, so that a rifle carried about says little.
                 (Some(why), Some(distance)) => format!(
                     "{}, the nearest eye about {:.0} cm from the {} hand's",

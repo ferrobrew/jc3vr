@@ -29,6 +29,11 @@ SCOPE_MIN_LENGTH = 0.10
 SCOPE_MIN_RINGS = 3
 SCOPE_SEARCH_FRACTION = 0.9  # the scan covers this fraction of the gun behind the muzzle
 
+# The eyepiece.
+GLASS_SLACK = 0.0005  # vertices up to this much deeper than the glass still count as its surround
+GLASS_MIN_RADIUS = 0.004  # vertices nearer the axis than this are the glass's own
+APERTURE_BAND = 0.0005  # the aperture's vertices are within this much of the narrowest
+
 # Iron-sight profile.
 SLAB = 0.004  # the half-width of the centreline slab, in metres
 BIN = 0.005  # the profile bin along s, in metres
@@ -52,9 +57,17 @@ class SightLine:
     pitch_deg: float
     # Why an iron-sight result is implausible, if it is.
     doubt: str | None
-    # How far behind the muzzle a scope's tube ends, where the eye looks in, for a scope that ends in
-    # the gun's rear half; a tube nearer the muzzle is no eyepiece.
-    eyepiece_back: float | None = None
+    # Where the eye looks into a scope that ends in the gun's rear half; a tube nearer the muzzle has
+    # no eyepiece.
+    eyepiece: "Eyepiece | None" = None
+
+
+@dataclass
+class Eyepiece:
+    # How far behind the muzzle the rim around the glass is, and its radius: what the eye sees of the
+    # glass, which lies a little deeper in the tube.
+    back: float
+    radius: float
 
 
 def derive(weapon: Weapon) -> SightLine:
@@ -82,9 +95,9 @@ def derive(weapon: Weapon) -> SightLine:
             doubt = f"pitch {pitch:.1f} deg exceeds {MAX_PITCH_DEG} deg"
         elif s_rear - s_front < MIN_SPAN_FRACTION * length:
             doubt = f"the sight line spans {s_rear - s_front:.3f} m of a {length:.3f} m gun"
-    eyepiece = _tube_end(points, *rear) if kind == "scope" else None
-    if eyepiece is not None and eyepiece < length / 2:
-        eyepiece = None
+    eyepiece = None
+    if kind == "scope" and _tube_end(points, *rear) >= length / 2:
+        eyepiece = _eyepiece(weapon, points, *rear)
     return SightLine(kind, front, rear, length, h_front + slope * s_front, pitch, doubt, eyepiece)
 
 
@@ -144,6 +157,43 @@ def _tube_end(points, s_rear: float, h_rear: float) -> float:
     """How far behind the muzzle the tube whose last ring is centred on (s_rear, h_rear) ends."""
     return max(s for x, h, s in points
                if abs(s - s_rear) <= SLICE and math.hypot(x, h - h_rear) <= RING_MAX_RADIUS)
+
+
+def _eyepiece(weapon: Weapon, points, s_rear: float, h_rear: float) -> Eyepiece | None:
+    """The rim around the glass of the tube whose last ring is centred on (s_rear, h_rear): the
+    narrowest ring of vertices between the glass on the axis and the tube's end."""
+    end = _tube_end(points, s_rear, h_rear)
+    glass = _axis_surface(weapon, h_rear, end)
+    if glass is None:
+        return None
+    around = [(math.hypot(x, h - h_rear), s) for x, h, s in points if glass - GLASS_SLACK <= s <= end]
+    around = [(r, s) for r, s in around if GLASS_MIN_RADIUS <= r <= RING_MAX_RADIUS]
+    if not around:
+        return None
+    radius = min(r for r, _ in around)
+    return Eyepiece(max(s for r, s in around if r <= radius + APERTURE_BAND), radius)
+
+
+def _axis_surface(weapon: Weapon, height: float, end: float) -> float | None:
+    """How far behind the muzzle the first surface is that an eye behind ``end`` sees, looking toward
+    the muzzle at ``height`` over the bore."""
+    ox, oy, oz = weapon.fire_points[0].translation
+    nearest = None
+    for part in weapon.parts:
+        for triangle in part.triangles:
+            corners = [part.positions[i] for i in triangle]
+            (ax, ay, a_s), (bx, by, b_s), (cx, cy, c_s) = ((x - ox, y - oy - height, z - oz) for x, y, z in corners)
+            area = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+            if abs(area) < 1e-12:
+                continue
+            u = (cx * (cy - by) + cy * (bx - cx)) / area
+            v = (cx * (ay - cy) + cy * (cx - ax)) / area
+            if min(u, v, 1.0 - u - v) < -1e-6:
+                continue
+            s = u * a_s + v * b_s + (1.0 - u - v) * c_s
+            if s <= end and (nearest is None or s > nearest):
+                nearest = s
+    return nearest
 
 
 def _iron(points, length: float):

@@ -9,13 +9,16 @@ cbuffer Lens : register(b0)
     float3 EyepieceFromEye;
     float Radius;
     float3 Right;
-    float Tangent;
+    float Zoom;
     float3 Up;
     float Focus;
     float3 Direction;
     float VignetteStart;
     float3 EyepieceFromSource;
     float Reticle;
+    float PupilRadius;
+    float PupilShare;
+    float2 Padding;
 };
 
 struct VSOut

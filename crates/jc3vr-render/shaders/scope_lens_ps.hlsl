@@ -1,11 +1,15 @@
-// Scope lens pixel shader: the magnified view around the sight line, resampled from an eye's image.
+// Scope lens pixel shader: what an eye sees in a telescope's eyepiece, resampled from an eye's image.
 //
-// A point of the lens at `q` (the unit disc, +x right, +y up) shows the scene at a tangent of
-// `q * Tangent` off the sight line, which is the tangent the eye sees that point at divided by the
-// zoom. The scene point is taken at the focus distance along that direction, relative to the source
-// eye, and projected into the source eye's image. Outside that image, or behind the source eye, the
-// lens is black. The rim darkens from `VignetteStart` of the radius, and a thin crosshair marks the
-// sight line.
+// A telescope turns each direction in front of it into a beam of parallel light, at that direction's
+// angle off the axis times the zoom. So what the eye sees at a point of the lens depends on the
+// direction it looks through the point in, not on the point: the scene point is found along that
+// direction, at its tangents off the sight line over the zoom. As the eye moves aside, the picture
+// slides behind the glass and the crosshair, at the sight line itself, stays on the target.
+//
+// The scene point is taken at the focus distance, relative to the source eye, and projected into the
+// source eye's image. Outside that image, or behind the source eye, the lens is black. It is black
+// too where the eye's line to the lens misses the exit pupil (`EyeBox::pupil`), which draws the
+// crescent of an eye off the axis, and the rim darkens from `VignetteStart` of the radius.
 
 cbuffer Lens : register(b0)
 {
@@ -14,13 +18,16 @@ cbuffer Lens : register(b0)
     float3 EyepieceFromEye;
     float Radius;
     float3 Right;
-    float Tangent;
+    float Zoom;
     float3 Up;
     float Focus;
     float3 Direction;
     float VignetteStart;
     float3 EyepieceFromSource;
     float Reticle;
+    float PupilRadius;
+    float PupilShare;
+    float2 Padding;
 };
 
 Texture2D<float4> Source : register(t0);
@@ -32,21 +39,28 @@ struct VSOut
     float2 q : TEXCOORD0;
 };
 
-static const float RETICLE_WIDTH = 0.012;
+// Half the crosshair's width, a tangent as the eye sees it.
+static const float RETICLE_WIDTH = 0.0016;
+// The share of the exit pupil's radius over which its edge darkens.
+static const float PUPIL_EDGE = 0.25;
 
 float4 main(VSOut i) : SV_Target
 {
+    float3 fromEye = EyepieceFromEye + (Right * i.q.x + Up * i.q.y) * Radius;
+    // The direction the eye looks through this point in, as tangents off the sight line.
+    float2 seen = float2(dot(fromEye, Right), dot(fromEye, Up)) / max(dot(fromEye, Direction), 1e-4);
+
     // Every derivative is taken before the discard, where all pixels of a quad are still running.
     float r = length(i.q);
     float edge = max(fwidth(r), 1e-4);
-    float2 aa = max(fwidth(i.q), 1e-4);
+    float2 aa = max(fwidth(seen), 1e-6);
     float coverage = saturate((1.0 - r) / edge);
     if (coverage <= 0.0)
     {
         discard;
     }
 
-    float3 direction = normalize(Direction + (Right * i.q.x + Up * i.q.y) * Tangent);
+    float3 direction = normalize(Direction + (Right * seen.x + Up * seen.y) / Zoom);
     float3 p = EyepieceFromSource + direction * Focus;
     float4 clip = mul(float4(p, 1.0), SourceViewProjection);
     float3 color = float3(0.0, 0.0, 0.0);
@@ -60,14 +74,17 @@ float4 main(VSOut i) : SV_Target
         }
     }
 
-    color *= 1.0 - smoothstep(VignetteStart, 1.0, r);
-
     if (Reticle > 0.5)
     {
-        float2 d = abs(i.q);
-        float2 bars = 1.0 - saturate((d - RETICLE_WIDTH) / aa);
+        float2 bars = 1.0 - saturate((abs(seen) - RETICLE_WIDTH) / aa);
         color *= 1.0 - max(bars.x, bars.y);
     }
+
+    // Where the eye's line to this point crosses the exit pupil's plane, off its centre.
+    float2 eye = -float2(dot(EyepieceFromEye, Right), dot(EyepieceFromEye, Up));
+    float2 crossing = eye * PupilShare + i.q * Radius * (1.0 - PupilShare);
+    color *= 1.0 - smoothstep(PupilRadius * (1.0 - PUPIL_EDGE), PupilRadius, length(crossing));
+    color *= 1.0 - smoothstep(VignetteStart, 1.0, r);
 
     return float4(color, coverage);
 }
