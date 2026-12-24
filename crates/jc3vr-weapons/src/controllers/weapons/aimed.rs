@@ -9,16 +9,26 @@
 //! sit against the face. [`solidity`] is how far, which the character hook reads for each weapon it
 //! publishes (`jc3vr_body::hooks::character::carried`). It eases in and out over
 //! [`AimedTuning::solid_ease_s`], a gun leaving the hand included, so nothing pops.
+//!
+//! The hands on that gun stay solid with it, the one holding it and the one at its foregrip. They
+//! are one model with the arms, the shoulders, and the collar, which come nearest the eye when a
+//! stock is shouldered and are to fade, so [`tick`] publishes where the hands are and the stipple is
+//! held back around those places alone ([`player_draw::publish_solid_hands`]).
 
 use std::time::Instant;
 
-use glam::Vec3;
-use jc3vr_body::controllers::hands::ActiveHands;
+use glam::{Quat, Vec3};
+use jc3vr_body::controllers::hands::{ActiveHands, late};
 use jc3vr_input::frame::Hand;
+use jc3vr_view::{
+    hooks::graphics_engine::player_draw::{self, SolidHand},
+    hud::render_camera_pose,
+    stereo::dispatch,
+};
 use parking_lot::Mutex;
 use serde::Deserialize;
 
-use crate::controllers::weapons::{ads, handling_tuning::HANDLING};
+use crate::controllers::weapons::{ads, foregrip, handling_tuning::HANDLING};
 
 /// When a gun in the hand counts as aimed, and how fast it turns solid for it.
 ///
@@ -48,8 +58,34 @@ pub fn sighting(grip: Vec3, aim_forward: Vec3, eye: Vec3, gaze: Vec3) -> bool {
         && aim.dot(gaze) >= tuning.sight_cone_deg.to_radians().cos()
 }
 
-/// Note the gun in each hand, by [`Hand::index`], and ease the solidity of each toward whether it is
-/// aimed. Called each input tick of the weapon handling, after the sights have observed the guns.
+/// Publish the hands on an aimed gun for the near-eye stipple, once per rendered frame, from where
+/// they were just drawn.
+pub fn tick(eye: usize) {
+    if !dispatch::first_ui_eye(eye) {
+        return;
+    }
+    let solid = STATE.lock().hands;
+    let camera = render_camera_pose().filter(|_| solid != [0.0; 2]);
+    player_draw::publish_solid_hands(camera.map_or_else(Default::default, |camera| {
+        let drawn = late::drawn_hands(jc3vr_view::hooks::camera::last_dtf());
+        Hand::BOTH.map(|hand| {
+            drawn[hand.index()].map_or_else(SolidHand::default, |at| SolidHand {
+                from_camera: from_camera(camera, at.grip.position),
+                solid: solid[hand.index()],
+            })
+        })
+    }));
+}
+
+/// The world position `at` from `camera`, along its axes: right, up, and ahead.
+fn from_camera((position, orientation): (Vec3, Quat), at: Vec3) -> Vec3 {
+    let local = orientation.inverse() * (at - position);
+    Vec3::new(local.x, local.y, -local.z)
+}
+
+/// Note the gun in each hand, by [`Hand::index`], and ease the solidity of each and of the hands on
+/// it toward whether it is aimed. Called each input tick of the weapon handling, after the sights
+/// have observed the guns.
 pub(crate) fn observe(guns: [Option<usize>; 2], active: &ActiveHands) {
     let raised = ads::status().raised;
     let gaze = active.head.orientation * Vec3::NEG_Z;
@@ -66,9 +102,22 @@ pub(crate) fn observe(guns: [Option<usize>; 2], active: &ActiveHands) {
                 })
         })
     });
-    STATE
-        .lock()
-        .step(aimed, Instant::now(), HANDLING.get().aimed.solid_ease_s);
+    let brace = foregrip::engaged_hold().map(|hold| (hold.holder.other(), hold.weapon));
+    STATE.lock().step(
+        aimed,
+        hands_on(aimed, brace),
+        Instant::now(),
+        HANDLING.get().aimed.solid_ease_s,
+    );
+}
+
+/// Whether each hand is on an aimed gun, by [`Hand::index`]: the hands the `aimed` guns are in, and
+/// the one that `brace` has at a gun's foregrip.
+fn hands_on(aimed: [Option<usize>; 2], brace: Option<(Hand, usize)>) -> [bool; 2] {
+    Hand::BOTH.map(|hand| {
+        aimed[hand.index()].is_some()
+            || brace.is_some_and(|(at, gun)| at == hand && aimed.contains(&Some(gun)))
+    })
 }
 
 /// Forget the guns: the hands went inert and the weapon handling stood down.
@@ -96,6 +145,8 @@ struct Gun {
 #[derive(Debug, Clone, PartialEq)]
 struct State {
     guns: Vec<Gun>,
+    /// How far the stipple is held back around each hand, in `[0, 1]`, by [`Hand::index`].
+    hands: [f32; 2],
     last_step: Option<Instant>,
 }
 
@@ -103,13 +154,14 @@ impl State {
     const fn new() -> Self {
         Self {
             guns: Vec::new(),
+            hands: [0.0; 2],
             last_step: None,
         }
     }
 
-    /// Ease each gun toward solid while it is one of `aimed` and back while it is not, the whole way
-    /// in `ease_s`.
-    fn step(&mut self, aimed: [Option<usize>; 2], now: Instant, ease_s: f32) {
+    /// Ease each gun toward solid while it is one of `aimed` and back while it is not, and each hand
+    /// likewise while it is `on` one, the whole way in `ease_s`.
+    fn step(&mut self, aimed: [Option<usize>; 2], on: [bool; 2], now: Instant, ease_s: f32) {
         let dt = self.last_step.replace(now).map_or(0.0, |last| {
             now.saturating_duration_since(last).as_secs_f32()
         });
@@ -119,13 +171,14 @@ impl State {
             }
         }
         let step = if ease_s > 0.0 { dt / ease_s } else { 1.0 };
+        let ease = |solid: &mut f32, held: bool| {
+            *solid = (*solid + if held { step } else { -step }).clamp(0.0, 1.0);
+        };
         for gun in &mut self.guns {
-            let toward = if aimed.contains(&Some(gun.weapon)) {
-                step
-            } else {
-                -step
-            };
-            gun.solid = (gun.solid + toward).clamp(0.0, 1.0);
+            ease(&mut gun.solid, aimed.contains(&Some(gun.weapon)));
+        }
+        for (solid, on) in self.hands.iter_mut().zip(on) {
+            ease(solid, on);
         }
         self.guns
             .retain(|gun| gun.solid > 0.0 || aimed.contains(&Some(gun.weapon)));
@@ -171,20 +224,46 @@ mod tests {
         };
         let mut last = 0.0;
         for i in 0..20 {
-            state.step([Some(7), None], start + tick * i, ease_s);
+            state.step([Some(7), None], [true, false], start + tick * i, ease_s);
             let now = solid(&state, 7);
             assert!((0.0..=0.1 + 1e-4).contains(&(now - last)), "{last} {now}");
             last = now;
             assert_eq!(solid(&state, 9), 0.0);
+            assert_eq!(state.hands, [now, 0.0]);
         }
         assert_eq!(last, 1.0);
         for i in 20..40 {
-            state.step([None, None], start + tick * i, ease_s);
+            state.step([None, None], [false, false], start + tick * i, ease_s);
             let now = solid(&state, 7);
             assert!((0.0..=0.1 + 1e-4).contains(&(last - now)), "{last} {now}");
             last = now;
         }
         assert_eq!(last, 0.0);
         assert!(state.guns.is_empty());
+        assert_eq!(state.hands, [0.0; 2]);
+    }
+
+    /// The hand at the foregrip is on the gun with the one holding it, and no hand is on a gun that is
+    /// not aimed.
+    #[test]
+    fn both_hands_on_an_aimed_gun_are_on_it() {
+        let gun = [None, Some(7)];
+        let brace = Some((Hand::Left, 7));
+        assert_eq!(hands_on(gun, None), [false, true]);
+        assert_eq!(hands_on(gun, brace), [true, true]);
+        assert_eq!(hands_on([None; 2], brace), [false, false]);
+        assert_eq!(hands_on(gun, Some((Hand::Left, 9))), [false, true]);
+    }
+
+    #[test]
+    fn a_hand_is_placed_along_the_cameras_axes() {
+        let position = Vec3::new(10.0, 2.0, -5.0);
+        // Facing +X, so that right is +Z.
+        let camera = (
+            position,
+            Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2),
+        );
+        let at = from_camera(camera, position + Vec3::new(0.4, -0.1, 0.2));
+        assert!(at.distance(Vec3::new(0.2, -0.1, 0.4)) < 1e-6, "{at}");
     }
 }

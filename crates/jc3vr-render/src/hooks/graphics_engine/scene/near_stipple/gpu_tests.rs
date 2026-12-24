@@ -5,7 +5,8 @@
 use std::mem::size_of_val;
 
 use dxbc_stereo::{
-    EyeRays, EyeWindow, STIPPLE_CB_REGISTER, StippleBand, StippleConstants, stipple_threshold,
+    EyeRays, EyeWindow, STIPPLE_CB_REGISTER, SolidBall, SolidReach, StippleBand, StippleConstants,
+    stipple_threshold,
 };
 use windows::Win32::{
     Foundation::HMODULE,
@@ -33,6 +34,10 @@ const BAND: StippleBand = StippleBand {
     stippled_within_m: 0.1,
     min_coverage: 0.25,
 };
+const REACH: SolidReach = SolidReach {
+    whole_m: 0.03,
+    none_m: 0.08,
+};
 const WIDTH: u32 = 96;
 const HEIGHT: u32 = 80;
 
@@ -59,6 +64,8 @@ fn the_shader_keeps_the_pixels_the_band_admits() {
                 eyes: [left; 2],
                 boundary: None,
                 band,
+                balls: [[SolidBall::NONE; 2]; 2],
+                reach: REACH,
             };
             let kept = gpu.draw(WIDTH, &alone, depth);
             let expected = expected(WIDTH, depth, band, |_| left);
@@ -68,6 +75,8 @@ fn the_shader_keeps_the_pixels_the_band_admits() {
                 eyes: [left, right],
                 boundary: Some(WIDTH as f32),
                 band,
+                balls: [[SolidBall::NONE; 2]; 2],
+                reach: REACH,
             };
             let kept = gpu.draw(2 * WIDTH, &pair, depth);
             let expected =
@@ -90,6 +99,69 @@ fn the_shader_keeps_the_pixels_the_band_admits() {
     let kept = expected(WIDTH, 0.16, BAND, |_| left);
     let axis = expected(WIDTH, 0.16, BAND, |_| EyeRays::AXIAL);
     assert_ne!(kept, axis);
+}
+
+/// A surface keeps its pixels around each ball in the eye's own view, by the ball's hold-back, and is
+/// stippled as ever past them, in both halves of a shared target.
+#[test]
+fn a_ball_keeps_the_pixels_around_it() {
+    let gpu = Gpu::new();
+    let depth = 0.12;
+    let ball = |x: f32, y: f32, solid| SolidBall {
+        centre: [x, y, depth + 0.01],
+        solid,
+    };
+    let window = |left: u32| EyeWindow {
+        left: left as f32,
+        top: 0.0,
+        width: WIDTH as f32,
+        height: HEIGHT as f32,
+    };
+    let rays = [0, WIDTH].map(|left| EyeRays::new([0.9, 0.9], [0.0; 2], window(left)));
+    let balls = [
+        [ball(-0.04, 0.02, 1.0), ball(0.06, -0.03, 0.5)],
+        [ball(-0.07, 0.02, 1.0), ball(0.03, -0.03, 0.5)],
+    ];
+    let constants = StippleConstants {
+        eyes: rays,
+        boundary: Some(WIDTH as f32),
+        band: BAND,
+        balls,
+        reach: REACH,
+    };
+    let kept = gpu.draw(2 * WIDTH, &constants, depth);
+    let share = |x: u32, y: u32| {
+        let eye = usize::from(x >= WIDTH);
+        let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+        let (scale, bias) = (rays[eye].scale, rays[eye].bias);
+        let at = [
+            (px * scale[0] + bias[0]) * depth,
+            (py * scale[1] + bias[1]) * depth,
+            depth,
+        ];
+        balls[eye]
+            .iter()
+            .map(|ball| {
+                let from = (0..3)
+                    .map(|i| (at[i] - ball.centre[i]).powi(2))
+                    .sum::<f32>();
+                REACH.share(from.sqrt()) * ball.solid
+            })
+            .fold(BAND.coverage(rays[eye].distance(px, py, depth)), f32::max)
+    };
+    // A pixel on a threshold may round either way on the device.
+    let (mut held, mut wrong) = (0, 0);
+    for y in 0..HEIGHT {
+        for x in 0..2 * WIDTH {
+            let (share, threshold) = (share(x, y), stipple_threshold(x, y));
+            held += u32::from(share >= 1.0);
+            if (share - threshold).abs() > 1e-4 {
+                wrong += u32::from(kept[(y * 2 * WIDTH + x) as usize] != (threshold < share));
+            }
+        }
+    }
+    assert_eq!(wrong, 0);
+    assert!(held > 100, "a ball covers some of the view: {held}");
 }
 
 /// A slot's program outlives the engine's shader letting go of the variant, as it does when another

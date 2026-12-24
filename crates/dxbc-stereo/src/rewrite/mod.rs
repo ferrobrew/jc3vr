@@ -94,8 +94,8 @@ pub use seam::{localize_composite_bloom, localize_post_filter, localize_reflecti
 mod ssdecal;
 mod stipple;
 pub use stipple::{
-    EyeRays, EyeWindow, STIPPLE_CB_REGISTER, STIPPLE_CB_ROWS, StippleBand, StippleConstants,
-    stipple_near_eye, stipple_threshold,
+    EyeRays, EyeWindow, STIPPLE_CB_REGISTER, STIPPLE_CB_ROWS, SolidBall, SolidReach, StippleBand,
+    StippleConstants, stipple_near_eye, stipple_threshold,
 };
 mod terrain;
 mod velocity;

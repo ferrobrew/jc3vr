@@ -20,7 +20,7 @@ None of these depends on the distance from the eye, so the stipple is a patch of
 - The share is `min_coverage` at and within `stippled_within_m`, every pixel beyond `opaque_from_m`, and linear between. The band is data (`data/render/render.toml`, `near_stipple`).
 - The tile repeats every four pixels, so under the collapse an eye's half draws the same pattern as an eye-sized render whenever the eye's width is a multiple of four.
 
-What the prologue reads comes from a small constant buffer of the mod's, on a pixel-stage slot that neither the game's shaders nor the mod's other rewrites use (`near_stipple/constants.rs`): each eye's rays over its pixels, the first column of the right eye's half where one target holds both eyes, and the band. The rays come from each eye's own projection, without the sub-pixel jitter. Each distinct set of contents is one immutable buffer, kept and bound again, so a live edit of the band takes effect at the next draw and rebuilds no shader.
+What the prologue reads comes from a small constant buffer of the mod's, on a pixel-stage slot that neither the game's shaders nor the mod's other rewrites use (`near_stipple/constants.rs`): each eye's rays over its pixels, the first column of the right eye's half where one target holds both eyes, the band, and where the hands on an aimed gun are in each eye's view ([below](#an-aimed-gun-and-the-hands-on-it-stay-solid)). The rays come from each eye's own projection, without the sub-pixel jitter. Each distinct set of contents is one immutable buffer, kept and bound again, so a live edit of the band takes effect at the next draw and rebuilds no shader.
 
 ## The variants and their binding
 
@@ -48,13 +48,13 @@ The body crate's character hook publishes them on the game thread (`hooks::chara
 
 The grenade, the C4 charge, and the magazine drawn on the belt and in a hand are model instances of the mod's own, not weapons, and are not covered. Neither are the grapple's wires.
 
-## An aimed gun stays solid
+## An aimed gun and the hands on it stay solid
 
 The stipple is held back on a gun being aimed. A scope shows its picture only with the eye within `scope.lens.max_eye_distance_m` of the eyepiece, where the stipple would leave at most half of the housing, and a shouldered rifle's stock and rear sight lie within the band.
 
 A gun is aimed (`weapons::aimed`) while the aim-down-sights pose has raised it ([physical-weapons.md](../input/physical-weapons.md#aiming-down-the-sights)): its sights or its scope on the eye, or its stock in the shoulder. A gun of any kind is also aimed while it is sighted along, with the hand within `aimed.sight_reach_m` of the eye and pointing within `aimed.sight_cone_deg` of the gaze, which is the test that fades the ammunition counter. The hold-back eases in and out over `aimed.solid_ease_s` (`data/weapons/handling.toml`), a gun leaving the hand included, by raising the least share of pixels drawn.
 
-The hands and arms on an aimed gun still stipple. They are one model with the rest of the body, so they could only be held solid together with the shoulder, the upper arm, and the collar, which come nearest to the eye exactly when a stock is shouldered. Nothing on them is needed to aim. The front hand is beyond the band, and the trigger hand, some 20 cm from the eye, keeps about three quarters of its pixels.
+The hands on that gun stay solid with it: the one that holds it, and the one at its foregrip. They are one model with the arms, the shoulders, and the collar, which come nearest to the eye exactly when a stock is shouldered, so the model as a whole cannot be held solid. The stipple is held back by place instead. Around each such hand the prologue keeps every pixel of the body within `near_stipple.hand_whole_m` of the palm, and fewer out to `near_stipple.hand_none_m`, where the forearm fades as it would without the gun. The prologue rebuilds each pixel's point in the eye's view from the ray and the depth it already has, and measures from the two palms, which `weapons::aimed` publishes once a frame from where the hands were drawn. A frame's palms serve the next frame's draws. They are placed from the camera, and a hand on a gun at the eye moves little against it between two frames.
 
 ## Coverage in the log
 
@@ -99,7 +99,7 @@ The near-field hide (`controllers::locomotion::near_field`) collapses the neck, 
 
 `stereo.near_stipple` turns it on and off (on by default, VR only), from the debug UI's stereo section. The capture harness's `[visual_overrides] near_stipple = "disabled"` leaves it out of every mode of a scene.
 
-The prologue runs on a device in the render crate's tests, for an eye alone and for both halves of a shared target: the pixels the depth-only stipple keeps are exactly those the band admits at each pixel's distance.
+The prologue runs on a device in the render crate's tests, for an eye alone and for both halves of a shared target: the pixels the depth-only stipple keeps are exactly those the band admits at each pixel's distance, and those around the hands kept whole.
 
 The harness cannot pose the controllers or stage the wingsuit, so it checks the stipple with its camera pushed against the player's body from above, and 15 cm outside the grappling device on his left forearm. Five things were verified there on 20 December, while the band measured the view depth rather than the distance:
 

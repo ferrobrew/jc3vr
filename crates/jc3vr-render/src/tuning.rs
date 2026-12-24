@@ -139,6 +139,19 @@ impl Data for RenderTuning {
             0.0,
             1.0,
         )?;
+
+        range(
+            "near_stipple.hand_whole_m",
+            self.near_stipple.hand_whole_m,
+            0.0,
+            1.0,
+        )?;
+        range(
+            "near_stipple.hand_none_m",
+            self.near_stipple.hand_none_m,
+            self.near_stipple.hand_whole_m + f32::EPSILON,
+            2.0,
+        )?;
         positive(
             "diagnostics.cb13_interval_s",
             self.diagnostics.cb13_interval_s,
@@ -348,6 +361,12 @@ pub(crate) struct NearStippleTuning {
     ///
     /// The value of FSR's reactive mask over whatever lies within `opaque_from_m`.
     pub(crate) fsr_reactive: f32,
+    /// How far around the palm of a hand on an aimed gun nothing turns see-through, metres: a hand's
+    /// length, so the fingers and the wrist stay whole.
+    pub(crate) hand_whole_m: f32,
+    /// How far from that palm the arm turns see-through as the rest of the body does, metres. Above
+    /// `hand_whole_m`; the forearm fades between the two.
+    pub(crate) hand_none_m: f32,
 }
 
 /// How often the diagnostic log lines are written.

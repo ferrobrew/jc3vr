@@ -1,5 +1,5 @@
-//! Registers the controller subsystems with the render layer: the world-space overlay's and the
-//! scope lens's ticks in the post-draw ([`DISPATCH_TICKS`]), the body estimator's GPU pass, what
+//! Registers the controller subsystems with the render layer: the world-space overlay's, the scope
+//! lens's, and the aimed guns' ticks in the post-draw ([`DISPATCH_TICKS`]), the body estimator's GPU pass, what
 //! the overlay's draw reads, the presentation layer's edits of the body's palette, and the camera's
 //! participants (the grapple's aim matrix and the camera height readout). The overlay's and the
 //! lens's draws are the render layer's own, which its post-draw runs itself. [`register`] reports
@@ -28,7 +28,7 @@ use jc3vr_view::{
         },
     },
 };
-use jc3vr_weapons::controllers::weapons::scope;
+use jc3vr_weapons::controllers::weapons::{aimed, scope};
 use windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext;
 
 use crate::controllers::camera_height;
@@ -48,7 +48,7 @@ pub(super) fn register(check: &mut RegistrationCheck) {
 
     check.require(
         "post-draw",
-        "the overlay's and the scope lens's dispatch ticks",
+        "the overlay's, the scope lens's, and the aimed guns' dispatch ticks",
         dispatch_ticks_registered(),
     );
     check.require(
@@ -73,9 +73,9 @@ pub(super) fn register(check: &mut RegistrationCheck) {
     );
 }
 
-/// The post-draw's dispatch ticks, in the order they run: the world-space overlay's producers, then
-/// the scope lens's plan.
-static DISPATCH_TICKS: [DispatchTick; 2] = [overlay::tick, scope::tick];
+/// The post-draw's dispatch ticks, in the order they run: the world-space overlay's producers, the
+/// scope lens's plan, and the hands on an aimed gun.
+static DISPATCH_TICKS: [DispatchTick; 3] = [overlay::tick, scope::tick, aimed::tick];
 
 /// The learned body estimator's GPU pass, once per frame: it takes the window the game thread
 /// posted and collects finished estimates without waiting.

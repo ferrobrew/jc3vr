@@ -95,6 +95,14 @@ min_coverage = 0.25
 # FSR.
 fsr_reactive = 0.5
 
+# How far around the palm of a hand on an aimed gun nothing turns see-through, metres: a hand's
+# length, so the fingers and the wrist stay whole.
+hand_whole_m = 0.13
+
+# How far from that palm the arm turns see-through as the rest of the body does, metres. Above
+# `hand_whole_m`; the forearm fades between the two.
+hand_none_m = 0.24
+
 # How often the diagnostic log lines are written.
 [diagnostics]
 # How often the single-pass eye-matrix diagnostic is logged, seconds. Raising it gives fewer log

@@ -7,6 +7,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
+use glam::Vec3;
 use jc3gi::character::character::AnimatedModel;
 use parking_lot::Mutex;
 
@@ -87,6 +88,35 @@ pub fn publish_player_carried(models: &[CarriedModel]) -> usize {
     *CARRIED_MODELS.lock() = kept;
     len
 }
+
+/// A hand of the player's that the near-eye stipple leaves whole, with what is around it.
+#[derive(Debug, Copy, Clone, PartialEq, Default)]
+pub struct SolidHand {
+    /// The palm from the render camera, along its axes: right, up, and ahead, metres.
+    pub from_camera: Vec3,
+    /// How far the stipple is held back there, in `[0, 1]`.
+    pub solid: f32,
+}
+
+/// Publish the hands the near-eye stipple leaves whole, once per rendered frame. The hands of one
+/// frame serve the next one's draws, whose camera they are placed from: a hand on a gun at the eye
+/// moves little with the head between the two.
+pub fn publish_solid_hands(hands: [SolidHand; 2]) {
+    *SOLID_HANDS.lock() = hands;
+}
+
+/// The hands last published ([`publish_solid_hands`]), when either holds the stipple back.
+pub fn solid_hands() -> Option<[SolidHand; 2]> {
+    let hands = *SOLID_HANDS.lock();
+    hands.iter().any(|hand| hand.solid > 0.0).then_some(hands)
+}
+
+static SOLID_HANDS: Mutex<[SolidHand; 2]> = Mutex::new(
+    [SolidHand {
+        from_camera: Vec3::ZERO,
+        solid: 0.0,
+    }; 2],
+);
 
 /// The model instances [`publish_player_carried`] last kept, for a reader that is not a draw.
 pub fn carried_models() -> Vec<CarriedModel> {

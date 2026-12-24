@@ -9,8 +9,9 @@
 //!
 //! What the prologue reads per draw comes from a constant buffer the caller binds at
 //! [`STIPPLE_CB_REGISTER`] ([`StippleConstants::rows`]): each eye's ray over its pixels, the first
-//! pixel of the right eye's half where one target holds both eyes, and the band. The shader is then
-//! the same for every eye, stereo mode, and band, and is built once.
+//! pixel of the right eye's half where one target holds both eyes, the band, and two balls in the
+//! eye's view within which the surface keeps its pixels ([`SolidBall`]). The shader is then the same
+//! for every eye, stereo mode, and band, and is built once.
 //!
 //! Which pixels survive is an ordered 4×4 Bayer threshold on the integer pixel position, read
 //! against the coverage the distance gives:
@@ -28,6 +29,8 @@
 //! mad     s.w, s.w, l(1/16), l(1/32)       // the threshold, in (0, 1)
 //! ge      s.x, v0.x, cb10[2].x             // whether the pixel is the right eye's
 //! movc    t.xyzw, s.xxxx, cb10[1], cb10[0] // the eye's ray terms
+//! movc    u.xyzw, s.xxxx, cb10[6], cb10[4] // the balls in the eye's view, their centres negated
+//! movc    v.xyzw, s.xxxx, cb10[7], cb10[5]
 //! mad     t.xy, v0.xyxx, t.xzxx, t.ywyy    // the ray to the pixel, at unit depth
 //! dp2     s.x, t.xyxx, t.xyxx
 //! add     s.x, s.x, l(1)
@@ -35,6 +38,14 @@
 //! mul     s.x, s.x, v0.w                   // the distance from the eye
 //! mad_sat s.x, s.x, cb10[2].y, cb10[2].z   // where it lies in the band
 //! mad     s.x, s.x, cb10[3].x, cb10[3].y   // the share of the pixels kept
+//! mul     t.xy, t.xyxx, v0.wwww            // the surface point in the eye's view
+//! mov     t.z, v0.w
+//! add     u.xyz, u.xyzx, t.xyzx            // then for each ball: the point from its centre
+//! dp3     s.y, u.xyzx, u.xyzx
+//! sqrt    s.y, s.y
+//! mad_sat s.y, s.y, cb10[3].z, cb10[3].w   // one within the ball, and zero past its fade
+//! mul     s.y, s.y, u.w
+//! max     s.x, s.x, s.y                    // the ball keeps the pixels the band would drop
 //! ge      s.x, s.w, s.x
 //! discard_nz s.x
 //! ```
@@ -49,10 +60,10 @@ use crate::{
     isa::{
         INTERPOLATION_LINEAR_NOPERSPECTIVE, OPCODE_ADD, OPCODE_AND, OPCODE_DCL_CONSTANT_BUFFER,
         OPCODE_DCL_INPUT_PS_SIV, OPCODE_DCL_TEMPS, OPCODE_DP2, OPCODE_GE, OPCODE_IADD, OPCODE_MAD,
-        OPCODE_MOVC, OPCODE_MUL, OPCODE_USHR, OPERAND_CB_2D_SELECT_X, OPERAND_IMM32_VECTOR,
-        OPERAND_INPUT_SWIZZLE_XYXX, OPERAND_TEMP_SWIZZLE_XYXX, OPERAND_TYPE_TEMP, SB_NAME_POSITION,
-        SELECTION_SWIZZLE, SIGNATURE_SYSVALUE_POSITION, W, X, Y, Z, dst, dst_mask, imm, input,
-        instruction, src,
+        OPCODE_MAX, OPCODE_MOV, OPCODE_MOVC, OPCODE_MUL, OPCODE_USHR, OPERAND_CB_2D_SELECT_X,
+        OPERAND_IMM32_VECTOR, OPERAND_INPUT_SWIZZLE_XYXX, OPERAND_TEMP_SWIZZLE_XYXX,
+        OPERAND_TYPE_INPUT, OPERAND_TYPE_TEMP, SB_NAME_POSITION, SELECTION_SWIZZLE,
+        SIGNATURE_SYSVALUE_POSITION, W, X, Y, Z, dst, dst_mask, imm, input, instruction, src,
     },
     rewrite::common::{
         OPERAND_CB_2D_IMM, SIGNATURE_ELEMENT_LEN, declared_register, reassemble, signature_register,
@@ -64,7 +75,7 @@ use crate::{
 /// every other rewrite of them.
 pub const STIPPLE_CB_REGISTER: u32 = 10;
 /// The buffer's size in float4 rows.
-pub const STIPPLE_CB_ROWS: usize = 4;
+pub const STIPPLE_CB_ROWS: usize = 8;
 
 /// The band of distance from the eye a near-eye stipple fades over, and how far it fades.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -162,6 +173,53 @@ impl EyeRays {
     }
 }
 
+/// A ball in an eye's view within which a surface keeps its pixels, whatever its distance from the
+/// eye.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SolidBall {
+    /// The centre from the eye: right, up, and ahead, metres.
+    pub centre: [f32; 3],
+    /// How far the ball holds the stipple back, in `[0, 1]`.
+    pub solid: f32,
+}
+
+impl SolidBall {
+    /// No ball.
+    pub const NONE: Self = Self {
+        centre: [0.0; 3],
+        solid: 0.0,
+    };
+
+    /// The buffer's row: the centre negated, for the prologue to add.
+    fn row(&self) -> [f32; 4] {
+        let [x, y, z] = self.centre;
+        [-x, -y, -z, self.solid.clamp(0.0, 1.0)]
+    }
+}
+
+/// How far a [`SolidBall`] reaches.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SolidReach {
+    /// The surface is held back in full up to here from the centre, metres.
+    pub whole_m: f32,
+    /// And not at all from here on. Above [`whole_m`](Self::whole_m).
+    pub none_m: f32,
+}
+
+impl SolidReach {
+    /// The share of its hold-back a ball has `distance_m` from its centre. What the prologue
+    /// computes.
+    pub fn share(&self, distance_m: f32) -> f32 {
+        let [scale, bias] = self.terms();
+        (distance_m * scale + bias).clamp(0.0, 1.0)
+    }
+
+    fn terms(&self) -> [f32; 2] {
+        let width = (self.none_m - self.whole_m).max(f32::EPSILON);
+        [-width.recip(), self.none_m / width]
+    }
+}
+
 /// What the stippled shaders read for a draw.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StippleConstants {
@@ -170,18 +228,26 @@ pub struct StippleConstants {
     /// The first pixel column of the right eye's half, where one target holds both eyes.
     pub boundary: Option<f32>,
     pub band: StippleBand,
+    /// Each eye's balls, as [`eyes`](Self::eyes) has the eyes.
+    pub balls: [[SolidBall; 2]; 2],
+    pub reach: SolidReach,
 }
 
 impl StippleConstants {
     /// The buffer's rows, as the prologue reads them.
     pub fn rows(&self) -> [[f32; 4]; STIPPLE_CB_ROWS] {
         let [scale, bias] = self.band.distance_terms();
+        let [reach_scale, reach_bias] = self.reach.terms();
         let least = self.band.min_coverage;
         [
             self.eyes[0].row(),
             self.eyes[1].row(),
             [self.boundary.unwrap_or(f32::MAX), scale, bias, 0.0],
-            [1.0 - least, least, 0.0, 0.0],
+            [1.0 - least, least, reach_scale, reach_bias],
+            self.balls[0][0].row(),
+            self.balls[0][1].row(),
+            self.balls[1][0].row(),
+            self.balls[1][1].row(),
         ]
     }
 }
@@ -226,6 +292,7 @@ pub fn stipple_near_eye(blob: &[u8]) -> Result<Vec<u8>, DxbcError> {
 
 /// The opcodes only this rewrite emits.
 const OPCODE_DISCARD: u32 = 0x0d;
+const OPCODE_DP3: u32 = 0x10;
 const OPCODE_FTOU: u32 = 0x1c;
 const OPCODE_SQRT: u32 = 0x4b;
 const OPCODE_UTOF: u32 = 0x56;
@@ -240,7 +307,7 @@ const POSITION_MASK: u32 = 0b1011;
 /// `vN.xyw` as the destination of an input declaration, followed by the register index.
 const OPERAND_INPUT_MASK_XYW: u32 = 0x0010_10b2;
 /// The temps the prologue adds.
-const ADDED_TEMPS: u32 = 2;
+const ADDED_TEMPS: u32 = 4;
 
 /// Mark `SV_Position`'s `.xyw` read in the input signature, so the signature agrees with the
 /// declaration the rewrite widens or adds.
@@ -332,10 +399,10 @@ fn rewrite(stream: &TokenStream, position: u32) -> Result<Vec<u8>, DxbcError> {
     Ok(out.iter().flat_map(|t| t.to_le_bytes()).collect())
 }
 
-/// Emit the prologue of the module docs into temps `s` and `s + 1`, reading the pixel position from
+/// Emit the prologue of the module docs into the added temps from `s` on, reading the pixel position from
 /// input register `position`.
 fn emit_prologue(out: &mut Vec<u32>, s: u32, position: u32) -> Result<(), DxbcError> {
-    let t = s + 1;
+    let (t, balls) = (s + 1, [s + 2, s + 3]);
     let mut emit = |opcode: u32, operands: &[&[u32]]| -> Result<(), DxbcError> {
         let length = 1 + operands.iter().map(|operand| operand.len()).sum::<usize>();
         out.push(instruction(opcode, length)?);
@@ -390,6 +457,17 @@ fn emit_prologue(out: &mut Vec<u32>, s: u32, position: u32) -> Result<(), DxbcEr
             &row(0),
         ],
     )?;
+    for (ball, row_of) in balls.into_iter().zip(BALL_ROW..) {
+        emit(
+            OPCODE_MOVC,
+            &[
+                &dst_mask(ball, 0b1111),
+                &swizzled(s, [X, X, X, X]),
+                &row(row_of + balls.len() as u32),
+                &row(row_of),
+            ],
+        )?;
+    }
     emit(
         OPCODE_MAD,
         &[
@@ -428,24 +506,57 @@ fn emit_prologue(out: &mut Vec<u32>, s: u32, position: u32) -> Result<(), DxbcEr
             &term(COVERAGE_ROW, Y),
         ],
     )?;
+    let point = swizzled(t, [X, Y, Z, X]);
+    emit(
+        OPCODE_MUL,
+        &[
+            &dst_mask(t, 0b0011),
+            &swizzled(t, [X, Y, X, X]),
+            &swizzled_of(OPERAND_TYPE_INPUT, position, [W, W, W, W]),
+        ],
+    )?;
+    emit(OPCODE_MOV, &[&dst(t, Z), &input(position, W)])?;
+    for ball in balls {
+        let from_centre = swizzled(ball, [X, Y, Z, X]);
+        emit(OPCODE_ADD, &[&dst_mask(ball, 0b0111), &from_centre, &point])?;
+        emit(OPCODE_DP3, &[&dst(s, Y), &from_centre, &from_centre])?;
+        emit(OPCODE_SQRT, &[&dst(s, Y), &src(s, Y)])?;
+        emit(
+            OPCODE_MAD | SATURATE,
+            &[
+                &dst(s, Y),
+                &src(s, Y),
+                &term(COVERAGE_ROW, Z),
+                &term(COVERAGE_ROW, W),
+            ],
+        )?;
+        emit(OPCODE_MUL, &[&dst(s, Y), &src(s, Y), &src(ball, W)])?;
+        emit(OPCODE_MAX, &[&dst(s, X), &src(s, X), &src(s, Y)])?;
+    }
     emit(OPCODE_GE, &[&dst(s, X), &src(s, W), &src(s, X)])?;
     emit(OPCODE_DISCARD | TEST_NONZERO, &[&src(s, X)])?;
     Ok(())
 }
 
-/// The buffer's row with the right eye's first column and the band's distance terms, and the one with
-/// the coverage's.
+/// The buffer's row with the right eye's first column and the band's distance terms, the one with the
+/// coverage's and the balls' reach, and the first of the balls', the first eye's ahead of the second's.
 const BOUNDARY_ROW: u32 = 2;
 const COVERAGE_ROW: u32 = 3;
+const BALL_ROW: u32 = 4;
 
 /// `rN` as a source swizzled by `components`.
 fn swizzled(register: u32, components: [u32; 4]) -> [u32; 2] {
+    swizzled_of(OPERAND_TYPE_TEMP, register, components)
+}
+
+/// The register `register` of the operand type `ty` as a source swizzled by `components`.
+fn swizzled_of(ty: u32, register: u32, components: [u32; 4]) -> [u32; 2] {
     let swizzle = components
         .iter()
         .enumerate()
         .fold(0, |bits, (i, component)| bits | component << (2 * i));
     [
-        2 | SELECTION_SWIZZLE << 2 | swizzle << 4 | OPERAND_TYPE_TEMP << 12 | 1 << 20,
+        2 | SELECTION_SWIZZLE << 2 | swizzle << 4 | ty << 12 | 1 << 20,
         register,
     ]
 }
@@ -557,9 +668,24 @@ mod tests {
             eyes: [EyeRays::AXIAL; 2],
             boundary: None,
             band,
+            balls: [[SolidBall::NONE; 2]; 2],
+            reach: SolidReach {
+                whole_m: 0.1,
+                none_m: 0.2,
+            },
         }
         .rows();
-        let [_, _, [boundary, scale, bias, _], [range, least, ..]] = rows;
+        let [
+            _,
+            _,
+            [boundary, scale, bias, _],
+            [range, least, reach_scale, reach_bias],
+            ..,
+        ] = rows;
+        for (from, share) in [(0.05, 1.0), (0.1, 1.0), (0.15, 0.5), (0.2, 0.0), (0.4, 0.0)] {
+            let held = (from * reach_scale + reach_bias).clamp(0.0, 1.0);
+            assert!((held - share).abs() < 1e-5, "{from}: {held}");
+        }
         assert_eq!(boundary, f32::MAX);
         for distance in [0.02, 0.1, 0.17, 0.25, 3.0] {
             let coverage = (distance * scale + bias).clamp(0.0, 1.0) * range + least;

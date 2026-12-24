@@ -16,7 +16,7 @@ const OPCODE_DCL_CONSTANT_BUFFER: u32 = 0x59;
 const OPCODE_DCL_TEMPS: u32 = 0x68;
 const SB_NAME_POSITION: u32 = 1;
 /// The prologue's instruction count.
-const PROLOGUE: usize = 21;
+const PROLOGUE: usize = 37;
 
 /// Every pixel shader whose input signature carries `SV_Position` takes the stipple and every other
 /// shader is declined; each result re-parses, gains the prologue's temps and its constant buffer, reads
@@ -38,7 +38,7 @@ fn corpus_stipple_covers_every_pixel_shader_with_a_position() {
                 stippled += 1;
                 let after = Shader::parse(&out);
                 assert!(before.pixel, "{}", path.display());
-                assert_eq!(after.temps, before.temps + 2, "{}", path.display());
+                assert_eq!(after.temps, before.temps + 4, "{}", path.display());
                 assert_eq!(before.stipple_rows, None, "{}", path.display());
                 assert_eq!(
                     after.stipple_rows,

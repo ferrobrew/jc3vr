@@ -2,7 +2,8 @@
 //! rays, the eyes' boundary, and the band as far as the draw's model takes it.
 //!
 //! The contents change only with the eye, the projection, the band, and how solid a model is held, so
-//! each distinct set is one immutable buffer, kept and bound again. A model easing between solid and
+//! each distinct set is one immutable buffer, kept and bound again. The player's own body adds the
+//! hands kept whole, on a gun being aimed, whose places change every frame, and the set with them. A model easing between solid and
 //! stippled does so in [`SOLID_STEPS`] steps, one for each of the pattern's thresholds, which bounds
 //! the sets. The rays leave out the sub-pixel jitter, which would otherwise make a new set each frame
 //! for less than a pixel's difference.
@@ -10,10 +11,13 @@
 use std::{mem::size_of, ptr};
 
 use dxbc_stereo::{
-    EyeRays, EyeWindow, STIPPLE_CB_REGISTER, STIPPLE_CB_ROWS, StippleBand, StippleConstants,
+    EyeRays, EyeWindow, STIPPLE_CB_REGISTER, STIPPLE_CB_ROWS, SolidBall, SolidReach, StippleBand,
+    StippleConstants,
 };
+use glam::{Mat4, Vec3};
 use jc3gi::graphics_engine::graphics_engine::{GraphicsEngine, HContext_t};
 use jc3vr_view::{
+    hooks::graphics_engine::player_draw::{self, PlayerDraw, SolidHand},
     stereo::{
         draw_index, engine_context::EngineContext, layout::double_wide_active, per_eye_render_size,
     },
@@ -27,10 +31,10 @@ use windows::Win32::Graphics::Direct3D11::{
 
 use crate::tuning::RENDER;
 
-/// Bind the constants of a draw on `ctx` whose model is held `solid`, in `[0, 1]`. Whether the draw
-/// is to be stippled: not when the model is held wholly solid, nor when the constants cannot be bound.
-pub(super) fn bind(ctx: *mut HContext_t, solid: f32) -> bool {
-    let step = (solid.clamp(0.0, 1.0) * SOLID_STEPS).round();
+/// Bind the constants of the player's `draw` on `ctx`. Whether the draw is to be stippled: not when
+/// its model is held wholly solid, nor when the constants cannot be bound.
+pub(super) fn bind(ctx: *mut HContext_t, draw: PlayerDraw) -> bool {
+    let step = (draw.solid.clamp(0.0, 1.0) * SOLID_STEPS).round();
     if step >= SOLID_STEPS || !is_immediate(ctx) {
         return false;
     }
@@ -39,6 +43,8 @@ pub(super) fn bind(ctx: *mut HContext_t, solid: f32) -> bool {
         eyes,
         boundary,
         band: band().eased_solid(step / SOLID_STEPS),
+        balls: balls(draw),
+        reach: reach(),
     }
     .rows();
     EngineContext::get().is_some_and(|context| {
@@ -98,6 +104,51 @@ fn band() -> StippleBand {
     }
 }
 
+/// How far around a hand kept whole the stipple is held back.
+fn reach() -> SolidReach {
+    let tuning = &RENDER.get().near_stipple;
+    SolidReach {
+        whole_m: tuning.hand_whole_m,
+        none_m: tuning.hand_none_m,
+    }
+}
+
+/// The hands kept whole in the view of each eye the dispatch draws, as [`eyes`] has the eyes. Only
+/// the player's own body has hands: what they carry is held solid as a model.
+fn balls(draw: PlayerDraw) -> [[SolidBall; 2]; 2] {
+    let Some(hands) = draw
+        .carried
+        .is_none()
+        .then(player_draw::solid_hands)
+        .flatten()
+    else {
+        return [[SolidBall::NONE; 2]; 2];
+    };
+    let seen_by = |eye: usize| {
+        let eye =
+            render_params(eye).map_or(Mat4::IDENTITY, |params| params.resolve(Mat4::IDENTITY));
+        ball_in(eye, hands)
+    };
+    if double_wide_active() {
+        [seen_by(0), seen_by(1)]
+    } else {
+        [seen_by(draw_index()); 2]
+    }
+}
+
+/// `hands`, placed from the render camera, in the view of the eye that is at `eye` from it.
+fn ball_in(eye: Mat4, hands: [SolidHand; 2]) -> [SolidBall; 2] {
+    let to_eye = eye.inverse();
+    hands.map(|hand| {
+        let [right, up, ahead] = hand.from_camera.to_array();
+        let at = to_eye.transform_point3(Vec3::new(right, up, -ahead));
+        SolidBall {
+            centre: [at.x, at.y, -at.z],
+            solid: hand.solid,
+        }
+    })
+}
+
 /// The view rays of the eyes the dispatch draws, and the first column of the right eye's half where
 /// the target holds both.
 fn eyes() -> ([EyeRays; 2], Option<f32>) {
@@ -126,7 +177,7 @@ fn eyes() -> ([EyeRays; 2], Option<f32>) {
 }
 
 /// The rays of `projection` over `window`.
-fn rays_of(projection: glam::Mat4, window: EyeWindow) -> EyeRays {
+fn rays_of(projection: Mat4, window: EyeWindow) -> EyeRays {
     EyeRays::new(
         [projection.x_axis.x, projection.y_axis.y],
         [projection.z_axis.x, projection.z_axis.y],
@@ -192,6 +243,26 @@ mod tests {
 
     use super::*;
 
+    /// A hand ahead of the camera is a little to the left in the right eye's view and to the right in
+    /// the left eye's, at the same distance ahead.
+    #[test]
+    fn a_hand_is_placed_in_each_eyes_view() {
+        let hands = [
+            SolidHand {
+                from_camera: Vec3::new(0.05, -0.1, 0.3),
+                solid: 0.5,
+            },
+            SolidHand::default(),
+        ];
+        for side in [-1.0, 1.0] {
+            let eye = Mat4::from_translation(Vec3::X * 0.032 * side);
+            let [hand, none] = ball_in(eye, hands);
+            assert!((hand.centre[0] - (0.05 - 0.032 * side)).abs() < 1e-6);
+            assert_eq!([hand.centre[1], hand.centre[2]], [-0.1, 0.3]);
+            assert_eq!([hand.solid, none.solid], [0.5, 0.0]);
+        }
+    }
+
     /// A still point's distance from the eye holds as the head turns to put it anywhere in the view,
     /// where its view depth does not: at the edge of a headset's view the depth of a point 25 cm away
     /// falls to where the band is half faded.
@@ -203,7 +274,7 @@ mod tests {
             up: 50f32.to_radians(),
             down: -50f32.to_radians(),
         };
-        let projection = glam::Mat4::from(OffAxisProjection::new(fov, 0.02, 40_000.0).reverse_z);
+        let projection = Mat4::from(OffAxisProjection::new(fov, 0.02, 40_000.0).reverse_z);
         let window = EyeWindow {
             left: 2016.0,
             top: 0.0,
@@ -225,7 +296,7 @@ mod tests {
                 pitch.to_radians(),
                 0.0,
             );
-            let point = turn * glam::Vec3::NEG_Z * 0.25;
+            let point = turn * Vec3::NEG_Z * 0.25;
             let clip: Vec4 = projection * point.extend(1.0);
             let x = window.left + (clip.x / clip.w * 0.5 + 0.5) * window.width;
             let y = (0.5 - clip.y / clip.w * 0.5) * window.height;

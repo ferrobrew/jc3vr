@@ -166,7 +166,7 @@ pub(crate) unsafe fn begin(rc: *mut RenderContext, info: *const RBIInfo) -> Opti
         return None;
     }
     let ctx = rc.m_Context;
-    if !constants::bind(ctx, draw.solid) {
+    if !constants::bind(ctx, draw) {
         return None;
     }
     // SAFETY: the render context's graphics context is live for its dispatch.

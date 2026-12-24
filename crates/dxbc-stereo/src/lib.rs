@@ -34,7 +34,7 @@ pub use rewrite::{
     SSDECAL_EYES_CB_ROWS, SSDECAL_ROWS_PER_EYE, SSDECAL_TARGET_ROW, STEREO_CB_REGISTER,
     STEREO_CB_ROWS, STEREO_FULL_CB_ROWS, STEREO_ORIGIN_CB_ROWS, STEREO_REPROJ_CB_ROWS,
     STEREO_SELECT_CB_ROWS, STIPPLE_CB_REGISTER, STIPPLE_CB_ROWS, ScreenSpaceReflectionRow,
-    StippleBand, StippleConstants, VELOCITY_ORIGIN_ROW, VELOCITY_PIXEL_ROW,
+    SolidBall, SolidReach, StippleBand, StippleConstants, VELOCITY_ORIGIN_ROW, VELOCITY_PIXEL_ROW,
     VELOCITY_REPROJECTION_ROW, VELOCITY_REPROJECTION_ROWS_PER_EYE, bias_ssdecal_depth_uv,
     forward_eye_hull_shader, inject_eye_forward_vertex_shader, localize_ambient_occlusion,
     localize_ambient_occlusion_filter, localize_ambient_occlusion_volume, localize_composite_bloom,
