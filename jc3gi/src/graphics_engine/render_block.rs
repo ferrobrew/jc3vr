@@ -1004,7 +1004,7 @@ impl RenderBlockFogVolume {
     /// In
     /// [`RP_FOG_VOLUME_GENERATE`](crate::graphics_engine::render_engine::RenderPassId::RP_FOG_VOLUME_GENERATE)
     /// it binds one of the `fogvolumeapply*` fragment programs (chosen by the noise and colour tweak
-    /// attributes, or the optimized one) and draws additively into the bilateral-upsample fog target.
+    /// attributes, or the optimized one) and overwrites the bilateral-upsample fog target.
     /// Each pixel samples depth at its UV, reconstructs the world position through `InvViewProj`, and
     /// ray-marches from the fragment GlobalConstants camera position towards it, sampling the sun
     /// shadow cascade and cloud shadow map along the way.

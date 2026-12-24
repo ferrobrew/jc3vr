@@ -21,10 +21,12 @@
 //!
 //! The mask is armed at block entry ([`reconstruction::SplitPolicy::at_entry`]) because the block
 //! binds its own reduced-resolution render setup before it draws, and only an at-entry mask follows
-//! that bind. The pass issues no dispatches and keeps no temporal state: it blends additively into a
-//! target cleared ahead of it, so two disjoint masked runs write exactly what one whole-target run
-//! would. The upsample pass that follows reconstructs nothing (it only compares depths at matching
-//! UVs) and is left alone.
+//! that bind. The pass issues no dispatches and keeps no temporal state: it overwrites its target, so
+//! two disjoint masked runs write exactly what one whole-target run would. The upsample pass that
+//! follows reconstructs nothing (it only compares depths at matching UVs) and is left alone.
+//!
+//! An extra view draws both passes over its corner alone ([`draw_view`]), with the same remap for the
+//! corner. The last fog pass, which adds the result to the scene, follows the engine's own scale.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -37,13 +39,20 @@ use jc3gi::{
     },
     types::math::{Matrix4, Vector3},
 };
-use jc3vr_view::stereo::collapse_eye;
+use jc3vr_view::stereo::{
+    collapse_eye,
+    extra_view::{self, ExtraView},
+};
 use re_utilities::hook_library::HookLibrary;
 
 use crate::{
     hooks::graphics_engine::{
         reconstruction,
-        reconstruction::{DispatchPhase, SplitOutcome, SplitPolicy, half_target_view_projection},
+        reconstruction::{
+            DispatchPhase, SplitOutcome, SplitPolicy,
+            corner::{CornerMask, corner_view_projection},
+            half_target_view_projection,
+        },
     },
     stereo::single_pass::full_eye_view_projection,
     tuning::RENDER,
@@ -111,7 +120,12 @@ fn fog_volume_draw(
     let Some(context) = (unsafe { rc.as_ref() }) else {
         return call();
     };
-    if context.m_ActiveRenderPass != RenderPassId::RP_FOG_VOLUME_GENERATE as i32 {
+    let generates = context.m_ActiveRenderPass == RenderPassId::RP_FOG_VOLUME_GENERATE as i32;
+    if let Some(view) = extra_view::current() {
+        // SAFETY: as above.
+        return unsafe { draw_view(&view, rc, generates, call) };
+    }
+    if !generates {
         return call();
     }
     let ctx = Some(context.m_Context);
@@ -137,6 +151,34 @@ fn fog_volume_draw(
     );
     if outcome == SplitOutcome::NotTaken {
         call();
+    }
+}
+
+/// Run `draw`, one of the block's passes, over the corner `view` is drawn into.
+///
+/// # Safety
+///
+/// `rc` is the live render context `draw` draws with, which holds `view`'s camera.
+unsafe fn draw_view(
+    view: &ExtraView,
+    rc: *mut RenderContext,
+    generates: bool,
+    draw: impl FnOnce(),
+) {
+    let share = std::array::from_fn(|axis| view.size[axis] as f32 / view.target[axis] as f32);
+    // Without the mask the pass would draw the view's fog over the eyes' whole target, at their cost.
+    let Some(_mask) = CornerMask::raise(share) else {
+        return;
+    };
+    // SAFETY: per this function's contract; nothing else touches the context during the draw.
+    let staged = unsafe { rc.as_mut() }.filter(|_| generates).map(|rc| {
+        let staged = corner_view_projection(share, rc.m_ViewProjectionF.into());
+        std::mem::replace(&mut rc.m_ViewProjectionF, staged.into())
+    });
+    draw();
+    // SAFETY: as above.
+    if let (Some(engine), Some(rc)) = (staged, unsafe { rc.as_mut() }) {
+        rc.m_ViewProjectionF = engine;
     }
 }
 

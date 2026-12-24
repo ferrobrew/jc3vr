@@ -5,14 +5,15 @@
 //! are four kinds:
 //!
 //! - what is laid out for the eyes' frustum or screen, or keeps a history of it (the screen-space
-//!   reflections, the volumetric fog, and the effects over the whole screen);
+//!   reflections, and the effects over the whole screen);
 //! - what the eyes' next frame reads (the scene copy, the capture the screen-space reflections march
 //!   through, the indirect light's update, and the occlusion queries);
 //! - what only the post effects put over the scene (the low-resolution particles);
 //! - what the request's [`ViewQuality`] turns off.
 //!
-//! The characters' skin and the blended foliage draw into targets the engine does not scale to the view's
-//! corner, and are seen to on their own ([`skin`](crate::views::skin), [`corner`](crate::views::corner)).
+//! The characters' skin, the blended foliage, and the volumetric fog draw into targets the engine does not
+//! scale to the view's corner, and are seen to on their own ([`skin`](crate::views::skin),
+//! [`corner`](crate::views::corner), and the fog volume detour).
 
 use std::ops::Range;
 
@@ -61,16 +62,13 @@ fn skipped(pass: i32, quality: ViewQuality) -> bool {
 /// The passes a view draws itself.
 const OWN: [RenderPassId; 1] = [RenderPassId::RP_SSAO];
 
-const NEVER: [RenderPassId; 18] = [
+const NEVER: [RenderPassId; 15] = [
     RenderPassId::RP_SCREEN_SPACE_REFLECTIONS,
     RenderPassId::RP_GLOBAL_ILLUMINATION,
     RenderPassId::RP_DEBUG_GI,
     RenderPassId::RP_OCCLUSION_QUERY,
     RenderPassId::RP_COPY_FRAMEBUFFER,
     RenderPassId::RP_LENSFLARE,
-    RenderPassId::RP_FOG_VOLUME_GENERATE,
-    RenderPassId::RP_FOG_VOLUME_UPSAMPLE,
-    RenderPassId::RP_FOG_VOLUME_APPLY,
     RenderPassId::RP_SCENE_CAPTURE,
     RenderPassId::RP_GHOST_EFFECT,
     RenderPassId::RP_OUTLINE_MASK,
@@ -82,8 +80,11 @@ const NEVER: [RenderPassId; 18] = [
     RenderPassId::RP_PARTICLE_LOWRES,
 ];
 
-const EFFECTS: [RenderPassId; 2] = [
+const EFFECTS: [RenderPassId; 5] = [
     RenderPassId::RP_AO_VOLUMES,
+    RenderPassId::RP_FOG_VOLUME_GENERATE,
+    RenderPassId::RP_FOG_VOLUME_UPSAMPLE,
+    RenderPassId::RP_FOG_VOLUME_APPLY,
     RenderPassId::RP_VEGETATION_TRANSPARENT_AOIT,
 ];
 

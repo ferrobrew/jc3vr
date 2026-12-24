@@ -70,6 +70,7 @@ use crate::{
     stereo::single_pass::eye_globals,
 };
 
+pub(crate) mod corner;
 mod scissor;
 
 pub(super) fn hook_library() -> HookLibrary {
@@ -104,16 +105,7 @@ pub(super) fn enter_per_eye_half_with(
     eye: usize,
     _ctx: *mut HContext_t,
 ) -> PerEyeHalf {
-    let saved = with_immediate_context(|d3d| {
-        let mut count = 2u32;
-        let mut rects = [RECT::default(); 2];
-        // SAFETY: `count` is the length of `rects`, as `RSGetScissorRects` requires.
-        unsafe { d3d.RSGetScissorRects(&mut count, Some(rects.as_mut_ptr())) };
-        SavedScissor {
-            rects,
-            count: bound_scissor_count(&rects, count),
-        }
-    });
+    let saved = with_immediate_context(SavedScissor::read);
     let state = PerEyeState {
         eye,
         arming,
@@ -218,16 +210,21 @@ pub(crate) fn masked_eye() -> Option<usize> {
 
 /// Remove the D3D override before the engine flushes its staged render states.
 pub(crate) fn before_render_states() {
-    if PER_EYE.get().is_some_and(|state| state.masked) {
+    if mask_raised() {
         with_immediate_context(scissor::restore);
     }
 }
 
 /// Override the flushed rasterizer without changing the engine's staged state key.
 pub(crate) fn after_render_states() {
-    if PER_EYE.get().is_some_and(|state| state.masked) {
+    if mask_raised() {
         with_immediate_context(scissor::reapply);
     }
+}
+
+/// Whether this thread's draws are clipped to an eye's half or to an extra view's corner.
+fn mask_raised() -> bool {
+    PER_EYE.get().is_some_and(|state| state.masked) || corner::raised()
 }
 
 /// Re-derive an [`MaskArming::AtEntry`] mask from the render target that was just bound on this
@@ -240,6 +237,7 @@ pub(crate) fn after_render_states() {
 /// target, and the screen-space reflection and subsurface blocks ping-pong through working targets of
 /// their own sizes). A no-op unless an at-entry per-eye half is in flight on this thread.
 pub(crate) fn on_render_setup_bound() {
+    corner::follow();
     let Some(state) = PER_EYE.get() else {
         return;
     };
@@ -415,18 +413,7 @@ impl Drop for PerEyeHalf {
             eye_globals::restore();
             with_immediate_context(scissor::restore);
             if let Some(saved) = state.saved_scissor {
-                with_immediate_context(|d3d| {
-                    if saved.count > 0 {
-                        // SAFETY: a `count`-length prefix of a two-element array is a valid rect slice of
-                        // that length.
-                        unsafe {
-                            d3d.RSSetScissorRects(Some(&saved.rects[..saved.count as usize]))
-                        };
-                    }
-                    // `count == 0` means neither slot was really bound -- writing the runtime's leftover
-                    // (typically zeroed) rects back would install a clip-everything rect the moment
-                    // anything downstream re-enables scissor.
-                });
+                with_immediate_context(|d3d| saved.restore(d3d));
             }
         }
     }
@@ -562,6 +549,29 @@ struct SavedScissor {
     rects: [RECT; 2],
     /// How many leading slots of `rects` were actually bound; see [`bound_scissor_count`].
     count: u32,
+}
+
+impl SavedScissor {
+    fn read(d3d: &ID3D11DeviceContext) -> Self {
+        let mut count = 2u32;
+        let mut rects = [RECT::default(); 2];
+        // SAFETY: `count` is the length of `rects`, as `RSGetScissorRects` requires.
+        unsafe { d3d.RSGetScissorRects(&mut count, Some(rects.as_mut_ptr())) };
+        Self {
+            rects,
+            count: bound_scissor_count(&rects, count),
+        }
+    }
+
+    /// Bind the rectangles again. With none really bound this leaves the last ones: writing the runtime's
+    /// leftover (typically zeroed) rectangles back would clip everything the moment anything downstream
+    /// enables the scissor again.
+    fn restore(&self, d3d: &ID3D11DeviceContext) {
+        if self.count > 0 {
+            // SAFETY: a `count`-length prefix of a two-element array is a valid rect slice of that length.
+            unsafe { d3d.RSSetScissorRects(Some(&self.rects[..self.count as usize])) };
+        }
+    }
 }
 
 /// How many runs a per-eye split makes: one per eye half of the double-wide collapse target.

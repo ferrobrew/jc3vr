@@ -198,6 +198,7 @@ fn dispatch(ctx: *mut c_void, x: u32, y: u32, z: u32) {
         return;
     }
     bump_dispatch();
+    let [x, y] = reconstruction::corner::dispatch_groups([x, y]);
     DISPATCH.get().unwrap().call(ctx, x, y, z);
 }
 
