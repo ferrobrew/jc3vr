@@ -109,6 +109,7 @@ pub fn injected(mode: Mode, dominant: Hand, ctx: TableCtx) -> BTreeSet<Action> {
                 trackpad: pad,
                 grab_volume: None,
                 grab_slow: false,
+                holds_gun: false,
                 catch_reserved: false,
             };
         }

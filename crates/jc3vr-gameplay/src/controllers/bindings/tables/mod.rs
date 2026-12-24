@@ -545,6 +545,7 @@ impl Bindings {
                 target: volume.filter(|v| !reserved || *v == GrabVolume::GrappleLine),
                 bound: !reserved && grip_bound(input, hand),
                 slow: controls.hand(hand).grab_slow,
+                holds_gun: controls.hand(hand).holds_gun,
                 holds_line: hand == off_hand && (controls.grapple.line || controls.grapple.reeling),
                 dt,
             })

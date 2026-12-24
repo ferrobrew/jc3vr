@@ -76,6 +76,9 @@ pub struct HandControls {
     /// Whether the hand moves slowly enough for a closed fist to take what it comes to
     /// ([`crate::controllers::grab::latch`]).
     pub grab_slow: bool,
+    /// Whether the hand holds a gun, which its closed fist then keeps rather than taking anything
+    /// else ([`crate::controllers::grab::latch`]).
+    pub holds_gun: bool,
     /// Whether the snatch holds the hand's grip for its catch while its line is out (the snatch's
     /// `reserved_hands`): a press closes the hand on nothing, and it takes nothing and drives no
     /// game action.
@@ -187,6 +190,7 @@ impl Controls {
                 trackpad: hand.inputs.trackpad,
                 grab_volume: grab_volumes[which.index()],
                 grab_slow: false,
+                holds_gun: false,
                 catch_reserved: false,
             }
         });

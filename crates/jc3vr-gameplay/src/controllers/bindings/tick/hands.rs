@@ -41,7 +41,7 @@ use jc3vr_physical::controllers::{
 };
 use jc3vr_vehicles::vehicles;
 use jc3vr_view::{headpose, tuning::PRESS, vr::input::config::grip_press};
-use jc3vr_weapons::controllers::{weapons, weapons::StandDown};
+use jc3vr_weapons::controllers::{loadout::live as loadout, weapons, weapons::StandDown};
 
 use crate::controllers::{
     bindings::{
@@ -201,6 +201,7 @@ pub(super) fn controls(live: &mut Live<'_, '_>, filtered: &Filtered, offers: &Of
     for hand in Hand::BOTH {
         let i = hand.index();
         controls.hands[i].grab_slow = offers.targets.slow[i];
+        controls.hands[i].holds_gun = loadout::in_hand(hand).is_some();
         controls.hands[i].catch_reserved = catch_reserved[i];
         let source = frame.hand(hand);
         let force = matches!(grip_press(source.profile, hand), GripPress::Force(_));

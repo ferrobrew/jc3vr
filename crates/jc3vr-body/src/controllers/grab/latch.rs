@@ -57,6 +57,10 @@ pub struct LatchTick {
     /// Whether the hand is the grapple's while its line is out or reeling: its fist holds the
     /// line, and from then until it opens, a slow fist past its window takes nothing on the body.
     pub holds_line: bool,
+    /// Whether the hand holds a gun, whatever put it there: the press closed on a gun already in the
+    /// open hand, or one came into the closed hand. Its fist is that gun's grip and takes nothing
+    /// else, or a free holster it passed would take the gun out of the closed hand.
+    pub holds_gun: bool,
     /// The tick's length, seconds.
     pub dt: f32,
 }
@@ -71,6 +75,7 @@ impl GripLatch {
             bound,
             slow,
             holds_line,
+            holds_gun,
             dt,
         } = tick;
         if !grip.held() {
@@ -101,7 +106,9 @@ impl GripLatch {
             let line = line || holds_line;
             let window = closed_s <= GRAB.get().reach.fist_window_s;
             let takes = |v: GrabVolume| {
-                (window || (slow && !(line && v.on_body()))) && Tier::of(v) != Tier::Remote
+                !holds_gun
+                    && (window || (slow && !(line && v.on_body())))
+                    && Tier::of(v) != Tier::Remote
             };
             // A remote target is armed only by a press aimed at it, never by a closed hand passing
             // across it.
@@ -154,6 +161,7 @@ mod tests {
             bound: false,
             slow: true,
             holds_line: true,
+            holds_gun: false,
             dt,
         };
         let mut latch = GripLatch::Open;
@@ -170,6 +178,7 @@ mod tests {
         // The other hand's slow fist still takes the pouch.
         let free = |grip, target, dt| LatchTick {
             holds_line: false,
+            holds_gun: false,
             ..tick(grip, target, dt)
         };
         let mut latch = GripLatch::Open;
@@ -201,6 +210,7 @@ mod tests {
             bound: false,
             slow: true,
             holds_line,
+            holds_gun: false,
             dt: 0.1,
         };
         let pouch = Some(GrabVolume::GrenadePouch);

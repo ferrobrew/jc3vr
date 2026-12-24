@@ -510,6 +510,7 @@ fn tick(grip: ButtonControl, target: Option<GrabVolume>) -> LatchTick {
         bound: false,
         slow: true,
         holds_line: false,
+        holds_gun: false,
         dt: DT,
     }
 }
@@ -562,6 +563,25 @@ fn a_fist_takes_what_the_hand_comes_to() {
     let handle = GrabVolume::VehicleControl(ControlKind::Wheel);
     assert_eq!(latch.step(tick(HELD, Some(handle))), Some(handle));
     assert_eq!(latch, GripLatch::Grab(handle));
+}
+
+#[test]
+fn a_fist_on_a_gun_takes_nothing_until_the_hand_opens() {
+    let armed = |grip, target| LatchTick {
+        holds_gun: true,
+        ..tick(grip, target)
+    };
+    let mut latch = GripLatch::default();
+    // A gun came into a hand closed on nothing; the hand then passes a free holster, slowly.
+    latch.step(tick(PRESS, None));
+    assert_eq!(latch.step(armed(HELD, Some(HIP))), None);
+    for _ in 0..30 {
+        assert_eq!(latch.step(armed(HELD, Some(HIP))), None);
+    }
+    assert!(is_fist(latch));
+    // Opened and closed on the holster, the hand means it.
+    latch.step(armed(UP, Some(HIP)));
+    assert_eq!(latch.step(armed(PRESS, Some(HIP))), Some(HIP));
 }
 
 #[test]
