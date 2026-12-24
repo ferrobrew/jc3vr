@@ -629,12 +629,15 @@ fn log_shadow_cascade_refits(manager: &ShadowManager, forced_every_frame: bool) 
 }
 
 // ShadowManager::GetSpotlightTextureIndex -- the atlas slice of the n-th shadow-casting spot light,
-// read unchecked from a table of `SPOT_SHADOW_SLOTS` per frame parity. The lighting setup counts
-// the flagged spot lights it is handed, and on arriving somewhere with many of them (the capital at
-// night) that count can pass the table's length for a frame: the read then returns whatever lies
-// past the table and the caller writes a lighting row through it, far outside its buffer. Answer
-// an index past the table with the last slot's slice, so such a frame shares one shadow parameter
-// between the surplus lights where it otherwise takes the process down.
+// read unchecked from a table of `SPOT_SHADOW_SLOTS` per frame parity. The caller writes a lighting row
+// through the slice, one of as many rows, so anything past them lands far outside its buffer and takes
+// the process down. That happens in two ways, both seen on arriving somewhere by teleport:
+//
+// - The lighting setup counts the flagged spot lights it is handed, and where there are many (the
+//   capital at night) the count passes the table's length for a frame.
+// - A slot within the table holds no slice, but whatever was in its memory.
+//
+// Answer either with the last slot, so such a frame shares one shadow parameter between lights.
 #[detour(
     address = jc3gi::graphics_engine::shadow_manager::ShadowManager::GetSpotlightTextureIndex_ADDRESS
 )]
@@ -644,20 +647,22 @@ fn shadow_manager_get_spotlight_texture_index(
     index: i32,
 ) -> u32 {
     let last = ShadowManager::SPOT_SHADOW_SLOTS - 1;
-    if index > last {
+    let slice = SHADOW_MANAGER_GET_SPOTLIGHT_TEXTURE_INDEX
+        .get()
+        .unwrap()
+        .call(this, ctx, index.min(last));
+    if index > last || slice > last as u32 {
         static REPORTED: std::sync::Once = std::sync::Once::new();
         REPORTED.call_once(|| {
             tracing::warn!(
                 index,
-                "shadows: more shadow-casting spot lights than the engine's table holds; sharing \
-                 the last slot (reported once)"
+                slice,
+                "shadows: a shadow-casting spot light has no slot in the engine's table; sharing the \
+                 last slot (reported once)"
             );
         });
     }
-    SHADOW_MANAGER_GET_SPOTLIGHT_TEXTURE_INDEX
-        .get()
-        .unwrap()
-        .call(this, ctx, index.min(last))
+    slice.min(last as u32)
 }
 
 // RenderEngine::PreDraw -- the pre-pass dispatch (sky-lighting LUT, planar/env reflections, cloud
