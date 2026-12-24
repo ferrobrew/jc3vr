@@ -9,6 +9,10 @@
 //! ordered history, the recovery's wait for rest, the chords, and the recorder) runs as it does for
 //! the player's own controllers.
 //!
+//! The head stays where it was as the script began ([`hold_head`]): the harness's simulated headset
+//! sways further and faster than a player's head, and Rico's body with its holsters follows it out
+//! from under the hands.
+//!
 //! A script that stops publishing without [`clear`]ing loses the hands after [`MAX_SILENCE`], and
 //! the runtime's controllers are read again.
 
@@ -19,6 +23,7 @@ use jc3vr_input::{
     frame::{Hand, HandInputs, Pose, TrackedPose},
     semantic::{ActionKind, SemanticSet},
 };
+use openxr as xr;
 use parking_lot::Mutex;
 
 use crate::vr::input::{
@@ -65,6 +70,20 @@ pub fn publish(controllers: [Controller; 2]) {
 /// Give the hands back to the runtime's controllers.
 pub fn clear() {
     *SLOT.lock() = None;
+}
+
+/// While a script holds the controllers, hold the located `views` as they were when it began.
+/// Called by the frame loop once per frame, as it locates them.
+pub(crate) fn hold_head(views: &mut [xr::View], now: Instant) {
+    let mut held = HELD_HEAD.lock();
+    if latest(now).is_none() {
+        *held = None;
+        return;
+    }
+    let poses = held.get_or_insert_with(|| views.iter().map(|view| view.pose).collect());
+    for (view, pose) in views.iter_mut().zip(poses.iter()) {
+        view.pose = *pose;
+    }
 }
 
 /// The scripted controllers at `now`, while a script holds them.
@@ -211,6 +230,9 @@ const MAX_SILENCE: Duration = Duration::from_secs(3);
 
 static SLOT: Mutex<Option<(Instant, Controllers)>> = Mutex::new(None);
 
+/// Each located view's pose as the script began, while one runs ([`hold_head`]).
+static HELD_HEAD: Mutex<Option<Vec<xr::Posef>>> = Mutex::new(None);
+
 #[cfg(test)]
 mod tests {
     use jc3vr_input::semantic::vocabulary::OnFootAction;
@@ -285,7 +307,23 @@ mod tests {
         let now = Instant::now();
         assert!(latest(now + Duration::from_secs(1)).is_some(), "a stall");
         assert!(latest(now + MAX_SILENCE * 2).is_none());
+        // The head is held from the script's first frame to its last.
+        let view = |x| xr::View {
+            pose: xr::Posef {
+                position: xr::Vector3f { x, y: 0.0, z: 0.0 },
+                ..xr::Posef::IDENTITY
+            },
+            fov: xr::Fovf::default(),
+        };
+        let held_at = |x, now| {
+            let mut views = [view(x), view(x + 0.06)];
+            hold_head(&mut views, now);
+            views.map(|view| view.pose.position.x)
+        };
+        assert_eq!(held_at(0.1, now), [0.1, 0.1 + 0.06]);
+        assert_eq!(held_at(0.3, now), [0.1, 0.1 + 0.06]);
         clear();
         assert!(latest(now).is_none());
+        assert_eq!(held_at(0.3, now), [0.3, 0.3 + 0.06]);
     }
 }

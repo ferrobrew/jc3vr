@@ -33,6 +33,7 @@ use crate::{
             },
             flight_pose,
             flight_pose::LocatedHead,
+            scripted,
             semantic::frame as input_frame,
         },
         live_tracking,
@@ -535,7 +536,7 @@ impl VrState {
         let mut located_at = None;
         if frame_state.should_render {
             tracking_origin = origin_provenance::begin(origin_readiness);
-            let (view_flags, views) = session
+            let (view_flags, mut views) = session
                 .handle
                 .locate_views(
                     VIEW_TYPE,
@@ -544,6 +545,7 @@ impl VrState {
                 )
                 .context("vr: locate_views failed")?;
             located_at = Some(Instant::now());
+            scripted::hold_head(&mut views, Instant::now());
             // Without a valid position the views' positions are undefined, so the head pose stays
             // unpublished: the recenter keeps the last tracked pose, and the STAGE head height keeps
             // the last tracked height, rather than either taking whatever the runtime returns while

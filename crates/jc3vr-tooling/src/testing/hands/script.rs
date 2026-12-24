@@ -41,7 +41,7 @@ struct StepTable {
     hand: Option<Hand>,
     /// The grab target to bring the grip to, by the label the grip's log and readouts give it.
     to: Option<String>,
-    /// The point to bring the drawn grip to, in the cockpit frame.
+    /// The point to bring the drawn grip to, from the head along the cockpit frame's axes.
     at: Option<[f32; 3]>,
     /// Added to where `to` or `at` is, or on its own a move from where the hand is.
     by: Option<[f32; 3]>,
@@ -108,7 +108,7 @@ struct Change {
 enum Goal {
     /// By a grab target, from its grab point.
     Target { label: String, by: Vec3 },
-    /// A point in the cockpit frame.
+    /// A point from the head.
     Point(Vec3),
     /// From where the hand is when the step begins.
     By(Vec3),
@@ -502,7 +502,7 @@ impl Playing {
             let found_now = match &travel.goal {
                 Goal::Target { label, by } => placed(label, hand).map(|at| (at + *by, label)),
                 Goal::Point(at) => {
-                    travel.found = Some(*at);
+                    travel.found = Some(head + *at);
                     None
                 }
                 Goal::By(by) => {

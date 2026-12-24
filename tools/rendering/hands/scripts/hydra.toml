@@ -32,6 +32,8 @@ step = [
     { at_s = 2.0, give = "w144_rpg_capstone_hydra", hand = "right" },
     { at_s = 8.0, hand = "right", trigger = 1.0 },
     { at_s = 8.15, hand = "right", trigger = 0.0 },
+    # Held out to the right, its back is past the left arm's reach.
+    { at_s = 11.0, hand = "right", at = [0.05, -0.38, -0.4], over_s = 0.5 },
     { at_s = 12.0, hand = "left", to = "reload pouch", over_s = 0.55 },
     { at_s = 12.6, hand = "left", squeeze = 1.0 },
     # The pod goes in from behind, pointing ahead.

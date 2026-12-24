@@ -24,6 +24,8 @@ step = [
     { at_s = 2.0, give = "w011_pistol_u_pozhar_98", hand = "right" },
     { at_s = 11.0, hand = "right", trigger = 1.0 },
     { at_s = 11.2, hand = "right", trigger = 0.0 },
+    # Close to the chest, as at arm's length its well is at the edge of the other arm's reach.
+    { at_s = 12.0, hand = "right", at = [0.06, -0.32, -0.3], over_s = 0.5 },
     { at_s = 13.0, hand = "left", buttons = ["a"] },
     { at_s = 13.2, hand = "left", buttons = [] },
     { at_s = 14.0, hand = "left", to = "reload pouch", over_s = 0.6 },

@@ -13,7 +13,7 @@ use jc3vr_input::frame::Hand;
 use jc3vr_weapons::controllers::{
     loadout::live,
     spawn,
-    weapons::{reload, reload::insert::InsertStage},
+    weapons::{reload, reload::insert::InsertStage, scope},
 };
 use serde::Serialize;
 
@@ -206,6 +206,26 @@ fn facts() -> Vec<(String, String)> {
             ));
         }
     }
+    let scope = scope::status();
+    if let Some(held) = scope.scope {
+        facts.push((
+            "scope".to_owned(),
+            match (scope.idle, scope.eyepiece_distance_m) {
+                (None, _) => format!(
+                    "the {} eye sees through it",
+                    EYES[scope.eyes.map_or(0, |e| e.0)]
+                ),
+                // Coarse, so that a rifle carried about says little.
+                (Some(why), Some(distance)) => format!(
+                    "{}, the nearest eye about {:.0} cm from the {} hand's",
+                    why.label(),
+                    (distance * 10.0).round() * 10.0,
+                    held.hand.label()
+                ),
+                (Some(why), None) => why.label().to_owned(),
+            },
+        ));
+    }
     facts.push((
         "round".to_owned(),
         match guns.insertion.stage {
@@ -238,6 +258,8 @@ fn weapon_name(hash: u32) -> String {
 
 /// How far from its goal a hand that is there may be, metres: it moves a little each frame.
 const SHORT_M: f32 = 0.05;
+/// The eyes' names, by index.
+const EYES: [&str; 2] = ["left", "right"];
 /// How finely the body's heading is reported, degrees.
 const BODY_STEP_DEG: f32 = 30.0;
 /// The most events a report keeps.

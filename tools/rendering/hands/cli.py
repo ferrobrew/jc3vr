@@ -49,9 +49,11 @@ def perform(session, request_id, stage):
 
 def rehearse(session, rehearsals, output) -> bool:
     good = True
-    for rehearsal in rehearsals:
-        _, result = perform(session, f"hands_{rehearsal.name}", rehearsal.stage)
-        (output / f"{rehearsal.name}.json").write_text(json.dumps(result, indent=1) + "\n")
+    for index, rehearsal in enumerate(rehearsals):
+        # Numbered, since a script may be named more than once to see whether it is steady.
+        name = f"{index}_{rehearsal.name}"
+        _, result = perform(session, f"hands_{name}", rehearsal.stage)
+        (output / f"{name}.json").write_text(json.dumps(result, indent=1) + "\n")
         if result.get("state") == "failed":
             problems = [result.get("error", "the stage failed")]
         else:
