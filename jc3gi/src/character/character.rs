@@ -602,9 +602,14 @@ pub struct Character {
     /// Pause state that excludes the character from update passes.
     pub m_PauseFlags: crate::character::character::CharacterPauseFlags,
     _field_2789: [u8; 3],
-    /// Per-character LOD/update-gating flags; see [`CharacterLodFlags`](crate::character::character::CharacterLodFlags).
+    /// What the character's updates leave out; see [`CharacterLodFlags`](crate::character::character::CharacterLodFlags).
     pub m_LodFlags: crate::character::character::CharacterLodFlags,
-    _field_278d: [u8; 27],
+    /// What they left out before the last [`UpdateLOD`](crate::character::character::Character::UpdateLOD).
+    pub m_PreviousLodFlags: crate::character::character::CharacterLodFlags,
+    /// What the character is part of. [`UpdateLOD`](crate::character::character::Character::UpdateLOD) takes it and leaves
+    /// [`LOD_HINT_NOTHING`](crate::character::character::CharacterLodHint::LOD_HINT_NOTHING).
+    pub m_LodHint: crate::character::character::CharacterLodHint,
+    _field_2798: [u8; 16],
     /// The inventory slot of the weapon the character has selected. Its one writer is
     /// [`SetSelectedWeaponSlot`](crate::character::character::Character::SetSelectedWeaponSlot); the animation graph's weapon
     /// conditions read the selected slot's weapon
@@ -758,6 +763,19 @@ impl Character {
                 position: *const crate::types::math::Vector3,
             ) -> f32 = ::std::mem::transmute(Self::CalculateModelLod_ADDRESS);
             f(self as *const Self as _, position)
+        }
+    }
+    pub const UpdateLOD_ADDRESS: usize = 0x1407F91B0;
+    /// `CCharacter::UpdateLOD`: chooses [`m_LodFlags`](crate::character::character::Character::m_LodFlags) from the character's distance to
+    /// the active camera, what it is doing, and [`m_LodHint`](crate::character::character::Character::m_LodHint). A character behind the
+    /// plane through the camera, unless a vehicle carries it, gets
+    /// [`OFFSCREEN`](crate::character::character::CharacterLodFlags::OFFSCREEN); no other test of the camera's field is made.
+    pub unsafe fn UpdateLOD(&mut self) {
+        unsafe {
+            let f: unsafe extern "system" fn(this: *mut Self) = ::std::mem::transmute(
+                Self::UpdateLOD_ADDRESS,
+            );
+            f(self as *mut Self as _)
         }
     }
     pub const TYPE_ID_ADDRESS: usize = 0x14060F370;
@@ -2772,16 +2790,39 @@ fn _CharacterInitializationFlags_size_check() {
 }
 crate::__bitflags! {
     #[doc =
-    " Per-character LOD/update-gating flags. Checked before the SIM-phase animation and IK work:"]
+    " What a character's updates leave out (`CCharacter::ELODFlags`), chosen anew each time by"]
     #[doc =
-    " [`UpdatePassFinalizePose_Parallel`](crate::character::character::Character::UpdatePassFinalizePose_Parallel) skips the"]
-    #[doc =
-    " HumanIK solve when [`REDUCED_LOD`](crate::character::character::CharacterLodFlags::REDUCED_LOD) is set. Only that bit is mapped."]
-    pub struct CharacterLodFlags : u8 { const REDUCED_LOD = 2usize as _; }
+    " [`Character::UpdateLOD`](crate::character::character::Character::UpdateLOD)."] pub
+    struct CharacterLodFlags : u32 { const NO_IK = 2usize as _; const NO_ADDITIVE_ANIM =
+    4usize as _; const NO_PROXY_POSE_SYNC = 8usize as _; const NO_SYNCED_PARTIAL =
+    16usize as _; const NO_SECONDARY_ATTACH_OBJECTS = 32usize as _; const
+    NO_WEAPON_UPDATE = 64usize as _; const NO_ANIMATION_UPDATE = 128usize as _; const
+    NO_SKINNING = 256usize as _; const INVISIBLE = 512usize as _; const NO_GROUND_UPDATE
+    = 1024usize as _; const NO_AI_ROAD_USER = 2048usize as _; const NO_INVENTORY_UPDATE =
+    4096usize as _; const ROOT_ANIMATION_UPDATE = 8192usize as _; const WEAPON_INVISIBLE
+    = 16384usize as _; const NO_VOCAL_ANIM = 32768usize as _; const
+    DEFERRED_GROUND_RAYCAST = 65536usize as _; const OFFSCREEN = 41222usize as _; }
 }
 fn _CharacterLodFlags_size_check() {
     unsafe {
-        ::std::mem::transmute::<[u8; 0x1], CharacterLodFlags>([0u8; 0x1]);
+        ::std::mem::transmute::<[u8; 0x4], CharacterLodFlags>([0u8; 0x4]);
+    }
+    unreachable!()
+}
+#[repr(i32)]
+#[derive(PartialEq, Eq, PartialOrd, Ord, Debug, Copy, Clone)]
+/// What a character is part of, as far as its level of detail goes (`CCharacter::ELODHint`).
+pub enum CharacterLodHint {
+    LOD_HINT_VEHICLE_INVISIBLE = 0isize as _,
+    LOD_HINT_VEHICLE_SEMI_VISIBLE = 1isize as _,
+    LOD_HINT_VEHICLE_FULLY_VISIBLE = 2isize as _,
+    LOD_HINT_CONTEXT_ACTION_FORCE_ANIM_UPDATE = 3isize as _,
+    LOD_HINT_CONTEXT_ACTION = 4isize as _,
+    LOD_HINT_NOTHING = 5isize as _,
+}
+fn _CharacterLodHint_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x4], CharacterLodHint>([0u8; 0x4]);
     }
     unreachable!()
 }

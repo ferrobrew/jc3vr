@@ -423,9 +423,7 @@ pub(crate) unsafe fn capture_anchors_and_queue_body_ik(
         // solve nor ClearTargets runs), so skip cleanly and log the transition once rather than per
         // frame.
         let hik_globally_enabled = *get_Character_EnableHIK();
-        let reduced_lod = character
-            .m_LodFlags
-            .contains(CharacterLodFlags::REDUCED_LOD);
+        let reduced_lod = character.m_LodFlags.contains(CharacterLodFlags::NO_IK);
         if !hik_globally_enabled || reduced_lod {
             log_gate_skip(hik_globally_enabled, reduced_lod);
             set_body_ik_status(BodyIkStatus::skipped(if reduced_lod {

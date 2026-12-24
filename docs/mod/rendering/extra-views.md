@@ -38,10 +38,7 @@ There are two sets of lists, since a frame is prepared while the last one is dra
 
 Every list a view draws is shortened to what its camera can see (`lists.rs`, `cone.rs`). An entry is tested by its render block's box, or by [`ModelInstance::m_BoundingBox`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstance##field-m_BoundingBox) where the block has none, as those of characters, cars, and windows do not. What has no usable box is drawn. The same filter leaves out the player's body and what the player carries.
 
-Two limits remain:
-
-- Only models are found for the view. The terrain, the vegetation, the lights, the roads, the water, and the particles are the eyes', so a view that looks away from the eyes' field lacks them.
-- The engine animates only the characters its own camera sees. A view that looks elsewhere shows the others in the pose their skeleton rests in, with the arms out.
+Only models are found for the view. The terrain, the vegetation, the lights, the roads, the water, and the particles are the eyes', and so is the area the sun's shadows cover, so a view that looks away from the eyes' field lacks them. The characters behind the eyes need nothing: the engine marks them off screen ([`CharacterLodFlags::OFFSCREEN`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/character::character::CharacterLodFlags##flag-OFFSCREEN)) and still moves them.
 
 A character's level of detail is part of its pose, and so is one for every camera. While a view is magnified, the characters inside its field are chosen as if nearer by the zoom (`crates/jc3vr-render/src/hooks/graphics_engine/scene/view_detail.rs`), and the eyes draw those few finer too.
 

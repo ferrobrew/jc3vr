@@ -84,11 +84,7 @@ pub(super) unsafe fn queue_hand(
     // The same gates the engine checks before the solve: a target queued with no solve is never
     // consumed or cleared.
     let hik_enabled = unsafe { *get_Character_EnableHIK() };
-    if !hik_enabled
-        || character
-            .m_LodFlags
-            .contains(CharacterLodFlags::REDUCED_LOD)
-    {
+    if !hik_enabled || character.m_LodFlags.contains(CharacterLodFlags::NO_IK) {
         return Err(HandIkSkip::IkGatedOff);
     }
     if headpose::anchor().is_none() {
