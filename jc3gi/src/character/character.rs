@@ -523,7 +523,12 @@ pub struct Character {
     pub m_FadeCurrentTimer: f32,
     /// The length of the current opacity fade, seconds.
     pub m_FadeTargetTime: f32,
-    _field_20fc: [u8; 56],
+    /// The material the character stands on (a
+    /// [`GameMaterialId`](crate::physics::GameMaterialId)), kept by
+    /// [`UpdateGroundInfo`](crate::character::character::Character::UpdateGroundInfo): it picks the variant of every effect that
+    /// [`KickPendingEffectTriggers`](crate::character::character::Character::KickPendingEffectTriggers) starts.
+    pub m_MaterialBelow: i32,
+    _field_2100: [u8; 52],
     /// The proxy state requested for the character, a [`ProxyState`](crate::physics::ProxyState) value.
     /// [`SetProxyState`](crate::character::character::Character::SetProxyState) writes it, and
     /// [`UpdateProxyState`](crate::character::character::Character::UpdateProxyState) applies it to the physics proxy on the
@@ -681,7 +686,17 @@ pub struct Character {
     /// place of [`m_WingsuitBoostEffectUsage`](crate::character::character::Character::m_WingsuitBoostEffectUsage) under the same
     /// conditions.
     pub m_WingsuitBoostUpgradeEffectUsage: *mut crate::equipment::attached_effects::AttachedEffectUsage,
-    _field_3460: [u8; 224],
+    _field_3460: [u8; 72],
+    /// The usage hashes of [`m_AttachedEffects`](crate::character::character::Character::m_AttachedEffects) waiting to start, in the
+    /// order they were queued ([`QueueEffect`](crate::character::character::Character::QueueEffect)): the first
+    /// [`m_NumPendingEffectTriggers`](crate::character::character::Character::m_NumPendingEffectTriggers) entries. The character's
+    /// animation clips queue most of them, through the `play_effect` track message
+    /// ([`HandleTrackMessage`](crate::character::character::Character::HandleTrackMessage)): their footsteps, scuffs, and foley.
+    pub m_PendingEffectTriggers: [u32; 20],
+    /// How many entries of [`m_PendingEffectTriggers`](crate::character::character::Character::m_PendingEffectTriggers) wait.
+    /// [`KickPendingEffectTriggers`](crate::character::character::Character::KickPendingEffectTriggers) clears it.
+    pub m_NumPendingEffectTriggers: i32,
+    _field_34fc: [u8; 68],
 }
 fn _Character_size_check() {
     unsafe {
@@ -700,6 +715,32 @@ impl Character {
                 Self::GetLocalPlayerCharacter_ADDRESS,
             );
             f()
+        }
+    }
+    pub const QueueEffect_ADDRESS: usize = 0x14075FC20;
+    /// Queues the attached effect usage `usage_hash` in
+    /// [`m_PendingEffectTriggers`](crate::character::character::Character::m_PendingEffectTriggers), to start at the end of the next
+    /// pose finalization. A full queue drops it.
+    pub unsafe fn QueueEffect(&mut self, usage_hash: u32) {
+        unsafe {
+            let f: unsafe extern "system" fn(this: *mut Self, usage_hash: u32) = ::std::mem::transmute(
+                Self::QueueEffect_ADDRESS,
+            );
+            f(self as *mut Self as _, usage_hash)
+        }
+    }
+    pub const KickPendingEffectTriggers_ADDRESS: usize = 0x1407BC7E0;
+    /// Starts every queued usage of [`m_PendingEffectTriggers`](crate::character::character::Character::m_PendingEffectTriggers) for the
+    /// material below the character ([`m_MaterialBelow`](crate::character::character::Character::m_MaterialBelow)), restarting one that
+    /// still plays, and empties the queue. Runs in
+    /// [`UpdatePassFinalizePose_Parallel`](crate::character::character::Character::UpdatePassFinalizePose_Parallel) after the IK solve
+    /// and the model-space pose computation.
+    pub unsafe fn KickPendingEffectTriggers(&mut self) {
+        unsafe {
+            let f: unsafe extern "system" fn(this: *mut Self) = ::std::mem::transmute(
+                Self::KickPendingEffectTriggers_ADDRESS,
+            );
+            f(self as *mut Self as _)
         }
     }
     pub const CalculateModelLod_ADDRESS: usize = 0x14075E1F0;

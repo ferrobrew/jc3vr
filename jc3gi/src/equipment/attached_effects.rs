@@ -103,7 +103,7 @@ impl AttachedEffectContainer {
     /// [`m_WasActivated`](crate::equipment::attached_effects::AttachedEffectUsage::m_WasActivated). With `restart_if_playing`, an
     /// instance of the usage that is still playing is stopped and started again; without it, a
     /// playing instance for the same material is left to play. A variant within its retrigger
-    /// interval ([`m_RetriggerTime`](crate::equipment::attached_effects::AttachedEffectUsage::m_RetriggerTime)), or any variant before
+    /// interval ([`m_LastPlayTime`](crate::equipment::attached_effects::AttachedEffectUsage::m_LastPlayTime)), or any variant before
     /// the effect system exists, starts nothing. A null `usage` does nothing. Always returns true.
     pub unsafe fn ActivateAttachedEffect(
         &mut self,
@@ -160,6 +160,13 @@ impl AttachedEffectContainer {
     }
 }
 impl AttachedEffectContainer {
+    /// The usage hash of a character's left footstep (`hashlittle("LeftFootstep")`): the sound and
+    /// the dust of the foot coming down, picked by the ground's material. The walks, the runs, the
+    /// stops, the landings, and the turns on the spot all queue it as the clip's foot comes down.
+    pub const LEFT_FOOTSTEP_USAGE: u32 = 3293197254;
+    /// The usage hash of a character's left foot dragging over the ground
+    /// (`hashlittle("LeftFootScuff")`), in skids, slides, and hard stops.
+    pub const LEFT_FOOT_SCUFF_USAGE: u32 = 2040870260;
     /// The usage hash of a character's melee impact effects (`hashlittle("MeleeImpact")`): the
     /// effect and sound a character's melee hit plays where it lands, picked by the struck
     /// surface's material. The melee hit track message in `CCharacter::HandleTrackMessage` looks
@@ -170,6 +177,12 @@ impl AttachedEffectContainer {
     /// [`EffectAndSoundPair::PlayOneOffs`](crate::equipment::attached_effects::EffectAndSoundPair::PlayOneOffs) at a [`CreateCollisionMatrix`](crate::equipment::attached_effects::CreateCollisionMatrix) facing back along the
     /// hit.
     pub const MELEE_IMPACT_USAGE: u32 = 3539425100;
+    /// The usage hash of a character's right footstep (`hashlittle("RightFootstep")`), as
+    /// [`LEFT_FOOTSTEP_USAGE`](crate::equipment::attached_effects::AttachedEffectContainer::LEFT_FOOTSTEP_USAGE).
+    pub const RIGHT_FOOTSTEP_USAGE: u32 = 3588097621;
+    /// The usage hash of a character's right foot dragging over the ground
+    /// (`hashlittle("RightFootScuff")`), as [`LEFT_FOOT_SCUFF_USAGE`](crate::equipment::attached_effects::AttachedEffectContainer::LEFT_FOOT_SCUFF_USAGE).
+    pub const RIGHT_FOOT_SCUFF_USAGE: u32 = 3856529778;
 }
 impl std::convert::AsRef<AttachedEffectContainer> for AttachedEffectContainer {
     fn as_ref(&self) -> &AttachedEffectContainer {
@@ -193,9 +206,10 @@ pub struct AttachedEffectUsage {
     /// does nothing while it is clear, and clears it as it stops the usage's instances.
     pub m_WasActivated: bool,
     _field_62: [u8; 14],
-    /// The container time ([`m_CurrentTime`](crate::equipment::attached_effects::AttachedEffectContainer::m_CurrentTime)) the variant last played
-    /// at, and how long after it the variant may start again: an activation within the interval
-    /// starts nothing.
+    /// The container time ([`m_CurrentTime`](crate::equipment::attached_effects::AttachedEffectContainer::m_CurrentTime)) that
+    /// [`m_RetriggerTime`](crate::equipment::attached_effects::AttachedEffectUsage::m_RetriggerTime) is counted from: an activation within the interval
+    /// starts nothing. It is set as the usage loads, to longer ago than the interval, and an activation
+    /// does not renew it, so the interval holds nothing back.
     pub m_LastPlayTime: f32,
     pub m_RetriggerTime: f32,
     _field_78: [u8; 72],

@@ -5031,7 +5031,7 @@ impl WeaponData {
     /// [`m_WasActivated`](crate::equipment::attached_effects::AttachedEffectUsage::m_WasActivated). With `restart_if_playing`, an
     /// instance of the usage that is still playing is stopped and started again; without it, a
     /// playing instance for the same material is left to play. A variant within its retrigger
-    /// interval ([`m_RetriggerTime`](crate::equipment::attached_effects::AttachedEffectUsage::m_RetriggerTime)), or any variant before
+    /// interval ([`m_LastPlayTime`](crate::equipment::attached_effects::AttachedEffectUsage::m_LastPlayTime)), or any variant before
     /// the effect system exists, starts nothing. A null `usage` does nothing. Always returns true.
     pub unsafe fn ActivateAttachedEffect(
         &mut self,
