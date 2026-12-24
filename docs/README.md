@@ -113,7 +113,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | [input/flight.md](mod/input/flight.md) | Arm-steered wingsuit flight, thrown barrel rolls, palm-flare air braking, gesture deploy, physical parachute riser straps, and hip ripcord. |
 | [input/vehicle-doors.md](mod/input/vehicle-doors.md) | Unlatching, swinging, slamming, and tearing off vehicle doors, hoods, and trunks by hand, and walking in through an open door. |
 | [input/steering-wheel.md](mod/input/steering-wheel.md) | Physical hand-over-hand steering wheels and handlebars, rendered wheel rotation detours, and seat view fitting. |
-| [input/cockpit-controls.md](mod/input/cockpit-controls.md) | Physical plane stick/yoke and throttle, helicopter cyclic and collective, horn and nitrous switches, and in-game cockpit grip capture. |
+| [input/cockpit-controls.md](mod/input/cockpit-controls.md) | Physical plane stick/yoke and throttle, helicopter cyclic and collective, horn and nitrous switches, in-game cockpit grip capture, and the camera screen in a cabin without windows. |
 | [input/vehicle-weapons.md](mod/input/vehicle-weapons.md) | Dominant-hand driver weapon aim, independent passenger shooting, and two-handed mounted gun handling, recoil, and tear-off. |
 
 ### Recording, testing, and capture tooling (`mod/`, `mod/testing/`)

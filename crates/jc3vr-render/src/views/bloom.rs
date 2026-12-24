@@ -7,7 +7,7 @@
 //! both before the tone curve, with the weights of the engine's composite.
 //!
 //! The threshold follows the brightness of the eyes' picture, so [`capture_glare`] keeps it when the
-//! engine makes theirs.
+//! engine makes theirs, or of the view's when that has an exposure of its own.
 
 use anyhow::Context as _;
 use jc3gi::graphics_engine::post_effects::{GlareEffect, PostEffectContext, PostEffectsManager};
@@ -20,7 +20,10 @@ use windows::Win32::Graphics::{
     Dxgi::Common::DXGI_FORMAT_R11G11B10_FLOAT,
 };
 
-use crate::views::gpu::{Constants, Image, ImageDesc, Kit, Quad, Sampling};
+use crate::views::{
+    exposure::Exposed,
+    gpu::{Constants, Image, ImageDesc, Kit, Quad, Sampling},
+};
 
 /// Keep what the engine is about to make the eyes' bloom with.
 ///
@@ -52,7 +55,8 @@ pub(crate) fn skip_glare() {
     STATE.lock().settings = None;
 }
 
-/// The two pictures the resolve adds to a view, or `None` when the eyes have no bloom.
+/// The two pictures the resolve adds to a view, or `None` when the eyes have no bloom. A view exposed on its
+/// `own` blooms by that.
 ///
 /// # Safety
 ///
@@ -62,9 +66,10 @@ pub(super) unsafe fn draw(
     scene: &ID3D11ShaderResourceView,
     size: [u32; 2],
     target: [u32; 2],
+    own: Option<Exposed>,
 ) -> anyhow::Result<Option<[ID3D11ShaderResourceView; 2]>> {
     let mut state = STATE.lock();
-    let Some(settings) = state.settings else {
+    let Some(settings) = state.settings.map(|settings| settings.exposed(own)) else {
         return Ok(None);
     };
     // SAFETY: per this function's contract.
@@ -79,8 +84,9 @@ pub(super) fn release() {
 /// What the bright pass and the blur go by.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Settings {
-    exposure: f32,
-    threshold: f32,
+    exposed: Exposed,
+    /// The share of the brightest exposed part of the picture that does not bloom, times the range.
+    threshold_scale: f32,
     contrast: f32,
     /// How many of the levels are blurred into the bloom.
     blurred: usize,
@@ -93,13 +99,26 @@ impl Settings {
         world: &PostEffectContext,
     ) -> Option<Self> {
         glare.m_Enabled.then(|| Self {
-            exposure: effects.m_Exposure,
-            threshold: effects.m_MaxRawHdrRange
-                * effects.m_HistogramBrightPointAfterExposure
-                * world.m_BloomThreshold,
+            exposed: Exposed {
+                exposure: effects.m_Exposure,
+                bright: effects.m_HistogramBrightPointAfterExposure,
+            },
+            threshold_scale: effects.m_MaxRawHdrRange * world.m_BloomThreshold,
             contrast: world.m_BloomContrast,
             blurred: glare.m_MaxDownSamplePower.clamp(1, LEVELS as i32) as usize,
         })
+    }
+
+    /// The settings for a picture exposed on its `own`.
+    fn exposed(self, own: Option<Exposed>) -> Self {
+        Self {
+            exposed: own.unwrap_or(self.exposed),
+            ..self
+        }
+    }
+
+    fn threshold(&self) -> f32 {
+        self.threshold_scale * self.exposed.bright
     }
 }
 
@@ -225,8 +244,8 @@ impl BrightConstants {
         Self {
             corner: std::array::from_fn(|axis| share(axis, 0.0)),
             limit: std::array::from_fn(|axis| share(axis, 0.5)),
-            exposure: settings.exposure,
-            threshold: settings.threshold,
+            exposure: settings.exposed.exposure,
+            threshold: settings.threshold(),
             contrast: settings.contrast,
             padding: 0.0,
         }

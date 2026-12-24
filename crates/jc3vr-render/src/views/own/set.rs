@@ -33,7 +33,7 @@ const OWN_PASSES: usize = OwnPass::Transparent as usize + 1;
 
 /// How many entries each list holds. No block is added to a pass twice, so a set takes this many blocks
 /// ([`ModelSet::CAPACITY`]) without any list overflowing, which would spill into the eyes' lists.
-const LIST_CAPACITY: u16 = 8192;
+const LIST_CAPACITY: u16 = 16384;
 
 /// The models one view shows on one frame, as the entries of each pass.
 pub(crate) struct ModelSet {
@@ -191,7 +191,7 @@ const TAKES_MODELS: [RenderPassId; 10] = [
 /// # Safety
 ///
 /// The engine is up.
-unsafe fn is_batch(info: usize) -> bool {
+pub(crate) unsafe fn is_batch(info: usize) -> bool {
     // SAFETY: per this function's contract; the arrays are made once, at startup.
     let blocks = unsafe { get_instance_blocks() };
     let bytes = size_of::<InstanceBlockMI>() * InstanceBlockMI::MAX_BATCHES as usize;

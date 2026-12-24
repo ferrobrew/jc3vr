@@ -24,7 +24,8 @@ cbuffer View : register(b1)
     uint Graded;
     // Whether the view's bloom is bound.
     uint Blooms;
-    uint Padding;
+    // The view's own exposure, or zero to take the eyes'.
+    float OwnExposure;
 };
 
 Texture2D<float4> Scene : register(t0);
@@ -71,7 +72,7 @@ float4 main(VSOut i) : SV_Target
     float3 scene = Scene.Load(int3(i.position.xy, 0)).rgb;
     scene = scene > 0.0 ? min(scene, 65504.0) : 0.0;
 
-    float3 light = scene * Engine[2].x;
+    float3 light = scene * (OwnExposure > 0.0 ? OwnExposure : Engine[2].x);
     if (Blooms != 0)
     {
         light += Bloom.SampleLevel(Linear, i.uv, 0.0).rgb * Engine[3].x;

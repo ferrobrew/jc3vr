@@ -42,6 +42,10 @@ label = "Armoured jeep with a gun"
 tags = "vehicle,ground,car,rebel,armored,urga,mounted,machinegun,r01_outpost,r02_outpost,r03_outpost"
 
 [[preset]]
+label = "Rebel armoured carrier"
+tags = "vehicle,ground,truck,apc,rebel,armored,capstone,unarmed,r02_outpost,r03_outpost"
+
+[[preset]]
 label = "Utility helicopter"
 tags = "vehicle,air,helicopter,civilian,utility,light,eubus,unarmed,unarmored"
 

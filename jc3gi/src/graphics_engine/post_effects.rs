@@ -492,7 +492,18 @@ pub struct PostEffectContext {
     _field_53: [u8; 1],
     /// Selects the tone-mapping operator family for the composite shaders.
     pub m_ToneMappingTechnique: crate::graphics_engine::post_effects::ToneMappingTechnique,
-    _field_58: [u8; 64],
+    _field_58: [u8; 40],
+    /// The share of the exposure that [`ToneMappingEffect::Update`](crate::graphics_engine::tone_mapping::ToneMappingEffect::Update) keeps each frame while its target is
+    /// at or below it. The rest is taken from the target.
+    pub m_ExposureSpeedDown: f32,
+    /// The share of the exposure that [`ToneMappingEffect::Update`](crate::graphics_engine::tone_mapping::ToneMappingEffect::Update) keeps each frame while its target is
+    /// above it.
+    pub m_ExposureSpeedUp: f32,
+    /// The lowest target the exposure takes.
+    pub m_MinExposure: f32,
+    /// The highest target the exposure takes.
+    pub m_MaxExposure: f32,
+    _field_90: [u8; 8],
     /// The highest scene brightness the exposure's histogram covers.
     pub m_MaxRawHdrRange: f32,
     /// The auto-exposure target numerator. [`ToneMappingEffect::Update`](crate::graphics_engine::tone_mapping::ToneMappingEffect::Update) sets the exposure target to

@@ -55,6 +55,7 @@ use jc3vr_render::tuning::RENDER;
 use jc3vr_tooling::{diagnostics::NAMES, tuning::TOOLING};
 use jc3vr_ui::tuning::UI;
 use jc3vr_vehicles::vehicles::{
+    cabin::table::CABINS,
     driving::physical::cockpits::COCKPITS,
     tuning::{MOUNTED, PARACHUTE, VEHICLES, WINGSUIT},
 };
@@ -141,6 +142,7 @@ static FILES: &[&dyn AnyDataFile] = &[
     &C4,
     &HOLD,
     &HOLSTERS,
+    &CABINS,
     &COCKPITS,
     &SIGHTS,
     &WELLS,

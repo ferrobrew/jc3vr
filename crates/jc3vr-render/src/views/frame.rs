@@ -1,7 +1,7 @@
 //! An extra view's frame: the size of the corner it is drawn into, the scale that makes the engine's
 //! own viewports cover that corner, its projection, and the engine camera built from them.
 
-use glam::{Mat4, Vec2};
+use glam::{Mat4, Vec2, Vec3};
 use jc3gi::{
     camera::camera::{Camera, CameraState},
     types::math::Matrix4,
@@ -64,6 +64,12 @@ impl Lens {
                 .map(|tan| (tan.atan() + angle).clamp(0.0, WIDEST).tan().max(tan)),
             ..self
         }
+    }
+
+    /// The lens `distance` metres further back, which sees all it saw and what stood just behind it.
+    pub(super) fn moved_back(mut self, distance: f32) -> Self {
+        self.pose.position += self.pose.orientation * Vec3::Z * distance;
+        self
     }
 
     fn projection(&self) -> OffAxisProjection {
@@ -169,8 +175,8 @@ pub(super) fn shift(camera: &mut Camera, offset: Vec2) {
 
 #[cfg(test)]
 mod tests {
-    use glam::{Quat, Vec3, Vec4};
-    use jc3vr_view::views::{Exclude, ViewQuality};
+    use glam::{Quat, Vec4};
+    use jc3vr_view::views::{Exclude, ViewExposure, ViewQuality};
     use test_case::test_case;
 
     use super::*;
@@ -223,7 +229,8 @@ mod tests {
             rate: 1,
             priority: 0,
             quality: ViewQuality::FULL,
-            world: false,
+            exposure: ViewExposure::Eyes,
+            world: None,
         };
         Lens::new(&request, request.size, [0.1, 10_000.0])
     }

@@ -40,6 +40,7 @@ use jc3vr_body::controllers::{
 };
 use jc3vr_core::game_tick::GameTick;
 use jc3vr_input::frame::Hand;
+use jc3vr_vehicles::vehicles::cabin;
 use jc3vr_weapons::controllers::weapons::{c4, grenade};
 
 use crate::controllers::bindings::{
@@ -66,6 +67,7 @@ pub(super) fn tick(
     let settings = Settings::snapshot();
     let capture = input::sample(game, &settings, poll, sink);
     if !settings.enabled {
+        cabin::stand_down();
         let mut state = STATE.lock();
         state.observe_poll(poll);
         stand_down::run(
@@ -82,6 +84,7 @@ pub(super) fn tick(
     }
     let mut detection = mode::tick(game);
     tiers::tick(game, dt);
+    cabin::tick(game, detection.mode);
     // SAFETY: the game stage runs on the game thread before the world update.
     unsafe { body_hands::anchor::input_tick(settings.acting) };
     let mut routed = input::route(game, &settings, poll, sink, &capture, &mut detection);

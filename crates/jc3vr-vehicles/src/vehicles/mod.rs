@@ -8,6 +8,7 @@
 //! - [`driving`]: the driver's seat: its physical controls and the cockpit's buttons, the wheel and
 //!   the handlebars fitted to the vehicle, the driver's view, the rendered wheel, and the driver's
 //!   hand-aimed weapons;
+//! - [`cabin`]: the camera screen in the cabin of a vehicle without windows;
 //! - [`mounted`]: mounted guns and gunner seats, whose handles hold the hands and aim the gun,
 //!   with the handles' grip and recoil and the manned vehicle gun's turn toward the hands' aim;
 //! - [`passenger`]: a passenger's seated body turned toward the gun hand's aim;
@@ -46,6 +47,7 @@
 
 pub(crate) mod axis_output;
 mod begin;
+pub mod cabin;
 pub mod config;
 mod doorway;
 pub mod driving;
@@ -56,6 +58,7 @@ mod health;
 mod impact;
 pub mod mounted;
 pub mod parachute;
+mod parts;
 pub mod passenger;
 pub mod rail;
 mod speed;

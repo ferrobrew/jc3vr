@@ -114,7 +114,8 @@ fn do_draw(this: *mut RenderPass, ctx: *mut RenderContext, color_mask: u32) -> b
         } else if sun_pass {
             reissue_sun_pass(ctx, &walk).unwrap_or_else(walk)
         } else {
-            walk()
+            // SAFETY: as above.
+            unsafe { views::walk_eye_list(this, ctx, walk) }
         };
         crate::stereo::single_pass::restore_current_pass(previous_pass);
         if sun_pass {
@@ -162,6 +163,8 @@ fn draw_render_pass_range(
         return;
     }
 
+    // Eyes inside something closed draw none of the passes of the world outside.
+    let draw_runs = |lo: i32, hi: i32| views::draw_eye_passes(lo..hi, draw_runs);
     let gbuffer_probes = (first == RP_Z_OCCLUDERS && last == RenderPassId::RP_LAST_GBUFFER as i32)
         .then(probes::armed)
         .flatten();

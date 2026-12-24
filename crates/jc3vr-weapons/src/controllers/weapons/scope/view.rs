@@ -14,7 +14,7 @@
 use glam::{Mat3, Quat, Vec2};
 use jc3vr_view::{
     controllers::lens_frame::{self, LensDraw, LensFrame, lens_basis},
-    views::{Exclude, Pose, ViewClient, ViewQuality, ViewRequest},
+    views::{Exclude, Pose, ViewClient, ViewExposure, ViewQuality, ViewRequest},
 };
 
 use crate::controllers::weapons::{handling_tuning::HANDLING, scope::lens::LensTuning};
@@ -51,7 +51,8 @@ fn request(frame: &LensFrame, tuning: &LensTuning) -> Option<ViewRequest> {
         rate: 1,
         priority: PRIORITY,
         quality: ViewQuality::FULL,
-        world: false,
+        exposure: ViewExposure::Eyes,
+        world: None,
     })
 }
 

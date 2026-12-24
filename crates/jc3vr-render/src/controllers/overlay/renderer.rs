@@ -32,7 +32,7 @@ use windows::{
     core::Interface as _,
 };
 
-use crate::controllers::draw_state::DrawStateGuard;
+use crate::{controllers::draw_state::DrawStateGuard, stereo::single_pass::create_own_shader};
 
 /// The per-eye constants, matching the HLSL `cbuffer Eye` of both overlay shaders.
 #[repr(C)]
@@ -83,8 +83,10 @@ impl Renderer {
         // SAFETY: `d3d` is the live engine device; the descriptors below are valid for these calls.
         unsafe {
             let mut vertex_shader = None;
-            d3d.CreateVertexShader(VERTEX_DXBC, None, Some(&mut vertex_shader))
-                .context("overlay: creating the vertex shader")?;
+            create_own_shader(|| {
+                d3d.CreateVertexShader(VERTEX_DXBC, None, Some(&mut vertex_shader))
+            })
+            .context("overlay: creating the vertex shader")?;
             let mut pixel_shader = None;
             d3d.CreatePixelShader(PIXEL_DXBC, None, Some(&mut pixel_shader))
                 .context("overlay: creating the pixel shader")?;

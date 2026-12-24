@@ -31,7 +31,7 @@ use windows::Win32::{
 };
 
 use crate::{
-    controllers::{overlay::pass as overlay_pass, scope::pass as scope_pass},
+    controllers::{cabin_screen, overlay::pass as overlay_pass, scope::pass as scope_pass},
     debug::trace::{TraceEvent, TraceState},
     probes,
     probes::scoped,
@@ -465,7 +465,8 @@ fn mod_post_draw(context: *mut Context) {
             graphics_engine.m_Device.as_ref(),
             graphics_engine.m_BackBufferLinear.as_ref(),
         ) {
-            // The scope lens reads the eyes' images as the scene left them, before the overlay.
+            // The scope lens reads the eyes' images as the scene left them, before the overlay. A cabin's
+            // camera screen is of the scene, so the layers go over it.
             scope_pass::capture(&context.m_Context, device, back_buffer, index);
             // The eye layers (`draw_eye`): the world-space overlay, then
             // the layers registered above in their declared order (the HUD's panels). Under
@@ -479,11 +480,13 @@ fn mod_post_draw(context: *mut Context) {
             if collapse_active() {
                 for eye in 0..2 {
                     set_collapse_ui_eye(Some(eye));
+                    cabin_screen::draw(&context.m_Context, device, back_buffer, eye);
                     draw_eye(&context.m_Context, device, back_buffer, eye);
                     scope_pass::mask(&context.m_Context, device, back_buffer, eye);
                 }
                 set_collapse_ui_eye(None);
             } else {
+                cabin_screen::draw(&context.m_Context, device, back_buffer, index);
                 draw_eye(&context.m_Context, device, back_buffer, index);
                 scope_pass::mask(&context.m_Context, device, back_buffer, index);
             }

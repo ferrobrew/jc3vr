@@ -82,10 +82,42 @@ pub struct ViewRequest {
     /// Which view is drawn first when several are due: the highest.
     pub priority: i32,
     pub quality: ViewQuality,
-    /// Whether the engine picks the world it draws for this view rather than for the eyes: the terrain,
-    /// the vegetation, the roads, the lights, the particles, and the area the sun's shadows cover. A view
-    /// that looks where the eyes do not needs it, and the eyes then lack what they see outside its field.
-    pub world: bool,
+    pub exposure: ViewExposure,
+    /// How the engine picks the world it draws for this view rather than for the eyes, or `None` to leave
+    /// it to them: the terrain, the vegetation, the roads, the lights, the particles, and the area the
+    /// sun's shadows cover. A view that looks where the eyes do not needs it, and the eyes then lack what
+    /// they see outside its field.
+    pub world: Option<WorldPick>,
+}
+
+/// What a view's picture is exposed by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewExposure {
+    /// The eyes' picture: a view of what is before them looks as it does to them.
+    #[default]
+    Eyes,
+    /// The view's own: it looks somewhere brighter or darker than where the eyes are.
+    Own,
+}
+
+/// How the engine picks its world for a view.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WorldPick {
+    /// How far behind the view's camera the picked field starts, metres. What the camera stands on, such
+    /// as the vehicle around the player, is behind it, and is only updated and drawn while it is picked.
+    pub behind_m: f32,
+    /// The closed space the eyes are in, or `None` when they see out. Inside one they draw only the models
+    /// that reach into it, and none of the world outside.
+    pub enclosure: Option<Enclosure>,
+}
+
+/// A closed space: a box placed in the world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Enclosure {
+    pub pose: Pose,
+    /// The box's lowest and highest corners in the space `pose` places.
+    pub min: Vec3,
+    pub max: Vec3,
 }
 
 /// The models a view leaves out.
@@ -335,7 +367,8 @@ mod tests {
             rate: 1,
             priority: 0,
             quality: ViewQuality::FULL,
-            world: false,
+            exposure: ViewExposure::Eyes,
+            world: None,
         }
     }
 

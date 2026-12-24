@@ -1,12 +1,12 @@
 # Extra views
 
-An extra view is a picture of the world from a camera of the mod's own, drawn after the frame's eyes and shown on something in the scene. The scope's picture is the one the player sees ([hands-and-aiming.md, "Scopes"](../input/hands-and-aiming.md#scopes)); a test view exists for checking. The mechanism knows nothing of scopes, so a camera screen in a vehicle can be another client of it.
+An extra view is a picture of the world from a camera of the mod's own, drawn after the frame's eyes and shown on something in the scene. The player sees two of them: the scope's picture ([hands-and-aiming.md, "Scopes"](../input/hands-and-aiming.md#scopes)) and the camera screen in the cabin of a vehicle without windows ([cockpit-controls.md, "Cabins without windows"](../input/cockpit-controls.md#cabins-without-windows)). A test view exists for checking. The mechanism knows nothing of scopes or vehicles.
 
 ## Clients
 
 The registry is `crates/jc3vr-view/src/views.rs`, between the clients in the layers above and the render crate, which names none of them. A client registers once at startup with an id and two functions:
 
-- `request` runs on the game thread before the engine's render update and answers what the client wants this frame, or nothing: the camera's pose and field of view, the picture's size, what to leave out, how much larger than life the picture is shown, how often to draw it, and its priority.
+- `request` runs on the game thread before the engine's render update and answers what the client wants this frame, or nothing: the camera's pose and field of view, the picture's size, what to leave out, how much larger than life the picture is shown, what it is exposed by, whether it takes the engine's world, how often to draw it, and its priority.
 - `refine` runs on the draw thread just before the view is drawn and brings the request up to date, so that a view follows a hand posed late in the frame.
 
 A frame draws one view at most, so its cost is bounded by the dearest view rather than their sum (`views/schedule.rs`). The highest priority goes first, and a view that has waited `views.max_age_frames` goes before all others. The image is published under the client's id with the camera it was drawn with, because it can be some frames old when it is shown.
@@ -46,7 +46,16 @@ A character's level of detail is part of its pose, and so is one for every camer
 
 The engine picks one world a frame. The mod already widens each of its picks from the centre camera to both eyes ([culling.md](../stereo/culling.md)), and every one of those hooks asks `world_view::cull_projection` (`crates/jc3vr-view/src/world_view.rs`) for the projection to use. A view whose request sets `world` takes that answer over: the hook gets the projection that shows the engine's camera what the view sees, whatever that camera's own pose. So the terrain, the vegetation, the roads, the lights, the particles, and the sun's shadows follow the view, with no second pick and at no extra cost.
 
-The eyes then lack all of it outside the view's field. This is for a view that shows the outside to someone who cannot see it, such as a screen in an enclosed vehicle. The hand-over is per request and not per drawn view, so a view drawn every few frames keeps the world in between. `views.test.world` gives it to the test view, and with `views.test_yaw_deg` at half a turn it shows what lies behind the player.
+The eyes then lack all of it outside the view's field. This is for a view that shows the outside to someone who cannot see it, such as the screen in an enclosed vehicle. Such a view can also ask for the world some way behind its camera (`WorldPick::behind_m`), since the engine only updates and draws a model it has picked, and the vehicle around the player is behind a camera on its nose. The hand-over is per request and not per drawn view, so a view drawn every few frames keeps the world in between. `views.test.world` gives it to the test view, and with `views.test_yaw_deg` at half a turn it shows what lies behind the player.
+
+## Eyes in a closed space
+
+A view with the world can say that the eyes are in a closed space, a box placed in the world (`WorldPick::enclosure`). The eyes then draw only what is in there with them (`enclosed.rs`):
+
+- The passes of the world outside are left out of the eyes' ranges: the ground, the plants, the roads and marks, the water, the clouds, the weather, and the particles. The passes that clear, copy, light, or measure the scene all run.
+- The lists of the passes that draw models keep the player's own models, those whose box reaches into the space or within `views.enclosure_margin_m` of it, and the few without a usable box. A batch of hardware instances is dropped, since its one entry stands for copies all over the scene. A list is only filtered once the engine's sort task ([`SortRenderPasses`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderEngine##func-SortRenderPasses)) is done: it runs beside the draw and finds each list through its pass, and a pass pointed at a shorter list meanwhile hands it that.
+
+Whoever makes the request has to know that the space is closed. A hole in the walls shows the sky, and an eye that leans out through them has to be let out by the client, which stops asking for the enclosure.
 
 ## The view's own effects
 
@@ -58,12 +67,15 @@ Some passes are laid out for the eyes, keep a history of them, or draw into targ
 - **Refraction**. The view runs the engine's copy of the lit scene, which the water and the distorting particles look through. The copy goes into the engine's ring of them, and the eyes' next frame fills its own before it reads one.
 - **Volumetric fog** (`hooks/graphics_engine/screen/fog_volume.rs`, `fog.rs`). The engine's generation draws it, over the view's corner of its target alone. It finds each pixel in the world by its place on the whole target, so a scissor rectangle keeps it to the corner and the view-projection it inverts is remapped, as for each eye. The view upsamples the result itself: the engine's upsample blends the far edges of its target into the first rows and columns, which in the eyes lie at the rim of the picture and in a view would be a bright strip down its side. The last pass scales with [`RenderContext::m_UVScale`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::graphics_engine::RenderContext##field-m_UVScale) by itself.
 - **Bloom** (`bloom.rs`). The view makes its own from its own corner of the scene, as [`GlareEffect::Apply`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::post_effects::GlareEffect##func-Apply) does, with the threshold the engine used for the eyes, and the resolve adds it with the composite's weights. The dirt on the lens is left out.
+- **Exposure** (`exposure.rs`). A view that looks where the eyes do takes the eyes' exposure. One that looks somewhere brighter or darker asks for its own (`ViewExposure::Own`), or a sunlit road seen from a dark cabin would be white. It follows the rule of [`ToneMappingEffect::Update`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::tone_mapping::ToneMappingEffect##func-Update): the key over the brightness that nearly all of the finished picture is below, between the engine's limits, approached a share each frame. The view's brightness is read back from a small image, without waiting for it. The first readings settle the exposure at once, so a screen does not come up white and fade. On the same scene at a farm road, it settles within a tenth of the eyes' own. The bloom's threshold follows it.
 - **Antialiasing** (`steady.rs`). Each picture is drawn a different part of a pixel off, by the sequence FSR uses, and blended with the last one, which `history.rs` keeps the camera of. The old picture is moved to where the scene lies now by the distance of each pixel, and held to the colours about the pixel in the new one, so what moves by itself does not trail. `views.steady_share` and `views.steady_width` set how much of it is kept.
 - **Skin** (`skin.rs`) is lit without the subsurface blur, which makes it slightly brighter than in the eyes.
 
 With all of them, matching patches of the view and the eye at the capital are within a few percent of each other, and the average colours in a forest are within one part in 255. Without them, the sunlit walls are a tenth too dark, the pavement up to a third too bright, and water refracts a corner of the eyes' picture.
 
 The view's fullscreen passes share the pipeline, the targets, and the constants in `gpu.rs`, which puts back what the engine had bound. That includes every texture slot of the pixel shader. Drawing to a texture takes it out of the slots it is read from, the engine's record still has it there, and the engine then skips binding it: the lighting read no reflections at all until the slots were put back.
+
+Two things the eyes see are missing from a view: the particles the engine draws at a quarter of the size, which much smoke and fire is, and the light cones of spotlights. Both go through one small target that is laid out for the eyes and that the engine does not scale to the view.
 
 ## Switches and checks
 

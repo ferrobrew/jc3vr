@@ -11,6 +11,12 @@ max_copy_age_ms = 100
 # so that the gun's own glass, at the same place, does not.
 depth_tolerance_m = 0.015
 
+# The camera screen in the cabin of a vehicle without windows.
+[cabin_screen]
+# How much nearer the eye than the screen a thing must be to cover it, metres, so that the dashboard
+# the screen is set in does not.
+depth_tolerance_m = 0.01
+
 # How the anti-aliasing blends each frame with the frames before it.
 [taa]
 # How much of each pixel comes from the past frames when it is still, as a fraction. Higher averages
@@ -121,6 +127,11 @@ bounds_margin_m = 0.5
 # the edge of a fast-moving view filled; lower costs less.
 own_margin_deg = 5.0
 
+# How far outside a closed cabin's walls a thing may be and still be drawn while the eyes are in
+# there, metres. It must cover the way a fast vehicle makes in a frame; higher draws more that no one
+# sees.
+enclosure_margin_m = 1.5
+
 # How far from where it stands a character reaches, metres, when it is given the detail a magnified
 # view needs. Higher gives it to characters further outside the picture.
 character_reach_m = 2.0
@@ -142,6 +153,10 @@ steady_share = 0.1
 # in, in their standard deviations. Higher leaves less shimmer; lower leaves shorter trails behind what
 # moves.
 steady_width = 1.25
+
+# How many readings a new view's exposure settles over before it follows the light as slowly as the
+# eyes' does. Each at least halves how far off it is. Lower can leave a screen too bright at first.
+settling_readings = 8
 
 # The test view's vertical field of view, degrees.
 test_fov_deg = 5.0

@@ -181,9 +181,8 @@ pub(super) unsafe fn walk_filtered<R>(
     let Some((live, context)) = (unsafe { pass.as_mut().zip(rc.as_ref()) }) else {
         return walk();
     };
-    let own = live.m_CurrentDrawList;
     // SAFETY: a pass's draw list is its own for the process, and complete before a dispatch draws it.
-    let Some(list) = (unsafe { own.as_ref() }) else {
+    let Some(list) = (unsafe { live.m_CurrentDrawList.as_ref() }) else {
         return walk();
     };
     // SAFETY: the engine draws exactly this prefix of the list.
@@ -235,19 +234,8 @@ pub(super) unsafe fn walk_filtered<R>(
     let result = if count.drawn == count.entries {
         walk()
     } else {
-        // SAFETY: the list head is plain data; the copy differs only in the entries it points at.
-        let mut shorter = unsafe { std::ptr::read(list) };
-        shorter.m_List = kept.as_mut_ptr();
-        shorter.m_NumElements = count.drawn;
-        let _own = OwnList {
-            pass,
-            own,
-            sorted: live
-                .m_SortStateFlags
-                .contains(RenderPassSortState::m_Sorted),
-        };
-        live.m_CurrentDrawList = &raw mut shorter;
-        walk()
+        // SAFETY: `list` is the pass's own, and `kept` lives past the walk.
+        unsafe { walk_shorter(pass, list, &mut kept, walk) }
     };
     WALK.with_borrow_mut(|walk| {
         walk.kept = kept;
@@ -257,6 +245,77 @@ pub(super) unsafe fn walk_filtered<R>(
         }
     });
     result
+}
+
+/// Run `walk`, the engine's walk of `pass`'s draw list for the eyes, over the entries `keep` takes, which
+/// is asked with the slot of their transforms.
+///
+/// # Safety
+///
+/// As for [`walk_filtered`].
+pub(super) unsafe fn walk_kept<R>(
+    pass: *mut RenderPass,
+    rc: *const RenderContext,
+    keep: impl Fn(&RenderInstance, u32) -> bool,
+    walk: impl FnOnce() -> R,
+) -> R {
+    // SAFETY: per this function's contract; a pass's draw list is its own for the process.
+    let Some((live, context)) = (unsafe { pass.as_mut().zip(rc.as_ref()) }) else {
+        return walk();
+    };
+    // SAFETY: as above.
+    let Some(list) = (unsafe { live.m_CurrentDrawList.as_ref() }) else {
+        return walk();
+    };
+    let mut kept = WALK.with_borrow_mut(|walk| std::mem::take(&mut walk.kept));
+    kept.clear();
+    // SAFETY: the engine draws exactly this prefix of the list.
+    let entries = unsafe { entries_of(list) };
+    let frame = context.m_RenderFrameIndex;
+    kept.extend(entries.iter().filter(|entry| keep(entry, frame)));
+    // SAFETY: `list` is the pass's own, and `kept` lives past the walk.
+    let result = unsafe { walk_shorter(pass, list, &mut kept, walk) };
+    WALK.with_borrow_mut(|walk| walk.kept = kept);
+    result
+}
+
+/// Run `walk` with `pass` pointed at the entries `kept` of `list`, its own.
+///
+/// # Safety
+///
+/// `pass` is the live pass `walk` draws, on the draw thread.
+unsafe fn walk_shorter<R>(
+    pass: *mut RenderPass,
+    list: &RBILists,
+    kept: &mut [RenderInstance],
+    walk: impl FnOnce() -> R,
+) -> R {
+    // SAFETY: per this function's contract; the list head is plain data, and the copy differs only in the
+    // entries it points at.
+    unsafe {
+        let mut shorter = std::ptr::read(list);
+        shorter.m_List = kept.as_mut_ptr();
+        shorter.m_NumElements = kept.len() as u32;
+        let _own = OwnList {
+            pass,
+            own: (*pass).m_CurrentDrawList,
+            sorted: (*pass)
+                .m_SortStateFlags
+                .contains(RenderPassSortState::m_Sorted),
+        };
+        (*pass).m_CurrentDrawList = &raw mut shorter;
+        walk()
+    }
+}
+
+/// Where an entry of a pass that draws models reaches, as far as its block or its model tells.
+///
+/// # Safety
+///
+/// `entry` is a live entry of a draw list being drawn, whose transforms are in the slot `frame`.
+pub(super) unsafe fn bounds(entry: &RenderInstance, frame: u32, margin: f32) -> Option<PlacedBox> {
+    // SAFETY: per this function's contract.
+    unsafe { placed_box(entry, frame, margin).or_else(|| instance_box(entry, frame, margin)) }
 }
 
 /// The entries of `list` the engine draws.

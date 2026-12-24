@@ -8,7 +8,10 @@
 use glam::{Mat4, Quat};
 use jc3vr_view::{
     stereo::center_transform,
-    views::{Exclude, Pose, ViewClient, ViewId, ViewQuality, ViewRequest, register},
+    views::{
+        Exclude, Pose, ViewClient, ViewExposure, ViewId, ViewQuality, ViewRequest, WorldPick,
+        register,
+    },
 };
 
 use crate::{tuning::RENDER, views::config::VIEWS_CONFIG};
@@ -50,7 +53,8 @@ fn request() -> Option<ViewRequest> {
             transparents: test.transparents,
             effects: test.effects,
         },
-        world: test.world,
+        exposure: ViewExposure::Eyes,
+        world: test.world.then(WorldPick::default),
     })
 }
 

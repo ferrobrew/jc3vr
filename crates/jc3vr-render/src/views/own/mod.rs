@@ -39,7 +39,7 @@ use jc3gi::{
 use jc3vr_view::views::ViewRequest;
 use parking_lot::{Mutex, MutexGuard};
 
-pub(crate) use crate::views::own::set::{ModelSet, takes_models};
+pub(crate) use crate::views::own::set::{ModelSet, is_batch, takes_models};
 use crate::{
     tuning::RENDER,
     views::{

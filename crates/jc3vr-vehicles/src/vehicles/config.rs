@@ -74,6 +74,8 @@ pub struct VehiclesConfig {
     pub driving_view: DrivingViewConfig,
     /// Walking into an open doorway enters the vehicle ([`crate::vehicles::doorway`]).
     pub doorway_entry: DoorwayEntryConfig,
+    /// The camera screen in the cabin of a vehicle without windows ([`crate::vehicles::cabin`]).
+    pub cabin: CabinConfig,
 }
 
 impl VehiclesConfig {
@@ -85,6 +87,7 @@ impl VehiclesConfig {
             parachute_handles: ParachuteHandlesConfig::new(),
             driving_view: DrivingViewConfig::new(),
             doorway_entry: DoorwayEntryConfig::new(),
+            cabin: CabinConfig::new(),
         }
     }
 
@@ -270,6 +273,32 @@ impl DoorwayEntryConfig {
 }
 
 impl Default for DoorwayEntryConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The cabins a driver cannot see out of (see [`crate::vehicles::cabin`]).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CabinConfig {
+    /// Show a camera's picture of the road on a screen inside.
+    pub camera_screens: bool,
+    /// Leave the world outside out of the eyes' images while they are inside the walls. Off, the eyes
+    /// draw it too, unseen behind them, and the screen lacks what the eyes' own view does not hold.
+    pub hide_outside: bool,
+}
+
+impl CabinConfig {
+    pub const fn new() -> Self {
+        Self {
+            camera_screens: true,
+            hide_outside: true,
+        }
+    }
+}
+
+impl Default for CabinConfig {
     fn default() -> Self {
         Self::new()
     }

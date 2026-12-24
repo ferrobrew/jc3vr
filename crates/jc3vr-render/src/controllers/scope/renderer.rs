@@ -2,10 +2,9 @@
 //! drawn over each eye's final back buffer by `shaders/scope_lens_vs.hlsl` and
 //! `shaders/scope_lens_ps.hlsl`, sampling one of the copies or the scope's own view.
 //!
-//! No depth target is bound, and the rasterizer does not clip against the near plane: a lens at the
-//! eye is nearer than the engine's near plane. What is before the lens covers it through a mask
-//! ([`mask`](crate::controllers::scope::mask)), drawn by the same vertex shader and
-//! `shaders/scope_lens_mask_ps.hlsl`.
+//! The draws take the pipeline of a flat thing without a depth target ([`crate::controllers::quad`]).
+//! What is before the lens covers it through a mask ([`mask`](crate::controllers::scope::mask)), drawn by
+//! the same vertex shader and `shaders/scope_lens_mask_ps.hlsl`.
 //!
 //! The draws save the pipeline state they change and restore it afterwards, except the viewport,
 //! which every mod draw at this seam sets itself (see the overlay's renderer).
@@ -17,28 +16,23 @@ use jc3gi::graphics_engine::texture::Texture;
 use jc3vr_view::controllers::lens_frame::{EyeCamera, LensConstants};
 use windows::{
     Win32::Graphics::{
-        Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
         Direct3D11::{
-            D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_SHADER_RESOURCE, D3D11_BLEND_DESC,
-            D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD, D3D11_BLEND_SRC_ALPHA,
-            D3D11_BOX, D3D11_BUFFER_DESC, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_COMPARISON_NEVER,
-            D3D11_CPU_ACCESS_WRITE, D3D11_CULL_NONE, D3D11_DEPTH_STENCIL_DESC, D3D11_FILL_SOLID,
-            D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_MAP_WRITE_DISCARD, D3D11_MAPPED_SUBRESOURCE,
-            D3D11_RASTERIZER_DESC, D3D11_RENDER_TARGET_BLEND_DESC, D3D11_SAMPLER_DESC,
-            D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
-            D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer,
-            ID3D11DepthStencilState, ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader,
-            ID3D11RasterizerState, ID3D11RenderTargetView, ID3D11Resource, ID3D11SamplerState,
-            ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
+            D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+            D3D11_VIEWPORT, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader,
+            ID3D11Resource, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
         },
         Dxgi::Common::{DXGI_FORMAT, DXGI_SAMPLE_DESC},
     },
     core::Interface as _,
 };
 
-use crate::controllers::{
-    draw_state::DrawStateGuard,
-    scope::mask::{EyeMask, MaskConstants, Region},
+use crate::{
+    controllers::{
+        draw_state::DrawStateGuard,
+        quad::{QuadPipeline, TargetView, constant_buffer, upload},
+        scope::mask::{EyeMask, MaskConstants, Region},
+    },
+    stereo::single_pass::create_own_shader,
 };
 
 /// One eye's copied image.
@@ -96,16 +90,12 @@ pub struct Renderer {
     vertex_shader: ID3D11VertexShader,
     pixel_shader: ID3D11PixelShader,
     mask_shader: ID3D11PixelShader,
-    blend: ID3D11BlendState,
-    rasterizer: ID3D11RasterizerState,
-    depth_stencil: ID3D11DepthStencilState,
-    sampler: ID3D11SamplerState,
+    pipeline: QuadPipeline,
     constants: ID3D11Buffer,
     mask_constants: ID3D11Buffer,
     copies: [Option<EyeCopy>; 2],
     masks: [Option<EyeMask>; 2],
-    /// The render-target view of the last target, kept with the resource it views.
-    target: Option<(ID3D11Resource, ID3D11RenderTargetView)>,
+    target: TargetView,
 }
 
 impl Renderer {
@@ -113,8 +103,10 @@ impl Renderer {
         // SAFETY: `d3d` is the live engine device; the descriptors below are valid for these calls.
         unsafe {
             let mut vertex_shader = None;
-            d3d.CreateVertexShader(VERTEX_DXBC, None, Some(&mut vertex_shader))
-                .context("scope lens: creating the vertex shader")?;
+            create_own_shader(|| {
+                d3d.CreateVertexShader(VERTEX_DXBC, None, Some(&mut vertex_shader))
+            })
+            .context("scope lens: creating the vertex shader")?;
             let mut pixel_shader = None;
             d3d.CreatePixelShader(PIXEL_DXBC, None, Some(&mut pixel_shader))
                 .context("scope lens: creating the pixel shader")?;
@@ -122,74 +114,16 @@ impl Renderer {
             d3d.CreatePixelShader(MASK_DXBC, None, Some(&mut mask_shader))
                 .context("scope lens: creating the mask's pixel shader")?;
 
-            // Straight alpha, for the antialiased rim.
-            let mut blend_desc = D3D11_BLEND_DESC::default();
-            blend_desc.RenderTarget[0] = D3D11_RENDER_TARGET_BLEND_DESC {
-                BlendEnable: true.into(),
-                SrcBlend: D3D11_BLEND_SRC_ALPHA,
-                DestBlend: D3D11_BLEND_INV_SRC_ALPHA,
-                BlendOp: D3D11_BLEND_OP_ADD,
-                SrcBlendAlpha: D3D11_BLEND_ONE,
-                DestBlendAlpha: D3D11_BLEND_INV_SRC_ALPHA,
-                BlendOpAlpha: D3D11_BLEND_OP_ADD,
-                RenderTargetWriteMask: D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8,
-            };
-            let mut blend = None;
-            d3d.CreateBlendState(&blend_desc, Some(&mut blend))
-                .context("scope lens: creating the blend state")?;
-
-            // Depth clipping off (the default's `DepthClipEnable` is false), so the lens nearer than
-            // the near plane still draws.
-            let mut rasterizer = None;
-            d3d.CreateRasterizerState(
-                &D3D11_RASTERIZER_DESC {
-                    FillMode: D3D11_FILL_SOLID,
-                    CullMode: D3D11_CULL_NONE,
-                    ..Default::default()
-                },
-                Some(&mut rasterizer),
-            )
-            .context("scope lens: creating the rasterizer state")?;
-
-            let mut depth_stencil = None;
-            d3d.CreateDepthStencilState(
-                &D3D11_DEPTH_STENCIL_DESC::default(),
-                Some(&mut depth_stencil),
-            )
-            .context("scope lens: creating the depth-stencil state")?;
-
-            let mut sampler = None;
-            d3d.CreateSamplerState(
-                &D3D11_SAMPLER_DESC {
-                    Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR,
-                    AddressU: D3D11_TEXTURE_ADDRESS_CLAMP,
-                    AddressV: D3D11_TEXTURE_ADDRESS_CLAMP,
-                    AddressW: D3D11_TEXTURE_ADDRESS_CLAMP,
-                    MipLODBias: 0.0,
-                    MaxAnisotropy: 1,
-                    ComparisonFunc: D3D11_COMPARISON_NEVER,
-                    BorderColor: [0.0; 4],
-                    MinLOD: 0.0,
-                    MaxLOD: f32::MAX,
-                },
-                Some(&mut sampler),
-            )
-            .context("scope lens: creating the sampler")?;
-
             Ok(Self {
                 vertex_shader: vertex_shader.context("scope lens: no vertex shader was created")?,
                 pixel_shader: pixel_shader.context("scope lens: no pixel shader was created")?,
                 mask_shader: mask_shader.context("scope lens: no mask shader was created")?,
-                blend: blend.context("scope lens: no blend state was created")?,
-                rasterizer: rasterizer.context("scope lens: no rasterizer state was created")?,
-                depth_stencil: depth_stencil
-                    .context("scope lens: no depth-stencil state was created")?,
-                sampler: sampler.context("scope lens: no sampler was created")?,
+                pipeline: QuadPipeline::new(d3d)?,
                 constants: constant_buffer::<LensConstants>(d3d)?,
                 mask_constants: constant_buffer::<MaskConstants>(d3d)?,
                 copies: [None, None],
                 masks: [None, None],
-                target: None,
+                target: TargetView::new(),
             })
         }
     }
@@ -302,7 +236,7 @@ impl Renderer {
         context: &ID3D11DeviceContext,
         pass: &LensPass<'_>,
     ) -> anyhow::Result<()> {
-        let rtv = target_view(&mut self.target, d3d, pass.target)?;
+        let rtv = self.target.of(d3d, pass.target)?;
         let mask = self.masks[pass.eye.min(1)]
             .as_mut()
             .and_then(|mask| Some((mask.drawn.take()?, mask.view.clone())));
@@ -317,12 +251,12 @@ impl Renderer {
 
             let _state = DrawStateGuard::capture(context);
             context.OMSetRenderTargets(Some(&[Some(rtv)]), None);
-            context.OMSetBlendState(&self.blend, None, 0xffff_ffff);
+            context.OMSetBlendState(&self.pipeline.blend, None, 0xffff_ffff);
             self.bind_quad(context, &pass.viewport);
             context.PSSetShader(&self.pixel_shader, None);
             // No picture reads as black.
             context.PSSetShaderResources(0, Some(&[pass.picture.clone(), clear]));
-            context.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
+            context.PSSetSamplers(0, Some(&[Some(self.pipeline.sampler.clone())]));
 
             context.Draw(4, 0);
 
@@ -340,16 +274,7 @@ impl Renderer {
     unsafe fn bind_quad(&self, context: &ID3D11DeviceContext, viewport: &D3D11_VIEWPORT) {
         // SAFETY: every bound object is ours, on the context of this function's contract.
         unsafe {
-            match crate::stereo::single_pass::collapse_ui_eye_override() {
-                // The collapse detours the plain viewport call; bind this eye's half through the
-                // original.
-                Some(_) => crate::stereo::single_pass::set_ui_viewport_raw(context, viewport),
-                None => context.RSSetViewports(Some(&[*viewport])),
-            }
-            context.OMSetDepthStencilState(&self.depth_stencil, 0);
-            context.RSSetState(&self.rasterizer);
-            context.IASetInputLayout(None);
-            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+            self.pipeline.bind(context, viewport);
             let buffers = [
                 Some(self.constants.clone()),
                 Some(self.mask_constants.clone()),
@@ -423,68 +348,3 @@ const MASK_DXBC: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/shaders/scope_lens_mask_ps.dxbc"
 ));
-
-/// A dynamic constant buffer that holds a `T`.
-fn constant_buffer<T>(d3d: &ID3D11Device) -> anyhow::Result<ID3D11Buffer> {
-    let mut buffer = None;
-    // SAFETY: `d3d` is the live engine device, and the descriptor is valid for a constant buffer.
-    unsafe {
-        d3d.CreateBuffer(
-            &D3D11_BUFFER_DESC {
-                ByteWidth: size_of::<T>() as u32,
-                Usage: D3D11_USAGE_DYNAMIC,
-                BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
-                CPUAccessFlags: D3D11_CPU_ACCESS_WRITE.0 as u32,
-                MiscFlags: 0,
-                StructureByteStride: 0,
-            },
-            None,
-            Some(&mut buffer),
-        )
-    }
-    .context("scope lens: creating a constant buffer")?;
-    buffer.context("scope lens: no constant buffer was created")
-}
-
-/// Write `value` to `buffer`.
-///
-/// # Safety
-///
-/// `context` must be the caller-locked immediate context, and `buffer` one [`constant_buffer`] made
-/// for a `T` on its device.
-unsafe fn upload<T: Copy>(
-    context: &ID3D11DeviceContext,
-    buffer: &ID3D11Buffer,
-    value: &T,
-) -> anyhow::Result<()> {
-    // SAFETY: per this function's contract, the mapped buffer is writable and holds a `T`.
-    unsafe {
-        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        context
-            .Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped))
-            .context("scope lens: mapping a constant buffer")?;
-        std::ptr::write(mapped.pData.cast::<T>(), *value);
-        context.Unmap(buffer, 0);
-    }
-    Ok(())
-}
-
-/// The render-target view of `target`, created when the target changes.
-fn target_view(
-    cache: &mut Option<(ID3D11Resource, ID3D11RenderTargetView)>,
-    d3d: &ID3D11Device,
-    target: &ID3D11Resource,
-) -> anyhow::Result<ID3D11RenderTargetView> {
-    if let Some((resource, rtv)) = cache
-        && resource.as_raw() == target.as_raw()
-    {
-        return Ok(rtv.clone());
-    }
-    let mut rtv = None;
-    // SAFETY: `target` is the engine's render-target-capable back buffer.
-    unsafe { d3d.CreateRenderTargetView(target, None, Some(&mut rtv)) }
-        .context("scope lens: creating the back buffer's render-target view")?;
-    let rtv = rtv.context("scope lens: no render-target view was created")?;
-    *cache = Some((target.clone(), rtv.clone()));
-    Ok(rtv)
-}

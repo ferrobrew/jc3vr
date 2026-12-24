@@ -8,6 +8,9 @@
 //! afterwards, so only the drawn model turns: the part's collision, deformation, and breaking never
 //! see the turn.
 //!
+//! The detour also passes on the pose the vehicle is drawn at, which the cabin's screen and camera ride
+//! ([`cabin::note_render`]).
+//!
 //! The render update runs on worker threads, so the detour takes nothing from the rest of the mod
 //! but this module's own slot, which the input tick fills ([`publish`]): the vehicle, the part, the
 //! hub and axis in the part's own space, and the angle. A vehicle that is not the published one
@@ -29,7 +32,7 @@ use jc3vr_core::published::Counter;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
-use crate::vehicles::driving;
+use crate::vehicles::{cabin, driving};
 
 pub(crate) fn hook_library() -> HookLibrary {
     HookLibrary::new().with_static_binder(&UPDATE_RENDER_MODEL_MATRICES_BINDER)
@@ -99,6 +102,10 @@ fn update_render_model_matrices(this: *mut Vehicle, transform: *const Matrix4, d
             .call(this, transform, dtf)
     };
     let address = this as usize;
+    // SAFETY: the engine passes the pose its render update draws the vehicle at.
+    if let Some(&transform) = unsafe { transform.as_ref() } {
+        cabin::note_render(address, transform);
+    }
     if address == 0 || VEHICLE.load(Ordering::Acquire) != address {
         return original();
     }

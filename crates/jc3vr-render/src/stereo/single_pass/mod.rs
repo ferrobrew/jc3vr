@@ -137,8 +137,9 @@ pub(crate) use pinned_eye::tag_pinned_eye;
 use shader_detours::{CREATE_VERTEX_SHADER, VS_SET_SHADER};
 pub use shader_detours::{SubstitutionStats, VertexIdentity, substitution_stats};
 pub(crate) use shader_detours::{
-    has_patched_shaders, reset_patched_vs, vertex_identity_arm, vertex_identity_disarm,
-    vertex_identity_lookup, vertex_identity_reset, warn_if_shaders_hold_patched_bytecode,
+    create_own_shader, has_patched_shaders, reset_patched_vs, vertex_identity_arm,
+    vertex_identity_disarm, vertex_identity_lookup, vertex_identity_reset,
+    warn_if_shaders_hold_patched_bytecode,
 };
 use shader_policy::{VS_TRANSFORM_CACHE, cached_vs_transform};
 pub(crate) use shader_policy::{
@@ -785,6 +786,10 @@ thread_local! {
     /// `ID3D11VertexShader` pointer the draw-time paths see. Thread-local for the same reason as
     /// [`PATCH_PENDING`].
     static CREATION_VS_NAME: Cell<Option<String>> = const { Cell::new(None) };
+
+    /// Whether the vertex shader this thread is creating is the mod's own
+    /// ([`shader_detours::create_own_shader`]).
+    static CREATING_OWN: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Set (or clear) this thread's [`PIN_PENDING`] flag. Called by the `CreateVertexProgram` hook around

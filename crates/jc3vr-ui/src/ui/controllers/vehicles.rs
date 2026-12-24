@@ -10,7 +10,8 @@ use jc3vr_input::frame::Hand;
 use jc3vr_vehicles::{
     vehicles,
     vehicles::{
-        VehiclesStatus,
+        VehiclesStatus, cabin,
+        cabin::CabinStatus,
         config::VehiclesConfig,
         driving,
         driving::{
@@ -491,6 +492,25 @@ pub(super) fn vehicle_settings(ui: &mut Ui, v: &mut VehiclesConfig) {
          Rico gets in through the doorway, without the door-opening clip. Off, only the entry's \
          button gets in.",
     );
+    ui.checkbox(
+        &mut v.cabin.camera_screens,
+        "Cabin screens: a camera outside shows the road in a vehicle without windows",
+    );
+    ui.add_enabled_ui(v.cabin.camera_screens, |ui| {
+        ui.checkbox(
+            &mut v.cabin.hide_outside,
+            "Leave out the world the cabin's walls hide",
+        )
+        .on_hover_text(
+            "Inside such a cabin the eyes draw only the vehicle, Rico, and what he carries, which \
+             saves drawing the world three times. Off, the eyes draw it too.",
+        );
+    });
+    ui.label(match cabin::status() {
+        CabinStatus::None => "Cabin: not in a vehicle without windows",
+        CabinStatus::Inside => "Cabin: closed, and the eyes draw only what is inside",
+        CabinStatus::SeesOut => "Cabin: the eyes draw the world too",
+    });
 }
 
 pub(super) fn air_settings(ui: &mut Ui, v: &mut VehiclesConfig) {

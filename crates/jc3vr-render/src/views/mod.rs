@@ -15,6 +15,9 @@
 //! through [`jc3vr_view::stereo::extra_view`]. The walk adds nothing to the frame the eyes keep:
 //! what it changes and the next frame reads is put back ([`walk::Walk`], [`light_grid`]).
 //!
+//! While the eyes are inside something closed, a view of the outside takes the world from them, and
+//! [`enclosed`] leaves the eyes what is in there with them.
+//!
 //! A frame without a request costs one load here.
 
 mod bloom;
@@ -22,6 +25,8 @@ mod cone;
 pub mod config;
 mod corner;
 mod depth;
+mod enclosed;
+mod exposure;
 mod fog;
 mod frame;
 mod gpu;
@@ -59,7 +64,7 @@ use jc3vr_core::render_frame::RenderFrameSlot;
 use jc3vr_view::{
     stereo::last_dispatch,
     views::{
-        MAX_CLIENTS, Requests, ViewClient, ViewId, ViewQuality, ViewRequest, clients,
+        MAX_CLIENTS, Requests, ViewClient, ViewId, ViewQuality, ViewRequest, WorldPick, clients,
         release_images, requests,
     },
     world_view::{self, WorldView},
@@ -68,6 +73,7 @@ use parking_lot::Mutex;
 
 pub(crate) use crate::views::{
     bloom::{capture_glare, skip_glare},
+    enclosed::{draw_eye_passes, walk_eye_list},
     resolve::capture_composite,
 };
 use crate::{
@@ -93,6 +99,7 @@ pub(crate) fn register_clients() {
 /// Release the views' GPU resources and images, for eject.
 pub fn release_on_eject() {
     world_view::set(None);
+    enclosed::set(None);
     release_images();
     resolve::release();
     light_grid::release();
@@ -104,6 +111,7 @@ pub fn release_on_eject() {
     depth::release();
     history::release();
     steady::release();
+    exposure::release();
 }
 
 /// Choose the view the frame being prepared draws, if any is due: called once a frame on the game
@@ -112,11 +120,16 @@ pub fn prepare() {
     let config = VIEWS_CONFIG.query(|config| (config.enabled, config.filter && config.own_models));
     OWN_MODELS.store(config.0 && config.1, Ordering::Relaxed);
     let wanted = requests().filter(|_| {
-        config.0 && !jc3vr_core::is_shutting_down() && jc3vr_core::hooks::in_gameplay()
+        config.0
+            && !resolve::broken()
+            && !jc3vr_core::is_shutting_down()
+            && jc3vr_core::hooks::in_gameplay()
     });
     // Every frame, whichever view it draws: the engine has one world, which must not change hands between
     // the frames of a view that is drawn seldom.
-    world_view::set(wanted.as_ref().and_then(world_of));
+    let world = wanted.as_ref().and_then(world_of);
+    world_view::set(world.map(|(view, _)| view));
+    enclosed::set(world.and_then(|(_, pick)| pick.enclosure));
     let chosen = wanted.and_then(|requests| due(&requests, FRAME.fetch_add(1, Ordering::Relaxed)));
     if let Some(mut chosen) = chosen {
         chosen.set = finds_own_models().then(own::begin);
@@ -322,21 +335,21 @@ fn chosen() -> Option<Chosen> {
 }
 
 /// The camera of the most important view that takes the world, its field wider by the margin its models are
-/// looked for with.
-fn world_of(requests: &Requests) -> Option<WorldView> {
-    let request = requests
+/// looked for with and as far back as the view asks, and what else it says of the world.
+fn world_of(requests: &Requests) -> Option<(WorldView, WorldPick)> {
+    let (request, pick) = requests
         .iter()
         .flatten()
-        .filter(|request| request.world)
-        .max_by_key(|request| request.priority)?;
+        .filter_map(|request| Some((request, request.world?)))
+        .max_by_key(|(request, _)| request.priority)?;
     // SAFETY: the camera is live on the game thread between two updates.
     let eyes = unsafe { CameraManager::get()?.m_ActiveCamera.as_ref()? };
     let margin = RENDER.get().views.own_margin_deg.to_radians();
-    Some(
-        Lens::new(request, request.size, [eyes.m_Near, eyes.m_Far])
-            .widened(margin)
-            .world_view(),
-    )
+    let view = Lens::new(request, request.size, [eyes.m_Near, eyes.m_Far])
+        .widened(margin)
+        .moved_back(pick.behind_m)
+        .world_view();
+    Some((view, pick))
 }
 
 /// The view to draw on `frame`, which counts as drawn from here on.
@@ -428,7 +441,7 @@ unsafe fn draw(
         unsafe { &*engine },
         client.id,
         size,
-        request.quality,
+        request,
         lens.view_camera(),
         frame,
     );
@@ -438,9 +451,10 @@ unsafe fn draw(
     Ok(size)
 }
 
-/// Wait for the task that sorts the passes' draw lists, which runs beside the dispatch and may still
-/// be sorting passes the dispatch did not draw. The engine waits for it the same way, later in the
-/// task.
+/// Wait for the task that sorts the passes' draw lists, which the dispatch starts before its first pass and
+/// which runs beside it. The task finds each list through its pass, so a pass must not be pointed at
+/// another list until it is done. The engine waits for it the same way, at the end of the draw task. Costs
+/// one read once the sort is done.
 ///
 /// # Safety
 ///

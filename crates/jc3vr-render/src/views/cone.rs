@@ -2,6 +2,7 @@
 //! against them.
 
 use glam::{Mat4, Quat, Vec3};
+use jc3vr_view::views::Enclosure;
 
 /// The field a view draws, unbounded in the distance.
 #[derive(Clone, Copy, Debug)]
@@ -75,6 +76,38 @@ impl PlacedBox {
             centre: world.transform_point3((min + max) * 0.5),
             half_axes: [axes[0] * half.x, axes[1] * half.y, axes[2] * half.z],
             margin,
+        })
+    }
+
+    /// The box of a closed space, `margin` metres larger on every side.
+    pub(super) fn of_enclosure(space: &Enclosure, margin: f32) -> Self {
+        let half = (space.max - space.min) * 0.5;
+        let turn = space.pose.orientation;
+        Self {
+            centre: space.pose.position + turn * ((space.min + space.max) * 0.5),
+            half_axes: [
+                turn * Vec3::X * half.x,
+                turn * Vec3::Y * half.y,
+                turn * Vec3::Z * half.z,
+            ],
+            margin,
+        }
+    }
+
+    /// Whether any part of `other` may be in this box, whose sides are square to one another. An `other`
+    /// that only passes a corner can be told to be.
+    pub(super) fn meets(&self, other: &PlacedBox) -> bool {
+        let to = other.centre - self.centre;
+        self.half_axes.iter().all(|&axis| {
+            let Some(normal) = axis.try_normalize() else {
+                return true;
+            };
+            let reach: f32 = other
+                .half_axes
+                .iter()
+                .map(|&axis| normal.dot(axis).abs())
+                .sum();
+            normal.dot(to).abs() <= axis.length() + reach + self.margin + other.margin
         })
     }
 
@@ -180,6 +213,32 @@ mod tests {
             .unwrap();
             assert_eq!(cone(turn).touches(&bounds), inside);
         }
+    }
+
+    #[test]
+    fn a_closed_space_holds_what_reaches_into_it() {
+        let turn = Quat::from_rotation_y(0.6);
+        let at = Vec3::new(100.0, 50.0, 0.0);
+        let space = PlacedBox::of_enclosure(
+            &Enclosure {
+                pose: jc3vr_view::views::Pose {
+                    position: at,
+                    orientation: turn,
+                },
+                min: Vec3::new(-1.0, 0.0, -2.0),
+                max: Vec3::new(1.0, 2.0, 3.0),
+            },
+            0.25,
+        );
+        let meets = |local: Vec3| space.meets(&unit_box(at + turn * local));
+        assert!(meets(Vec3::new(0.0, 1.0, 0.0)));
+        assert!(meets(Vec3::new(0.0, 1.0, 3.6)), "reaching in at the back");
+        assert!(!meets(Vec3::new(0.0, 1.0, -4.0)), "beyond the front");
+        assert!(!meets(Vec3::new(2.5, 1.0, 0.0)), "beside it");
+        assert!(!meets(Vec3::new(0.0, -1.0, 0.0)), "under it");
+        // A house around the whole vehicle.
+        let house = PlacedBox::of_model(at - 20.0, at + 20.0, 0.0);
+        assert!(space.meets(&house));
     }
 
     #[test]

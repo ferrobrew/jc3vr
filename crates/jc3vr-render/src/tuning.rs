@@ -25,6 +25,8 @@ jc3vr_core::data_file! {
 pub struct RenderTuning {
     /// The image seen through a weapon's scope.
     pub(crate) scope_lens: ScopeLensTuning,
+    /// The camera screen in the cabin of a vehicle without windows.
+    pub(crate) cabin_screen: CabinScreenTuning,
     /// How the anti-aliasing blends each frame with the frames before it.
     pub taa: TaaTuning,
     /// When a jump of the camera counts as a cut, so the anti-aliasing and upscaling start afresh.
@@ -67,6 +69,12 @@ impl Data for RenderTuning {
         range(
             "scope_lens.depth_tolerance_m",
             self.scope_lens.depth_tolerance_m,
+            0.0,
+            0.5,
+        )?;
+        range(
+            "cabin_screen.depth_tolerance_m",
+            self.cabin_screen.depth_tolerance_m,
             0.0,
             0.5,
         )?;
@@ -193,6 +201,12 @@ impl Data for RenderTuning {
                 self.views.history_frames
             )));
         }
+        if !(1..=100).contains(&self.views.settling_readings) {
+            return Err(Invalid(format!(
+                "views.settling_readings must be in [1, 100], got {}",
+                self.views.settling_readings
+            )));
+        }
         range("views.test_fov_deg", self.views.test_fov_deg, 0.1, 170.0)?;
         if !(16..=4096).contains(&self.views.test_size_px) {
             return Err(Invalid(format!(
@@ -242,6 +256,18 @@ pub(crate) struct ScopeLensTuning {
     pub(crate) max_copy_age_ms: u64,
     /// How much nearer the eye than the scope's glass a thing must be to cover the picture in it,
     /// metres, so that the gun's own glass, at the same place, does not.
+    pub(crate) depth_tolerance_m: f32,
+}
+
+/// The camera screen in the cabin of a vehicle without windows.
+///
+/// The screen's depth test (see [`crate::controllers::cabin_screen`]). Where each screen is comes from the
+/// vehicles' own table.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CabinScreenTuning {
+    /// How much nearer the eye than the screen a thing must be to cover it, metres, so that the dashboard
+    /// the screen is set in does not.
     pub(crate) depth_tolerance_m: f32,
 }
 
@@ -444,6 +470,9 @@ pub(crate) struct ViewsTuning {
     ///
     /// The models are found while the frame is prepared, and the view follows the hand until it is drawn.
     pub(crate) own_margin_deg: f32,
+    /// How far outside a closed cabin's walls a thing may be and still be drawn while the eyes are in there,
+    /// metres. It must cover the way a fast vehicle makes in a frame; higher draws more that no one sees.
+    pub(crate) enclosure_margin_m: f32,
     /// How far from where it stands a character reaches, metres, when it is given the detail a magnified
     /// view needs. Higher gives it to characters further outside the picture.
     ///
@@ -464,6 +493,9 @@ pub(crate) struct ViewsTuning {
     /// in, in their standard deviations. Higher leaves less shimmer; lower leaves shorter trails behind what
     /// moves.
     pub(crate) steady_width: f32,
+    /// How many readings a new view's exposure settles over before it follows the light as slowly as the
+    /// eyes' does. Each at least halves how far off it is. Lower can leave a screen too bright at first.
+    pub(crate) settling_readings: u32,
     /// The test view's vertical field of view, degrees.
     pub(crate) test_fov_deg: f32,
     /// How far to the left of straight ahead the test view looks, degrees. Half a turn looks behind the

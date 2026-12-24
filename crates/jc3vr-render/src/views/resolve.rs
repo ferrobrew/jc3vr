@@ -5,6 +5,8 @@
 //! engine's composite drew the eyes with on the same dispatch (its constants, the operator, and the
 //! grading table), and the resolve adds the view's bloom ([`bloom`]) and applies the same curve with them.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use anyhow::Context as _;
 use jc3gi::graphics_engine::{
     graphics_engine::{GraphicsEngine, HContext_t},
@@ -16,7 +18,10 @@ use jc3vr_view::{
         engine_context::EngineContext,
         extra_view::{self, ExtraView},
     },
-    views::{ViewCamera, ViewId, ViewImage, ViewQuality, publish_image, requests},
+    views::{
+        ViewCamera, ViewExposure, ViewId, ViewImage, ViewQuality, ViewRequest, publish_image,
+        requests,
+    },
 };
 use parking_lot::Mutex;
 use windows::Win32::Graphics::{
@@ -29,6 +34,7 @@ use windows::Win32::Graphics::{
 
 use crate::views::{
     bloom,
+    exposure::{self, Exposed, Rule},
     gpu::{Constants, Image, ImageDesc, Kit, Quad, Sampling, Scope},
     history::{self, Shown},
     steady::{self, Blend},
@@ -62,6 +68,7 @@ pub(crate) unsafe fn capture_composite(
         Composite::keep(
             ctx,
             effects.m_ToneMappingTechnique as u32,
+            Rule::new(effects),
             state.composite.take(),
         )
     });
@@ -78,19 +85,29 @@ pub(crate) unsafe fn capture_composite(
 /// Whether a view drawn now can be finished: the composite has run with a view wanted.
 pub(super) fn ready() -> bool {
     let state = STATE.lock();
-    state.composite.is_some() && !state.failed
+    state.composite.is_some() && !broken()
 }
 
-/// Copy the `size` corner of the engine's lit scene to `id`'s image, finished as `quality` asks, and
+/// Whether no more views are drawn this session, because the resolve failed.
+pub(super) fn broken() -> bool {
+    BROKEN.load(Ordering::Relaxed)
+}
+
+/// Copy the `size` corner of the engine's lit scene to `id`'s image, finished as `request` asks, and
 /// publish it as drawn with `camera` on frame `frame`.
 pub(super) fn resolve(
     engine: &GraphicsEngine,
     id: ViewId,
     size: [u32; 2],
-    quality: ViewQuality,
+    request: &ViewRequest,
     camera: ViewCamera,
     frame: u32,
 ) {
+    let ViewRequest {
+        quality: ViewQuality { effects, .. },
+        exposure,
+        ..
+    } = *request;
     // SAFETY: the scene's colour target is live while its dispatch draws.
     let Some(scene) = (unsafe { engine.m_MainColorBuffer.as_ref() }) else {
         return;
@@ -100,14 +117,24 @@ pub(super) fn resolve(
     };
     let mut state = STATE.lock();
     // SAFETY: the immediate context under the engine's mutex, on the draw thread.
-    let drawn = d3d.with_lock(|ctx| unsafe {
-        let view = extra_view::current().filter(|_| quality.effects);
-        let Some(view) = view else {
-            return state.draw(ctx, scene, id, size, None);
+    let drawn: anyhow::Result<Image> = d3d.with_lock(|ctx| unsafe {
+        let own = match (exposure, &state.composite) {
+            (ViewExposure::Own, Some(composite)) => {
+                let rule = composite.rule;
+                Some(exposure::next(ctx, id, &rule, frame))
+            }
+            _ => None,
         };
-        let last = history::last(id, frame);
-        let image = state.draw(ctx, scene, id, size, Some((engine, &view, last.as_ref())))?;
-        history::keep(ctx, scene, id, size, camera, frame)?;
+        let view = extra_view::current().filter(|_| effects);
+        let last = view.as_ref().and_then(|_| history::last(id, frame));
+        let effects = view.as_ref().map(|view| (engine, view, last.as_ref()));
+        let image = state.draw(ctx, scene, id, size, own, effects)?;
+        if effects.is_some() {
+            history::keep(ctx, scene, id, size, camera, frame)?;
+        }
+        if own.is_some() {
+            exposure::meter(ctx, scene, &image.shader_view, id, size);
+        }
         Ok(image)
     });
     match drawn {
@@ -121,18 +148,24 @@ pub(super) fn resolve(
                 frame,
             },
         ),
-        Err(error) => state.report(&error),
+        Err(error) if !BROKEN.swap(true, Ordering::Relaxed) => {
+            tracing::error!("views: no more views are drawn this session: {error:#}");
+        }
+        Err(_) => {}
     }
 }
 
 /// Release every resource of the resolve, for eject.
 pub(super) fn release() {
     *STATE.lock() = State::NEW;
+    BROKEN.store(false, Ordering::Relaxed);
 }
 
 /// The operator, the constants, and the grading table of the engine's last composite.
 struct Composite {
     operator: u32,
+    /// What the engine sets the exposure in the constants by.
+    rule: Rule,
     constants: ID3D11Buffer,
     /// The bytes of `constants`.
     width: u32,
@@ -148,6 +181,7 @@ impl Composite {
     unsafe fn keep(
         ctx: &ID3D11DeviceContext,
         operator: u32,
+        rule: Rule,
         last: Option<Self>,
     ) -> anyhow::Result<Self> {
         let mut bound = [None];
@@ -193,6 +227,7 @@ impl Composite {
         unsafe { ctx.CopyResource(&constants, &bound) };
         Ok(Self {
             operator,
+            rule,
             constants,
             width: desc.ByteWidth,
             grading,
@@ -232,8 +267,6 @@ struct State {
     images: Vec<(ViewId, Image)>,
     /// The picture of the view being drawn before it is blended with its last.
     toned: Option<Image>,
-    /// Set by the first failure, so that a broken resolve is neither retried nor logged every frame.
-    failed: bool,
 }
 
 impl State {
@@ -243,17 +276,10 @@ impl State {
         pipeline: None,
         images: Vec::new(),
         toned: None,
-        failed: false,
     };
 
-    fn report(&mut self, error: &anyhow::Error) {
-        if !std::mem::replace(&mut self.failed, true) {
-            tracing::error!("views: no more views are drawn this session: {error:#}");
-        }
-    }
-
-    /// Draw the resolve into `id`'s image, with the effects of the view when it has them: the engine, the
-    /// view, and what it last showed.
+    /// Draw the resolve into `id`'s image, at its `own` exposure or the eyes', with the effects of the view
+    /// when it has them: the engine, the view, and what it last showed.
     ///
     /// # Safety
     ///
@@ -265,6 +291,7 @@ impl State {
         scene: &Texture,
         id: ViewId,
         size: [u32; 2],
+        own: Option<Exposed>,
         effects: Option<(&GraphicsEngine, &ExtraView, Option<&Shown>)>,
     ) -> anyhow::Result<Image> {
         let composite = self
@@ -302,14 +329,14 @@ impl State {
             let _scope = Scope::enter(ctx);
             let bloom = effects
                 .is_some()
-                .then(|| bloom::draw(ctx, scene, size, target))
+                .then(|| bloom::draw(ctx, scene, size, target, own))
                 .transpose()?
                 .flatten();
             let words = [
                 composite.operator,
                 u32::from(composite.grading.is_some()),
                 u32::from(bloom.is_some()),
-                0,
+                own.map_or(0.0, |own| own.exposure).to_bits(),
             ];
             let [bloom, secondary] = bloom.map_or([None, None], |bloom| bloom.map(Some));
             let toned = match effects {
@@ -363,6 +390,9 @@ impl State {
 }
 
 static STATE: Mutex<State> = Mutex::new(State::NEW);
+/// Set by the first failure, so that a broken resolve is neither retried nor logged every frame. Apart from
+/// the state, which the draw thread holds while it draws, for the game thread to read.
+static BROKEN: AtomicBool = AtomicBool::new(false);
 
 /// The committed, precompiled resolve shader (entry point `main`).
 const PIXEL_DXBC: &[u8] = include_bytes!(concat!(

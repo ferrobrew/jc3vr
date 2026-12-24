@@ -27,13 +27,13 @@ use sha2::{Digest, Sha256};
 use windows::{Win32::Graphics::Direct3D11::ID3D11DeviceChild, core::Interface};
 
 use crate::stereo::single_pass::{
-    BOUND_VS, BOUND_VS_PATCHED, CVS_DECIDED_PRISTINE, CVS_DECIDED_TRANSFORMED, CVS_PENDING,
-    CVS_REACQ_CB13, CVS_REACQ_ERR, CVS_REACQ_NOREFS, CVS_REACQ_PATCHED, DetourSlot, PATCH_PENDING,
-    PATCH_PENDING_NAME, PATCHED_VS, PATCHED_VS_NAMES, PIN_PENDING, VS_TRANSFORM_CACHE, VsTransform,
-    active, apply_vs_transform, cached_vs_transform, com_add_ref, com_release, deferred_count,
-    errored_count, no_refs_count, patched_count, record_vertex_shader_name, remap_vertex_shader,
-    report_malformed, reset_instanced_exposure, reset_vertex_shader_names, tag_pinned_eye,
-    take_creation_vs_name, vegetation_once,
+    BOUND_VS, BOUND_VS_PATCHED, CREATING_OWN, CVS_DECIDED_PRISTINE, CVS_DECIDED_TRANSFORMED,
+    CVS_PENDING, CVS_REACQ_CB13, CVS_REACQ_ERR, CVS_REACQ_NOREFS, CVS_REACQ_PATCHED, DetourSlot,
+    PATCH_PENDING, PATCH_PENDING_NAME, PATCHED_VS, PATCHED_VS_NAMES, PIN_PENDING,
+    VS_TRANSFORM_CACHE, VsTransform, active, apply_vs_transform, cached_vs_transform, com_add_ref,
+    com_release, deferred_count, errored_count, no_refs_count, patched_count,
+    record_vertex_shader_name, remap_vertex_shader, report_malformed, reset_instanced_exposure,
+    reset_vertex_shader_names, tag_pinned_eye, take_creation_vs_name, vegetation_once,
 };
 
 /// `ID3D11Device::CreateVertexShader` (device vtable slot 12) and `ID3D11DeviceContext::VSSetShader`
@@ -65,6 +65,22 @@ pub(super) enum Reacquired {
     /// The hook never saw this blob, so there is no name to decide with. Fall back to the `cb0` remap,
     /// the only transform decidable from the bytecode alone.
     Rederived(Result<Vec<u8>, DxbcError>),
+}
+
+/// Run `create`, which creates a vertex shader of the mod's own, and leave the shader as it is written.
+///
+/// The detour takes a shader it has no name for to be the engine's, and what it reads from the rows of its
+/// first constant buffer where the engine keeps the camera to be the camera. The mod's own shaders keep
+/// other things there, and draw each eye themselves.
+pub(crate) fn create_own_shader<R>(create: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CREATING_OWN.set(self.0);
+        }
+    }
+    let _restore = Restore(CREATING_OWN.replace(true));
+    create()
 }
 
 /// Substitute and record the `ID3D11VertexShader` for a stereo-patched blob, covering both the fresh
@@ -107,18 +123,22 @@ pub(super) unsafe extern "system" fn create_vertex_shader_detour(
     // A pinned-eye blob was substituted by the hook as well, so it short-circuits the re-acquire the
     // same way.
     let pin_pending = PIN_PENDING.with(Cell::take);
-    let reacquired = (!pending && !pin_pending && active() && !bytecode.is_null() && length >= 4)
-        .then(|| {
-            let code = unsafe { std::slice::from_raw_parts(bytecode.cast::<u8>(), length) };
-            match cached_vs_transform(code) {
-                // No remap output to hand on (this path did not run one) and no name (the whole reason
-                // the decision had to be made elsewhere), so the terrain log line here is unnamed.
-                Some(transform) => {
-                    Reacquired::Decided(transform, apply_vs_transform(transform, code, None, None))
+    let own = CREATING_OWN.get();
+    let reacquired =
+        (!own && !pending && !pin_pending && active() && !bytecode.is_null() && length >= 4).then(
+            || {
+                let code = unsafe { std::slice::from_raw_parts(bytecode.cast::<u8>(), length) };
+                match cached_vs_transform(code) {
+                    // No remap output to hand on (this path did not run one) and no name (the whole reason
+                    // the decision had to be made elsewhere), so the terrain log line here is unnamed.
+                    Some(transform) => Reacquired::Decided(
+                        transform,
+                        apply_vs_transform(transform, code, None, None),
+                    ),
+                    None => Reacquired::Rederived(remap_vertex_shader(code)),
                 }
-                None => Reacquired::Rederived(remap_vertex_shader(code)),
-            }
-        });
+            },
+        );
     // A pinned-eye shader is substituted but must not be recorded as patched: recording it would
     // instance-double its draws, and it has no instance parity to read. It is tagged instead.
     let pinned = pin_pending

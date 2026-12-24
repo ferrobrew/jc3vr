@@ -7,7 +7,8 @@
 //! - what is laid out for the eyes' screen, or keeps a history of it (the effects over the whole screen);
 //! - what the eyes' next frame reads (the capture the eyes' reflections look things up in, the indirect
 //!   light's update, and the occlusion queries);
-//! - what only the post effects put over the scene (the low-resolution particles);
+//! - what is drawn into the small target the low-resolution particles and the spotlights' cones share, and the
+//!   pass that puts it over the scene: the target is laid out for the eyes and holds what they last drew;
 //! - what the request's [`ViewQuality`] turns off.
 //!
 //! The characters' skin, the blended foliage, and the volumetric fog draw into targets the engine does not
@@ -49,6 +50,21 @@ pub(super) fn steps(range: Range<i32>, quality: ViewQuality, mut take: impl FnMu
     }
 }
 
+/// Calls `draw` with each run of passes of `range` between the ones `skip` names, from the first up to the
+/// one after the last.
+pub(super) fn runs(range: Range<i32>, skip: impl Fn(i32) -> bool, draw: &mut dyn FnMut(i32, i32)) {
+    let mut start = range.start;
+    for pass in range.clone().filter(|&pass| skip(pass)) {
+        if start < pass {
+            draw(start, pass);
+        }
+        start = pass + 1;
+    }
+    if start < range.end {
+        draw(start, range.end);
+    }
+}
+
 fn skipped(pass: i32, quality: ViewQuality) -> bool {
     let among = |passes: &[RenderPassId]| passes.iter().any(|&id| id as i32 == pass);
     among(&NEVER)
@@ -65,7 +81,7 @@ const OWN: [RenderPassId; 3] = [
     RenderPassId::RP_FOG_VOLUME_UPSAMPLE,
 ];
 
-const NEVER: [RenderPassId; 13] = [
+const NEVER: [RenderPassId; 15] = [
     RenderPassId::RP_GLOBAL_ILLUMINATION,
     RenderPassId::RP_DEBUG_GI,
     RenderPassId::RP_OCCLUSION_QUERY,
@@ -79,6 +95,8 @@ const NEVER: [RenderPassId; 13] = [
     RenderPassId::RP_PARTICLE_ONSCREEN,
     RenderPassId::RP_CLEAR_SCREEN_SPACE_SUBSURFACE_SKIN,
     RenderPassId::RP_PARTICLE_LOWRES,
+    RenderPassId::RP_SPOTLIGHT_VOLUMETRICS,
+    RenderPassId::RP_PARTICLE_LOWRES_OVERLAY,
 ];
 
 const EFFECTS: [RenderPassId; 5] = [
@@ -103,7 +121,7 @@ const WATER: [RenderPassId; 5] = [
     RenderPassId::RP_WATER_GODRAYS,
 ];
 
-const TRANSPARENTS: [RenderPassId; 21] = [
+const TRANSPARENTS: [RenderPassId; 19] = [
     RenderPassId::RP_PRE_CLOUDS,
     RenderPassId::RP_POST_CLOUDS,
     RenderPassId::RP_APPLY_CLOUDS,
@@ -117,12 +135,10 @@ const TRANSPARENTS: [RenderPassId; 21] = [
     RenderPassId::RP_GROUNDHAZE,
     RenderPassId::RP_PARTICLE_RIBBON,
     RenderPassId::RP_MODEL_HALO_POST,
-    RenderPassId::RP_SPOTLIGHT_VOLUMETRICS,
     RenderPassId::RP_WINDOW_DECALS,
     RenderPassId::RP_MODELS_REFRACT,
     RenderPassId::RP_PARTICLE_GENERAL,
     RenderPassId::RP_PARTICLE_DISTORT,
-    RenderPassId::RP_PARTICLE_LOWRES_OVERLAY,
     RenderPassId::RP_Z_FINAL_TRANSPARENT,
     RenderPassId::RP_FINAL_TRANSPARENT,
 ];

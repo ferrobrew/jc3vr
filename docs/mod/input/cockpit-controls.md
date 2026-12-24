@@ -20,6 +20,17 @@ The grips come from the connected components of each part's mesh. The utility he
 
 The debug UI's Air feature can also set a cockpit's controls from the hands: after a countdown at the controls (with the panel closed, since the open panel holds the controllers), the right grip becomes the stick's and the left the lever's. The capture is saved into `data/vehicles/cockpits.toml` through the data write path ([tuning.md](../tuning.md#saving-and-the-editor)): the stick's grip, the yoke's hub, and the lever's grip of the seat's entry are rewritten, and a seat without a lever gains one, a collective for a helicopter and a throttle for a plane. The controls move when the watcher reloads the file, a moment after the capture, and a capture is refused if the file changed on disk since it was loaded or if a hand is outside the cockpit part's bounds. In a development setup the install root is the checkout, so the capture lands in the tracked file.
 
+## Cabins without windows
+
+The driver of an armoured carrier has no window to look out of, and the player's eyes are inside its mesh. A camera on the hull shows the road on the monitor in the middle of the dashboard, live and in place of the art it is modelled with (`crates/jc3vr-vehicles/src/vehicles/cabin/`).
+
+- `data/vehicles/cabins.toml` lists the cabins by the name of the part that is the interior, with the space inside the walls, the screen's place and size, and the camera's place, pitch, and field. All are in the vehicle's own space, and the file is read again when it is edited, so a screen can be fitted while sitting before it. A vehicle that is not in the table is left as it is.
+- The picture is an [extra view](../rendering/extra-views.md) with its own exposure. The camera and the screen both ride the pose the frame draws the vehicle at, which the detour on the vehicle's render update passes on, so neither lags behind the cabin at speed.
+- The screen is drawn onto the eyes' final image (`crates/jc3vr-render/src/controllers/cabin_screen.rs`), tested against the scene's depth: the steering wheel and the hands cover it. It shows the frame before's picture, since the view is drawn after the eyes.
+- While the eyes are inside the walls, the engine picks its world for the camera, and the eyes draw only the vehicle, Rico, and what he holds ([extra-views.md, "Eyes in a closed space"](../rendering/extra-views.md#eyes-in-a-closed-space)). An eye that leans out by more than `picture.lean_out_m` sees the world again.
+
+The cabin is found on every input tick, whether or not there are controllers. Both switches are under Vehicles in the debug UI and on by default: `controllers.vehicles.cabin.camera_screens`, and `hide_outside`, which is the A/B for what the eyes leave out. The CS Baltdjur is the one cabin in the table.
+
 ## Cockpit buttons
 
 The horn and the nitrous can be worked by hand (`physical.buttons`). The nitrous is also on the dominant stick's click; the horn is on no controller button.

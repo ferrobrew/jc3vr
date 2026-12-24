@@ -1,6 +1,6 @@
 # Enclosed vehicles (issue #15)
 
-Open. Some vehicles, such as the CS Baltdjur armoured truck and the tanks, have no windows. The game's third-person camera does not need them, but the mod's camera is at the driver's eyes, inside the mesh, with no view of the road, obstacles, or enemies. The mod has no enclosed-vehicle handling yet. This page holds the engine findings the candidate approaches rest on.
+Open. Some vehicles, such as the CS Baltdjur armoured truck and the tanks, have no windows. The game's third-person camera does not need them, but the mod's camera is at the driver's eyes, inside the mesh, with no view of the road, obstacles, or enemies. The Baltdjur has a camera screen on its dashboard ([cockpit-controls.md, "Cabins without windows"](../mod/input/cockpit-controls.md#cabins-without-windows)), seen in the capture harness and not yet in a headset. The tanks have nothing yet. This page holds the engine findings the approach rests on.
 
 ## The vehicle camera path
 
@@ -12,7 +12,7 @@ That modifier, [`GenericVehicleModifier`](https://ferrobrew.github.io/pyxis/#/Ju
 
 ## Telling an enclosed vehicle apart
 
-The engine has no enclosed flag; the interior is mesh geometry, not metadata. [`VehicleType`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/vehicle::vehicle::VehicleType) is too coarse (a convertible and an armoured truck are both `ECAR`), and its field on the vehicle is not mapped. [`Vehicle::m_VehicleTypeNameHash`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/vehicle::vehicle::Vehicle##field-m_VehicleTypeNameHash), the hash of the vehicle's type name, is bound and identifies the model, so a curated list of enclosed models is the simplest test. A ray probe from the driver's head, or a search of the model for window materials near the seat, would avoid the list at a per-frame cost.
+The engine has no enclosed flag; the interior is mesh geometry, not metadata. [`VehicleType`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/vehicle::vehicle::VehicleType) is too coarse (a convertible and an armoured truck are both `ECAR`), and its field on the vehicle is not mapped. [`Vehicle::m_VehicleTypeNameHash`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/vehicle::vehicle::Vehicle##field-m_VehicleTypeNameHash), the hash of the vehicle's type name, is bound and identifies the model, so a curated list of enclosed models is the simplest test. The cabin table does it by the name of the interior part, which the screen's place is measured in. A ray probe from the driver's head, or a search of the model for window materials near the seat, would avoid the list at a per-frame cost.
 
 ## Rendering from another camera
 
@@ -21,4 +21,4 @@ A render pass can draw from a camera other than the render camera: [`RenderPass:
 ## Candidate approaches
 
 - A floating exterior camera: for an enclosed vehicle, place the head-tracked view at a fixed point behind and above the vehicle's matrix rather than at the driver's eyes, with a faded or eased transition and a short debounce on entry and exit. It costs no extra render. Letting the game's own follow camera through instead would lose head tracking.
-- An exterior camera's image on a quad in the cabin, or filling the forward view, from an extra scene render at reduced resolution. It keeps the player in the seat, at the cost of a third view's render beside the two eyes. The [extra views](../mod/rendering/extra-views.md) can draw such an image. They draw the eyes' own draw lists, so a camera that looks where the eyes do is served as it is, and one that looks elsewhere needs the engine's culling widened first.
+- **Taken for the Baltdjur:** an exterior camera's image on a screen in the cabin, from an extra scene render ([extra-views.md](../mod/rendering/extra-views.md)). It keeps the player in the seat. The eyes leave out the world they cannot see, which should pay for some of the third view; how much is not measured. The Baltdjur has a modelled cab with a monitor to put the picture on. The medium tank's model has no interior part, so it needs a cabin built for it first.

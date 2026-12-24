@@ -17,13 +17,13 @@
 //! eyes, for the driving view's per-vehicle correction
 //! ([`crate::vehicles::driving::view`]), and logs the driving position once per entry.
 
-use std::{ffi::CStr, time::Instant};
+use std::time::Instant;
 
 use glam::{Mat4, Vec3};
 use jc3gi::{
     types::math::Vector3,
     vehicle::{
-        parts::{AdfHashString, PartInstance, PfxBreakable},
+        parts::{PartInstance, PfxBreakable},
         vehicle::Vehicle,
     },
 };
@@ -46,6 +46,7 @@ use crate::vehicles::{
         wheel_render::RenderWheel,
     },
     entry::VehicleEntry,
+    parts::named_parts,
     tuning::{PhysicalControlsTuning, VEHICLES},
 };
 
@@ -494,24 +495,12 @@ struct Parts {
 /// `pfx` must be the live vehicle's physics body, on the game thread before the world update.
 unsafe fn find_parts(pfx: &PfxBreakable) -> Parts {
     let mut parts = Parts::default();
-    if pfx.m_PartInstances.is_null() || pfx.m_ValidPartIndices.is_null() {
-        return parts;
-    }
-    let indices = unsafe {
-        std::slice::from_raw_parts(pfx.m_ValidPartIndices, pfx.m_NumberOfValidParts as usize)
-    };
-    for &index in indices {
-        let instance = unsafe { &*pfx.m_PartInstances.add(index as usize) };
-        let Some(properties) = (unsafe { instance.m_PartProperties.as_ref() }) else {
-            continue;
-        };
-        let Some(name) = (unsafe { adf_str(&properties.m_name) }) else {
-            continue;
-        };
-        let behavior = unsafe { adf_str(&properties.m_behavior) }.unwrap_or("");
+    // SAFETY: per this function's contract.
+    for part in unsafe { named_parts(pfx) } {
+        let name = part.name;
         let slot = if driving::wheel::is_wheel_part(name) {
             &mut parts.wheel
-        } else if driving::wheel::is_fork_part(name, behavior) {
+        } else if driving::wheel::is_fork_part(name, part.behavior) {
             &mut parts.fork
         } else if native::asset(name).is_some() {
             &mut parts.stick
@@ -521,8 +510,7 @@ unsafe fn find_parts(pfx: &PfxBreakable) -> Parts {
             continue;
         };
         if slot.is_none() {
-            *slot =
-                Some(unsafe { read_part(instance, index, properties as *const _ as usize, name) });
+            *slot = Some(unsafe { read_part(part.instance, part.index, part.properties, name) });
         }
     }
     parts
@@ -557,18 +545,6 @@ unsafe fn read_part(
         root: Mat4::from(instance.m_RootSpaceTransform),
         rest_root: parent_root * offset,
     }
-}
-
-/// The string of an ADF hash string, `None` when it is null or not UTF-8.
-///
-/// # Safety
-///
-/// `s` must belong to a live, loaded ADF resource.
-unsafe fn adf_str(s: &AdfHashString) -> Option<&str> {
-    if s.m_string.is_null() {
-        return None;
-    }
-    unsafe { CStr::from_ptr(s.m_string.cast()) }.to_str().ok()
 }
 
 #[cfg(test)]

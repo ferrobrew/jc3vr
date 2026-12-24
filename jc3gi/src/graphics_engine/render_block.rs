@@ -1305,7 +1305,11 @@ impl std::convert::AsMut<RenderBlockGeneralMkIII> for RenderBlockGeneralMkIII {
 /// The low-resolution particle compose block: blends the low-resolution particle buffer
 /// ([`m_SceneTexture`](crate::graphics_engine::render_block::RenderBlockLRParticleCompose::m_SceneTexture)) over the full-resolution scene with a premultiplied
 /// (`ONE`, `INV_SRC_ALPHA`) fullscreen draw, using the paired depth textures for the bilateral
-/// edge test. Drawn from the `RP_POSTEFFECTS` pass list ahead of the post-effects chain.
+/// edge test. Drawn in
+/// [`RP_PARTICLE_LOWRES_OVERLAY`](crate::graphics_engine::render_engine::RenderPassId::RP_PARTICLE_LOWRES_OVERLAY),
+/// whose pass the post-effects manager creates beside the one of
+/// [`RP_PARTICLE_LOWRES`](crate::graphics_engine::render_engine::RenderPassId::RP_PARTICLE_LOWRES), which draws
+/// into the buffer.
 pub struct RenderBlockLRParticleCompose {
     _field_0: [u8; 24],
     /// The low-resolution buffer composited over the scene (fragment slot 0). Despite the name, it
