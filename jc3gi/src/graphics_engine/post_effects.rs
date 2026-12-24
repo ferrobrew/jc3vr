@@ -99,6 +99,19 @@ impl std::convert::AsMut<AntiAliasingEffect> for AntiAliasingEffect {
         self
     }
 }
+#[repr(i32)]
+#[derive(PartialEq, Eq, PartialOrd, Ord, Debug, Copy, Clone)]
+/// How [`GlareEffect::Apply`](crate::graphics_engine::post_effects::GlareEffect::Apply) turns its levels into the bloom.
+pub enum BloomTechnique {
+    Separate = 1isize as _,
+    Accumulated = 2isize as _,
+}
+fn _BloomTechnique_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x4], BloomTechnique>([0u8; 0x4]);
+    }
+    unreachable!()
+}
 #[repr(C, align(8))]
 /// The Gaussian blur, used on the non-bokeh path.
 pub struct BlurEffect {}
@@ -297,25 +310,55 @@ impl std::convert::AsMut<FadeEffect> for FadeEffect {
 }
 #[repr(C, align(8))]
 /// The bloom / glare generator. Writes its own scratch targets, composited later.
-pub struct GlareEffect {}
+pub struct GlareEffect {
+    _field_0: [u8; 704],
+    /// How the levels become the bloom, [`BloomTechnique::Accumulated`](crate::graphics_engine::post_effects::BloomTechnique::Accumulated) from construction.
+    pub m_Technique: crate::graphics_engine::post_effects::BloomTechnique,
+    /// How many times the accumulated technique's smallest level is halved from the screen's size, one
+    /// to four. Four from construction.
+    pub m_MaxDownSamplePower: i32,
+    /// Which of the two temporal targets holds the latest result.
+    pub m_FinalFrameIndex: u32,
+    /// The share of the new result the temporal blend takes, from zero to one.
+    pub m_BloomAdaptationSpeed: f32,
+    /// Whether the bright pass is eroded and dilated, which drops lone bright pixels. Clear from
+    /// construction.
+    pub m_UseMorphologicalOpening: bool,
+    /// Whether the result is blended with the last frame's. Clear from construction.
+    pub m_UseTemporalSmoothing: bool,
+    _field_2d2: [u8; 2],
+    /// Whether anything blooms: clear, the threshold is out of reach. Set from construction.
+    pub m_Enabled: bool,
+    _field_2d5: [u8; 3],
+}
+fn _GlareEffect_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x2D8], GlareEffect>([0u8; 0x2D8]);
+    }
+    unreachable!()
+}
 impl GlareEffect {
     pub const Apply_ADDRESS: usize = 0x1400AA510;
+    /// Draws the bloom and the secondary bloom of `source`, the scene at half its size. The bright pass
+    /// takes [`PostEffectContext::m_Exposure`](crate::graphics_engine::post_effects::PostEffectContext::m_Exposure) and the threshold's scale from `pec`, and the
+    /// threshold and contrast from the manager's
+    /// [`m_WorldContext`](crate::graphics_engine::post_effects::PostEffectsManager::m_WorldContext).
     pub unsafe fn Apply(
         &mut self,
         ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
         pec: *mut crate::graphics_engine::post_effects::PostEffectContext,
-        a4: *mut ::std::ffi::c_void,
-        a5: *mut ::std::ffi::c_void,
+        mgr: *mut crate::graphics_engine::post_effects::PostEffectsManager,
+        source: *mut crate::graphics_engine::graphics_engine::HTexture_t,
     ) -> u64 {
         unsafe {
             let f: unsafe extern "system" fn(
                 this: *mut Self,
                 ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
                 pec: *mut crate::graphics_engine::post_effects::PostEffectContext,
-                a4: *mut ::std::ffi::c_void,
-                a5: *mut ::std::ffi::c_void,
+                mgr: *mut crate::graphics_engine::post_effects::PostEffectsManager,
+                source: *mut crate::graphics_engine::graphics_engine::HTexture_t,
             ) -> u64 = ::std::mem::transmute(Self::Apply_ADDRESS);
-            f(self as *mut Self as _, ctx, pec, a4, a5)
+            f(self as *mut Self as _, ctx, pec, mgr, source)
         }
     }
 }
@@ -449,11 +492,27 @@ pub struct PostEffectContext {
     _field_53: [u8; 1],
     /// Selects the tone-mapping operator family for the composite shaders.
     pub m_ToneMappingTechnique: crate::graphics_engine::post_effects::ToneMappingTechnique,
-    _field_58: [u8; 68],
+    _field_58: [u8; 64],
+    /// The highest scene brightness the exposure's histogram covers.
+    pub m_MaxRawHdrRange: f32,
     /// The auto-exposure target numerator. [`ToneMappingEffect::Update`](crate::graphics_engine::tone_mapping::ToneMappingEffect::Update) sets the exposure target to
     /// this divided by the raw-brightness histogram mid-point.
     pub m_AutoExposureKey: f32,
-    _field_a0: [u8; 160],
+    _field_a0: [u8; 36],
+    /// The weight the composite adds the bloom with.
+    pub m_BloomLighten: f32,
+    /// The weight the composite adds the secondary bloom with everywhere, beside what
+    /// [`m_BloomLensDirtAmount`](crate::graphics_engine::post_effects::PostEffectContext::m_BloomLensDirtAmount) adds.
+    pub m_BloomSecondaryLighten: f32,
+    /// The share of the brightest exposed scene above which it blooms. [`GlareEffect::Apply`](crate::graphics_engine::post_effects::GlareEffect::Apply)
+    /// multiplies it by [`m_MaxRawHdrRange`](crate::graphics_engine::post_effects::PostEffectContext::m_MaxRawHdrRange) and
+    /// [`m_HistogramBrightPointAfterExposure`](crate::graphics_engine::post_effects::PostEffectContext::m_HistogramBrightPointAfterExposure).
+    pub m_BloomThreshold: f32,
+    /// The power the bright pass raises what is above the threshold to.
+    pub m_BloomContrast: f32,
+    /// The weight the composite adds the secondary bloom with where the lens is dirty.
+    pub m_BloomLensDirtAmount: f32,
+    _field_d8: [u8; 104],
     /// The player's damage amount, which [`PlayerDamageEffect::Apply`](crate::graphics_engine::post_effects::PlayerDamageEffect::Apply) clamps to the unit range and
     /// uses as the blend from the scene towards its greyscale form.
     pub m_DamageAmount: f32,

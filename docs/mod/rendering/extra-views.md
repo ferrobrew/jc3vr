@@ -48,9 +48,10 @@ Some passes are laid out for the eyes, keep a history of them, or draw into targ
 
 - **Ambient occlusion** (`occlusion.rs`). The engine's pass is left out, and the same method runs in its place over targets of the view's size, with the game's own settings from the live pass ([`SSAOParams`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::ssao::SSAOParams)). The result goes where the engine's composite puts it, with the occlusion the game places under and around models. At the capital, a view then has the eye's average colour to within one part in 255, where it was an eighth too bright without.
 - **Blended foliage** (`corner.rs`). The pass sorts its layers in two volumes of the eyes' size, each fragment at its own pixel, so it needs only the corner's viewport on its two setups.
+- **Bloom** (`bloom.rs`). The view makes its own from its own corner of the scene, as [`GlareEffect::Apply`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::post_effects::GlareEffect##func-Apply) does, with the threshold the engine used for the eyes, and the resolve adds it with the composite's weights. The dirt on the lens is left out. In the capital's sun, the walls are then 4 to 8% brighter than in the eye, where they were about 10% darker without.
 - **Skin** (`skin.rs`) is lit without the subsurface blur, which makes it slightly brighter than in the eyes.
 
-The rest is left out: the screen-space reflections, the volumetric fog, and the bloom. There is no temporal anti-aliasing either: the picture is drawn larger than it is shown and averaged down.
+The rest is left out: the screen-space reflections and the volumetric fog. Without the reflections, the sunlit pavement is about a third brighter than in the eye. There is no temporal anti-aliasing either: the picture is drawn larger than it is shown and averaged down.
 
 The view's fullscreen passes share the pipeline, the targets, and the constants in `gpu.rs`, which puts back what the engine had bound.
 

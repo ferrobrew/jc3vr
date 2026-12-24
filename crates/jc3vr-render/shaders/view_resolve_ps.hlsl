@@ -2,12 +2,12 @@
 // graded as the engine's composite does the eyes', and encoded for display.
 //
 // The engine's final buffer holds display-encoded values in a format without the encoding, and
-// whatever shows a view's image reads it as it reads the eyes', so the encoding is applied here. The
-// engine's composite adds bloom before the operator, which a view has none of.
+// whatever shows a view's image reads it as it reads the eyes', so the encoding is applied here.
 
 // The constants the engine's composite drew the eyes with, copied whole. Its rows:
 //   1: the white scale in xyz
 //   2: the exposure in x
+//   3: the weights of the bloom and of the secondary bloom in xy
 //   10, 11: the operator's parameters
 //   12: the scale and offset of the graded colour in xy
 cbuffer Composite : register(b0)
@@ -22,11 +22,15 @@ cbuffer View : register(b1)
     uint Operator;
     // Whether the engine's grading table is bound.
     uint Graded;
-    uint2 Padding;
+    // Whether the view's bloom is bound.
+    uint Blooms;
+    uint Padding;
 };
 
 Texture2D<float4> Scene : register(t0);
 Texture3D<float4> Grading : register(t1);
+Texture2D<float4> Bloom : register(t2);
+Texture2D<float4> SecondaryBloom : register(t3);
 SamplerState Linear : register(s0);
 
 struct VSOut
@@ -67,7 +71,13 @@ float4 main(VSOut i) : SV_Target
     float3 scene = Scene.Load(int3(i.position.xy, 0)).rgb;
     scene = scene > 0.0 ? min(scene, 65504.0) : 0.0;
 
-    float3 mapped = tone_map(scene * Engine[2].x) * Engine[1].xyz;
+    float3 light = scene * Engine[2].x;
+    if (Blooms != 0)
+    {
+        light += Bloom.SampleLevel(Linear, i.uv, 0.0).rgb * Engine[3].x;
+        light += SecondaryBloom.SampleLevel(Linear, i.uv, 0.0).rgb * Engine[3].y;
+    }
+    float3 mapped = tone_map(light) * Engine[1].xyz;
     // The grading table is indexed by the square root of the mapped colour and holds the same.
     float3 root = min(sqrt(max(mapped, 0.0)), 1.0);
     if (Graded != 0)

@@ -22,10 +22,10 @@ use std::{
 use detours_macro::detour;
 use jc3gi::{
     graphics_engine::{
-        graphics_engine::RenderContextFlags,
+        graphics_engine::{HContext_t, HTexture_t, RenderContextFlags},
         post_effects::{
-            AAMode, AntiAliasingEffect, PlayerDamageEffect, PostEffectContext, PostEffectsManager,
-            SunHaloEffect,
+            AAMode, AntiAliasingEffect, GlareEffect, PlayerDamageEffect, PostEffectContext,
+            PostEffectsManager, SunHaloEffect,
         },
         texture::Texture,
     },
@@ -702,21 +702,24 @@ fn fade_apply(this: *mut c_void, a2: *mut c_void, a3: *mut c_void) -> u64 {
 // (`stereo::single_pass::post_filters`).
 #[detour(address = jc3gi::graphics_engine::post_effects::GlareEffect::Apply_ADDRESS)]
 fn glare_apply(
-    this: *mut c_void,
-    a2: *mut c_void,
-    a3: *mut c_void,
-    a4: *mut c_void,
-    a5: *mut c_void,
+    this: *mut GlareEffect,
+    ctx: *mut HContext_t,
+    pec: *mut PostEffectContext,
+    mgr: *mut PostEffectsManager,
+    source: *mut HTexture_t,
 ) -> u64 {
     let skip = POST_FX_CONFIG.lock().skip_glare;
     TraceState::record_eye(TraceEvent::GlareApply { skip });
     if skip {
+        views::skip_glare();
         return 0;
     }
+    // SAFETY: the engine's live arguments.
+    unsafe { views::capture_glare(this, pec, mgr) };
     let _eye_half = crate::stereo::single_pass::post_filters::Scope::enter();
     #[cfg(feature = "profiler")]
     let _gpu = crate::profiler::gpu::detail_interval("post: glare");
-    GLARE_APPLY.get().unwrap().call(this, a2, a3, a4, a5)
+    GLARE_APPLY.get().unwrap().call(this, ctx, pec, mgr, source)
 }
 
 // PlayerDamageEffect::Apply -- red damage vignette. Slot-passthrough; skip = return input slot.

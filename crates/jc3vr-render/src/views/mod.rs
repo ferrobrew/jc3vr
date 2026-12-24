@@ -17,6 +17,7 @@
 //!
 //! A frame without a request costs one load here.
 
+mod bloom;
 mod cone;
 pub mod config;
 mod corner;
@@ -56,7 +57,10 @@ use jc3vr_view::{
 };
 use parking_lot::Mutex;
 
-pub(crate) use crate::views::resolve::capture_composite;
+pub(crate) use crate::views::{
+    bloom::{capture_glare, skip_glare},
+    resolve::capture_composite,
+};
 use crate::{
     tuning::RENDER,
     views::{
@@ -83,6 +87,7 @@ pub fn release_on_eject() {
     light_grid::release();
     own::release();
     occlusion::release();
+    bloom::release();
 }
 
 /// Choose the view the frame being prepared draws, if any is due: called once a frame on the game
@@ -358,6 +363,7 @@ unsafe fn draw(
         unsafe { &*engine },
         client.id,
         size,
+        request.quality,
         lens.view_camera(),
         frame,
     );

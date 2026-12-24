@@ -3,16 +3,17 @@
 //!
 //! The view runs none of the engine's post chain. Instead, [`capture_composite`] keeps what the
 //! engine's composite drew the eyes with on the same dispatch (its constants, the operator, and the
-//! grading table), and the resolve applies the same curve with them.
+//! grading table), and the resolve adds the view's bloom ([`bloom`]) and applies the same curve with them.
 
 use anyhow::Context as _;
 use jc3gi::graphics_engine::{
     graphics_engine::{GraphicsEngine, HContext_t},
     post_effects::PostEffectContext,
+    texture::Texture,
 };
 use jc3vr_view::{
     stereo::engine_context::EngineContext,
-    views::{ViewCamera, ViewId, ViewImage, publish_image, requests},
+    views::{ViewCamera, ViewId, ViewImage, ViewQuality, publish_image, requests},
 };
 use parking_lot::Mutex;
 use windows::Win32::Graphics::{
@@ -23,7 +24,10 @@ use windows::Win32::Graphics::{
     Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM,
 };
 
-use crate::views::gpu::{Constants, Image, ImageDesc, Kit, Quad, Sampling, Scope};
+use crate::views::{
+    bloom,
+    gpu::{Constants, Image, ImageDesc, Kit, Quad, Sampling, Scope},
+};
 
 /// Keep what the engine's composite just drew with, for a view drawn later in the dispatch. Called
 /// after the composite's draw, while its bindings are still in place; costs one load when no view
@@ -72,12 +76,13 @@ pub(super) fn ready() -> bool {
     state.composite.is_some() && !state.failed
 }
 
-/// Copy the `size` corner of the engine's lit scene to `id`'s image, and publish it as drawn with
-/// `camera` on frame `frame`.
+/// Copy the `size` corner of the engine's lit scene to `id`'s image, finished as `quality` asks, and
+/// publish it as drawn with `camera` on frame `frame`.
 pub(super) fn resolve(
     engine: &GraphicsEngine,
     id: ViewId,
     size: [u32; 2],
+    quality: ViewQuality,
     camera: ViewCamera,
     frame: u32,
 ) {
@@ -90,7 +95,7 @@ pub(super) fn resolve(
     };
     let mut state = STATE.lock();
     // SAFETY: the immediate context under the engine's mutex, on the draw thread.
-    let drawn = d3d.with_lock(|ctx| unsafe { state.draw(ctx, &scene.m_SRV, id, size) });
+    let drawn = d3d.with_lock(|ctx| unsafe { state.draw(ctx, scene, id, size, quality) });
     match drawn {
         Ok(target) => publish_image(
             id,
@@ -239,9 +244,10 @@ impl State {
     unsafe fn draw(
         &mut self,
         ctx: &ID3D11DeviceContext,
-        scene: &ID3D11ShaderResourceView,
+        scene: &Texture,
         id: ViewId,
         size: [u32; 2],
+        quality: ViewQuality,
     ) -> anyhow::Result<Image> {
         let composite = self
             .composite
@@ -271,15 +277,23 @@ impl State {
                 image
             }
         };
-        let words = [
-            composite.operator,
-            u32::from(composite.grading.is_some()),
-            0,
-            0,
-        ];
+        let target = [u32::from(scene.m_Width), u32::from(scene.m_Height)];
+        let scene = &scene.m_SRV;
         // SAFETY: per this function's contract; every bound object is live.
         unsafe {
             let _scope = Scope::enter(ctx);
+            let bloom = quality
+                .effects
+                .then(|| bloom::draw(ctx, scene, size, target))
+                .transpose()?
+                .flatten();
+            let words = [
+                composite.operator,
+                u32::from(composite.grading.is_some()),
+                u32::from(bloom.is_some()),
+                0,
+            ];
+            let [bloom, secondary] = bloom.map_or([None, None], |bloom| bloom.map(Some));
             pipeline.kit.draw(
                 ctx,
                 &Quad {
@@ -290,7 +304,12 @@ impl State {
                         Some(composite.constants.clone()),
                         pipeline.constants.upload(ctx, &words),
                     ],
-                    textures: &[Some(scene.clone()), composite.grading.clone()],
+                    textures: &[
+                        Some(scene.clone()),
+                        composite.grading.clone(),
+                        bloom,
+                        secondary,
+                    ],
                     sampling: Sampling::Linear,
                     blend: None,
                 },
