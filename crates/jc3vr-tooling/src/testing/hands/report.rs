@@ -241,7 +241,7 @@ fn facts() -> Vec<(String, String)> {
             "scope".to_owned(),
             match (scope.idle, scope.eyepiece_distance_m) {
                 (None, _) => {
-                    let eye = EYES[scope.eyes.map_or(0, |e| e.0)];
+                    let eye = EYES[scope.drawn.map_or(0, |drawn| drawn.0)];
                     match scope.view {
                         Some(view) if view.picture == LensPicture::Whole => {
                             format!("the {eye} eye sees {} through it", view.picture.label())

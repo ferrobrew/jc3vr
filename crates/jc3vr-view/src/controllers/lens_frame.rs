@@ -6,7 +6,14 @@
 //! here.
 
 use glam::{Mat4, Vec3};
+use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
+
+use crate::views::ViewId;
+
+/// The [extra view](crate::views) that is the scope's picture: the scopes ask for it, and the lens pass
+/// shows it.
+pub const VIEW: ViewId = ViewId::new("scope");
 
 /// The lens of the frame, as its draw needs it.
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -141,15 +148,29 @@ pub struct LensFrame {
     pub armed: bool,
     /// The eye at the eyepiece.
     pub sighting: Option<usize>,
+    /// The hand that holds the scoped weapon the lens is on, while one is aimed.
+    pub hand: Option<Hand>,
     /// The lens, while armed.
     pub lens: Option<LensDraw>,
+    /// How far off the sight line the picture reaches for the eye at the eyepiece, as a tangent, while
+    /// that eye sees any of it.
+    pub reach: Option<f32>,
+}
+
+/// Where the lens's picture comes from.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum LensSource {
+    /// The scope's own [`VIEW`].
+    View,
+    /// An enlarged piece of an eye's image, while there is no view.
+    Eye(usize),
 }
 
 /// The draw's readout: what the lens drew and its last failure.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LensDrawStatus {
-    /// The eye that sights through the lens and the eye whose image it reads.
-    pub eyes: Option<(usize, usize)>,
+    /// The eye that sights through the lens, and what it sees there.
+    pub drawn: Option<(usize, LensSource)>,
     /// Frames the lens was drawn in, since the payload loaded.
     pub frames: u64,
     /// The last failure to build the pipeline, copy an eye, or draw.
@@ -157,11 +178,11 @@ pub struct LensDrawStatus {
 }
 
 /// Hand the pass the frame's lens. Called once per frame, before the frame's first capture; a
-/// frame without a sighting eye clears the readout's eyes.
+/// frame without a sighting eye clears the readout.
 pub fn set_frame(frame: LensFrame) {
     *FRAME.lock() = frame;
     if frame.sighting.is_none() {
-        STATUS.lock().eyes = None;
+        STATUS.lock().drawn = None;
     }
 }
 
@@ -169,15 +190,21 @@ pub fn draw_status() -> LensDrawStatus {
     STATUS.lock().clone()
 }
 
+/// Whether an eye is at the scope of the weapon in `hand`.
+pub fn sighted(hand: Hand) -> bool {
+    let frame = frame();
+    frame.sighting.is_some() && frame.hand == Some(hand)
+}
+
 /// The frame's lens, as last handed to the pass.
 pub fn frame() -> LensFrame {
     *FRAME.lock()
 }
 
-/// Record a draw of the lens on `eye`, reading the image of `source`.
-pub fn record_drawn(eye: usize, source: usize) {
+/// Record a draw of the lens on `eye`, showing `source`.
+pub fn record_drawn(eye: usize, source: LensSource) {
     let mut status = STATUS.lock();
-    status.eyes = Some((eye, source));
+    status.drawn = Some((eye, source));
     status.frames += 1;
 }
 
@@ -193,11 +220,13 @@ pub fn report_error(message: String) {
 static FRAME: Mutex<LensFrame> = Mutex::new(LensFrame {
     armed: false,
     sighting: None,
+    hand: None,
     lens: None,
+    reach: None,
 });
 
 static STATUS: Mutex<LensDrawStatus> = Mutex::new(LensDrawStatus {
-    eyes: None,
+    drawn: None,
     frames: 0,
     error: None,
 });

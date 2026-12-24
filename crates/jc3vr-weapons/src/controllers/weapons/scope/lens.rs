@@ -46,6 +46,11 @@ pub struct LensTuning {
     /// How close an eye must be to the eyepiece for the zoomed view to show. With the stock at the
     /// shoulder and the head up, the eye is about 0.17 m from a rifle's eyepiece.
     pub(crate) max_eye_distance_m: f32,
+    /// The nearest to the glass the eye is taken to be when the scope's picture is sized. Lower widens
+    /// the picture for an eye right at the glass, and so makes it coarser there.
+    ///
+    /// The picture's reach grows without bound towards the glass, and a headset keeps the eye from it.
+    pub(crate) min_eye_relief_m: f32,
     /// Where the dark rim of the lens starts, as a fraction of its radius.
     pub vignette_start: f32,
     /// The nearest the scope focuses. Nearer would make the view swing between the eyes.
@@ -63,6 +68,18 @@ pub struct LensTuning {
     /// How far off the scope's axis the eye must be for the picture to go dark altogether. In between,
     /// a black crescent comes in from the side the eye moved to, as in a real scope.
     pub(crate) eye_box_dark_m: f32,
+    /// How far ahead of the eyepiece the scope's picture is taken from, along the line of sight. It is
+    /// about where the front glass is, so nothing beside the gun gets in the way.
+    pub(crate) objective_forward_m: f32,
+    /// How many pixels wide and high the scope's picture is. More is sharper and smoother at the
+    /// edges, and takes a little longer to draw.
+    ///
+    /// The lens covers some 400 to 600 pixels of an eye, so a picture about twice that is averaged down
+    /// as it is shown, which is all the antialiasing it gets.
+    pub(crate) picture_px: u32,
+    /// How much wider than the lens needs the scope's picture is drawn, as a fraction, so that its edge
+    /// never shows.
+    pub(crate) picture_margin: f32,
 }
 
 /// The sight line in the holding hand's wrist frame.
@@ -131,6 +148,15 @@ impl Lens {
             direction: sight.direction,
             focus_m: focus_m.max(config.min_focus_m),
         }
+    }
+
+    /// How far off the sight line the picture an eye at `eye` sees reaches, as a tangent: the lens's far
+    /// edge as that eye sees it, over the zoom.
+    pub(crate) fn reach(&self, eye: Vec3, config: &LensTuning) -> f32 {
+        let from_eye = self.eyepiece - eye;
+        let along = from_eye.dot(self.direction).max(config.min_eye_relief_m);
+        let off = from_eye.reject_from_normalized(self.direction).length();
+        (off + self.radius_m * config.glass_cover) / (along * config.zoom.max(1.0))
     }
 
     /// What an eye at `eye` behind the lens sees of the picture.
@@ -284,6 +310,31 @@ mod tests {
         let sight = Ray::new(Vec3::ZERO, Vec3::NEG_Z).unwrap();
         let lens = Lens::new(&sight, 50.0, None, &config());
         assert!((lens.eyepiece - Vec3::Z * config().eyepiece_back_m).length() < 1e-6);
+    }
+
+    /// Every scene direction the lens shows an eye lies within the picture's reach.
+    #[test]
+    fn the_picture_reaches_as_far_as_the_lens_shows() {
+        let config = config();
+        let lens = Lens {
+            eyepiece: Vec3::ZERO,
+            direction: Vec3::NEG_Z,
+            focus_m: 200.0,
+            radius_m: 0.013,
+        };
+        for eye in [
+            Vec3::new(0.0, 0.0, 0.08),
+            Vec3::new(0.012, -0.008, 0.17),
+            Vec3::new(-0.025, 0.01, 0.1),
+        ] {
+            let constants = seen_from(eye);
+            let reach = lens.reach(eye, &config);
+            for step in 0..16 {
+                let angle = step as f32 * std::f32::consts::TAU / 16.0;
+                let (_, seen) = sample_point(&constants, Vec2::from_angle(angle));
+                assert!(seen.length() / constants.zoom <= reach + 1e-5, "{eye}");
+            }
+        }
     }
 
     #[test]

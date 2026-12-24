@@ -5,6 +5,7 @@
 use egui::Ui;
 use jc3vr_body::controllers::aim::sights::SightSource;
 use jc3vr_input::frame::Hand;
+use jc3vr_view::controllers::lens_frame::LensSource;
 use jc3vr_weapons::controllers::weapons::{
     ads,
     ads::AdsStatus,
@@ -102,15 +103,18 @@ pub(super) fn scope_readout(ui: &mut Ui, readout: &ScopeReadout) {
             view.off_axis_m * 1000.0
         ));
     }
-    ui.label(match (status.idle, status.eyes) {
+    ui.label(match (status.idle, status.drawn) {
         (Some(idle), _) => format!("Lens: {}", idle.label()),
-        (None, Some((sighting, source))) if sighting == source => {
-            format!("Lens: eye {sighting} through its own image")
+        (None, Some((sighting, LensSource::View))) => {
+            format!("Lens: eye {sighting} through the scope's own view")
         }
-        (None, Some((sighting, source))) => {
-            format!("Lens: eye {sighting} through eye {source}'s image")
+        (None, Some((sighting, LensSource::Eye(source)))) if sighting == source => {
+            format!("Lens: eye {sighting} through its own image, enlarged")
         }
-        (None, None) => "Lens: at the eye, waiting for an eye image".to_owned(),
+        (None, Some((sighting, LensSource::Eye(source)))) => {
+            format!("Lens: eye {sighting} through eye {source}'s image, enlarged")
+        }
+        (None, None) => "Lens: at the eye, waiting for a picture".to_owned(),
     });
     ui.label(format!("Frames drawn: {}", status.frames));
     if let Some(error) = &status.error {

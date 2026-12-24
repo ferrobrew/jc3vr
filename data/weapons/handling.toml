@@ -303,6 +303,10 @@ glass_cover = 1.06
 # shoulder and the head up, the eye is about 0.17 m from a rifle's eyepiece.
 max_eye_distance_m = 0.25
 
+# The nearest to the glass the eye is taken to be when the scope's picture is sized. Lower widens the
+# picture for an eye right at the glass, and so makes it coarser there.
+min_eye_relief_m = 0.02
+
 # Where the dark rim of the lens starts, as a fraction of its radius.
 vignette_start = 0.7
 
@@ -315,6 +319,18 @@ eye_box_clear_m = 0.01
 # How far off the scope's axis the eye must be for the picture to go dark altogether. In between, a
 # black crescent comes in from the side the eye moved to, as in a real scope.
 eye_box_dark_m = 0.03
+
+# How far ahead of the eyepiece the scope's picture is taken from, along the line of sight. It is about
+# where the front glass is, so nothing beside the gun gets in the way.
+objective_forward_m = 0.35
+
+# How many pixels wide and high the scope's picture is. More is sharper and smoother at the edges, and
+# takes a little longer to draw.
+picture_px = 1024
+
+# How much wider than the lens needs the scope's picture is drawn, as a fraction, so that its edge never
+# shows.
+picture_margin = 0.05
 
 # How a gun is kept from poking through walls.
 [collide]

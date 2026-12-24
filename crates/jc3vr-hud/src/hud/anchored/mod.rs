@@ -41,6 +41,7 @@ use jc3vr_body::controllers::{hands::late, scheme};
 use jc3vr_gameplay::controllers::config::CONTROLLERS_CONFIG;
 use jc3vr_grapple::grapple::device::{self as grapple_device, DEVICE_FOREARM};
 use jc3vr_input::frame::{Hand, Pose};
+use jc3vr_view::controllers::lens_frame;
 use jc3vr_weapons::controllers::weapons::{
     aimed::sighting, hud_feed::hand_ammo as ammo_sample, wheel, wheel::cross_linger,
 };
@@ -312,14 +313,16 @@ impl State {
             count.corners =
                 gun_ammo_corners(gun.matrix, ammo.model, Vec2::new(width, height), edge)
                     .map(|corners| corners.map(|c| c.extend(1.0)));
-            let sighted = hands[hand.index()].map(|h| h.aim).is_some_and(|aim| {
-                sighting(
-                    grip.position,
-                    aim.orientation * Vec3::NEG_Z,
-                    head.position,
-                    head.orientation * Vec3::NEG_Z,
-                )
-            });
+            // A scope's eyepiece is well above the grip, so the eye at it is told from the lens.
+            let sighted = lens_frame::sighted(hand)
+                || hands[hand.index()].map(|h| h.aim).is_some_and(|aim| {
+                    sighting(
+                        grip.position,
+                        aim.orientation * Vec3::NEG_Z,
+                        head.position,
+                        head.orientation * Vec3::NEG_Z,
+                    )
+                });
             count.alpha = fade(count.alpha, !sighted, dt, tuning.sight_fade_s);
             if let Some(gpu) = self.gpu.as_mut() {
                 gpu.counts[hand.index()].update(context, CountKey::new(&ammo), |key| {

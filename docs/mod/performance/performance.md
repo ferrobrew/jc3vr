@@ -88,6 +88,12 @@ Raising the level-of-detail factor to the flat game's ([culling.md](../stereo/cu
 
 What it buys in a still picture is small: 0.5% of the capital's pixels change by more than 8 levels, in ironwork, shutters, and other fine geometry in the middle distance, and 0.13% or less in the other scenes compared. A level changing in motion is not measured.
 
+### The scope's view
+
+A scope at the eye draws the world again ([extra-views.md](../rendering/extra-views.md)), which costs nothing while no eye is at one. The test view, at a scope's field and picture size, takes a frame at the capital from 10.7 to 11.4 ms, with 1.65 ms more draw task, 0.8 ms more GPU time, and 2,300 more submissions. At the town it takes a frame from 6.8 to 7.4 ms, with 1.4 ms more draw task and 0.65 ms more GPU time. The medians are of six six-second runs in each mode, alternated, with no compiler running on the machine (`extra-view` in the benchmark suite).
+
+Most of the draw task's share is for models that are not in the picture. At the capital the view draws about 2,300 of the eyes' 10,000 list entries, of which about 200 are known to be inside its field. The rest have no bounds the filter can test. About 1,000 of them are batches, one entry for every copy of a building part or a plant in the scene, whose copies only the GPU knows. The others are mostly terrain, decals, roads, and ambient-occlusion volumes.
+
 ### Left for a headset
 
 The harness runs under Monado's null compositor, so three things are not measured: the frame-time tail under a real compositor, whose own work and pacer differ from the null compositor's paced at 120 or 90 fps ([above](#the-frame-time-tail)), the foveation's net value at the capital on a headset, and what the two waits (`xrWaitFrame`, and the game thread's wait for the previous frame's tail at `xrBeginFrame`, the `vr_lock` slot) are made of there. A headset session's log now answers the last: the health line's period counts and wait times ([above](#where-to-read-it)) beside the breakdown's `vr_wait_frame`, `vr_lock`, and drain slots say whether the compositor withholds refreshes or the draw task holds the tail. The SSAO at half its scale also wants a look through the lenses, as does the foveation's far periphery, where the mask now keeps a regular grid of cells for the SSAO's normals ([foveation.md](../stereo/foveation.md#the-ambient-occlusions-normals)).

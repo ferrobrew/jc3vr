@@ -253,12 +253,31 @@ fn validate_scope(scope: &ScopeTuning) -> Result<(), Invalid> {
     positive("scope.lens.lens_radius_m", lens.lens_radius_m, 0.5)?;
     nonnegative("scope.lens.eyepiece_back_m", lens.eyepiece_back_m, 3.0)?;
     range("scope.lens.glass_cover", lens.glass_cover, 1.0, 2.0)?;
+    range(
+        "scope.lens.min_eye_relief_m",
+        lens.min_eye_relief_m,
+        0.001,
+        0.5,
+    )?;
     positive(
         "scope.lens.max_eye_distance_m",
         lens.max_eye_distance_m,
         2.0,
     )?;
     range("scope.lens.vignette_start", lens.vignette_start, 0.0, 1.0)?;
+    range(
+        "scope.lens.objective_forward_m",
+        lens.objective_forward_m,
+        0.0,
+        2.0,
+    )?;
+    range(
+        "scope.lens.picture_px",
+        lens.picture_px as f32,
+        64.0,
+        2048.0,
+    )?;
+    range("scope.lens.picture_margin", lens.picture_margin, 0.0, 1.0)?;
     positive("scope.lens.min_focus_m", lens.min_focus_m, 1000.0)?;
     nonnegative("scope.lens.eye_box_clear_m", lens.eye_box_clear_m, 0.5)?;
     range(

@@ -2,7 +2,8 @@
 //! lens's, and the aimed guns' ticks in the post-draw ([`DISPATCH_TICKS`]), the body estimator's GPU pass, what
 //! the overlay's draw reads, the presentation layer's edits of the body's palette, and the camera's
 //! participants (the grapple's aim matrix and the camera height readout). The overlay's and the
-//! lens's draws are the render layer's own, which its post-draw runs itself. [`register`] reports
+//! lens's draws are the render layer's own, which its post-draw runs itself. The scope's picture is
+//! registered as an extra view. [`register`] reports
 //! any of these still missing to the install's registration check.
 
 use jc3gi::graphics_engine::{device::Device, texture::Texture};
@@ -27,6 +28,7 @@ use jc3vr_view::{
             },
         },
     },
+    views,
 };
 use jc3vr_weapons::controllers::weapons::{aimed, scope};
 use windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext;
@@ -41,6 +43,7 @@ pub(super) fn register(check: &mut RegistrationCheck) {
         hand_poses: overlay::render_poses,
     });
     register_player_draw_edits(&PlayerBodyEdits);
+    views::register(scope::view::CLIENT);
     register_camera_participants(CameraParticipants {
         matrix_override: aim::camera_matrix_override,
         placed: camera_height::record,

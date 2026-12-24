@@ -1,6 +1,6 @@
 //! The lens's D3D11 pipeline: each eye's image copied before the overlay draws, and the lens disc
 //! drawn over the sighting eye's final back buffer by `shaders/scope_lens_vs.hlsl` and
-//! `shaders/scope_lens_ps.hlsl`, sampling one of the copies.
+//! `shaders/scope_lens_ps.hlsl`, sampling one of the copies or the scope's own view.
 //!
 //! No depth target is bound, and the rasterizer does not clip against the near plane: the lens sits
 //! a few centimetres from the eye, nearer than the engine's near plane, and is drawn over everything.
@@ -38,7 +38,7 @@ use crate::controllers::draw_state::DrawStateGuard;
 /// One eye's copied image and the camera it was rendered with.
 pub struct EyeCopy {
     texture: ID3D11Texture2D,
-    view: ID3D11ShaderResourceView,
+    pub view: ID3D11ShaderResourceView,
     width: u32,
     height: u32,
     format: DXGI_FORMAT,
@@ -220,8 +220,8 @@ impl Renderer {
         self.copies[eye.min(1)].as_ref()
     }
 
-    /// Draw the lens onto `target` within `viewport`, reading `source`'s copy. The caller must hold
-    /// the engine context mutex.
+    /// Draw the lens onto `target` within `viewport`, showing `picture`. The caller must hold the engine
+    /// context mutex.
     pub fn draw(
         &mut self,
         d3d: &ID3D11Device,
@@ -229,11 +229,8 @@ impl Renderer {
         target: &Texture,
         viewport: D3D11_VIEWPORT,
         constants: &LensConstants,
-        source: usize,
+        picture: ID3D11ShaderResourceView,
     ) -> anyhow::Result<()> {
-        let Some(view) = self.copies[source.min(1)].as_ref().map(|c| c.view.clone()) else {
-            return Ok(());
-        };
         let rtv = target_view(&mut self.target, d3d, target)?;
         // SAFETY: every bound object is ours or the engine's live resources; the context is the
         // caller-locked immediate context, and the saved state is restored before returning.
@@ -269,7 +266,7 @@ impl Renderer {
             context.VSSetConstantBuffers(0, Some(&buffers));
             context.PSSetShader(&self.pixel_shader, None);
             context.PSSetConstantBuffers(0, Some(&buffers));
-            context.PSSetShaderResources(0, Some(&[Some(view)]));
+            context.PSSetShaderResources(0, Some(&[Some(picture)]));
             context.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
 
             context.Draw(4, 0);
