@@ -1,13 +1,16 @@
 //! Finer models in a zoomed extra view's field.
 //!
-//! The engine chooses each model's level of detail once a frame, for the eyes, and a view draws the
-//! eyes' own lists. A view that shows the scene larger than life would therefore show it coarse: at
-//! four times the size, a man a hundred metres off is as large as one at twenty-five, and has the
-//! model of one at a hundred. Both choices come from a distance, so inside such a view's field they are
-//! given the distance over the zoom ([`detail_zoom`]). The eyes draw those few models finer too.
+//! The engine chooses each model's level of detail once a frame, for the eyes. A view that shows the
+//! scene larger than life would show it coarse with those: at four times the size, a man a hundred
+//! metres off is as large as one at twenty-five, and has the model of one at a hundred. Both choices come
+//! from a distance, so inside such a view's field they are given the distance over the zoom
+//! ([`detail_zoom`]). The eyes draw those few models finer too.
 //!
-//! [`ModelInstanceManager::ShowUpdate`] chooses for the static and the dynamic models, on the workers
-//! that build the draw lists, and [`Character::CalculateModelLod`] for the characters.
+//! [`Character::CalculateModelLod`] chooses for a character, whose level is part of its pose and so one
+//! for every camera. [`ModelInstanceManager::ShowUpdate`] chooses for the static and the dynamic models,
+//! on the workers that build the draw lists; a view that finds its own models chooses their levels itself
+//! ([`crate::views::own`]), and only one that draws the eyes' lists needs theirs finer. The detour also
+//! notes for such a view which models the eyes' lists are given.
 
 use detours_macro::detour;
 use glam::Vec3;
@@ -23,7 +26,7 @@ use jc3gi::{
 use jc3vr_view::views::{detail_zoom, detail_zoomed};
 use re_utilities::hook_library::HookLibrary;
 
-use crate::tuning::RENDER;
+use crate::{tuning::RENDER, views};
 
 pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new()
@@ -46,6 +49,7 @@ fn show_update(
     global_lod_factor: f32,
 ) -> bool {
     let sq_distance = if detail_zoomed()
+        && !views::finds_own_models()
         // SAFETY: the engine passes a live instance, whose box it has just measured the distance from.
         && let Some(instance) = unsafe { instance.as_ref() }
     {
@@ -56,7 +60,7 @@ fn show_update(
     } else {
         sq_distance
     };
-    SHOW_UPDATE.get().unwrap().call(
+    let shown = SHOW_UPDATE.get().unwrap().call(
         this,
         instance,
         opaque_pass,
@@ -65,7 +69,12 @@ fn show_update(
         sq_distance,
         use_velocity,
         global_lod_factor,
-    )
+    );
+    if shown {
+        // SAFETY: the engine passes a live instance; only the address of its info is taken.
+        views::own::note_seen(unsafe { &raw const (*instance).m_RBIInfo });
+    }
+    shown
 }
 
 #[detour(address = jc3gi::character::character::Character::CalculateModelLod_ADDRESS)]

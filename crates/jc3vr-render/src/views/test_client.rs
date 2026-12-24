@@ -1,11 +1,11 @@
-//! A client that looks straight ahead from between the eyes through a narrow field, for checking the
-//! facility without anything in the world to show its image.
+//! A client that looks from between the eyes through a narrow field, straight ahead unless the tuning
+//! turns it, for checking the facility without anything in the world to show its image.
 //!
 //! It is off by default (`views.test` in the settings file, and the debug UI's Rendering page). While
 //! on, the walk's costs and what its filter kept are logged every `diagnostics.views_interval_s`
 //! ([`crate::views`]), and the capture harness's `view` plane holds the image.
 
-use glam::Mat4;
+use glam::{Mat4, Quat};
 use jc3vr_view::{
     stereo::center_transform,
     views::{Exclude, Pose, ViewClient, ViewId, ViewQuality, ViewRequest, register},
@@ -52,14 +52,16 @@ fn request() -> Option<ViewRequest> {
     })
 }
 
-/// The eyes' centre camera as the thread calling last saw it rendered.
+/// The eyes' centre camera as the thread calling last saw it rendered, turned about the world's up axis
+/// by the tuning's yaw.
 fn ahead() -> Pose {
     let Some(center) = center_transform() else {
         return Pose::IDENTITY;
     };
     let (_, orientation, position) = Mat4::from(center).to_scale_rotation_translation();
+    let turn = Quat::from_rotation_y(RENDER.get().views.test_yaw_deg.to_radians());
     Pose {
         position,
-        orientation,
+        orientation: turn * orientation,
     }
 }

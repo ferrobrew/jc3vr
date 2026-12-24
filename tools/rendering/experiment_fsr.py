@@ -52,6 +52,8 @@ class FsrVariant:
     detail_distance: bool = True
     # The test extra view, drawn after the eyes; off as shipped.
     extra_view: bool = False
+    # The models an extra view finds itself, as shipped; off, it draws the eyes'.
+    view_own_models: bool = True
     # FSR's sharpening pass as shipped (off unless the shipped settings turn it on), or off; or the
     # pass turned on at a strength.
     sharpen: bool = True
@@ -75,10 +77,10 @@ class FsrVariant:
                                   f"{MAX_FSR_VARIANT_NAME_LENGTH} characters")
         if any(type(value) is not bool for value in
                (self.fsr, self.taa, self.hybrid_velocity, self.jitter, self.antialiasing,
-                self.detail_distance, self.extra_view, self.sharpen)):
+                self.detail_distance, self.extra_view, self.view_own_models, self.sharpen)):
             raise FsrVariantError(f"FSR variant: {self.name}.fsr, .taa, .hybrid_velocity, .jitter, "
-                                  ".antialiasing, .detail_distance, .extra_view, and .sharpen must be "
-                                  "booleans")
+                                  ".antialiasing, .detail_distance, .extra_view, .view_own_models, "
+                                  "and .sharpen must be booleans")
         for name in ("history_weight", "clip_gamma_rest", "current_sharpness",
                      "motion_history_weight"):
             value = getattr(self, name)
@@ -125,6 +127,7 @@ class FsrVariant:
             "anti_aliasing": None if self.antialiasing else "disabled",
             "detail_distance": None if self.detail_distance else "disabled",
             "extra_view": "enabled" if self.extra_view else None,
+            "view_own_models": None if self.view_own_models else "disabled",
             "fsr_sharpen": None if self.sharpen else "disabled",
             "fsr_sharpness": self.sharpness,
             "resolution_scale": self.resolution_scale,
@@ -158,7 +161,7 @@ class FsrVariant:
         if not isinstance(value, dict):
             raise FsrVariantError(f"FSR variant: {context} must be a table")
         allowed = {"name", "fsr", "taa", "hybrid_velocity", "jitter", "antialiasing", "sharpen",
-                   "detail_distance", "extra_view",
+                   "detail_distance", "extra_view", "view_own_models",
                    "sharpness", "resolution_scale", "modes", "history_weight",
                    "clip_gamma_rest", "current_sharpness", "motion_history_weight"}
         extra = set(value) - allowed
@@ -172,6 +175,7 @@ class FsrVariant:
                    value.get("hybrid_velocity", True),
                    value.get("jitter", True), value.get("antialiasing", True),
                    value.get("detail_distance", True), value.get("extra_view", False),
+                   value.get("view_own_models", True),
                    value.get("sharpen", True), value.get("sharpness"),
                    history_weight=value.get("history_weight"),
                    clip_gamma_rest=value.get("clip_gamma_rest"),

@@ -45,6 +45,7 @@ class Mode:
     antialiasing: bool | None = None
     detail_distance: bool | None = None
     extra_view: bool | None = None
+    view_own_models: bool | None = None
 
     @classmethod
     def plain(cls, mode: BenchmarkMode) -> "Mode":
@@ -55,7 +56,7 @@ class Mode:
         return cls(variant.name, variant.base, variant.switches, variant.overlap_render_update,
                    variant.fsr, variant.hybrid_velocity, variant.large_cache_cores,
                    variant.jitter, variant.foveation, variant.taa, variant.antialiasing,
-                   variant.detail_distance, variant.extra_view)
+                   variant.detail_distance, variant.extra_view, variant.view_own_models)
 
 
 @dataclass(frozen=True)
@@ -124,6 +125,7 @@ def run_scene(session, scene: BenchmarkScene, modes: tuple[Mode, ...], options: 
             fsr=mode.fsr, fsr_hybrid_velocity=mode.hybrid_velocity, fsr_jitter=mode.jitter,
             taa=mode.taa, antialiasing=mode.antialiasing, foveation=mode.foveation, large_cache_cores=mode.large_cache_cores,
             detail_distance=mode.detail_distance, extra_view=mode.extra_view,
+            view_own_models=mode.view_own_models,
             camera=scene.camera)
         LOG.info("benchmark: %s (%d of %d)", label, index + 1, len(steps))
         began = time.monotonic()
@@ -145,6 +147,7 @@ def run_scene(session, scene: BenchmarkScene, modes: tuple[Mode, ...], options: 
                     "jitter": mode.jitter,
                     "foveation": mode.foveation, "large_cache_cores": mode.large_cache_cores,
                     "detail_distance": mode.detail_distance, "extra_view": mode.extra_view,
+                    "view_own_models": mode.view_own_models,
                     "resolution_scale": scale, "repeat": repeat, "label": label,
                     "camera": scene.camera.to_wire(), "seconds": round(time.monotonic() - began, 2)},
             "session": {"number": options.session, "compositor_fps": options.compositor_fps},

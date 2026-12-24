@@ -19,6 +19,17 @@ Both are statically enabled, so the game always runs the `<1,1>` instantiation (
 
 So a model's render blocks are re-culled against the active camera's frustum after the BFBC pass, a frustum distinct from the occluder-cull and terrain cameras; a view wider than it loses a large multi-block building's blocks at its edge even though the BFBC pass admitted the instance. Sprites (`CRenderBlockParticle`) and gathered lights take other paths, not `ForEachRb`.
 
+## The build around the culls
+
+Both culls run as jobs of the frame's render update and hand what they find to [`ShowUpdate`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstanceManager##func-ShowUpdate) from their worker threads. [`BFBCProcess`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/module/graphics_engine::bfbc##func-BFBCProcess) takes any frustum, returns when its callbacks have, and can run over one world any number of times. The static world ([`static_bfbc`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::static_bfbc)) is a world of worlds, one for each [`ModelCollection`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelCollection), and the dynamic one is [`ModelInstanceManager::m_BFBC`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstanceManager##field-m_BFBC).
+
+Two steps follow, on the game thread:
+
+- [`ModelInstance::ProcessInstancing`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstance##func-ProcessInstancing) turns the blocks set aside for hardware instancing into batches, one entry with an [`InstanceBlockMI`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::InstanceBlockMI) for many copies of a block. A block is set aside only when the opaque pass it is added to is the static or the dynamic one, compared by address. The previous frame's draw task may still be running.
+- [`RenderEngine::CalculateConstantBufferIndices`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderEngine##func-CalculateConstantBufferIndices) runs in the [`GraphicsEngine::Draw`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::graphics_engine::GraphicsEngine##func-Draw) prologue, once that task is done. Each model's constants are a ring of buffers ([`RBIInfo`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_block::RBIInfo)): the build writes the next one, and this step records which one the frame's draws read.
+
+An entry goes to a pass's current list, and nothing else of the pass is read but the opaque pass's index. A list that is full spills into one shared by all passes.
+
 ## Level of detail
 
 [`ModelInstanceManager::ShowUpdate`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstanceManager##func-ShowUpdate) picks an instance's level once per frame, as the instance passes the broad-phase cull, and only that level's blocks reach the draw lists. The level follows from the distance to the active camera divided by a detail factor and by the instance's own scale. A level without a mesh falls back to the next that has one.

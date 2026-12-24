@@ -1,15 +1,15 @@
 //! Extra views of the world, drawn after the frame's eyes for the clients of
 //! [`jc3vr_view::views`].
 //!
-//! On the frame's last dispatch, once the eyes' images are final and out of the shared targets
-//! ([`draw_due`]):
+//! While the frame is prepared, on the game thread, [`schedule`] picks the one view the frame draws
+//! ([`prepare`]), and [`own`] finds the models it shows ([`build_models`]). On the frame's last dispatch,
+//! once the eyes' images are final and out of the shared targets ([`draw_due`]):
 //!
-//! 1. [`schedule`] picks the one view the frame draws.
-//! 2. [`frame`] builds its camera, and [`walk`] sets the engine up to draw into a corner of the eyes'
-//!    targets and runs the engine's G-buffer and scene ranges again. [`passes`] leaves out the
-//!    passes a view does not draw, and [`lists`] the models it does not show, by the field in
-//!    [`cone`].
-//! 3. [`resolve`] tone maps the corner into the view's own texture, which the registry publishes.
+//! 1. [`frame`] builds the view's camera, and [`walk`] sets the engine up to draw into a corner of the
+//!    eyes' targets and runs the engine's G-buffer and scene ranges again. [`passes`] leaves out the
+//!    passes a view does not draw, and [`lists`] gives each pass the view's models, less those out of the
+//!    field in [`cone`].
+//! 2. [`resolve`] tone maps the corner into the view's own texture, which the registry publishes.
 //!
 //! The hooks that act for an eye stand aside for the walk or answer with its camera; they find it
 //! through [`jc3vr_view::stereo::extra_view`]. The walk adds nothing to the frame the eyes keep:
@@ -22,6 +22,7 @@ pub mod config;
 mod frame;
 mod light_grid;
 mod lists;
+pub(crate) mod own;
 mod passes;
 mod resolve;
 mod schedule;
@@ -33,7 +34,7 @@ use std::{
     cell::Cell,
     fmt::Write as _,
     ops::Range,
-    sync::atomic::{AtomicBool, AtomicU32, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -42,6 +43,7 @@ use jc3gi::graphics_engine::{
     render_engine::{RenderEngine, RenderPassId},
     render_pass::RenderPass,
 };
+use jc3vr_core::render_frame::RenderFrameSlot;
 use jc3vr_view::{
     stereo::last_dispatch,
     views::{
@@ -59,6 +61,7 @@ use crate::{
         config::VIEWS_CONFIG,
         frame::{Lens, corner},
         lists::{Filter, PassCount},
+        own::Built,
         schedule::Candidate,
         walk::Walk,
     },
@@ -74,6 +77,69 @@ pub fn release_on_eject() {
     release_images();
     resolve::release();
     light_grid::release();
+    own::release();
+}
+
+/// Choose the view the frame being prepared draws, if any is due: called once a frame on the game
+/// thread, after the clients were asked and before the engine's render update.
+pub fn prepare() {
+    let config = VIEWS_CONFIG.query(|config| (config.enabled, config.filter && config.own_models));
+    OWN_MODELS.store(config.0 && config.1, Ordering::Relaxed);
+    let chosen = requests()
+        .filter(|_| config.0 && !jc3vr_core::is_shutting_down() && jc3vr_core::hooks::in_gameplay())
+        .and_then(|requests| due(&requests, FRAME.fetch_add(1, Ordering::Relaxed)));
+    if let Some(mut chosen) = chosen {
+        chosen.set = finds_own_models().then(own::begin);
+        CHOSEN.set(Some(chosen));
+        ANY_CHOSEN.store(true, Ordering::Release);
+    } else if ANY_CHOSEN.swap(false, Ordering::AcqRel) {
+        // The last frame may have ended without its build, as while the game is paused.
+        own::end();
+        CHOSEN.set(None);
+    }
+}
+
+/// Whether the views find their own models rather than draw the eyes'.
+pub(crate) fn finds_own_models() -> bool {
+    OWN_MODELS.load(Ordering::Relaxed)
+}
+
+/// Find the models the chosen view shows. The draw-list build detour's half of the views.
+///
+/// # Safety
+///
+/// Game thread, once the engine has ended the frame's draw-list build and before it is dispatched.
+pub(crate) unsafe fn build_models() {
+    let Some((mut chosen, set)) = chosen().and_then(|chosen| Some((chosen, chosen.set?))) else {
+        return;
+    };
+    own::end();
+    // SAFETY: per this function's contract.
+    chosen.models = unsafe { own::build(set, &chosen.request) };
+    if let Some(built) = chosen.models.filter(|built| built.dropped > 0)
+        && !OVERFLOWED.swap(true, Ordering::Relaxed)
+    {
+        tracing::warn!(
+            target: "views",
+            blocks = built.blocks,
+            dropped = built.dropped,
+            "views: a view sees more models than its lists hold"
+        );
+    }
+    CHOSEN.set(Some(chosen));
+}
+
+/// Record the constant buffers the chosen view's models are drawn from. The dispatch detour's half of the
+/// views.
+///
+/// # Safety
+///
+/// Game thread, in the engine's own step for it, once the last frame's draw task is done.
+pub(crate) unsafe fn latch_models() {
+    if let Some(built) = chosen().and_then(|chosen| chosen.models) {
+        // SAFETY: per this function's contract.
+        unsafe { own::latch(built) };
+    }
 }
 
 /// Draw the view this frame owes, if any: called at the end of every dispatch, after the eyes'
@@ -84,7 +150,7 @@ pub fn release_on_eject() {
 /// `context` is the live context of the dispatch that has just finished its `PostDraw`, on the draw
 /// thread and outside the engine's context lock.
 pub(crate) unsafe fn draw_due(context: *mut HContext_t) {
-    let Some(requests) = requests() else {
+    let Some(chosen) = chosen() else {
         return;
     };
     if !last_dispatch()
@@ -104,18 +170,16 @@ pub(crate) unsafe fn draw_due(context: *mut HContext_t) {
     }
     // SAFETY: the counters live for the process, and stand still while a dispatch draws.
     let frame = unsafe { get_render_frame_counters() }.m_FrameIndex;
-    if !VIEWS_CONFIG.query(|config| config.enabled) {
-        return;
-    }
-    let Some((index, client, request)) = due(&requests, frame) else {
+    let Some((_, client)) = clients().find(|&(place, _)| place == chosen.index) else {
         return;
     };
-    let Some(request) = client.refined(request) else {
+    let Some(request) = client.refined(chosen.request) else {
         return;
     };
-    let first = LAST_DRAWN[index].swap(frame, Ordering::Relaxed) == NEVER_DRAWN;
+    let chosen = Chosen { request, ..chosen };
+    let first = !ANNOUNCED[chosen.index].swap(true, Ordering::Relaxed);
     // SAFETY: per this function's contract.
-    match unsafe { draw(engine, renderer, context, client, &request, frame) } {
+    match unsafe { draw(engine, renderer, context, client, &chosen, frame) } {
         Ok(size) if first => tracing::info!(
             target: "views",
             client = client.name,
@@ -135,6 +199,17 @@ pub(crate) unsafe fn draw_due(context: *mut HContext_t) {
 /// detour's half of the walk.
 pub(crate) fn draw_passes(range: Range<i32>, draw: impl FnMut(i32, i32)) {
     passes::runs(range, QUALITY.get(), draw);
+}
+
+/// Run `draw`, the engine's draw of a pass, with the models of the view this thread draws. The pass draw
+/// detour's half of the walk.
+///
+/// # Safety
+///
+/// `pass` is the live pass `draw` draws, on the draw thread.
+pub(crate) unsafe fn draw_pass<R>(pass: *mut RenderPass, draw: impl FnOnce() -> R) -> R {
+    // SAFETY: per this function's contract; `draw` waits for the sort task before the walk.
+    unsafe { lists::draw_pass(pass, draw) }
 }
 
 /// Run `walk`, the engine's walk of a pass's draw list, over what the view this thread draws keeps of
@@ -163,24 +238,51 @@ pub(crate) unsafe fn draw_skin(size: [u32; 2], draw: impl FnOnce()) {
     unsafe { skin::draw(size, draw) };
 }
 
-/// The view to draw on `frame`, with its client and its place among them.
-fn due(requests: &Requests, frame: u32) -> Option<(usize, &'static ViewClient, ViewRequest)> {
+/// The view a frame draws.
+#[derive(Clone, Copy)]
+struct Chosen {
+    /// Its client's place among them.
+    index: usize,
+    request: ViewRequest,
+    /// The set taken for the models it finds, or `None` when it draws the eyes'.
+    set: Option<usize>,
+    /// The models it found, once the engine has ended the frame's draw-list build. A frame that ends
+    /// without one, as while the game is paused, has none.
+    models: Option<Built>,
+}
+
+/// The view chosen for the frame this thread prepares or draws. Costs one load while there is none.
+fn chosen() -> Option<Chosen> {
+    ANY_CHOSEN
+        .load(Ordering::Acquire)
+        .then(|| CHOSEN.get().flatten())
+        .flatten()
+}
+
+/// The view to draw on `frame`, which counts as drawn from here on.
+fn due(requests: &Requests, frame: u64) -> Option<Chosen> {
     let candidates = std::array::from_fn::<_, MAX_CLIENTS, _>(|index| {
         requests[index].map(|request| {
             let last = LAST_DRAWN[index].load(Ordering::Relaxed);
             Candidate {
                 priority: request.priority,
                 rate: request.rate,
-                age: (last != NEVER_DRAWN).then(|| frame.wrapping_sub(last)),
+                age: (last != NEVER_DRAWN)
+                    .then(|| u32::try_from(frame.saturating_sub(last)).unwrap_or(u32::MAX)),
             }
         })
     });
     let index = schedule::next(&candidates, RENDER.get().views.max_age_frames)?;
-    let (_, client) = clients().find(|&(place, _)| place == index)?;
-    Some((index, client, requests[index]?))
+    LAST_DRAWN[index].store(frame, Ordering::Relaxed);
+    Some(Chosen {
+        index,
+        request: requests[index]?,
+        set: None,
+        models: None,
+    })
 }
 
-/// Draw `client`'s `request`, publish the image, and return its size.
+/// Draw `client`'s view, publish the image, and return its size.
 ///
 /// # Safety
 ///
@@ -190,9 +292,10 @@ unsafe fn draw(
     renderer: *mut RenderEngine,
     context: *mut HContext_t,
     client: &ViewClient,
-    request: &ViewRequest,
+    chosen: &Chosen,
     frame: u32,
 ) -> anyhow::Result<[u32; 2]> {
+    let request = &chosen.request;
     // SAFETY: per this function's contract.
     let (eyes, target) = unsafe {
         wait_for_sort(engine);
@@ -224,7 +327,8 @@ unsafe fn draw(
     });
 
     QUALITY.set(request.quality);
-    let filtering = lists::begin(filter);
+    let own = filter.and(chosen.models).and_then(own::open);
+    let filtering = lists::begin(filter, own);
     // SAFETY: per this function's contract; `camera` outlives the walk, which drops first.
     let mut walk = unsafe { Walk::begin(engine, renderer, context, &camera, size, target)? };
     walk.draw();
@@ -240,7 +344,7 @@ unsafe fn draw(
     );
     drop(walk);
 
-    log_walk(client, size, started.elapsed(), &filtering);
+    log_walk(client, size, started.elapsed(), chosen.models, &filtering);
     Ok(size)
 }
 
@@ -263,7 +367,13 @@ unsafe fn wait_for_sort(engine: *mut GraphicsEngine) {
 
 /// Log what the last walk cost and kept, once per `diagnostics.views_interval_s` while the test view is
 /// on.
-fn log_walk(client: &ViewClient, size: [u32; 2], cpu: Duration, filtering: &lists::Filtering) {
+fn log_walk(
+    client: &ViewClient,
+    size: [u32; 2],
+    cpu: Duration,
+    built: Option<Built>,
+    filtering: &lists::Filtering,
+) {
     if !VIEWS_CONFIG.query(|config| config.test.enabled) {
         return;
     }
@@ -297,6 +407,10 @@ fn log_walk(client: &ViewClient, size: [u32; 2], cpu: Duration, filtering: &list
         width = size[0],
         height = size[1],
         cpu_ms = cpu.as_secs_f64() * 1000.0,
+        lists_ms = filtering.elapsed().as_secs_f64() * 1000.0,
+        build_ms = built.map(|built| built.cpu.as_secs_f64() * 1000.0),
+        own_models = built.map(|built| built.models),
+        own_blocks = built.map(|built| built.blocks),
         entries = sum(|count| count.entries),
         inside = sum(|count| count.inside),
         unbounded = sum(|count| count.unbounded),
@@ -318,9 +432,20 @@ fn pass_name(pass: i16) -> String {
     }
 }
 
-/// The frame each client's view was last drawn on, by its place.
-static LAST_DRAWN: [AtomicU32; MAX_CLIENTS] = [const { AtomicU32::new(NEVER_DRAWN) }; MAX_CLIENTS];
-const NEVER_DRAWN: u32 = u32::MAX;
+/// The view of each of the frames being prepared and drawn, and whether the latest prepared has one.
+static CHOSEN: RenderFrameSlot<Option<Chosen>> = RenderFrameSlot::new();
+static ANY_CHOSEN: AtomicBool = AtomicBool::new(false);
+/// Whether the views find their own models on the frame being prepared.
+static OWN_MODELS: AtomicBool = AtomicBool::new(false);
+
+/// The frames prepared while a view was asked for, which the views' rates count in.
+static FRAME: AtomicU64 = AtomicU64::new(0);
+/// The frame each client's view was last chosen on, by its place.
+static LAST_DRAWN: [AtomicU64; MAX_CLIENTS] = [const { AtomicU64::new(NEVER_DRAWN) }; MAX_CLIENTS];
+const NEVER_DRAWN: u64 = u64::MAX;
+/// Whether each client's first view has been logged.
+static ANNOUNCED: [AtomicBool; MAX_CLIENTS] = [const { AtomicBool::new(false) }; MAX_CLIENTS];
+static OVERFLOWED: AtomicBool = AtomicBool::new(false);
 
 static LAST_LOG: Mutex<Option<Instant>> = Mutex::new(None);
 static WARNED: AtomicBool = AtomicBool::new(false);

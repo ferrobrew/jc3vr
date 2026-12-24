@@ -18,6 +18,13 @@ pub(super) fn section(ui: &mut egui::Ui, views: &mut ViewsConfig) {
             &mut views.filter,
             "Filter the draw lists to the view (off draws the eyes' whole lists)",
         );
+        ui.add_enabled(
+            views.filter,
+            egui::Checkbox::new(
+                &mut views.own_models,
+                "Find each view's own models (off, a view shows only what the eyes see)",
+            ),
+        );
         ui.add_enabled_ui(views.test.enabled, |ui| {
             let test = &mut views.test;
             ui.checkbox(&mut test.exclude_player, "Leave the player out");

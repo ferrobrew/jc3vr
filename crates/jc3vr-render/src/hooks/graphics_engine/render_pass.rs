@@ -64,10 +64,17 @@ pub(super) fn hook_library() -> HookLibrary {
 #[detour(address = jc3gi::graphics_engine::render_pass::RenderPass::Draw_ADDRESS)]
 fn render_pass_draw(this: *mut RenderPass) {
     let id = unsafe { this.as_ref() }.map(|pass| pass.m_Index);
-    // SAFETY: the scope carries no pointer.
+    // SAFETY: the scope carries no pointer, and `this` is the live render pass being drawn.
     unsafe {
         probes::pass_scope(PassScope::Draw { id }, || {
-            RENDER_PASS_DRAW.get().unwrap().call(this)
+            let draw = || RENDER_PASS_DRAW.get().unwrap().call(this);
+            if extra_view::drawing() {
+                // The view's list takes the pass's place before the draw, which does nothing for an empty
+                // one.
+                views::draw_pass(this, draw);
+            } else {
+                draw();
+            }
         })
     };
 }

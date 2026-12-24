@@ -23,19 +23,32 @@ The walk starts with [`ResetContext`](https://ferrobrew.github.io/pyxis/#/JustCa
 
 What the walk changes and the eyes' next frame reads is put back when it ends: the viewports and the scale, the clustered light grid, the skin pass's targets and list, and the terrain's constant bakes.
 
+## The view's own models
+
+The eyes' draw lists hold what the eyes see, at the level of detail that suits them. A view finds its own models instead (`crates/jc3vr-render/src/views/own/`), so it can look where the eyes do not and draws little it has no use for:
+
+1. `prepare` picks the view the frame draws, on the game thread before the engine's render update.
+2. `build_models` runs when [`ModelInstance::ProcessInstancing`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstance##func-ProcessInstancing) ends the eyes' build. It runs the engine's cull over the static and the dynamic world with the view's frustum and no occluders, chooses each model's level of detail for the view's distance and magnification, and adds it to passes that stand in for the engine's. The field is `views.own_margin_deg` wider than the view's, because the view follows the hand until it is drawn. [`ModelInstanceManager::ShowUpdate`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstanceManager##func-ShowUpdate) must not run twice in a frame, since it stores the eyes' level and fade, so the mod makes the same choice itself and stores neither. It only raises a fade that the eyes' distance has lowered.
+3. `latch_models` runs in the engine's own [`CalculateConstantBufferIndices`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderEngine##func-CalculateConstantBufferIndices) and records which constant buffer each model is drawn from.
+4. In the walk, each pass that draws models is pointed at the view's entries (`lists.rs`) before [`RenderPass::Draw`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_pass::RenderPass##func-Draw), which does nothing for a pass with an empty list, and the engine sorts them for the view's camera. The eyes' lists also hold what the engine adds without its cull, such as plants and creatures, and those entries are kept. To tell them apart, the workers that build the eyes' lists note every model they add (`own/seen.rs`).
+
+There are two sets of lists, since a frame is prepared while the last one is drawn. A frame that ends without a build, as while the game is paused, draws the eyes' lists.
+
 ## What a view draws
 
-A view draws the eyes' own draw lists, shortened to the models its camera can see (`lists.rs`, `cone.rs`). A model is tested by its render block's box, or by [`ModelInstance::m_BoundingBox`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstance##field-m_BoundingBox) where the block has none, as those of characters, cars, and windows do not. What has no usable box is drawn, which is most of what a view costs ([performance.md](../performance/performance.md#the-scopes-view)). The same filter leaves out the player's body and what the player carries.
+Every list a view draws is shortened to what its camera can see (`lists.rs`, `cone.rs`). An entry is tested by its render block's box, or by [`ModelInstance::m_BoundingBox`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstance##field-m_BoundingBox) where the block has none, as those of characters, cars, and windows do not. What has no usable box is drawn. The same filter leaves out the player's body and what the player carries.
 
-Two limits follow from sharing the lists:
+Two limits remain:
 
-- A view shows only what the eyes' frame holds. A camera that looks away from the eyes' field, such as a rear-view camera, finds nothing there, and needs the engine's culling widened to its field first. That is not built.
-- The level of detail is the one chosen for the eyes, which a magnified view would show coarse. While a view is magnified, the models inside its field are chosen as if nearer by the zoom (`crates/jc3vr-render/src/hooks/graphics_engine/scene/view_detail.rs`). The eyes draw those few models finer too.
+- Only models are found for the view. The terrain, the vegetation, the lights, the roads, the water, and the particles are the eyes', so a view that looks away from the eyes' field lacks them.
+- The engine animates only the characters its own camera sees. A view that looks elsewhere shows the others in the pose their skeleton rests in, with the arms out.
+
+A character's level of detail is part of its pose, and so is one for every camera. While a view is magnified, the characters inside its field are chosen as if nearer by the zoom (`crates/jc3vr-render/src/hooks/graphics_engine/scene/view_detail.rs`), and the eyes draw those few finer too.
 
 A view leaves out the passes that are laid out for the eyes, keep a history of them, or draw into targets the engine does not scale (`passes.rs`). So it has no ambient occlusion, screen-space reflections, volumetric fog, bloom, or order-independent foliage, and its skin is lit without the subsurface blur (`skin.rs`), which makes it slightly brighter than in the eyes. It has no temporal anti-aliasing either: the picture is drawn larger than it is shown and averaged down.
 
 ## Switches and checks
 
-`views.enabled` turns every view off, and `views.filter` turns the shortened lists off, which draws the eyes' whole lists. The test view (`views.test`) looks straight ahead from between the eyes, and logs its cost and each pass's kept models. All are in the debug UI under Rendering, and the numbers are in the `views` table of `data/render/render.toml`.
+`views.enabled` turns every view off. `views.own_models` off draws the eyes' models, and `views.filter` off draws the eyes' whole lists. The test view (`views.test`) looks from between the eyes, straight ahead unless `views.test_yaw_deg` turns it, and logs its cost and each pass's kept models. All are in the debug UI under Rendering, and the numbers are in the `views` table of `data/render/render.toml`.
 
-The harness turns the test view on with `extra_view` in a comparison's variant or a benchmark's, and the snapshot's `view` plane holds the picture. `extra_view_capital.toml` compares the eyes with and without the view, and `extra_view_image_capital.toml` saves the view beside the eyes.
+The harness turns the test view on with `extra_view` in a comparison's variant or a benchmark's, and its own models off with `view_own_models = false`, and the snapshot's `view` plane holds the picture. `extra_view_capital.toml` compares the eyes with and without the view, and `extra_view_image_capital.toml` saves the view beside the eyes.

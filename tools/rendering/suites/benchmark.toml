@@ -178,3 +178,9 @@ detail_distance = false
 [[variant]]
 name = "extra-view"
 extra_view = true
+
+# The same view drawn from the eyes' lists rather than its own (`views.own_models` off).
+[[variant]]
+name = "extra-view-eyes-models"
+extra_view = true
+view_own_models = false

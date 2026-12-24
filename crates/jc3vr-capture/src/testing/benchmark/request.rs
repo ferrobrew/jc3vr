@@ -68,6 +68,9 @@ pub struct BenchmarkTable {
     detail_distance: Option<bool>,
     /// The test extra view (`views.test.enabled`) for the run; `None` keeps the configured one.
     extra_view: Option<bool>,
+    /// Whether an extra view finds its own models (`views.own_models`) for the run; `None` keeps the
+    /// configured one.
+    view_own_models: Option<bool>,
     /// FSR for the run (`fsr.antialiasing` FSR, or the engine's anti-aliasing when false); `None`
     /// runs FSR, the benchmark's baseline.
     fsr: Option<bool>,
@@ -144,6 +147,7 @@ pub struct BenchmarkRequest {
     pub(crate) overlap_render_update: Option<bool>,
     pub(crate) detail_distance: Option<bool>,
     pub(crate) extra_view: Option<bool>,
+    pub(crate) view_own_models: Option<bool>,
     pub(crate) fsr: Option<bool>,
     pub(crate) taa: Option<bool>,
     pub(crate) antialiasing: Option<bool>,
@@ -279,6 +283,7 @@ impl BenchmarkRequest {
             overlap_render_update: table.overlap_render_update,
             detail_distance: table.detail_distance,
             extra_view: table.extra_view,
+            view_own_models: table.view_own_models,
             fsr: table.fsr,
             taa: table.taa,
             antialiasing: table.antialiasing,

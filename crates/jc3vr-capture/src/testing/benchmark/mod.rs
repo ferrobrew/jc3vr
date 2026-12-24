@@ -293,6 +293,9 @@ fn start(state: &mut State, request: BenchmarkRequest, now: Instant) -> Result<R
         if let Some(extra_view) = request.extra_view {
             next.part_mut(&VIEWS_CONFIG).test.enabled = extra_view;
         }
+        if let Some(own_models) = request.view_own_models {
+            next.part_mut(&VIEWS_CONFIG).own_models = own_models;
+        }
         if let Some(large_cache_cores) = request.large_cache_cores {
             next.part_mut(&VR_CONFIG).large_cache_cores = large_cache_cores;
         }

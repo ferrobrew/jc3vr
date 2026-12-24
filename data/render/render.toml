@@ -113,12 +113,20 @@ max_age_frames = 8
 # moving characters at the edge of the picture; lower draws fewer models.
 bounds_margin_m = 0.5
 
+# How much wider than its field a view's models are looked for, degrees to each side. Higher keeps
+# the edge of a fast-moving view filled; lower costs less.
+own_margin_deg = 5.0
+
 # How far from where it stands a character reaches, metres, when it is given the detail a magnified
 # view needs. Higher gives it to characters further outside the picture.
 character_reach_m = 2.0
 
 # The test view's vertical field of view, degrees.
 test_fov_deg = 5.0
+
+# How far to the left of straight ahead the test view looks, degrees. Half a turn looks behind the
+# player, where the eyes see nothing.
+test_yaw_deg = 0.0
 
 # The test view's width and height, pixels.
 test_size_px = 1024

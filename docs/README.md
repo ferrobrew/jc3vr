@@ -46,7 +46,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | [rendering/shader-patching.md](mod/rendering/shader-patching.md) | In-memory DXBC shader patching at creation time and the sun-shadow PCF dither fix. |
 | [rendering/near-stipple.md](mod/rendering/near-stipple.md) | Screen-door stipple of the player's body, worn gear, and weapons where they come too close to an eye: the guns it spares, its anti-aliasing, how the two eyes' patterns relate, and its relation to the near-field hide. |
 | [rendering/ui-decoupling.md](mod/rendering/ui-decoupling.md) | Splitting individual HUD clips out of the Scaleform panel texture into the spatial atlas. |
-| [rendering/extra-views.md](mod/rendering/extra-views.md) | Drawing the world again from a camera besides the eyes, for the scope's picture: the client registry, the second walk of the engine's passes, what a view leaves out, and its limits. |
+| [rendering/extra-views.md](mod/rendering/extra-views.md) | Drawing the world again from a camera besides the eyes, for the scope's picture: the client registry, the second walk of the engine's passes, the models a view finds with its own camera, what it leaves out, and its limits. |
 | [rendering/render-trace.md](mod/rendering/render-trace.md) | Per-draw render trace capture and inspection. |
 | [performance/performance.md](mod/performance/performance.md) | Frame-time bottlenecks at headset resolution, submission vs. GPU starvation analysis, always-on frame breakdown, and in-game profiler. |
 

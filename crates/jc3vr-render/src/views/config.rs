@@ -16,6 +16,9 @@ pub struct ViewsConfig {
     /// Drop from every view's draw lists what the view's camera cannot see and what it leaves out. Off
     /// draws the eyes' whole lists, the player included.
     pub filter: bool,
+    /// Find the models a view shows with its own camera, at the level of detail it needs. Off, it draws
+    /// the ones the eyes see. Needs `filter`.
+    pub own_models: bool,
     /// The test view.
     pub test: TestViewConfig,
 }
@@ -41,6 +44,7 @@ impl ViewsConfig {
         Self {
             enabled: true,
             filter: true,
+            own_models: true,
             test: TestViewConfig::new(),
         }
     }

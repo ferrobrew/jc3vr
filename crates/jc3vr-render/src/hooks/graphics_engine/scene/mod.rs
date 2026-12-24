@@ -18,6 +18,8 @@ pub mod terrain;
 pub(crate) mod terrain_cull;
 // Finer models in a zoomed extra view's field.
 mod view_detail;
+// The two moments of the engine's own draw-list build at which an extra view's is made and completed.
+mod view_models;
 // The water blocks' per-eye re-issues under the collapse: the legacy family's screen-UV bias and the
 // WaveWorks family's per-eye camera.
 pub(crate) mod water;
@@ -31,5 +33,6 @@ pub(super) fn hook_library() -> HookLibrary {
         .with_hook_library(terrain::hook_library())
         .with_hook_library(terrain_cull::hook_library())
         .with_hook_library(view_detail::hook_library())
+        .with_hook_library(view_models::hook_library())
         .with_hook_library(water::hook_library())
 }

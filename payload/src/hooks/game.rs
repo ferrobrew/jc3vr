@@ -275,6 +275,7 @@ fn game_update_render(game: *mut Game, update_contexts: *mut UpdateContexts) {
         // What the extra views' clients want drawn this frame, before the render update builds the
         // frame's draw lists.
         jc3vr_view::views::collect_requests();
+        jc3vr_render::views::prepare();
 
         mark(Phase::OriginalUpdateRender);
         #[cfg(feature = "profiler")]

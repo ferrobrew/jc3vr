@@ -416,6 +416,11 @@ pub(crate) struct ViewsTuning {
     ///
     /// Added to every bounding box the filter tests against a view's field.
     pub(crate) bounds_margin_m: f32,
+    /// How much wider than its field a view's models are looked for, degrees to each side. Higher keeps
+    /// the edge of a fast-moving view filled; lower costs less.
+    ///
+    /// The models are found while the frame is prepared, and the view follows the hand until it is drawn.
+    pub(crate) own_margin_deg: f32,
     /// How far from where it stands a character reaches, metres, when it is given the detail a magnified
     /// view needs. Higher gives it to characters further outside the picture.
     ///
@@ -424,6 +429,9 @@ pub(crate) struct ViewsTuning {
     pub(crate) character_reach_m: f32,
     /// The test view's vertical field of view, degrees.
     pub(crate) test_fov_deg: f32,
+    /// How far to the left of straight ahead the test view looks, degrees. Half a turn looks behind the
+    /// player, where the eyes see nothing.
+    pub(crate) test_yaw_deg: f32,
     /// The test view's width and height, pixels.
     pub(crate) test_size_px: u32,
 }

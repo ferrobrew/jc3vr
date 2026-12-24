@@ -71,6 +71,41 @@ impl std::convert::AsMut<AddToRenderContext> for AddToRenderContext {
     }
 }
 #[repr(C, align(8))]
+/// The render info of one batch of hardware instances (`SInstanceBlockMI`): the info the engine's own
+/// batching draws many model instances' copies of one block with. Its transforms are unset; each copy's
+/// comes from the instance stream.
+pub struct InstanceBlockMI {
+    /// The info the batch's block is drawn with.
+    pub m_RBIInfo: crate::graphics_engine::render_block::RBIInfo,
+    _field_d0: [u8; 4],
+    /// How many instances the batch draws.
+    pub m_InstanceCount: u16,
+    /// How many of them also write the depth and velocity pre-pass.
+    pub m_PreZInstanceCount: u16,
+    _field_d8: [u8; 32],
+}
+fn _InstanceBlockMI_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0xF8], InstanceBlockMI>([0u8; 0xF8]);
+    }
+    unreachable!()
+}
+impl InstanceBlockMI {}
+impl InstanceBlockMI {
+    /// How many batches one frame can hold.
+    pub const MAX_BATCHES: u32 = 2048;
+}
+impl std::convert::AsRef<InstanceBlockMI> for InstanceBlockMI {
+    fn as_ref(&self) -> &InstanceBlockMI {
+        self
+    }
+}
+impl std::convert::AsMut<InstanceBlockMI> for InstanceBlockMI {
+    fn as_mut(&mut self) -> &mut InstanceBlockMI {
+        self
+    }
+}
+#[repr(C, align(8))]
 /// A shared model resource (`NModelSystem::CModel`): the render blocks of up to five LODs, the
 /// bounding box the instances transform, and the model's id. Instances hold it by
 /// [`SharedPtr`](crate::types::shared_ptr::SharedPtr); the [`ModelManager`](crate::graphics_engine::model_instance::ModelManager)'s cache holds it weakly, so a model lives as long as an
@@ -1306,6 +1341,15 @@ pub unsafe fn get_enable_coarse_pre_z_models() -> &'static mut bool {
 /// multiply it by the active camera's [`m_FOVFactor`](crate::camera::camera::Camera::m_FOVFactor).
 pub unsafe fn get_global_lod_factor() -> &'static mut f32 {
     unsafe { &mut *(0x142D4B7B0 as *mut f32) }
+}
+/// The batches of the last few frames (`CModelInstance::s_InstanceBlocks`), each an array of
+/// [`MAX_BATCHES`](crate::graphics_engine::model_instance::InstanceBlockMI::MAX_BATCHES), which
+/// [`ModelInstance::ProcessInstancing`](crate::graphics_engine::model_instance::ModelInstance::ProcessInstancing) fills in turn.
+pub unsafe fn get_instance_blocks() -> &'static mut [*mut crate::graphics_engine::model_instance::InstanceBlockMI; 5] {
+    unsafe {
+        &mut *(0x142EECDA0
+            as *mut [*mut crate::graphics_engine::model_instance::InstanceBlockMI; 5])
+    }
 }
 /// The furthest squared distance of each level of detail, for an instance whose LOD factor is one. An
 /// instance is somewhere in level `n` between the entry before `n` and entry `n`, and

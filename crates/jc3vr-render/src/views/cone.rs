@@ -78,6 +78,16 @@ impl PlacedBox {
         })
     }
 
+    /// The world box from `min` to `max` of a model known to have one.
+    pub(super) fn of_model(min: Vec3, max: Vec3, margin: f32) -> Self {
+        let half = (max - min) * 0.5;
+        Self {
+            centre: (min + max) * 0.5,
+            half_axes: [Vec3::X * half.x, Vec3::Y * half.y, Vec3::Z * half.z],
+            margin,
+        }
+    }
+
     /// The world box from `min` to `max` of a model placed at `origin`, or `None` when it cannot be that
     /// model's: unset, larger than any model, or away from where the model stands.
     pub(super) fn around(min: Vec3, max: Vec3, origin: Vec3, margin: f32) -> Option<Self> {
@@ -97,11 +107,7 @@ impl PlacedBox {
         if (centre - origin).abs().cmpgt(reach).any() {
             return None;
         }
-        Some(Self {
-            centre,
-            half_axes: [Vec3::X * half.x, Vec3::Y * half.y, Vec3::Z * half.z],
-            margin,
-        })
+        Some(Self::of_model(min, max, margin))
     }
 }
 

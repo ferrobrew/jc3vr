@@ -53,6 +53,17 @@ impl Lens {
         }
     }
 
+    /// The lens with its field wider by `angle` radians on every side, short of a half-sphere.
+    pub(super) fn widened(self, angle: f32) -> Self {
+        const WIDEST: f32 = 1.5;
+        Self {
+            tan: self
+                .tan
+                .map(|tan| (tan.atan() + angle).clamp(0.0, WIDEST).tan().max(tan)),
+            ..self
+        }
+    }
+
     fn projection(&self) -> OffAxisProjection {
         let [right, up] = self.tan.map(f32::atan);
         OffAxisProjection::new(
@@ -81,7 +92,7 @@ impl Lens {
     ///
     /// # Safety
     ///
-    /// Draw thread, with the engine up.
+    /// The engine is up, and nothing writes `eyes` meanwhile.
     pub(super) unsafe fn engine_camera(&self, eyes: &Camera, size: [u32; 2]) -> Camera {
         // SAFETY: a camera is plain data the engine itself copies by assignment.
         let mut camera = unsafe { std::ptr::read(eyes) };
@@ -187,6 +198,22 @@ mod tests {
             quality: ViewQuality::FULL,
         };
         Lens::new(&request, request.size, [0.1, 10_000.0])
+    }
+
+    #[test]
+    fn a_widened_field_reaches_further_by_the_angle() {
+        let narrow = lens(0.0);
+        let wide = narrow.widened(5.0_f32.to_radians());
+        for (narrow, wide) in narrow.tan.into_iter().zip(wide.tan) {
+            assert!((wide.atan() - narrow.atan() - 5.0_f32.to_radians()).abs() < 1e-5);
+        }
+        assert!(
+            narrow
+                .widened(3.0)
+                .tan
+                .iter()
+                .all(|tan| *tan > 0.0 && tan.is_finite())
+        );
     }
 
     /// The edge of the requested field lands at the edge of the image, or inside it by the margin.
