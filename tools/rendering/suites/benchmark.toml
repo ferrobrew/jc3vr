@@ -173,3 +173,8 @@ large_cache_cores = false
 [[variant]]
 name = "detail-distance-off"
 detail_distance = false
+
+# An extra view of the world drawn after the eyes (`views.test.enabled`): a narrow one, as a scope's.
+[[variant]]
+name = "extra-view"
+extra_view = true

@@ -52,7 +52,11 @@ use jc3gi::{
     camera::camera::Camera, graphics_engine::graphics_engine::HContext_t, types::math::Matrix4,
 };
 use jc3vr_view::{
-    stereo::{config::SinglePassSwitch, engine_context::EngineContext},
+    stereo::{
+        config::SinglePassSwitch,
+        engine_context::EngineContext,
+        extra_view::{self, ExtraView},
+    },
     vr::{EyeRenderParams, render_params},
 };
 use re_utilities::hook_library::HookLibrary;
@@ -454,6 +458,9 @@ fn perspective_fov_inverse(
 /// main-camera planes (an auxiliary camera -- e.g. a reflection -- whose own symmetric rebuild is
 /// already correct).
 fn offaxis_inverse(near: f32, far: f32) -> Option<Matrix4> {
+    if let Some(view) = extra_view::current() {
+        return view_inverse(&view, near, far);
+    }
     let far_fallback = Camera::DEFAULT_FAR_PLANE;
     // A per-eye half run reconstructs for *its* eye, not for the collapse's single dispatch index
     // (which is always eye 0); everything else keeps reading the dispatch's own eye.
@@ -522,6 +529,15 @@ fn offaxis_inverse(near: f32, far: f32) -> Option<Matrix4> {
     }
 
     result
+}
+
+/// [`offaxis_inverse`] for an extra view: its own projection's inverse, for a pass that asks for its
+/// planes. The engine would build the inverse from the display's aspect ratio, which is the eyes'
+/// targets' and not the view's.
+fn view_inverse(view: &ExtraView, near: f32, far: f32) -> Option<Matrix4> {
+    let matches = |asked: f32, own: f32| (asked - own).abs() <= own.abs() * 0.01;
+    (matches(near, view.near) && matches(far, view.far))
+        .then(|| Matrix4::from(engine_clip_to_view(view.projection, near, far)))
 }
 
 /// The state [`enter_per_eye_half_with`] publishes for the reconstruction that runs inside it.

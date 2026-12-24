@@ -1,6 +1,7 @@
 //! Every registration the render crate makes with the layers below it, in one place: its two steps
 //! at hook removal ([`jc3vr_core::hooks::register_pre_unpatch`]), the debug tools' taps on the
-//! camera hooks and the VR runtime, and what the VR runtime's teardown releases on the render side.
+//! camera hooks and the VR runtime, what the VR runtime's teardown releases on the render side, and the
+//! test view among the extra views' clients.
 //!
 //! The payload's composition calls [`register`] once, before the hooks are installed. The two
 //! removal steps run in the order they are registered, and a step that refuses stops the ones after
@@ -27,6 +28,7 @@ use crate::{
     },
     hooks::graphics_engine::engine::BLOCK_FLIP,
     stereo::single_pass,
+    views,
 };
 
 /// Register the render crate with the layers below it, and report what is still missing to
@@ -42,6 +44,7 @@ pub fn register(check: &mut RegistrationCheck) {
     });
     register_resize_observer(&RESIZE_OBSERVER);
     register_teardown_participant(&TEARDOWN);
+    views::register_clients();
 
     check.require(
         "camera",

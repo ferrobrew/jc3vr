@@ -26,11 +26,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+use anyhow::Context as _;
 use jc3vr_render::{
     probes::{Arming, arm},
     screenshot::CaptureSource,
 };
-use jc3vr_view::stereo::{dispatch, dispatch::RenderMode};
+use jc3vr_view::{
+    stereo::{dispatch, dispatch::RenderMode},
+    views,
+};
 use parking_lot::Mutex;
 pub use request::{Plane, SnapshotError, SnapshotRequest, SnapshotTable};
 use serde::Serialize;
@@ -484,6 +488,15 @@ fn take(
         };
         add_plane(&mut snapshot, entry.plane, eye, entry.texture);
     }
+    if pending.request.planes.contains(&Plane::View) {
+        match view_plane(device, context) {
+            Ok(texture) => add_plane(&mut snapshot, Plane::View, Some(0), texture),
+            Err(error) => snapshot.errors.push(PlaneError {
+                plane: Plane::View,
+                error: format!("{error:#}"),
+            }),
+        }
+    }
     for plane in &pending.request.planes {
         if !snapshot.planes.iter().any(|entry| entry.plane == *plane)
             && !snapshot.errors.iter().any(|error| error.plane == *plane)
@@ -495,6 +508,17 @@ fn take(
         }
     }
     Ok(snapshot)
+}
+
+/// Copy the image of the extra view drawn last, while one is being drawn.
+fn view_plane(
+    device: &ID3D11Device,
+    context: &ID3D11DeviceContext,
+) -> anyhow::Result<PlaneTexture> {
+    views::requests().context("no extra view is asked for on the snapshot's frame")?;
+    let image = views::newest_image().context("no extra view has been drawn")?;
+    // SAFETY: the render thread inside the engine's context critical section; the image is live.
+    unsafe { PlaneTexture::copy(device, context, &image.texture.cast()?, None) }
 }
 
 /// Add `texture` to `snapshot` as `eye`'s plane, or as both eyes' when `eye` is `None` and the

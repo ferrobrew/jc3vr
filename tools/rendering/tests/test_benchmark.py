@@ -273,6 +273,7 @@ class ScheduleTests(unittest.TestCase):
                             or variant.foveation is not None or variant.taa is not None
                             or variant.antialiasing is not None
                             or variant.detail_distance is not None
+                            or variant.extra_view is not None
                             for variant in suite.variants))
         detail = {variant.name: variant for variant in suite.variants}["detail-distance-off"]
         self.assertIs(Mode.variant(detail).detail_distance, False)

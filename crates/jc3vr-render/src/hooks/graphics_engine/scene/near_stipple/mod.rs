@@ -62,7 +62,7 @@ use jc3gi::graphics_engine::{
 };
 use jc3vr_view::{
     hooks::graphics_engine::player_draw::{self, PlayerDraw},
-    stereo::{engine_context::EngineContext, later_scene},
+    stereo::{engine_context::EngineContext, extra_view, later_scene},
 };
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -144,13 +144,18 @@ impl Drop for Scope {
 /// Open the stipple's scope around a render block's draw when it draws the player's geometry
 /// (`info` is the player's or a model the player carries, and is not held wholly solid) in a colour or
 /// depth pass of the eyes' view, with the switch on and a VR session running. `None`, changing
-/// nothing, otherwise.
+/// nothing, otherwise. An extra view is not the eyes': the stipple's rays and distances are laid out
+/// for them.
 ///
 /// # Safety
 ///
 /// `rc` and `info` must be the live render context and render info the detoured draw received.
 pub(crate) unsafe fn begin(rc: *mut RenderContext, info: *const RBIInfo) -> Option<Scope> {
-    if jc3vr_core::is_shutting_down() || !config_flags().near_stipple() || ACTIVE.get().is_some() {
+    if jc3vr_core::is_shutting_down()
+        || !config_flags().near_stipple()
+        || ACTIVE.get().is_some()
+        || extra_view::drawing()
+    {
         return None;
     }
     let draw = player_draw::player_draw(info as usize)?;

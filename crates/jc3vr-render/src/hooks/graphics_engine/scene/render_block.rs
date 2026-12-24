@@ -56,7 +56,7 @@ use jc3vr_view::{
         palette_edit::{BodyPaletteEdit, PaletteLayout, player_draw_edits},
         player_draw,
     },
-    stereo::current_eye_view,
+    stereo::{current_eye_view, extra_view},
 };
 use re_utilities::hook_library::HookLibrary;
 
@@ -554,9 +554,13 @@ struct SavedRenderContextMatrices {
 }
 
 /// Replace `rc`'s view/projection matrices with this eye's per-eye patched values if they are
-/// available. Returns the original matrices so the caller can restore them.
+/// available. Returns the original matrices so the caller can restore them. An extra view's context
+/// already holds the view's own.
 fn light_glow_patch_render_context(rc: &mut RenderContext) -> Option<SavedRenderContextMatrices> {
-    if !jc3vr_view::stereo::active() || jc3vr_view::stereo::layout::collapse_active() {
+    if !jc3vr_view::stereo::active()
+        || jc3vr_view::stereo::layout::collapse_active()
+        || extra_view::drawing()
+    {
         return None;
     }
     let (view, projection_f) = current_eye_view()?;

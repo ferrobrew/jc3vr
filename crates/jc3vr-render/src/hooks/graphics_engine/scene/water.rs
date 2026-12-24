@@ -53,7 +53,7 @@ use jc3gi::{
     types::math::Matrix4,
     water_patch_manager::WaterPatchManager,
 };
-use jc3vr_view::stereo::{draw_index, layout::double_wide_active};
+use jc3vr_view::stereo::{draw_index, extra_view, layout::double_wide_active};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -161,7 +161,8 @@ fn nv_water_high_end_draw(
 /// is not idempotent: it advances the simulation clock, blocks on the readback staging cursor, and
 /// archives another displacement snapshot into the ring the CPU-side wave-height and buoyancy queries
 /// read. Running it twice per frame would halve that ring's time span and pay the stall twice, for a
-/// second kick at the same simulation time that produces the same water.
+/// second kick at the same simulation time that produces the same water. An extra view draws the water
+/// the eyes' walk simulated, for the same reasons.
 #[detour(address = jc3gi::graphics_engine::render_block::WaveWorksSimulationStep_ADDRESS)]
 extern "system" fn wave_works_simulation_step(
     render_time: f64,
@@ -170,7 +171,7 @@ extern "system" fn wave_works_simulation_step(
     simulation: *mut c_void,
     savestate: *mut c_void,
 ) {
-    if SUPPRESS_SIMULATION_STEP.load(Ordering::Relaxed) {
+    if SUPPRESS_SIMULATION_STEP.load(Ordering::Relaxed) || extra_view::drawing() {
         return;
     }
     with_wave_simulation_viewports(|| {

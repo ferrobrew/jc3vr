@@ -8,11 +8,12 @@
 //! units. With the sprites routed to the eye halves (the `lightsource*` reprojection and the
 //! promotion of their non-indexed draw), clip units span one eye, so left alone every sprite comes
 //! out half as wide as in an eye-sized render. For the length of the call, the upload is rewritten
-//! to one over the width of the eye half the collapse splits the bound target into.
+//! to one over the width of the eye half the collapse splits the bound target into, or over the
+//! width of the corner an extra view is drawn into.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use jc3vr_view::stereo::layout::double_wide_active;
+use jc3vr_view::stereo::{extra_view, layout::double_wide_active};
 
 use crate::stereo::single_pass::{collapse_eye_width, in_gbuffer_range};
 
@@ -28,13 +29,16 @@ const INVERSE_WIDTH_COMPONENT: usize = 1;
 pub(crate) struct EyeLightWidth(());
 
 impl EyeLightWidth {
-    /// Arm the substitution when the double-wide collapse is drawing its routed range; `None` leaves
-    /// the upload untouched.
+    /// Arm the substitution when the double-wide collapse is drawing its routed range, or this thread
+    /// an extra view; `None` leaves the upload untouched.
     pub fn stage() -> Option<Self> {
-        if !double_wide_active() || !in_gbuffer_range() {
-            return None;
-        }
-        let eye_width = collapse_eye_width().filter(|width| *width > 0.0)?;
+        let eye_width = match extra_view::current() {
+            Some(view) => view.size[0] as f32,
+            None if double_wide_active() && in_gbuffer_range() => {
+                collapse_eye_width().filter(|width| *width > 0.0)?
+            }
+            None => return None,
+        };
         ARMED_EYE_WIDTH.store(eye_width.to_bits(), Ordering::Release);
         Some(Self(()))
     }

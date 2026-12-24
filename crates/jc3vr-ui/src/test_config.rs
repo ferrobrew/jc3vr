@@ -4,7 +4,10 @@
 use jc3vr_body::controllers::body::BODY_CONFIG;
 use jc3vr_gameplay::{controllers::config::CONTROLLERS_CONFIG, hooks::online::ONLINE_CONFIG};
 use jc3vr_hud::hud::config::HUD_CONFIG;
-use jc3vr_render::hooks::graphics_engine::config::{EXPOSURE_CONFIG, POST_FX_CONFIG};
+use jc3vr_render::{
+    hooks::graphics_engine::config::{EXPOSURE_CONFIG, POST_FX_CONFIG},
+    views::config::VIEWS_CONFIG,
+};
 use jc3vr_tooling::{
     director::DIRECTOR_CONFIG, recorder::RECORDER_CONFIG, testing::TESTING_CONFIG,
 };
@@ -21,6 +24,7 @@ jc3vr_core::test_root!(
     EXPOSURE_CONFIG,
     FOVEATION_CONFIG,
     POST_FX_CONFIG,
+    VIEWS_CONFIG,
     CAMERA_CONFIG,
     FSR_CONFIG,
     HUD_CONFIG,

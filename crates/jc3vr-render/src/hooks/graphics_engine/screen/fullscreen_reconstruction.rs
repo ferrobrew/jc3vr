@@ -58,7 +58,7 @@ use jc3gi::graphics_engine::{
         RenderBlockScreenSpaceSubSurfaceSkin,
     },
 };
-use jc3vr_view::stereo::config::SinglePassSwitch;
+use jc3vr_view::stereo::{config::SinglePassSwitch, extra_view};
 use re_utilities::hook_library::HookLibrary;
 
 use crate::{
@@ -66,6 +66,7 @@ use crate::{
     probes,
     probes::BlockScope,
     stereo::single_pass::{ambient_occlusion, config_flags, screen_space_reflection},
+    views,
 };
 
 pub(super) fn hook_library() -> HookLibrary {
@@ -140,6 +141,11 @@ fn subsurface_draw(
     info: *const RBIInfo,
 ) {
     let call = || SUBSURFACE_DRAW.get().unwrap().call(this, rc, info);
+    if let Some(view) = extra_view::current() {
+        // SAFETY: this is the skin pass's block, drawn by the walk of the view on this thread.
+        unsafe { views::draw_skin(view.size, call) };
+        return;
+    }
     split_or_issue(render_context_ctx(rc), call);
 }
 

@@ -16,6 +16,7 @@
 //! - [`controllers`] and [`hud`]: the data the layers above hand the render passes: the cockpit
 //!   transform, the overlay's data model and inputs, the scope's lens frame, the rig's origin
 //!   provenance, the render camera's pose, the panel math, and the stage frame.
+//! - [`views`]: the registry of the extra views the layers above ask the render crate to draw.
 //! - [`recorder`]: the `.jc3trk` tracking recorder.
 //! - [`gpu_passes`]: the benchmark's per-pass GPU totals.
 //! - [`tuning`]: the crate's tuning files, and the input crate's haptics file it loads.
@@ -32,6 +33,7 @@ pub mod hud;
 pub mod recorder;
 pub mod stereo;
 pub mod tuning;
+pub mod views;
 pub mod vr;
 
 #[cfg(test)]

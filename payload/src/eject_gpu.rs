@@ -14,7 +14,7 @@ use jc3vr_core::lifecycle;
 use jc3vr_hud::hud;
 use jc3vr_render::{
     controllers::{overlay, scope},
-    fsr,
+    fsr, views,
 };
 use windows::{
     Win32::{
@@ -33,11 +33,12 @@ pub(crate) fn install() {
 
 fn release() {
     let before = video_memory_mib();
-    let steps: [(&str, fn()); 8] = [
+    let steps: [(&str, fn()); 9] = [
         ("hud", hud::release_on_eject),
         ("fsr", fsr::release_on_eject),
         ("overlay", overlay::pass::release_on_eject),
         ("scope", scope::pass::release_on_eject),
+        ("views", views::release_on_eject),
         ("world_markers", hud::world_markers::release_on_eject),
         ("atlas", hud::atlas::release_on_eject),
         ("mirror_overlay", hud::mirror_overlay::release_on_eject),

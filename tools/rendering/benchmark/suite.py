@@ -31,8 +31,9 @@ class Variant:
     """A mode with some switches forced, to attribute a cost to what they control: single-pass
     switches (single-pass only), the frame ordering (`vr.overlap_render_update`), the placement
     on the largest cache's cores (`vr.large_cache_cores`), FSR or the mod's own temporal resolve,
-    the hybrid decode, and the sub-pixel jitter, the game's own anti-aliasing, the foveation, or
-    the flat screen's detail distances (`camera.full_detail_distance`)."""
+    the hybrid decode, and the sub-pixel jitter, the game's own anti-aliasing, the foveation, the
+    flat screen's detail distances (`camera.full_detail_distance`), or the test extra view
+    (`views.test.enabled`)."""
     name: str
     switches: tuple[tuple[str, bool], ...]
     base: BenchmarkMode = BenchmarkMode.SINGLE_PASS
@@ -47,6 +48,7 @@ class Variant:
     # The game's own anti-aliasing with FSR off; false leaves the image with none.
     antialiasing: bool | None = None
     detail_distance: bool | None = None
+    extra_view: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -94,7 +96,8 @@ def load_suite(path: Path) -> Suite:
         switches = table.get("switches", {})
         flags = {name: table.get(name) for name in ("overlap_render_update", "fsr", "hybrid_velocity",
                                                 "large_cache_cores", "jitter", "foveation",
-                                                "taa", "antialiasing", "detail_distance")}
+                                                "taa", "antialiasing", "detail_distance",
+                                                "extra_view")}
         valid = (set(table) - {"name", "base", "switches", *flags} == set()
                  and isinstance(table.get("name"), str)
                  and table.get("base", "single_pass") in {m.value for m in BenchmarkMode}
@@ -106,7 +109,7 @@ def load_suite(path: Path) -> Suite:
             raise BenchmarkError(f"{context}: expected a name, optionally a base mode, and a "
                                  "switches table of booleans or one of overlap_render_update, "
                                  "fsr, taa, antialiasing, hybrid_velocity, jitter, foveation, "
-                                 "large_cache_cores, and detail_distance")
+                                 "large_cache_cores, detail_distance, and extra_view")
         if flags["antialiasing"] is False and (flags["fsr"] is not False or flags["taa"]):
             raise BenchmarkError(f"{context}: antialiasing = false needs fsr = false and no taa")
         base = BenchmarkMode(table.get("base", "single_pass"))
@@ -116,5 +119,5 @@ def load_suite(path: Path) -> Suite:
                                 flags["overlap_render_update"], flags["fsr"], flags["hybrid_velocity"],
                                 flags["large_cache_cores"], flags["jitter"], flags["foveation"],
                                 flags["taa"], flags["antialiasing"],
-                                flags["detail_distance"]))
+                                flags["detail_distance"], flags["extra_view"]))
     return Suite(tuple(scenes), tuple(variants))

@@ -277,6 +277,9 @@ DISABLING_OVERRIDES = ("fsr_mv_correction", "fsr_hybrid_velocity", "fsr_jitter",
 # Settings the capture profile turns off or pins, put back at the mod's shipped value in every mode.
 # Mirrors `VisualOverrides::shipped` in `crates/jc3vr-capture/src/testing/visual/overrides.rs`.
 SHIPPED_OVERRIDES = ("fsr", "taa", "foveation", "auto_exposure", "screen_fade", "player_damage")
+# Settings that ship off, turned on in every mode.
+ENABLING_OVERRIDES = ("extra_view",)
+NAMED_OVERRIDES = (*DISABLING_OVERRIDES, *SHIPPED_OVERRIDES, *ENABLING_OVERRIDES)
 # The mod's temporal resolve's tuning values, each within [0, 4]. Mirrors `TaaTuningOverride` in
 # `crates/jc3vr-capture/src/testing/visual/overrides.rs`.
 # `taa_current_sharpness` is in tenths of the kernel falloff.
@@ -313,6 +316,8 @@ class VisualOverrides:
     near_stipple: str | None = None
     # The level of detail chosen for a flat screen's field of view left out in every mode.
     detail_distance: str | None = None
+    # The test extra view, drawn after the eyes.
+    extra_view: str | None = None
     # FSR's sharpening pass turned on in every mode at this strength, within [0, 1], to three decimals.
     fsr_sharpness: float | None = None
     # The mod's temporal resolve's history share and clip box at rest, within [0, 4], to three
@@ -336,7 +341,7 @@ class VisualOverrides:
         for name in DISABLING_OVERRIDES:
             if getattr(self, name) not in (None, "disabled"):
                 raise ProtocolError(f"visual protocol: invalid {name} override")
-        for name in SHIPPED_OVERRIDES:
+        for name in (*SHIPPED_OVERRIDES, *ENABLING_OVERRIDES):
             if getattr(self, name) not in (None, "enabled"):
                 raise ProtocolError(f"visual protocol: invalid {name} override")
         if self.anti_aliasing is not None and (self.fsr is not None or self.taa is not None):
@@ -366,7 +371,7 @@ class VisualOverrides:
         object.__setattr__(self, "single_pass", single_pass_switches(dict(self.single_pass)))
         if self.shadows:
             object.__setattr__(self, "shadows", shadow_switches(dict(self.shadows)))
-        if (all(getattr(self, name) is None for name in (*DISABLING_OVERRIDES, *SHIPPED_OVERRIDES)) and
+        if (all(getattr(self, name) is None for name in NAMED_OVERRIDES) and
                 self.headset is None and self.resolution_scale is None and self.stages is None
                 and self.fsr_sharpness is None and not self.single_pass and not self.shadows
                 and all(getattr(self, name) is None for name in TAA_TUNING_OVERRIDES)):
@@ -379,7 +384,7 @@ class VisualOverrides:
     def to_wire(self):
         """The table as the payload reports it: absent overrides are left out."""
         value = {}
-        for name in (*DISABLING_OVERRIDES, *SHIPPED_OVERRIDES):
+        for name in NAMED_OVERRIDES:
             if getattr(self, name) is not None:
                 value[name] = getattr(self, name)
         if self.headset is not None:
@@ -401,7 +406,7 @@ class VisualOverrides:
 
     def to_toml(self):
         result = "[visual_overrides]\n"
-        for name in (*DISABLING_OVERRIDES, *SHIPPED_OVERRIDES):
+        for name in NAMED_OVERRIDES:
             if getattr(self, name) is not None:
                 result += f"{name} = {json.dumps(getattr(self, name))}\n"
         if self.headset is not None:
@@ -427,14 +432,13 @@ class VisualOverrides:
     def from_wire(cls, value):
         if not isinstance(value, dict) or not value or set(value) - {
                 "single_pass", "shadows", "headset", "resolution_scale",
-                "stages", "fsr_sharpness", *TAA_TUNING_OVERRIDES, *DISABLING_OVERRIDES,
-                *SHIPPED_OVERRIDES}:
+                "stages", "fsr_sharpness", *TAA_TUNING_OVERRIDES, *NAMED_OVERRIDES}:
             raise ProtocolError("visual protocol: invalid visual_overrides table")
         if "single_pass" in value and not value["single_pass"]:
             raise ProtocolError("visual protocol: the single_pass override table is empty")
         return cls(single_pass_switches(value.get("single_pass", {})),
                    shadows=shadow_switches(value["shadows"]) if "shadows" in value else (),
-                   **{name: value.get(name) for name in (*DISABLING_OVERRIDES, *SHIPPED_OVERRIDES)},
+                   **{name: value.get(name) for name in NAMED_OVERRIDES},
                    headset=value.get("headset"), resolution_scale=value.get("resolution_scale"),
                    stages=value.get("stages"), fsr_sharpness=value.get("fsr_sharpness"),
                    **{name: value.get(name) for name in TAA_TUNING_OVERRIDES})

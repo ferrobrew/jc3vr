@@ -45,7 +45,8 @@
 //! engine's depth column. The domain programs read each eye's own rows there, so only the cull sees
 //! the substitution ([`crate::stereo::single_pass::terrain_cull_both_eyes`] holds the gate). The bake
 //! is cached per slot per frame, so a change of substitution between two bakes in one frame stamps
-//! every slot stale and the next draw re-bakes.
+//! every slot stale and the next draw re-bakes. [`invalidate_bakes`] does the same for a caller that
+//! draws the terrain again in the frame from another camera.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -66,6 +67,22 @@ pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new()
         .with_static_binder(&TERRAIN_PATCH_SETUP_CONSTANT_BUFFERS_BINDER)
         .with_static_binder(&BASE_TERRAIN_SETUP_CONSTANT_BUFFERS_BINDER)
+}
+
+/// Make the terrain types bake every constant slot again on its next draw. They cache a bake by the
+/// frame number alone, so a second dispatch of a frame, or an extra view's walk after it, would
+/// otherwise draw with the first camera's projection. Draw thread, or with no draw in flight.
+pub fn invalidate_bakes() {
+    // SAFETY: the types live for the process, and nothing draws them while their stamps are written.
+    unsafe {
+        let stale = stale_stamp();
+        if let Some(terrain) = RenderBlockTypeTerrain::get() {
+            terrain.m_WasCBApplied.fill(stale);
+        }
+        if let Some(patch) = RenderBlockTypeTerrainPatch::get() {
+            patch.m_WasCBApplied.fill(stale);
+        }
+    }
 }
 
 #[detour(
@@ -139,12 +156,8 @@ fn bake(
     };
     let last = LAST_MODE[block as usize].swap(mode as u8, Ordering::Relaxed);
     if last != mode as u8 {
-        // SAFETY: `stamps` is the live type's cache array on the draw thread. A stamp one frame back
-        // can never match the frame being drawn, so every slot re-bakes on its next draw.
-        unsafe {
-            let stale = get_render_frame_counters().m_FrameIndex.wrapping_sub(1);
-            (*stamps).fill(stale);
-        }
+        // SAFETY: `stamps` is the live type's cache array on the draw thread.
+        unsafe { (*stamps).fill(stale_stamp()) };
     }
     let (Some(union), Some(rc)) = (union, unsafe { render_context.as_mut() }) else {
         call();
@@ -154,6 +167,18 @@ fn bake(
     rc.m_OffsetViewProjection = widened_offset_view_projection(&rc.m_View, &union, &engine);
     call();
     rc.m_OffsetViewProjection = engine;
+}
+
+/// A stamp that makes a slot bake again: one frame back can never match the frame being drawn.
+///
+/// # Safety
+///
+/// The engine's frame counters must be live, which they are for the process once it has drawn.
+unsafe fn stale_stamp() -> u32 {
+    // SAFETY: per this function's contract.
+    unsafe { get_render_frame_counters() }
+        .m_FrameIndex
+        .wrapping_sub(1)
 }
 
 /// Which offset view-projection a terrain type's cached slots were last baked with.

@@ -1,0 +1,37 @@
+# The capital's old town with the test extra view drawn after the eyes and without it: the eyes must not
+# change. `extra_view_image_capital.toml` saves the view's own image.
+name = "extra-view-capital"
+warmup_frames = 60
+samples = 3
+interval_seconds = 1.0
+
+[scene.environment]
+hour = 13.0
+weather = "sunny"
+
+[scene.stage]
+settle_seconds = 20.0
+
+[scene.stage.location]
+position = [3106.1, 1045.2, 1234.0]
+yaw_deg = 240.0
+
+[motion]
+period_frames = 120
+phase = 15
+
+[[configurations]]
+mode = "single_pass"
+
+[[fsr_variants]]
+name = "off"
+fsr = false
+
+[[fsr_variants]]
+name = "on"
+fsr = false
+extra_view = true
+
+[[fsr_variants]]
+name = "off-again"
+fsr = false

@@ -68,7 +68,8 @@
 //! pixel permutations are rewritten by [`dxbc_stereo::localize_ssdecal`] to take their eye from the
 //! pixel position. This module stages what they read: each eye's basis composed with the map from
 //! a pixel position to that eye's viewport UV, in a mod-owned buffer bound for the draw
-//! ([`once_rows`]). The fragment registers the re-issue stages are left as the pass staged them;
+//! ([`once_rows`]). An extra view's walk draws with the same permutations, and stages its own camera
+//! for every pixel ([`view_rows`]). The fragment registers the re-issue stages are left as the pass staged them;
 //! the rewritten permutations no longer read them.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -88,7 +89,10 @@ use jc3gi::{
 };
 use jc3vr_view::{
     stereo::{
-        center_transform, config::SinglePassSwitch, engine_context::EngineContext,
+        center_transform,
+        config::SinglePassSwitch,
+        engine_context::EngineContext,
+        extra_view::{self, ExtraView},
         layout::collapse_active,
     },
     vr::{EyeRenderParams, render_params},
@@ -167,6 +171,15 @@ static EVER_REWRITTEN: AtomicBool = AtomicBool::new(false);
 #[detour(address = jc3gi::graphics_engine::render_block::RenderBlockSSDecal::Draw_ADDRESS)]
 fn ss_decal_draw(this: *const RenderBlockSSDecal, rc: *mut RenderContext, info: *const RBIInfo) {
     let detour = SS_DECAL_DRAW.get().unwrap();
+    if let Some(view) = extra_view::current()
+        && LOCALIZED.load(Ordering::Relaxed)
+    {
+        // SAFETY: `rc` is the live render context the engine passed into `Draw`.
+        if unsafe { bind_view_rows(rc, &view) } {
+            detour.call(this, rc, info);
+        }
+        return;
+    }
     if LOCALIZED.load(Ordering::Relaxed) && once_enabled() {
         // SAFETY: `rc` is the live render context the engine passed into `Draw`.
         if unsafe { bind_once_rows(rc) } {
@@ -262,7 +275,7 @@ unsafe fn bind_once_rows(rc: *mut RenderContext) -> bool {
     let (Some([width, height]), Some(d3d)) = (size, EngineContext::get()) else {
         return false;
     };
-    let inputs = OnceInputs {
+    let inputs = Staged::Eyes(OnceInputs {
         view: view.data,
         projections: [
             left.projection_reverse_z.data,
@@ -277,15 +290,54 @@ unsafe fn bind_once_rows(rc: *mut RenderContext) -> bool {
             right.world_offset(center).to_array(),
         ],
         size: [width, height],
+    });
+    bind_staged(d3d, inputs, || {
+        let bases = [left, right].map(|eye| eye_basis(&view, &eye, center));
+        once_rows(&bases, width / 2.0, height)
+    })
+}
+
+/// Stage and bind an extra view's rows for the localized permutations, and report whether they are
+/// bound.
+///
+/// # Safety
+///
+/// `rc` must be the live [`RenderContext`] the detoured `Draw` received.
+unsafe fn bind_view_rows(rc: *mut RenderContext, extra: &ExtraView) -> bool {
+    // SAFETY: `rc` is live per the caller contract.
+    let (Some(rc_ref), Some(d3d)) = (unsafe { rc.as_ref() }, EngineContext::get()) else {
+        return false;
     };
+    let view = rotation_only(&rc_ref.m_View);
+    let projection = rc_ref.m_ProjectionF;
+    let inputs = Staged::View(ViewInputs {
+        view: view.data,
+        projection: projection.data,
+        size: extra.size,
+        target: extra.target,
+    });
+    bind_staged(d3d, inputs, || {
+        view_rows(
+            &reconstruction_basis(&view, &projection),
+            extra.size,
+            extra.target,
+        )
+    })
+}
+
+/// Bind the localized permutations' buffer, first writing `rows` into it when it holds anything but
+/// what `inputs` makes. Reports whether it is bound.
+fn bind_staged(
+    d3d: EngineContext,
+    inputs: Staged,
+    rows: impl FnOnce() -> [Vector4; ONCE_ROWS],
+) -> bool {
     let bound = d3d.with_lock(|ctx| {
         let mut once = ONCE.lock();
         // SAFETY: the engine's immediate context, under its own mutex.
         unsafe {
             if once.staged != Some(inputs) {
-                let bases = [left, right].map(|eye| eye_basis(&view, &eye, center));
-                once.rows
-                    .upload(ctx, &once_rows(&bases, width / 2.0, height))?;
+                once.rows.upload(ctx, &rows())?;
                 once.staged = Some(inputs);
             }
             if let Some(buffer) = once.rows.buffer() {
@@ -333,7 +385,36 @@ fn once_rows(bases: &[[f32; 16]; 2], eye_width: f32, height: f32) -> [Vector4; O
     rows
 }
 
+/// The rows a decal reads in an extra view of `size` in the corner of a `target`-sized buffer: the
+/// view's basis over pixel coordinates in both blocks, and a boundary no pixel reaches.
+fn view_rows(basis: &[f32; 16], size: [u32; 2], target: [u32; 2]) -> [Vector4; ONCE_ROWS] {
+    let [width, height] = size.map(|side| side as f32);
+    let mut rows = once_rows(&[*basis; 2], width, height);
+    let (left, right) = rows.split_at_mut(SSDECAL_ROWS_PER_EYE as usize);
+    right[..left.len()].copy_from_slice(left);
+    let [target_width, target_height] = target.map(|side| side as f32);
+    rows[SSDECAL_TARGET_ROW as usize].data =
+        [target_width.recip(), target_height.recip(), f32::MAX, 0.0];
+    rows
+}
+
 /// What the staged rows were built from.
+#[derive(Clone, Copy, PartialEq)]
+enum Staged {
+    Eyes(OnceInputs),
+    View(ViewInputs),
+}
+
+/// What an extra view's rows are built from.
+#[derive(Clone, Copy, PartialEq)]
+struct ViewInputs {
+    view: [f32; 16],
+    projection: [f32; 16],
+    size: [u32; 2],
+    target: [u32; 2],
+}
+
+/// What the eyes' rows are built from.
 #[derive(Clone, Copy, PartialEq)]
 struct OnceInputs {
     view: [f32; 16],
@@ -351,7 +432,7 @@ type OnceRows = PerEyeCb<ONCE_ROWS, SSDECAL_EYES_CB_REGISTER>;
 /// The mod-owned buffer a decal drawn once reads, with what its contents were built from.
 struct Once {
     rows: OnceRows,
-    staged: Option<OnceInputs>,
+    staged: Option<Staged>,
 }
 
 static ONCE: Mutex<Once> = Mutex::new(Once {
@@ -767,6 +848,31 @@ mod tests {
         assert_eq!(target[2], eye_width);
         assert!((7167.5 * target[0] - 7167.5 / 7168.0).abs() < 1e-6);
         assert!((3560.5 * target[1] - 3560.5 / 3561.0).abs() < 1e-6);
+    }
+
+    /// An extra view's rows give a pixel of its corner what the view's basis gives the pixel's UV in
+    /// the corner, in both blocks, and turn the pixel into the UV over the whole target.
+    #[test]
+    fn the_view_rows_read_a_pixel_as_the_corners_uv() {
+        let basis = reconstruction_basis(&rotation_only(&view()), &asymmetric());
+        let rows = view_rows(&basis, [1024, 512], [7168, 3561]);
+        let (x, y, depth) = (700.5_f32, 100.5_f32, 0.25_f32);
+        for block in 0..2 {
+            let row = |index: usize| rows[block * SSDECAL_ROWS_PER_EYE as usize + index].data;
+            for lane in 0..4 {
+                let expected = x / 1024.0 * basis[lane]
+                    + y / 512.0 * basis[4 + lane]
+                    + depth * basis[8 + lane]
+                    + basis[12 + lane];
+                let actual =
+                    x * row(0)[lane] + y * row(1)[lane] + depth * row(2)[lane] + row(3)[lane];
+                assert!((actual - expected).abs() <= 2e-4 * expected.abs().max(1.0));
+            }
+        }
+        let target = rows[SSDECAL_TARGET_ROW as usize].data;
+        assert!((x * target[0] - x / 7168.0).abs() < 1e-6);
+        assert!((y * target[1] - y / 3561.0).abs() < 1e-6);
+        assert!(target[2] > 7168.0, "no pixel reads the second block");
     }
 
     /// The rotation-only view must keep the whole 3x3 basis and drop only the translation -- keeping it

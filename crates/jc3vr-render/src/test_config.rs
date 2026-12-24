@@ -17,6 +17,7 @@ use jc3vr_view::{
 use crate::{
     debug::texture_census::TEXTURE_CENSUS,
     hooks::graphics_engine::config::{EXPOSURE_CONFIG, POST_FX_CONFIG},
+    views::config::VIEWS_CONFIG,
 };
 
 jc3vr_core::test_root!(
@@ -38,4 +39,5 @@ jc3vr_core::test_root!(
     EXPOSURE_CONFIG,
     POST_FX_CONFIG,
     TEXTURE_CENSUS,
+    VIEWS_CONFIG,
 );

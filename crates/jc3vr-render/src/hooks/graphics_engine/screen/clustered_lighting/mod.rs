@@ -80,6 +80,7 @@ mod bounds;
 mod draw;
 mod split;
 mod uploads;
+mod view_grid;
 
 pub(crate) use split::{on_render_setup_bound, substitute_assignment_view, suppress_clear};
 

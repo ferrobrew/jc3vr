@@ -8,7 +8,6 @@ use jc3gi::{
     graphics_engine::{
         gi::{GISolver, LightManager},
         graphics_engine::{GraphicsEngine, RenderFrameCounters, get_render_frame_counters},
-        render_block::{RenderBlockTypeTerrain, RenderBlockTypeTerrainPatch},
         render_pass::get_current_add_buffer,
     },
 };
@@ -273,6 +272,10 @@ fn game_update_render(game: *mut Game, update_contexts: *mut UpdateContexts) {
         weapons::reload::render_frame();
         input::wingsuit::sync();
 
+        // What the extra views' clients want drawn this frame, before the render update builds the
+        // frame's draw lists.
+        jc3vr_view::views::collect_requests();
+
         mark(Phase::OriginalUpdateRender);
         #[cfg(feature = "profiler")]
         let engine_scope = puffin::profile_scope_custom!("UpdateRender (engine)");
@@ -414,7 +417,7 @@ fn game_update_render(game: *mut Game, update_contexts: *mut UpdateContexts) {
                 // the render frame number, which the restore above just made identical to the
                 // first dispatch's, so this dispatch would otherwise reuse its projection for
                 // the distant tessellated terrain (a sheared horizon wedge in VR).
-                invalidate_terrain_cbs();
+                graphics_engine::invalidate_terrain_bakes();
                 if let Some(history) = ssao_history {
                     restore_ssao_history_indices(history);
                 }
@@ -654,24 +657,6 @@ fn restore_gi_cascade_index(saved: u32) {
 
 fn snapshot_frame_counters() -> RenderFrameCounters {
     unsafe { *get_render_frame_counters() }
-}
-
-/// Force the terrain tessellation blocks to re-upload their per-slot constant buffers on the next
-/// eye, by stamping every cache slot with a frame number that cannot match the current one. The
-/// blocks cache the baked (per-eye off-axis) view-projection keyed on `m_RenderFrameNo`; the previous
-/// frame's index is guaranteed to differ from any live frame's, so it invalidates every slot. The
-/// between-eye frame-counter restore pins that frame number across the dispatches, so without this
-/// a later dispatch reuses the first one's projection.
-fn invalidate_terrain_cbs() {
-    unsafe {
-        let sentinel = get_render_frame_counters().m_FrameIndex.wrapping_sub(1);
-        if let Some(terrain) = RenderBlockTypeTerrain::get() {
-            terrain.m_WasCBApplied.fill(sentinel);
-        }
-        if let Some(patch) = RenderBlockTypeTerrainPatch::get() {
-            patch.m_WasCBApplied.fill(sentinel);
-        }
-    }
 }
 
 fn restore_frame_counters(saved: RenderFrameCounters) {

@@ -21,6 +21,8 @@ mod render_pass;
 // `shader` is public for the payload's reconcile, reload, and eject calls and the debug UI's
 // patched-shader count.
 pub mod shader;
+// The camera the scene passes read, answered with an extra view's while its walk runs.
+mod render_camera;
 // Single-pass stereo render-thread detours (the per-pass cb13 mirror and the baked-constant
 // render-block re-issues).
 mod single_pass;
@@ -32,7 +34,9 @@ mod screen;
 pub use post::{post_effects, tone_mapping};
 pub use render_pass::shadow_fit_gap_m;
 pub(crate) use scene::near_stipple;
-pub use scene::{render_block, terrain};
+pub use scene::{
+    render_block, terrain, terrain_cull::invalidate_bakes as invalidate_terrain_bakes,
+};
 pub use screen::{clustered_lighting, reconstruction, ss_decal, ssao};
 pub(crate) use single_pass::upload_global_constants;
 
@@ -46,6 +50,7 @@ pub fn hook_library() -> HookLibrary {
         .with_hook_library(screen::hook_library())
         .with_hook_library(post::hook_library())
         .with_hook_library(render_pass::hook_library())
+        .with_hook_library(render_camera::hook_library())
         .with_hook_library(shader::hook_library())
         .with_hook_library(single_pass::hook_library())
 }

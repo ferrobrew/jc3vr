@@ -141,6 +141,7 @@ impl GapAt {
                 GpuSeam::PostDraw => "before PostDraw",
                 GpuSeam::ModPostDraw => "before the mod's post-draw",
                 GpuSeam::Fsr => "before FSR",
+                GpuSeam::ExtraView => "before the extra view",
             },
             GapAt::BeforePass(name) => name,
             GapAt::SeamTail(seam) => match seam {
@@ -151,6 +152,7 @@ impl GapAt {
                 GpuSeam::PostDraw => "tail of PostDraw",
                 GpuSeam::ModPostDraw => "tail of the mod's post-draw",
                 GpuSeam::Fsr => "tail of FSR",
+                GpuSeam::ExtraView => "tail of the extra view",
             },
             GapAt::DispatchTail => "dispatch tail",
         }

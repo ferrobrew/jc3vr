@@ -26,6 +26,7 @@ use jc3gi::graphics_engine::{
     render_pass::RenderPass,
 };
 use jc3vr_core::profiler::{self, type_scope};
+use jc3vr_view::stereo::extra_view;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::{
@@ -41,22 +42,23 @@ pub fn hook_library() -> HookLibrary {
 }
 
 // RenderEngine::DrawGBuffer -- the GBuffer fill (depth/velocity prefix, models, decals). The first
-// scene seam after PreDraw; bracketed on the GPU timeline.
+// scene seam after PreDraw; bracketed on the GPU timeline, but for an extra view's walk, whose own seam
+// holds all of it.
 #[detour(address = jc3gi::graphics_engine::render_engine::RenderEngine::DrawGBuffer_ADDRESS)]
 fn draw_gbuffer(this: *mut RenderEngine, ctx: *mut HContext_t, a3: i64, a4: *mut HTexture_t) {
     puffin::profile_scope!("DrawGBuffer");
     // SAFETY: `ctx` is the live immediate context for this dispatch.
-    let _gpu = unsafe { gpu::seam(ctx, GpuSeam::GBuffer) };
+    let _gpu = (!extra_view::drawing()).then(|| unsafe { gpu::seam(ctx, GpuSeam::GBuffer) });
     DRAW_GBUFFER.get().unwrap().call(this, ctx, a3, a4);
 }
 
 // RenderEngine::Draw -- lighting, reflections, opaque, environment, water, transparency. The second
-// scene seam; bracketed on the GPU timeline.
+// scene seam; bracketed on the GPU timeline as the first is.
 #[detour(address = jc3gi::graphics_engine::render_engine::RenderEngine::Draw_ADDRESS)]
 fn render_engine_draw(this: *mut RenderEngine, ctx: *mut HContext_t) -> u64 {
     puffin::profile_scope!("Draw (scene)");
     // SAFETY: `ctx` is the live immediate context for this dispatch.
-    let _gpu = unsafe { gpu::seam(ctx, GpuSeam::Scene) };
+    let _gpu = (!extra_view::drawing()).then(|| unsafe { gpu::seam(ctx, GpuSeam::Scene) });
     RENDER_ENGINE_DRAW.get().unwrap().call(this, ctx)
 }
 

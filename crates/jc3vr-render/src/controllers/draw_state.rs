@@ -6,17 +6,18 @@ use windows::Win32::Graphics::{
     Direct3D::D3D_PRIMITIVE_TOPOLOGY,
     Direct3D11::{
         ID3D11BlendState, ID3D11Buffer, ID3D11DepthStencilState, ID3D11DepthStencilView,
-        ID3D11DeviceContext, ID3D11InputLayout, ID3D11PixelShader, ID3D11RasterizerState,
-        ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11VertexShader,
+        ID3D11DeviceContext, ID3D11DomainShader, ID3D11GeometryShader, ID3D11HullShader,
+        ID3D11InputLayout, ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView,
+        ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11VertexShader,
     },
 };
 
-/// The output-merger, rasterizer, input-assembler, and shader state an overlay or scope lens pass
-/// binds, other than the viewport (which each pass binds through the collapse's own path), restored
-/// when the guard drops.
+/// The output-merger, rasterizer, input-assembler, and shader state an overlay pass, a scope lens pass,
+/// or an extra view's resolve binds, restored when the guard drops. The viewport is not part of it: each
+/// pass binds that through the collapse's own path.
 ///
 /// It covers the slots those passes use: vertex shader resource and constant buffer 0, pixel shader
-/// resources 0 and 1, pixel constant buffer 0, and pixel sampler 0.
+/// resources 0 and 1, pixel constant buffers 0 and 1, and pixel sampler 0.
 pub(crate) struct DrawStateGuard {
     context: ID3D11DeviceContext,
     render_targets: [Option<ID3D11RenderTargetView>; 8],
@@ -30,11 +31,14 @@ pub(crate) struct DrawStateGuard {
     input_layout: Option<ID3D11InputLayout>,
     topology: D3D_PRIMITIVE_TOPOLOGY,
     vertex_shader: Option<ID3D11VertexShader>,
+    hull_shader: Option<ID3D11HullShader>,
+    domain_shader: Option<ID3D11DomainShader>,
+    geometry_shader: Option<ID3D11GeometryShader>,
     pixel_shader: Option<ID3D11PixelShader>,
     vs_resources: [Option<ID3D11ShaderResourceView>; 1],
     vs_constants: [Option<ID3D11Buffer>; 1],
     ps_resources: [Option<ID3D11ShaderResourceView>; 2],
-    ps_constants: [Option<ID3D11Buffer>; 1],
+    ps_constants: [Option<ID3D11Buffer>; 2],
     ps_samplers: [Option<ID3D11SamplerState>; 1],
 }
 
@@ -58,6 +62,9 @@ impl DrawStateGuard {
             input_layout: None,
             topology: D3D_PRIMITIVE_TOPOLOGY::default(),
             vertex_shader: None,
+            hull_shader: None,
+            domain_shader: None,
+            geometry_shader: None,
             pixel_shader: None,
             vs_resources: Default::default(),
             vs_constants: Default::default(),
@@ -79,6 +86,9 @@ impl DrawStateGuard {
             s.input_layout = context.IAGetInputLayout().ok();
             s.topology = context.IAGetPrimitiveTopology();
             context.VSGetShader(&mut s.vertex_shader, None, None);
+            context.HSGetShader(&mut s.hull_shader, None, None);
+            context.DSGetShader(&mut s.domain_shader, None, None);
+            context.GSGetShader(&mut s.geometry_shader, None, None);
             context.PSGetShader(&mut s.pixel_shader, None, None);
             context.VSGetShaderResources(0, Some(&mut s.vs_resources));
             context.VSGetConstantBuffers(0, Some(&mut s.vs_constants));
@@ -107,6 +117,9 @@ impl Drop for DrawStateGuard {
             context.IASetInputLayout(self.input_layout.as_ref());
             context.IASetPrimitiveTopology(self.topology);
             context.VSSetShader(self.vertex_shader.as_ref(), None);
+            context.HSSetShader(self.hull_shader.as_ref(), None);
+            context.DSSetShader(self.domain_shader.as_ref(), None);
+            context.GSSetShader(self.geometry_shader.as_ref(), None);
             context.PSSetShader(self.pixel_shader.as_ref(), None);
             context.VSSetShaderResources(0, Some(&self.vs_resources));
             context.VSSetConstantBuffers(0, Some(&self.vs_constants));

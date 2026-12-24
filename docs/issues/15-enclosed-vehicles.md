@@ -21,4 +21,4 @@ A render pass can draw from a camera other than the render camera: [`RenderPass:
 ## Candidate approaches
 
 - A floating exterior camera: for an enclosed vehicle, place the head-tracked view at a fixed point behind and above the vehicle's matrix rather than at the driver's eyes, with a faded or eased transition and a short debounce on entry and exit. It costs no extra render. Letting the game's own follow camera through instead would lose head tracking.
-- An exterior camera's image on a quad in the cabin, or filling the forward view, from an extra scene render at reduced resolution. It keeps the player in the seat, at the cost of a third view's render beside the two eyes.
+- An exterior camera's image on a quad in the cabin, or filling the forward view, from an extra scene render at reduced resolution. It keeps the player in the seat, at the cost of a third view's render beside the two eyes. The [extra views](../mod/rendering/extra-views.md) can draw such an image. They draw the eyes' own draw lists, so a camera that looks where the eyes do is served as it is, and one that looks elsewhere needs the engine's culling widened first.

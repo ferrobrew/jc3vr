@@ -17,6 +17,7 @@ use crate::vr::{EyeRenderParams, render_params};
 pub mod config;
 pub mod dispatch;
 pub mod engine_context;
+pub mod extra_view;
 pub mod layout;
 
 /// The live stereo render state for the frame in flight.
@@ -237,14 +238,22 @@ pub struct ShadowAnchor {
     pub fit: Option<glam::Vec3>,
 }
 
-/// The sun-shadow anchor positions for the dispatch in flight.
+/// The sun-shadow anchor positions for the dispatch in flight, or for the
+/// [extra view](extra_view) this thread is drawing, whose offset from the centre stands in for the
+/// eye's.
 pub fn shadow_anchor() -> ShadowAnchor {
     let state = STEREO_STATE.lock();
+    let center = state
+        .center_transform
+        .map(|center| glam::Vec3::new(center.data[12], center.data[13], center.data[14]));
+    let eye_delta = match (extra_view::current(), center) {
+        (Some(view), Some(center)) => view.position() - center,
+        (Some(_), None) => glam::Vec3::ZERO,
+        (None, _) => state.shadow_anchor_delta,
+    };
     ShadowAnchor {
-        eye_delta: state.shadow_anchor_delta,
-        center: state
-            .center_transform
-            .map(|center| glam::Vec3::new(center.data[12], center.data[13], center.data[14])),
+        eye_delta,
+        center,
         fit: state.shadow_fit_position,
     }
 }

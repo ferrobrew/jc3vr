@@ -4,6 +4,6 @@
 //! themselves live in the layers above (the overlay's placement in the body crate, the scope in the
 //! weapons crate), and the data the passes draw lives in the view crate.
 
-mod draw_state;
+pub(crate) mod draw_state;
 pub mod overlay;
 pub mod scope;

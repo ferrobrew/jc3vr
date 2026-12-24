@@ -37,6 +37,7 @@ use crate::{
     probes::scoped,
     screenshot::CaptureSource,
     stereo::single_pass::set_collapse_ui_eye,
+    views,
 };
 
 pub(super) fn hook_library() -> HookLibrary {
@@ -466,7 +467,7 @@ fn mod_post_draw(context: *mut Context) {
         ) {
             // The scope lens reads the eyes' images as the scene left them, before the overlay.
             scope_pass::capture(&context.m_Context, device, back_buffer, index);
-            // The eye layers (`draw_eye`): the world-space overlay, the scope lens over it, then
+            // The eye layers (`draw_eye`): the world-space overlay, then
             // the layers registered above in their declared order (the HUD's panels). Under
             // collapse the render camera is centered and the target is double-wide, so draw the
             // world-locked layers once per eye into each half with that eye's own VP (see
@@ -495,6 +496,22 @@ fn mod_post_draw(context: *mut Context) {
             // the floating panel, which consumes the same egui output, is off whenever it renders.
             if last_dispatch {
                 post_draw::run_frame_passes(&context.m_Context, device, back_buffer);
+            }
+
+            // Nothing reads the eyes' depth, colour, or G-buffer any more, so an extra view can be
+            // drawn there. It comes before the eyes are copied out, so that what shows it, the scope
+            // lens, shows this frame's. The lens is nearer the eye than any layer, so it goes on top.
+            LeaveCriticalSection(context.m_Mutex);
+            views::draw_due(std::ptr::from_mut(context).cast());
+            EnterCriticalSection(context.m_Mutex);
+            if collapse_active() {
+                for eye in 0..2 {
+                    set_collapse_ui_eye(Some(eye));
+                    scope_pass::draw(&context.m_Context, device, back_buffer, eye);
+                }
+                set_collapse_ui_eye(None);
+            } else {
+                scope_pass::draw(&context.m_Context, device, back_buffer, index);
             }
         }
 
@@ -656,11 +673,9 @@ fn mod_post_draw(context: *mut Context) {
 }
 
 /// Draw the eye layers onto eye `eye` of the dispatch's final back buffer: the render crate's own
-/// world-space overlay and scope lens over it, then the layers registered in the post-draw (the
-/// HUD's panels) on top.
+/// world-space overlay, then the layers registered in the post-draw (the HUD's panels) on top.
 fn draw_eye(context: &ID3D11DeviceContext, device: &Device, target: &Texture, eye: usize) {
     overlay_pass::draw(context, device, target, eye);
-    scope_pass::draw(context, device, target, eye);
     post_draw::draw_eye_layers(context, device, target, eye);
 }
 

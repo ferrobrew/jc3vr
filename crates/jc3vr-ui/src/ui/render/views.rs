@@ -1,0 +1,29 @@
+//! The extra views: their switch, the draw-list filter, and the test view with the parts of the scene
+//! it draws.
+
+use jc3vr_render::views::config::ViewsConfig;
+
+pub(super) fn section(ui: &mut egui::Ui, views: &mut ViewsConfig) {
+    ui.collapsing("Extra views (a second camera after the eyes)", |ui| {
+        ui.label(
+            "The test view looks straight ahead through a narrow field. The log regularly carries its \
+             cost and each pass's kept models, and a snapshot's view plane holds its image.",
+        );
+        ui.checkbox(
+            &mut views.enabled,
+            "Draw views (off, a scope enlarges a piece of an eye's image)",
+        );
+        ui.checkbox(&mut views.test.enabled, "Draw the test view");
+        ui.checkbox(
+            &mut views.filter,
+            "Filter the draw lists to the view (off draws the eyes' whole lists)",
+        );
+        ui.add_enabled_ui(views.test.enabled, |ui| {
+            let test = &mut views.test;
+            ui.checkbox(&mut test.exclude_player, "Leave the player out");
+            ui.checkbox(&mut test.decals, "Decals");
+            ui.checkbox(&mut test.water, "Water");
+            ui.checkbox(&mut test.transparents, "Glass, particles, and clouds");
+        });
+    });
+}

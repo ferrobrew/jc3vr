@@ -17,8 +17,8 @@
 //! The bound pair is only as good as the guarantee that every bind is seen. Every `RSSetViewports`
 //! on the immediate context passes through `rs_set_viewports_detour`, which records what it binds,
 //! and the mod's own binds through the trampoline record theirs. What could still change the slots
-//! unseen is a state reset (`ClearState`), which nothing calls inside a dispatch; the pair is
-//! forgotten at every pass boundary all the same, so a missed change cannot outlive the pass it
+//! unseen is a state reset (`ClearState`). Inside a dispatch only an extra view's walk calls one, and it
+//! binds a render setup, with its viewport, before it draws; the pair is forgotten at every pass boundary all the same, so a missed change cannot outlive the pass it
 //! happened in.
 
 use std::sync::atomic::{AtomicU32, Ordering, fence};

@@ -135,6 +135,19 @@ pub fn pin_dispatch_layout(flags: LayoutFlags) {
     DISPATCH_LAYOUT.set(Some(flags));
 }
 
+/// Pin `flags` on this thread and return the pin they replace, for a scope inside the dispatch that
+/// draws in another layout; put the old pin back with [`restore_dispatch_layout`].
+#[inline]
+pub(crate) fn replace_dispatch_layout(flags: LayoutFlags) -> Option<LayoutFlags> {
+    DISPATCH_LAYOUT.replace(Some(flags))
+}
+
+/// Put back the pin [`replace_dispatch_layout`] returned.
+#[inline]
+pub(crate) fn restore_dispatch_layout(flags: Option<LayoutFlags>) {
+    DISPATCH_LAYOUT.set(flags);
+}
+
 /// Drop this thread's dispatch pin, so whatever it runs between dispatches reads the frame sample.
 #[inline]
 pub fn unpin_dispatch_layout() {

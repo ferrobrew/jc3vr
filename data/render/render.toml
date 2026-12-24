@@ -103,6 +103,26 @@ hand_whole_m = 0.13
 # `hand_whole_m`; the forearm fades between the two.
 hand_none_m = 0.24
 
+# The extra views of the world, such as the picture in a scope.
+[views]
+# How long a view may wait behind more important ones before it is drawn ahead of them, frames.
+# Higher favours the important view; lower keeps the others smoother.
+max_age_frames = 8
+
+# How far a model may reach beyond its bounds and still be drawn, metres. Higher keeps the limbs of
+# moving characters at the edge of the picture; lower draws fewer models.
+bounds_margin_m = 0.5
+
+# How far from where it stands a character reaches, metres, when it is given the detail a magnified
+# view needs. Higher gives it to characters further outside the picture.
+character_reach_m = 2.0
+
+# The test view's vertical field of view, degrees.
+test_fov_deg = 5.0
+
+# The test view's width and height, pixels.
+test_size_px = 1024
+
 # How often the diagnostic log lines are written.
 [diagnostics]
 # How often the single-pass eye-matrix diagnostic is logged, seconds. Raising it gives fewer log
@@ -117,6 +137,10 @@ shadow_refit_interval_s = 30.0
 # already-instanced draws) are logged for one frame, seconds. Raising it gives fewer log lines;
 # lowering it samples the draw counts more often.
 single_pass_interval_s = 30.0
+
+# How often the cost of an extra view and the models it drew are logged while one is drawn, seconds.
+# Raising it gives fewer log lines.
+views_interval_s = 1.0
 
 # How long a model the player carries is shown before it is logged that it has never turned
 # see-through near the eyes, seconds. Raising it waits longer for the model to come into view.

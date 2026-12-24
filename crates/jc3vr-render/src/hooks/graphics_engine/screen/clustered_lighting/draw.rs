@@ -10,7 +10,7 @@ use jc3gi::graphics_engine::{
     render_block::RenderBlockDeferredLighting,
     render_engine::RenderPassId,
 };
-use jc3vr_view::stereo::config::SinglePassSwitch;
+use jc3vr_view::stereo::{config::SinglePassSwitch, extra_view};
 use re_utilities::hook_library::HookLibrary;
 
 use crate::{
@@ -21,6 +21,7 @@ use crate::{
                 LightView, SPLIT, SplitState, TileGrid, assignment_transform,
                 decline_split_for_context, decline_warning, restore_viewport, unsplittable_context,
             },
+            view_grid::ViewGrid,
         },
         reconstruction,
     },
@@ -52,6 +53,13 @@ fn draw_clustered(
     a3: *mut c_void,
     a4: *mut HTexture_t,
 ) {
+    if let Some(view) = extra_view::current() {
+        // SAFETY: `rc` is the live render context for this dispatch, for the duration of the call.
+        let _grid = unsafe { ViewGrid::stage(rc, &view) };
+        // The view's frustum is symmetric, so the engine's own tile bounds are right for it.
+        DRAW_CLUSTERED.get().unwrap().call(this, rc, a3, a4);
+        return;
+    }
     let flags = crate::stereo::single_pass::config_flags();
     let per_eye = flags.has(SinglePassSwitch::ReconstructPerEye);
     let clustered = flags.has(SinglePassSwitch::ClusteredPerEye);

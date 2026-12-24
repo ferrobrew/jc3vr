@@ -96,6 +96,7 @@ features! {
         Runtime => ("rendering.runtime", "Runtime"),
         Stereo => ("rendering.stereo", "Stereo"),
         Foveation => ("rendering.foveation", "Foveation"),
+        ExtraViews => ("rendering.views", "Extra views"),
         Hud => ("rendering.hud", "HUD"),
         Previews => ("rendering.previews", "Previews and performance"),
     },

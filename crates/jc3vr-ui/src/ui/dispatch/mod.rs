@@ -40,9 +40,11 @@ pub(crate) fn route(id: FeatureId) -> FeatureRoute {
         FeatureId::Status => FeatureRoute::Status,
         FeatureId::HeadView => FeatureRoute::HeadView,
         FeatureId::Runtime => FeatureRoute::Runtime,
-        FeatureId::Stereo | FeatureId::Foveation | FeatureId::SinglePass | FeatureId::PostFx => {
-            FeatureRoute::Render
-        }
+        FeatureId::Stereo
+        | FeatureId::Foveation
+        | FeatureId::SinglePass
+        | FeatureId::PostFx
+        | FeatureId::ExtraViews => FeatureRoute::Render,
         FeatureId::Hud => FeatureRoute::Hud,
         FeatureId::Previews => FeatureRoute::Previews,
         FeatureId::RenderCapture => FeatureRoute::RenderCapture,

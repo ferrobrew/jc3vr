@@ -72,6 +72,8 @@ class BenchmarkRequest:
     overlap_render_update: bool | None = None
     # `camera.full_detail_distance` for the run; None keeps the session's.
     detail_distance: bool | None = None
+    # The test extra view (`views.test.enabled`) for the run; None keeps the session's.
+    extra_view: bool | None = None
     # FSR, its hybrid decode, and its sub-pixel jitter for the run; None runs FSR, the benchmark's
     # baseline, and its parts as shipped.
     fsr: bool | None = None
@@ -104,7 +106,8 @@ class BenchmarkRequest:
         if self.resolution_scale is not None and not 0.1 <= self.resolution_scale <= 4.0:
             raise ProtocolError("benchmark: resolution_scale must be within [0.1, 4.0]")
         for name in ("overlap_render_update", "fsr", "fsr_hybrid_velocity", "fsr_jitter", "taa",
-                     "antialiasing", "foveation", "large_cache_cores", "detail_distance"):
+                     "antialiasing", "foveation", "large_cache_cores", "detail_distance",
+                     "extra_view"):
             if getattr(self, name) is not None and type(getattr(self, name)) is not bool:
                 raise ProtocolError(f"benchmark: {name} must be a boolean")
         if self.antialiasing is False and (self.fsr is not False or self.taa):
@@ -137,7 +140,8 @@ class BenchmarkRequest:
         if self.timeline:
             lines.append("timeline = true")
         for name in ("overlap_render_update", "fsr", "fsr_hybrid_velocity", "fsr_jitter", "taa",
-                     "antialiasing", "foveation", "large_cache_cores", "detail_distance"):
+                     "antialiasing", "foveation", "large_cache_cores", "detail_distance",
+                     "extra_view"):
             if getattr(self, name) is not None:
                 lines.append(f"{name} = {json.dumps(getattr(self, name))}")
         if self.switches:

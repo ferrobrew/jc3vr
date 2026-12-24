@@ -36,7 +36,7 @@ use dxbc_stereo::{
 };
 use glam::{Mat4, Vec4};
 use jc3gi::{graphics_engine::graphics_engine::RenderContext, types::math::Vector4};
-use jc3vr_view::stereo::layout::collapse_active;
+use jc3vr_view::stereo::{extra_view, layout::collapse_active};
 use parking_lot::Mutex;
 
 use crate::stereo::single_pass::{
@@ -76,10 +76,17 @@ pub(crate) unsafe fn bind_rows(rc: *const RenderContext) -> Option<RowsBound> {
     }
     // SAFETY: `rc` is live per the caller contract.
     let uv_scale = unsafe { rc.as_ref() }?.m_UVScale;
-    let full = collapse_full_viewport()?;
+    // The collapse records the viewports it splits; an extra view's is the corner it is drawn into.
+    let (origin, size) = match extra_view::current() {
+        Some(view) => ([0.0; 2], view.size.map(|side| side as f32)),
+        None => {
+            let full = collapse_full_viewport()?;
+            ([full.TopLeftX, full.TopLeftY], [full.Width, full.Height])
+        }
+    };
     let target = Target {
-        origin: [full.TopLeftX, full.TopLeftY],
-        size: [full.Width, full.Height],
+        origin,
+        size,
         uv_scale,
     };
     let split = active() && collapse_active() && in_gbuffer_range();

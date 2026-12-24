@@ -2,7 +2,8 @@
 //! lens's source staleness, the temporal resolve's weights, clipping, and rejection, the camera-cut test FSR
 //! and the temporal resolve reset on, the cull camera's size-cull field of view, the spawn and
 //! terrain detail budgets' scales, the ambient occlusion's working scale, the menu blur's far focus,
-//! the near-eye stipple's band, and the diagnostic log intervals.
+//! the near-eye stipple's band, the extra views' schedule and test view, and the diagnostic log
+//! intervals.
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
@@ -41,6 +42,8 @@ pub struct RenderTuning {
     /// How the player's own body, wingsuit, and weapons turn see-through when they come too close
     /// to the eyes.
     pub(crate) near_stipple: NearStippleTuning,
+    /// The extra views of the world, such as the picture in a scope.
+    pub(crate) views: ViewsTuning,
     /// How often the diagnostic log lines are written.
     pub(crate) diagnostics: DiagnosticsTuning,
 }
@@ -151,6 +154,36 @@ impl Data for RenderTuning {
             self.near_stipple.hand_none_m,
             self.near_stipple.hand_whole_m + f32::EPSILON,
             2.0,
+        )?;
+        if !(1..=1000).contains(&self.views.max_age_frames) {
+            return Err(Invalid(format!(
+                "views.max_age_frames must be in [1, 1000], got {}",
+                self.views.max_age_frames
+            )));
+        }
+        range(
+            "views.bounds_margin_m",
+            self.views.bounds_margin_m,
+            0.0,
+            100.0,
+        )?;
+        range(
+            "views.character_reach_m",
+            self.views.character_reach_m,
+            0.0,
+            100.0,
+        )?;
+        range("views.test_fov_deg", self.views.test_fov_deg, 0.1, 170.0)?;
+        if !(16..=4096).contains(&self.views.test_size_px) {
+            return Err(Invalid(format!(
+                "views.test_size_px must be in [16, 4096], got {}",
+                self.views.test_size_px
+            )));
+        }
+        positive(
+            "diagnostics.views_interval_s",
+            self.diagnostics.views_interval_s,
+            3600.0,
         )?;
         positive(
             "diagnostics.cb13_interval_s",
@@ -369,13 +402,40 @@ pub(crate) struct NearStippleTuning {
     pub(crate) hand_none_m: f32,
 }
 
+/// The extra views of the world, such as the picture in a scope.
+///
+/// The scheduler and the draw-list filter of [`crate::views`], and its test view.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ViewsTuning {
+    /// How long a view may wait behind more important ones before it is drawn ahead of them, frames.
+    /// Higher favours the important view; lower keeps the others smoother.
+    pub(crate) max_age_frames: u32,
+    /// How far a model may reach beyond its bounds and still be drawn, metres. Higher keeps the limbs
+    /// of moving characters at the edge of the picture; lower draws fewer models.
+    ///
+    /// Added to every bounding box the filter tests against a view's field.
+    pub(crate) bounds_margin_m: f32,
+    /// How far from where it stands a character reaches, metres, when it is given the detail a magnified
+    /// view needs. Higher gives it to characters further outside the picture.
+    ///
+    /// Used by the character's level of detail in [`crate::hooks::graphics_engine`], which knows a
+    /// character only by its position.
+    pub(crate) character_reach_m: f32,
+    /// The test view's vertical field of view, degrees.
+    pub(crate) test_fov_deg: f32,
+    /// The test view's width and height, pixels.
+    pub(crate) test_size_px: u32,
+}
+
 /// How often the diagnostic log lines are written.
 ///
 /// The single-pass vertex-constant upload's eye-matrix diagnostic (see
 /// [`crate::stereo::single_pass::cb13`]), which otherwise logs on every call, the shadow cascade
 /// refit summary (see [`crate::hooks::graphics_engine::render_pass`]), and the single-pass draw
-/// split's per-frame summaries (see [`crate::stereo::single_pass`]), and the wait before the near-eye
-/// stipple's coverage of a carried model is reported missing.
+/// split's per-frame summaries (see [`crate::stereo::single_pass`]), the extra views' walks (see
+/// [`crate::views`]), and the wait before the near-eye stipple's coverage of a carried model is
+/// reported missing.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DiagnosticsTuning {
@@ -389,6 +449,9 @@ pub(crate) struct DiagnosticsTuning {
     /// already-instanced draws) are logged for one frame, seconds. Raising it gives fewer log lines;
     /// lowering it samples the draw counts more often.
     pub(crate) single_pass_interval_s: f32,
+    /// How often the cost of an extra view and the models it drew are logged while one is drawn,
+    /// seconds. Raising it gives fewer log lines.
+    pub(crate) views_interval_s: f32,
     /// How long a model the player carries is shown before it is logged that it has never turned
     /// see-through near the eyes, seconds. Raising it waits longer for the model to come into view.
     ///

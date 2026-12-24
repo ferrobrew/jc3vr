@@ -17,8 +17,8 @@ use jc3gi::graphics_engine::{
 };
 use jc3vr_view::{
     stereo::{
-        ShadowAnchor, config::SinglePassSwitch, is_second_eye, record_shadow_fit_position,
-        shadow_anchor,
+        ShadowAnchor, config::SinglePassSwitch, extra_view, is_second_eye,
+        record_shadow_fit_position, shadow_anchor,
     },
     tuning::DISPLAY,
     vr::{
@@ -44,6 +44,7 @@ use crate::{
     probes::{PassScope, PipelinePoint},
     stereo::single_pass::{ao_volumes, config_flags, is_sun_pass, reissue_sun_pass},
     tuning::RENDER,
+    views,
 };
 
 pub(super) fn hook_library() -> HookLibrary {
@@ -75,10 +76,12 @@ fn render_pass_draw(this: *mut RenderPass) {
 #[detour(address = jc3gi::graphics_engine::render_pass::RenderPass::DoDraw_ADDRESS)]
 fn do_draw(this: *mut RenderPass, ctx: *mut RenderContext, color_mask: u32) -> bool {
     // A CPU scope named for the pass being drawn; the per-render-block-type runs opened inside it
-    // by `profiler::change_render_block_type` nest within this scope.
+    // by `profiler::change_render_block_type` nest within this scope. An extra view's passes are left to
+    // the view's seam: under the same names they would add to the eyes'.
     #[cfg(feature = "profiler")]
-    // SAFETY: `this` is the live render pass being drawn.
-    let _pass = unsafe { crate::profiler::gpu::pass_scope(this) };
+    let _pass = (!extra_view::drawing())
+        // SAFETY: `this` is the live render pass being drawn.
+        .then(|| unsafe { crate::profiler::gpu::pass_scope(this) });
     // Publish the pass for the duration of the walk: the draw detours see only a D3D context, and
     // which pass a draw belongs to is what tells a geometry draw apart from a fullscreen one.
     // SAFETY: `this` is the live render pass; `m_Index` is its render-pass id.
@@ -96,11 +99,14 @@ fn do_draw(this: *mut RenderPass, ctx: *mut RenderContext, color_mask: u32) -> b
             .then(|| unsafe { ao_volumes::bind_rows(ctx) })
             .flatten();
         let sun_pass = is_sun_pass(pass_id);
-        let result = if sun_pass {
-            reissue_sun_pass(ctx, &|| DO_DRAW.get().unwrap().call(this, ctx, color_mask))
-                .unwrap_or_else(|| DO_DRAW.get().unwrap().call(this, ctx, color_mask))
+        let walk = || DO_DRAW.get().unwrap().call(this, ctx, color_mask);
+        let result = if extra_view::drawing() {
+            // SAFETY: `this` and `ctx` are the live pass and render context of this draw call.
+            unsafe { views::walk_list(this, ctx, walk) }
+        } else if sun_pass {
+            reissue_sun_pass(ctx, &walk).unwrap_or_else(walk)
         } else {
-            DO_DRAW.get().unwrap().call(this, ctx, color_mask)
+            walk()
         };
         crate::stereo::single_pass::restore_current_pass(previous_pass);
         if sun_pass {
@@ -141,6 +147,11 @@ fn draw_render_pass_range(
             original.call(this, ctx, setup, lo, hi);
         }
     };
+    // An extra view's walk: no eye routing, no foveation, and only the passes the view draws.
+    if extra_view::drawing() {
+        views::draw_passes(first..last, draw_runs);
+        return;
+    }
 
     let gbuffer_probes = (first == RP_Z_OCCLUDERS && last == RenderPassId::RP_LAST_GBUFFER as i32)
         .then(probes::armed)

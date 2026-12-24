@@ -5,7 +5,7 @@ An experiment that lists `[[fsr_variants]]` renders, after its configured modes,
 each of its modes: FSR on or off (off is the anti-aliasing the game falls back to, as the capture
 profile leaves it, or none at all with `antialiasing = false`), the mod's own temporal resolve in
 FSR's place (`taa = true`), the hybrid decode and the sub-pixel
-jitter on or off, the flat screen's detail distances on or off, and optionally another render
+jitter on or off, the flat screen's detail distances on or off, the test extra view on or off, and optionally another render
 resolution scale (a supersampled reference, or a reduced size). Every configuration resets FSR's history and warms up
 for the experiment's `warmup_frames`, so each variant accumulates from the same number of frames.
 Each variant takes two snapshots, the second compared with the first: at a still camera it is the
@@ -50,6 +50,8 @@ class FsrVariant:
     antialiasing: bool = True
     # Models' level of detail chosen for a flat screen's field of view, as shipped.
     detail_distance: bool = True
+    # The test extra view, drawn after the eyes; off as shipped.
+    extra_view: bool = False
     # FSR's sharpening pass as shipped (off unless the shipped settings turn it on), or off; or the
     # pass turned on at a strength.
     sharpen: bool = True
@@ -73,9 +75,9 @@ class FsrVariant:
                                   f"{MAX_FSR_VARIANT_NAME_LENGTH} characters")
         if any(type(value) is not bool for value in
                (self.fsr, self.taa, self.hybrid_velocity, self.jitter, self.antialiasing,
-                self.detail_distance, self.sharpen)):
+                self.detail_distance, self.extra_view, self.sharpen)):
             raise FsrVariantError(f"FSR variant: {self.name}.fsr, .taa, .hybrid_velocity, .jitter, "
-                                  ".antialiasing, .detail_distance, and .sharpen must be "
+                                  ".antialiasing, .detail_distance, .extra_view, and .sharpen must be "
                                   "booleans")
         for name in ("history_weight", "clip_gamma_rest", "current_sharpness",
                      "motion_history_weight"):
@@ -122,6 +124,7 @@ class FsrVariant:
             "fsr_jitter": None if self.jitter else "disabled",
             "anti_aliasing": None if self.antialiasing else "disabled",
             "detail_distance": None if self.detail_distance else "disabled",
+            "extra_view": "enabled" if self.extra_view else None,
             "fsr_sharpen": None if self.sharpen else "disabled",
             "fsr_sharpness": self.sharpness,
             "resolution_scale": self.resolution_scale,
@@ -155,7 +158,7 @@ class FsrVariant:
         if not isinstance(value, dict):
             raise FsrVariantError(f"FSR variant: {context} must be a table")
         allowed = {"name", "fsr", "taa", "hybrid_velocity", "jitter", "antialiasing", "sharpen",
-                   "detail_distance",
+                   "detail_distance", "extra_view",
                    "sharpness", "resolution_scale", "modes", "history_weight",
                    "clip_gamma_rest", "current_sharpness", "motion_history_weight"}
         extra = set(value) - allowed
@@ -168,7 +171,7 @@ class FsrVariant:
         return cls(value["name"], value.get("fsr", True), value.get("taa", False),
                    value.get("hybrid_velocity", True),
                    value.get("jitter", True), value.get("antialiasing", True),
-                   value.get("detail_distance", True),
+                   value.get("detail_distance", True), value.get("extra_view", False),
                    value.get("sharpen", True), value.get("sharpness"),
                    history_weight=value.get("history_weight"),
                    clip_gamma_rest=value.get("clip_gamma_rest"),

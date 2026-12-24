@@ -48,6 +48,9 @@ class Plane(StrEnum):
     # The motion vectors and the depth FSR is handed for each eye, taken at the velocity decode.
     FSR_MOTION = "fsr_motion"
     FSR_DEPTH = "fsr_depth"
+    # The image of the extra view drawn last (the `views.test` setting turns one on), at its own size
+    # and as eye 0's in every mode.
+    VIEW = "view"
 
 
 class DumpPolicy(StrEnum):

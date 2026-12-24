@@ -47,7 +47,10 @@ use jc3vr_body::controllers::body::BodyDimensions;
 use jc3vr_core::{config as engine, config::SlotGuard};
 use jc3vr_gameplay::{controllers::ControllersConfig, hooks::online::OnlineConfig};
 use jc3vr_hud::hud::HudConfig;
-use jc3vr_render::hooks::graphics_engine::config::{ExposureConfig, PostFxConfig};
+use jc3vr_render::{
+    hooks::graphics_engine::config::{ExposureConfig, PostFxConfig},
+    views::config::ViewsConfig,
+};
 use jc3vr_tooling::{director::DirectorConfig, recorder::RecorderConfig, testing::TestingConfig};
 use jc3vr_view::{
     fsr::FsrConfig,
@@ -117,6 +120,8 @@ pub struct Config {
     pub foveation: FoveationConfig,
     #[serde(default)]
     pub post_fx: PostFxConfig,
+    #[serde(default)]
+    pub views: ViewsConfig,
     pub camera: CameraConfig,
     pub fsr: FsrConfig,
     pub hud: HudConfig,
@@ -140,6 +145,7 @@ impl Config {
             exposure: ExposureConfig::new(),
             foveation: FoveationConfig::new(),
             post_fx: PostFxConfig::new(),
+            views: ViewsConfig::new(),
             camera: CameraConfig::new(),
             fsr: FsrConfig::new(),
             hud: HudConfig::new(),

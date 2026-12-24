@@ -40,6 +40,7 @@ use jc3vr_render::{
     probes::{Arming, arm, submission_total},
     profiler::{gpu_samples, gpu_samples::GpuDispatchSample},
     stereo::{single_pass, single_pass::detour_timing, switches::ShaderBuild},
+    views::config::VIEWS_CONFIG,
 };
 use jc3vr_view::{
     fsr::{AntiAliasing, FSR_CONFIG, FsrConfig},
@@ -288,6 +289,9 @@ fn start(state: &mut State, request: BenchmarkRequest, now: Instant) -> Result<R
         }
         if let Some(detail_distance) = request.detail_distance {
             next.part_mut(&CAMERA_CONFIG).full_detail_distance = detail_distance;
+        }
+        if let Some(extra_view) = request.extra_view {
+            next.part_mut(&VIEWS_CONFIG).test.enabled = extra_view;
         }
         if let Some(large_cache_cores) = request.large_cache_cores {
             next.part_mut(&VR_CONFIG).large_cache_cores = large_cache_cores;

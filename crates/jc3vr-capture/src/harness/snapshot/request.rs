@@ -54,6 +54,9 @@ pub enum Plane {
     FsrMotion,
     /// The depth FSR is handed for the eye, taken with [`FsrMotion`](Self::FsrMotion).
     FsrDepth,
+    /// The image of the extra view drawn last (`views.test` turns one on): the snapshot's own frame's,
+    /// unless no view was due on it. One image whatever the mode, recorded as eye 0's.
+    View,
 }
 
 impl Plane {
@@ -76,7 +79,7 @@ impl Plane {
 
     /// Whether the plane may be smaller than the eye, compared at its own size.
     pub(crate) fn may_be_reduced(self) -> bool {
-        Self::ssao_step_index(self).is_some()
+        self == Self::View || Self::ssao_step_index(self).is_some()
     }
 
     fn ssao_step_index(self) -> Option<u32> {
@@ -333,6 +336,14 @@ mod tests {
         assert_eq!(request.compare, vec!["left_a", "right_a"]);
         assert_eq!(request.dump, DumpPolicy::OnFailure);
         assert!(request.keep && !request.dump_crop && request.save);
+    }
+
+    #[test]
+    fn the_view_plane_is_named_and_compared_at_its_own_size() {
+        let request = parse("label = \"a\"\nplanes = [\"final\", \"view\"]\n").unwrap();
+        assert_eq!(request.planes, vec![Plane::Final, Plane::View]);
+        assert!(Plane::View.may_be_reduced());
+        assert!(!Plane::FsrDepth.may_be_reduced());
     }
 
     #[test]

@@ -30,6 +30,7 @@ use std::{
 use jc3gi::graphics_engine::graphics_engine::RenderContext;
 #[cfg(feature = "profiler")]
 use jc3gi::graphics_engine::render_engine::RenderBlockTypeBase;
+use jc3vr_view::stereo::extra_view;
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceChild, ID3D11DeviceContext};
 
 pub use crate::probes::{
@@ -178,20 +179,23 @@ pub fn submission_total() -> u64 {
     SUBMISSIONS.load(Ordering::Relaxed)
 }
 
-/// The registered probes while a capture has armed them, `None` otherwise.
+/// The registered probes while a capture has armed them, `None` otherwise. Also `None` on a thread
+/// drawing an [extra view](jc3vr_view::stereo::extra_view): the probes keep the eyes' stages, and the
+/// view walks the same passes after them.
 #[inline]
 pub(crate) fn armed() -> Option<&'static dyn CaptureProbes> {
-    if !capture_armed() {
+    if !capture_armed() || extra_view::drawing() {
         return None;
     }
     registered()
 }
 
 /// The registered probes while a capture or a benchmark has armed them, `None` otherwise: for the
-/// probes a benchmark reads (the draw-task scope and the render-block type switch).
+/// probes a benchmark reads (the draw-task scope and the render-block type switch). `None` for an
+/// extra view, as for [`armed`].
 #[inline]
 pub(crate) fn armed_for_benchmark() -> Option<&'static dyn CaptureProbes> {
-    if !capture_or_benchmark_armed() {
+    if !capture_or_benchmark_armed() || extra_view::drawing() {
         return None;
     }
     registered()

@@ -17,7 +17,7 @@ use jc3vr_view::gpu_passes::GpuPassLabel;
 
 /// The GPU seams each dispatch record carries a time for, in the order of
 /// `crate::profiler::gpu::GpuSeam::ALL`.
-pub const GPU_SEAM_NAMES: [&str; 7] = [
+pub const GPU_SEAM_NAMES: [&str; 8] = [
     "pre_draw",
     "gbuffer",
     "scene",
@@ -25,6 +25,7 @@ pub const GPU_SEAM_NAMES: [&str; 7] = [
     "post_draw",
     "fsr",
     "mod_post_draw",
+    "extra_view",
 ];
 
 /// One resolved GPU dispatch, from the profiler's timestamp read-back.

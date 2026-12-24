@@ -63,6 +63,7 @@ use crate::{
     probes,
     probes::{BlockScope, PipelinePoint, PostEffect, scoped},
     tuning::RENDER,
+    views,
 };
 
 /// Whether the motion blur and the depth of field are forced off: while a VR session runs, whatever
@@ -554,6 +555,8 @@ fn dof_apply(
         ),
         None => apply(),
     };
+    // SAFETY: the engine's live arguments, right after its composite drew.
+    unsafe { views::capture_composite(ctx.cast(), pec) };
     capture_post_result(POST_STAGE_DOF, mgr, slot);
     slot
 }

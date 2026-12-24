@@ -1,5 +1,5 @@
-//! The Rendering page's stereo and foveation controls, the Experimental page's single-pass stereo
-//! and post-FX controls, plus render-thread capture state.
+//! The Rendering page's stereo, foveation, and extra-view controls, the Experimental page's
+//! single-pass stereo and post-FX controls, plus render-thread capture state.
 //!
 //! The feature bodies use one section module per concern. The capture state lives in
 //! [`jc3vr_view::hooks::graphics_engine::capture`], beside the render hooks that fill it.
@@ -8,9 +8,10 @@ mod post_fx;
 mod resolution;
 mod single_pass;
 mod stereo;
+mod views;
 
 use jc3vr_core::config::{Parts, edit_parts};
-use jc3vr_render::hooks::graphics_engine::config::POST_FX_CONFIG;
+use jc3vr_render::{hooks::graphics_engine::config::POST_FX_CONFIG, views::config::VIEWS_CONFIG};
 use jc3vr_view::vr::FOVEATION_CONFIG;
 
 use crate::ui::catalog::FeatureId;
@@ -28,6 +29,7 @@ pub(crate) fn controls(ui: &mut egui::Ui, id: FeatureId) {
         FeatureId::Foveation => resolution::section(ui, cfg.part_mut(&FOVEATION_CONFIG)),
         FeatureId::SinglePass => single_pass::section(ui, cfg),
         FeatureId::PostFx => post_fx::section(ui, cfg.part_mut(&POST_FX_CONFIG)),
+        FeatureId::ExtraViews => views::section(ui, cfg.part_mut(&VIEWS_CONFIG)),
         _ => {}
     }
 }

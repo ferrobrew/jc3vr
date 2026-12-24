@@ -91,11 +91,13 @@ pub enum GpuSeam {
     /// The mod's own work after `PostDraw`: the HUD and overlays drawn into the eyes' images, the
     /// eye copies, and the direct swapchain blits.
     ModPostDraw,
+    /// An extra view's walk and resolve, on the frames that draw one.
+    ExtraView,
 }
 
 impl GpuSeam {
     /// Every seam, in the order of [`Self::index`].
-    pub const ALL: [GpuSeam; 7] = [
+    pub const ALL: [GpuSeam; 8] = [
         GpuSeam::PreDraw,
         GpuSeam::GBuffer,
         GpuSeam::Scene,
@@ -103,6 +105,7 @@ impl GpuSeam {
         GpuSeam::PostDraw,
         GpuSeam::Fsr,
         GpuSeam::ModPostDraw,
+        GpuSeam::ExtraView,
     ];
 
     fn name(self) -> &'static str {
@@ -114,6 +117,7 @@ impl GpuSeam {
             GpuSeam::PostDraw => "PostDraw",
             GpuSeam::Fsr => "FSR",
             GpuSeam::ModPostDraw => "mod post-draw",
+            GpuSeam::ExtraView => "extra view",
         }
     }
 
@@ -127,6 +131,7 @@ impl GpuSeam {
             GpuSeam::PostDraw => 4,
             GpuSeam::Fsr => 5,
             GpuSeam::ModPostDraw => 6,
+            GpuSeam::ExtraView => 7,
         }
     }
 }
