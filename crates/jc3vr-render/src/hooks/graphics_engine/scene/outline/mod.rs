@@ -17,6 +17,8 @@
 //! The outline is of what can be seen of the model, as the engine draws one behind something only under
 //! another flag.
 //!
+//! One kind of render block that the engine cannot outline is given the program of another ([`prop`]).
+//!
 //! [`ModelInstanceManager::ShowUpdate`]: jc3gi::graphics_engine::model_instance::ModelInstanceManager::ShowUpdate
 
 use std::{
@@ -31,8 +33,15 @@ use jc3gi::graphics_engine::{
 use jc3vr_core::published::Stamp;
 use jc3vr_view::outline::{self, ModelFilter, Outline};
 use parking_lot::Mutex;
+use re_utilities::hook_library::HookLibrary;
 
 use crate::hooks::graphics_engine::post::tone_mapping::applied_exposure;
+
+mod prop;
+
+pub(super) fn hook_library() -> HookLibrary {
+    prop::hook_library()
+}
 
 /// An instance flagged for an outline until this drops.
 pub(super) struct Flagged(*mut ModelInstance);

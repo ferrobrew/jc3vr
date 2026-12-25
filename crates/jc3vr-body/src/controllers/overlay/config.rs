@@ -25,9 +25,9 @@ pub struct OverlayConfig {
     /// would take highlighted ([`crate::controllers::grab::markers`]), and the armed grapple
     /// snatch's latch on its target.
     pub markers: bool,
-    /// While the markers are on, show a thing whose model the engine can outline (a gun, a character,
-    /// many a loose object) by a glow round its edge in place of a ring on it, and a vehicle's door by
-    /// both ([`crate::controllers::grab::glow`]).
+    /// While the markers are on, show a thing whose model the engine can outline (a gun, a character, a
+    /// loose object, a vehicle's door) by a glow round its edge in place of a ring on it
+    /// ([`crate::controllers::grab::glow`]).
     pub outlines: bool,
     /// Draw Rico's solved skeleton reflected in a mirror ahead of him, with the targets it was
     /// posed toward, for checking the body's alignment ([`crate::controllers::body::mirror`]). A

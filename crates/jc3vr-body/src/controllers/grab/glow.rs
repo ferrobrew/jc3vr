@@ -4,8 +4,7 @@
 //! It shows while a hand is within reach of the thing, faintly, and brighter on the one a squeeze would
 //! take, and goes once a hand holds it. It comes and goes over [`OutlineTuning::fade_s`]. A target whose
 //! provider names no models, such as an empty holster, a pouch, or a surface to climb, keeps its ring
-//! ([`markers`](crate::controllers::grab::markers)), and so does a door, whose ring says where its handle
-//! is.
+//! ([`markers`](crate::controllers::grab::markers)).
 
 use jc3vr_core::published::{Stamp, Window};
 use jc3vr_view::outline::{self, Outline, Reach};
@@ -45,10 +44,9 @@ pub fn clear() {
     outline::clear();
 }
 
-/// Whether `target`'s ring gives way to its glow: it names its models, and nothing else about it needs
-/// pointing at.
+/// Whether `target`'s ring gives way to its glow: it names its models.
 pub(super) fn replaces_ring(target: &GripTarget) -> bool {
-    !target.models.is_empty() && !target.volume.has_handle()
+    !target.models.is_empty()
 }
 
 /// One model's glow.
@@ -256,17 +254,12 @@ mod tests {
     }
 
     #[test]
-    fn a_ring_stays_where_there_is_no_model_and_on_a_door() {
+    fn a_ring_stays_only_where_there_is_no_model() {
         assert!(replaces_ring(&prop(0x100)));
         let bare = GripTarget {
             models: ModelSet::EMPTY,
             ..prop(0x100)
         };
         assert!(!replaces_ring(&bare));
-        let door = GripTarget {
-            volume: GrabVolume::Pickup(PickupKind::Door),
-            ..prop(0x100)
-        };
-        assert!(!replaces_ring(&door));
     }
 }

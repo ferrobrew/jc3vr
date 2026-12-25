@@ -131,6 +131,26 @@ impl RenderBlock {
             f(self as *mut Self as _)
         }
     }
+    /// The number of the block's vertices.
+    pub unsafe fn GetVertexCount(
+        &self,
+        ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
+    ) -> u32 {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetVertexCount).read();
+            f(self as *const Self as _, ctx)
+        }
+    }
+    /// The number of the block's indices, three for each triangle.
+    pub unsafe fn GetIndexCount(
+        &self,
+        ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
+    ) -> u32 {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetIndexCount).read();
+            f(self as *const Self as _, ctx)
+        }
+    }
     /// Returns the block's 64-bit sort identifier (typically derived from its shaders and
     /// material so equal-state blocks batch together). The sort-ID computation passes store
     /// the result in [`RenderInstance::m_SortID`](crate::graphics_engine::render_pass::RenderInstance::m_SortID).
@@ -288,12 +308,16 @@ pub struct RenderBlockVftable {
     _vfunc_18: unsafe extern "system" fn(
         this: *mut crate::graphics_engine::render_pass::RenderBlock,
     ),
-    _vfunc_19: unsafe extern "system" fn(
-        this: *mut crate::graphics_engine::render_pass::RenderBlock,
-    ),
-    _vfunc_20: unsafe extern "system" fn(
-        this: *mut crate::graphics_engine::render_pass::RenderBlock,
-    ),
+    /// The number of the block's vertices.
+    pub GetVertexCount: unsafe extern "system" fn(
+        this: *const crate::graphics_engine::render_pass::RenderBlock,
+        ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
+    ) -> u32,
+    /// The number of the block's indices, three for each triangle.
+    pub GetIndexCount: unsafe extern "system" fn(
+        this: *const crate::graphics_engine::render_pass::RenderBlock,
+        ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
+    ) -> u32,
     _vfunc_21: unsafe extern "system" fn(
         this: *mut crate::graphics_engine::render_pass::RenderBlock,
     ),

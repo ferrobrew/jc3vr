@@ -39,6 +39,7 @@ pub(super) fn hook_library() -> HookLibrary {
         .with_hook_library(lens_flare::hook_library())
         .with_hook_library(light_beam::hook_library())
         .with_hook_library(near_stipple::hook_library())
+        .with_hook_library(outline::hook_library())
         .with_hook_library(culling::hook_library())
         .with_hook_library(shared_cull::hook_library())
         .with_hook_library(terrain::hook_library())

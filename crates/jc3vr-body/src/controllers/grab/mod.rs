@@ -182,15 +182,6 @@ impl GrabVolume {
         }
     }
 
-    /// Whether a hand takes it by a handle of its own, which is worth pointing at even while the whole
-    /// thing glows.
-    pub const fn has_handle(self) -> bool {
-        matches!(
-            self,
-            GrabVolume::Pickup(PickupKind::Door) | GrabVolume::Snatch(RemoteKind::Door)
-        )
-    }
-
     /// The kind of thing this is, which its marker's colour shows.
     pub const fn category(self) -> Category {
         match self {

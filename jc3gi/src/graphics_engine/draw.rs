@@ -934,6 +934,21 @@ pub unsafe fn SetFragmentProgram(
         f(ctx, program)
     }
 }
+pub const SetVertexProgram_ADDRESS: usize = 0x141963760;
+/// The vertex analogue of [`SetFragmentProgram`](crate::graphics_engine::draw::SetFragmentProgram): binds `program`'s vertex shader for the draws that
+/// follow. The render blocks and their types bind theirs through it in their `Setup`.
+pub unsafe fn SetVertexProgram(
+    ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
+    program: *mut crate::graphics_engine::graphics_engine::HVertexProgram_t,
+) {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
+            program: *mut crate::graphics_engine::graphics_engine::HVertexProgram_t,
+        ) = ::std::mem::transmute(SetVertexProgram_ADDRESS);
+        f(ctx, program)
+    }
+}
 pub const SetVertexProgramConstantBufferSize_ADDRESS: usize = 0x141964280;
 /// The vertex analogue of [`SetFragmentProgramConstantBufferSize`](crate::graphics_engine::draw::SetFragmentProgramConstantBufferSize), over the vertex staging array and
 /// the vertex slots' pooled buffers.

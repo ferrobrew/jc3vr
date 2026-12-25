@@ -34,7 +34,7 @@ pub struct Outline {
 pub enum Reach {
     /// The thickness is a share of the view: cars, people, and the older kind of block.
     Wide,
-    /// The thickness is a share of a fine line that the material has: guns and most of the scenery.
+    /// The thickness is a share of a fine line: guns and most of the scenery.
     Fine,
 }
 
@@ -213,6 +213,8 @@ const WIDE_KINDS: &[&str] = &[
     "Character",
     "CharacterSkin",
     "General",
+    // The engine has no outline for it, and the render crate draws one.
+    "Prop",
 ];
 /// The kinds whose outline has a [`Reach::Fine`] thickness.
 const FINE_KINDS: &[&str] = &["GeneralMkIII"];
@@ -252,8 +254,9 @@ mod tests {
         let of = |kinds: &[&str]| Reach::of_kinds(kinds.iter().copied());
         assert_eq!(of(&["GeneralMkIII"]), Some(Reach::Fine));
         assert_eq!(of(&["GeneralMkIII", "CarPaintMM"]), Some(Reach::Wide));
-        assert_eq!(of(&["Prop", "GeneralMkIII"]), Some(Reach::Fine));
-        assert_eq!(of(&["Prop"]), None);
+        assert_eq!(of(&["Window", "GeneralMkIII"]), Some(Reach::Fine));
+        assert_eq!(of(&["Prop"]), Some(Reach::Wide));
+        assert_eq!(of(&["Window"]), None);
         assert_eq!(of(&[]), None);
     }
 

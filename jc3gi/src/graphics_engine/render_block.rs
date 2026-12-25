@@ -1515,6 +1515,59 @@ impl std::convert::AsMut<RenderBlockParticle> for RenderBlockParticle {
     }
 }
 #[repr(C, align(8))]
+/// A prop's render block (`CRenderBlockProp`, type name `"Prop"`, a
+/// [`RenderBlock`](crate::graphics_engine::render_pass::RenderBlock)), such as the red fuel barrel's and those
+/// of the large cargo boxes. Its type has no outline program, so in the two outline-effect passes it is
+/// drawn as in any other, neither grown nor in the outline's colour.
+pub struct RenderBlockProp {
+    _field_0: [u8; 8],
+    pub m_Vertices: *mut ::std::ffi::c_void,
+    /// Null for a block drawn without indices.
+    pub m_Indices: *mut ::std::ffi::c_void,
+    _field_18: [u8; 508],
+    /// The scale of the packed vertex positions, which every draw multiplies the instance's transform by.
+    pub m_Scale: f32,
+    _field_218: [u8; 40],
+    /// The most triangles a draw issues.
+    pub m_DrawPrimitiveRange: u32,
+    _field_244: [u8; 4],
+}
+fn _RenderBlockProp_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x248], RenderBlockProp>([0u8; 0x248]);
+    }
+    unreachable!()
+}
+impl RenderBlockProp {
+    pub const Draw_ADDRESS: usize = 0x1401909C0;
+    /// Draws the block with what its `Setup` bound: sets the constants of the pass, the world matrix among
+    /// them, and issues one draw.
+    pub unsafe fn Draw(
+        &self,
+        rc: *mut crate::graphics_engine::graphics_engine::RenderContext,
+        info: *const crate::graphics_engine::render_block::RBIInfo,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                rc: *mut crate::graphics_engine::graphics_engine::RenderContext,
+                info: *const crate::graphics_engine::render_block::RBIInfo,
+            ) = ::std::mem::transmute(Self::Draw_ADDRESS);
+            f(self as *const Self as _, rc, info)
+        }
+    }
+}
+impl std::convert::AsRef<RenderBlockProp> for RenderBlockProp {
+    fn as_ref(&self) -> &RenderBlockProp {
+        self
+    }
+}
+impl std::convert::AsMut<RenderBlockProp> for RenderBlockProp {
+    fn as_mut(&mut self) -> &mut RenderBlockProp {
+        self
+    }
+}
+#[repr(C, align(8))]
 /// The road-junction render block (`NGraphicsEngine::CRenderBlockRoadJunction`).
 pub struct RenderBlockRoadJunction {}
 impl RenderBlockRoadJunction {
@@ -2543,8 +2596,45 @@ impl std::convert::AsMut<RenderBlockTypeFogVolume> for RenderBlockTypeFogVolume 
 }
 #[repr(C, align(8))]
 /// The `RenderBlockGeneral` render block *type* (`NGraphicsEngine::CRenderBlockGeneral::CRenderBlockTypeGeneral`).
-pub struct RenderBlockTypeGeneral {}
+///
+/// Its outline program draws a model grown along its normals and in one colour, for
+/// [`RP_OUTLINE_EFFECT`](crate::graphics_engine::render_engine::RenderPassId::RP_OUTLINE_EFFECT) and
+/// [`RP_OUTLINE_EFFECT_NO_DEPTH`](crate::graphics_engine::render_engine::RenderPassId::RP_OUTLINE_EFFECT_NO_DEPTH).
+/// Of the vertex it reads the position and the packed normal, which a [`RenderBlockProp`](crate::graphics_engine::render_block::RenderBlockProp) lays out
+/// alike. Its constants are, in the second vertex buffer, the world matrix and then a row whose second
+/// component is the thickness, as a share of the distance from the centre of the view to its edge, and
+/// in the second fragment buffer the colour.
+pub struct RenderBlockTypeGeneral {
+    pub base: crate::graphics_engine::render_engine::RenderBlockTypeBase,
+    _field_8: [u8; 720],
+    /// The vertex shader of an outline (`GeneralOutline`).
+    pub m_VertexShaderOutline: *mut crate::graphics_engine::graphics_engine::HVertexProgram_t,
+    _field_2e0: [u8; 136],
+    /// The pixel shader of an outline (`Outline`).
+    pub m_FragmentShaderOutline: *mut crate::graphics_engine::draw::HFragmentProgram_t,
+    _field_370: [u8; 144],
+}
+fn _RenderBlockTypeGeneral_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x400], RenderBlockTypeGeneral>([0u8; 0x400]);
+    }
+    unreachable!()
+}
 impl RenderBlockTypeGeneral {
+    pub unsafe fn get() -> Option<&'static mut Self> {
+        unsafe {
+            let ptr: *mut Self = *(5417825456usize as *mut *mut Self);
+            ptr.as_mut()
+        }
+    }
+}
+impl RenderBlockTypeGeneral {
+    pub fn vftable(
+        &self,
+    ) -> *const crate::graphics_engine::render_engine::RenderBlockTypeBaseVftable {
+        self.base.vftable()
+            as *const crate::graphics_engine::render_engine::RenderBlockTypeBaseVftable
+    }
     pub const Setup_ADDRESS: usize = 0x14010E950;
     /// The type-level per-pass setup (the `IRenderBlockType::Setup` override). Binds the forward lighting
     /// resources through
@@ -2560,6 +2650,102 @@ impl RenderBlockTypeGeneral {
             ) = ::std::mem::transmute(Self::Setup_ADDRESS);
             f(self as *const Self as _, render_context)
         }
+    }
+    /// Creates the type's GPU resources (shaders, buffers) against the given
+    /// `SResourceContext`. Each type's `RegisterType` calls this at startup with the render
+    /// engine's own resource context.
+    pub unsafe fn Create(
+        &mut self,
+        resource_context: *mut crate::graphics_engine::render_engine::ResourceContext,
+    ) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Create).read();
+            f(self as *mut Self as _, resource_context)
+        }
+    }
+    /// Destroys the type's GPU resources.
+    pub unsafe fn Destroy(
+        &mut self,
+        resource_context: *mut crate::graphics_engine::render_engine::ResourceContext,
+    ) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Destroy).read();
+            f(self as *mut Self as _, resource_context)
+        }
+    }
+    /// Recreates the type's GPU resources against the given `SResourceContext`.
+    /// `CRenderEngine::RecreateRenderBlockTypes` calls this on every registered type with the
+    /// render engine's own resource context (the settings-change path). Several types,
+    /// including the terrain setup types, implement it as a no-op; for those, only
+    /// [`Destroy`](crate::graphics_engine::render_block::RenderBlockTypeAddFogVolume::Destroy) followed by [`Create`](crate::graphics_engine::render_block::RenderBlockTypeAddFogVolume::Create) rebuilds the resources.
+    pub unsafe fn Recreate(
+        &mut self,
+        resource_context: *mut crate::graphics_engine::render_engine::ResourceContext,
+    ) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Recreate).read();
+            f(self as *mut Self as _, resource_context)
+        }
+    }
+    /// Returns the type's display name (e.g. `"VolumetricTerrain"`, `"TerrainPatch"`).
+    pub unsafe fn GetTypeName(&self) -> *const u8 {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetTypeName).read();
+            f(self as *const Self as _)
+        }
+    }
+    /// Returns the type's name hash (the registry sort key).
+    pub unsafe fn GetHash(&self) -> u32 {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetHash).read();
+            f(self as *const Self as _)
+        }
+    }
+    /// Whether render passes draw blocks of this type: `CRenderPass::DoDraw` dispatches this
+    /// per type run (vtable slot [`IsEnabled`](crate::graphics_engine::render_block::RenderBlockTypeAddFogVolume::IsEnabled)) and skips every block whose
+    /// type reports disabled. The base implementation is compiled to a
+    /// constant `true`.
+    pub unsafe fn IsEnabled(&self) -> bool {
+        unsafe {
+            let f = (&raw const (*self.vftable()).IsEnabled).read();
+            f(self as *const Self as _)
+        }
+    }
+    /// Enables drawing of this type's blocks. The base implementation is
+    /// compiled to a no-op (the enabled flag was optimized out).
+    pub unsafe fn Enable(&mut self) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Enable).read();
+            f(self as *mut Self as _)
+        }
+    }
+    /// Disables drawing of this type's blocks. The base implementation is
+    /// compiled to a no-op (the enabled flag was optimized out), so a type's
+    /// [`IsEnabled`](crate::graphics_engine::render_block::RenderBlockTypeAddFogVolume::IsEnabled) implementation alone decides whether its blocks draw.
+    pub unsafe fn Disable(&mut self) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Disable).read();
+            f(self as *mut Self as _)
+        }
+    }
+}
+impl RenderBlockTypeGeneral {
+    /// How far an outline reaches at the full
+    /// [`OUTLINE_THICKNESS_COLOR`](crate::graphics_engine::render_block::RBIInfo::OUTLINE_THICKNESS_COLOR), by the measure of its program.
+    pub const OUTLINE_REACH: f32 = 0.75;
+}
+impl std::convert::AsRef<crate::graphics_engine::render_engine::RenderBlockTypeBase>
+for RenderBlockTypeGeneral {
+    fn as_ref(&self) -> &crate::graphics_engine::render_engine::RenderBlockTypeBase {
+        &self.base
+    }
+}
+impl std::convert::AsMut<crate::graphics_engine::render_engine::RenderBlockTypeBase>
+for RenderBlockTypeGeneral {
+    fn as_mut(
+        &mut self,
+    ) -> &mut crate::graphics_engine::render_engine::RenderBlockTypeBase {
+        &mut self.base
     }
 }
 impl std::convert::AsRef<RenderBlockTypeGeneral> for RenderBlockTypeGeneral {

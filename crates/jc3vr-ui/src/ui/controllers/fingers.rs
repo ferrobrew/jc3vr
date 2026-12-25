@@ -23,9 +23,8 @@ pub(super) fn marker_settings(ui: &mut Ui, c: &mut OverlayConfig) {
         egui::Checkbox::new(&mut c.outlines, "Glow round what a hand can take"),
     )
     .on_hover_text(
-        "Guns, people, and many loose objects glow at the edge in place of a ring on them, and car \
-         doors glow as well as having one. What the game cannot outline, such as most barrels and \
-         crates, keeps its ring. Off, everything has a ring.",
+        "Guns, people, loose objects, and car doors glow at the edge in place of a ring on them. The \
+         few things the game cannot outline keep their ring. Off, everything has a ring.",
     );
 }
 
