@@ -15,7 +15,7 @@ use jc3vr_view::stereo::layout::collapse_active;
 
 use crate::{
     hooks::graphics_engine::clustered_lighting,
-    stereo::single_pass::{static_lights, *},
+    stereo::single_pass::{sprite_width, *},
 };
 
 /// One eye's re-issue of a terrain-detail draw: the eye's `cb1` (four float4 rows) to stage on vertex
@@ -611,7 +611,7 @@ pub(super) unsafe extern "system" fn set_vertex_program_constants_detour(
     }
     // SAFETY: the engine stages `count` float4 rows from `data`.
     if let Some(rows) =
-        unsafe { static_lights::substitute_upload(cb_index, start_offset, data, count) }
+        unsafe { sprite_width::substitute_upload(cb_index, start_offset, data, count) }
     {
         // SAFETY: `rows` holds the `count` float4 rows the call stages and outlives it; `detour.call`
         // is the trampoline.

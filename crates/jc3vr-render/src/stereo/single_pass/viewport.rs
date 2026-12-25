@@ -406,10 +406,11 @@ pub(super) fn collapse_full_viewport() -> Option<D3D11_VIEWPORT> {
     )
 }
 
-/// The width of one eye's half of the target the collapse is splitting, from the same viewport
+/// The size of one eye's half of the target the collapse is splitting, from the same viewport
 /// [`ensure_collapse_viewport`] splits. `None` until the scene's first viewport bind records one.
-pub(super) fn collapse_eye_width() -> Option<f32> {
-    collapse_full_viewport().map(|full| eye_half_viewport(full, 0).Width)
+pub(super) fn collapse_eye_size() -> Option<[f32; 2]> {
+    let half = eye_half_viewport(collapse_full_viewport()?, 0);
+    Some([half.Width, half.Height])
 }
 
 #[cfg(test)]

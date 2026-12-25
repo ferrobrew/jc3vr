@@ -30,7 +30,12 @@ pub struct Clock {
     /// Elapsed milliseconds that advance only while the clock is not stopped; `GetTime` returns it
     /// unless asked to ignore pause.
     pub m_PauseTime: u32,
+    /// Smoothed microseconds, scaled by [`m_UpdateSpeed`](crate::clock::Clock::m_UpdateSpeed), advanced by every
+    /// [`Update`](crate::clock::Clock::Update) regardless of pause. `GetGameTime` returns it in milliseconds, which is
+    /// what the indicators of vehicles blink by.
     pub m_GameTimeMicro: u64,
+    /// The counterpart of [`m_GameTimeMicro`](crate::clock::Clock::m_GameTimeMicro) that advances only while the clock
+    /// is not stopped.
     pub m_GameRunTimeMicro: u64,
     pub m_ElapsedTime: u64,
     pub m_LastCount: u64,

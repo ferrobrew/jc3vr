@@ -24,10 +24,9 @@
 //! would claim them on a `cb0[4]` reference that is not their position path and then leave both eyes
 //! on the collapsed centre view. The decline and the intercept only make sense together.
 //!
-//! Two per-pass setups stage a width from the render context that is double-wide under the collapse,
-//! and the detours hold it at one eye's for the call: the tree impostors' pixel size
-//! ([`EyeDisplayWidth`]) and the static light sprites' inverse screen width ([`EyeLightWidth`]). Both
-//! stay one instance-doubled draw. The water reflection plane's `Draw` runs inside a capture probe
+//! Three per-pass setups stage a width that is double-wide under the collapse, and the detours hold it
+//! at one eye's for the call: the tree impostors' pixel size ([`EyeDisplayWidth`]), and the width of the
+//! static light sprites and of the stars ([`EyeSpriteWidth`]). Each stays one instance-doubled draw. The water reflection plane's `Draw` runs inside a capture probe
 //! block scope.
 
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -37,7 +36,7 @@ use jc3gi::graphics_engine::{
     graphics_engine::RenderContext,
     render_block::{
         RBIInfo, RenderBlockBark, RenderBlockFoliage, RenderBlockOccluder, RenderBlockTypeLights,
-        RenderBlockWaterReflectionPlane, TreeImpostorRBType,
+        RenderBlockWaterReflectionPlane, StarsRenderBlockType, TreeImpostorRBType,
     },
     render_engine::RenderEngine,
 };
@@ -46,7 +45,7 @@ use re_utilities::hook_library::HookLibrary;
 use crate::{
     probes,
     probes::{BlockScope, PipelinePoint},
-    stereo::single_pass::{BoundVsGate, EyeDisplayWidth, EyeLightWidth},
+    stereo::single_pass::{BoundVsGate, EyeDisplayWidth, EyeSpriteWidth, ScreenSprites},
 };
 
 /// Where a render block's baked view-projection lives, and how its intercept is gated: the values
@@ -112,6 +111,7 @@ pub(super) fn hook_library() -> HookLibrary {
         .with_static_binder(&RENDER_BLOCK_OCCLUDER_DRAW_Z_BINDER)
         .with_static_binder(&TREE_IMPOSTOR_TYPE_SETUP_BINDER)
         .with_static_binder(&LIGHTS_TYPE_SETUP_BINDER)
+        .with_static_binder(&STARS_TYPE_SETUP_BINDER)
 }
 
 /// The tree impostors' per-pass setup stages their `PixelSize` from the render context's display
@@ -128,12 +128,21 @@ fn tree_impostor_type_setup(this: *mut TreeImpostorRBType, rc: *mut RenderContex
 
 /// The static light sprites' per-pass setup stages their inverse screen width from the back buffer's
 /// width; under the double-wide collapse its upload is held at one eye's width for the call
-/// ([`EyeLightWidth`]), so the sprites routed to each eye half keep an eye-sized render's width. The
+/// ([`EyeSpriteWidth`]), so the sprites routed to each eye half keep an eye-sized render's width. The
 /// sprites themselves stay one instance-doubled draw.
 #[detour(address = jc3gi::graphics_engine::render_block::RenderBlockTypeLights::Setup_ADDRESS)]
 fn lights_type_setup(this: *const RenderBlockTypeLights, rc: *mut RenderContext) {
-    let _width = EyeLightWidth::stage();
+    let _width = EyeSpriteWidth::stage(ScreenSprites::Lights);
     LIGHTS_TYPE_SETUP.get().unwrap().call(this, rc);
+}
+
+/// The stars' per-pass setup stages a star's width from the display's height over its width; under the
+/// double-wide collapse that upload is held at one eye's too ([`EyeSpriteWidth`]), without which the
+/// stars are half as wide as they are high, and dimmer for it.
+#[detour(address = jc3gi::graphics_engine::render_block::StarsRenderBlockType::Setup_ADDRESS)]
+fn stars_type_setup(this: *const StarsRenderBlockType, rc: *mut RenderContext) {
+    let _width = EyeSpriteWidth::stage(ScreenSprites::Stars);
+    STARS_TYPE_SETUP.get().unwrap().call(this, rc);
 }
 
 #[detour(address=jc3gi::graphics_engine::render_block::RenderBlockWaterReflectionPlane::Draw_ADDRESS)]

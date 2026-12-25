@@ -1758,6 +1758,50 @@ for RenderBlockScreenSpaceSubSurfaceSkin {
     }
 }
 #[repr(C, align(8))]
+/// The light-beam render block (`NGraphicsEngine::CRenderBlockSpotLightCone`): the visible cone of a spot
+/// light, drawn in
+/// [`RP_SPOTLIGHT_VOLUMETRICS`](crate::graphics_engine::render_engine::RenderPassId::RP_SPOTLIGHT_VOLUMETRICS)
+/// at half the scene's size while
+/// [`enable_low_res_spot_light_volume`](crate::graphics_engine::light_manager::get_enable_low_res_spot_light_volume)
+/// is set.
+pub struct RenderBlockSpotLightCone {}
+impl RenderBlockSpotLightCone {
+    pub const Draw_ADDRESS: usize = 0x1401827D0;
+    /// Draws the cone, with everything it needs of the camera taken from the render context:
+    /// [`m_ViewProjectionF`](crate::graphics_engine::graphics_engine::RenderContext::m_ViewProjectionF) places its
+    /// vertices through vertex `cb1` registers 0..3,
+    /// [`m_RenderCameraPosition`](crate::graphics_engine::graphics_engine::RenderContext::m_RenderCameraPosition)
+    /// in the cone's own space goes to fragment `cb1[4]`, and the cone's transform through
+    /// [`m_View`](crate::graphics_engine::graphics_engine::RenderContext::m_View) to fragment `cb1` registers
+    /// 6..9. The pixel shader follows the ray from the camera through the cone, and ends it at the depth
+    /// buffer. A camera inside the cone draws its far side without a depth test, and one outside its near
+    /// side with one.
+    pub unsafe fn Draw(
+        &self,
+        render_context: *mut crate::graphics_engine::graphics_engine::RenderContext,
+        info: *const crate::graphics_engine::render_block::RBIInfo,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                render_context: *mut crate::graphics_engine::graphics_engine::RenderContext,
+                info: *const crate::graphics_engine::render_block::RBIInfo,
+            ) = ::std::mem::transmute(Self::Draw_ADDRESS);
+            f(self as *const Self as _, render_context, info)
+        }
+    }
+}
+impl std::convert::AsRef<RenderBlockSpotLightCone> for RenderBlockSpotLightCone {
+    fn as_ref(&self) -> &RenderBlockSpotLightCone {
+        self
+    }
+}
+impl std::convert::AsMut<RenderBlockSpotLightCone> for RenderBlockSpotLightCone {
+    fn as_mut(&mut self) -> &mut RenderBlockSpotLightCone {
+        self
+    }
+}
+#[repr(C, align(8))]
 /// A base VolumetricTerrain render block instance (`CRenderBlockTerrain`): one per terrain tile/sector.
 pub struct RenderBlockTerrain {}
 impl RenderBlockTerrain {
@@ -4104,6 +4148,42 @@ impl std::convert::AsRef<SkinBatch> for SkinBatch {
 }
 impl std::convert::AsMut<SkinBatch> for SkinBatch {
     fn as_mut(&mut self) -> &mut SkinBatch {
+        self
+    }
+}
+#[repr(C, align(8))]
+/// The stars' render block *type* (`NGraphicsEngine::CStarsRenderBlock::CStarsRenderBlockType`): the
+/// night sky's stars, drawn in
+/// [`RP_STARS`](crate::graphics_engine::render_engine::RenderPassId::RP_STARS) as one non-indexed draw of a quad
+/// per star at the far plane.
+pub struct StarsRenderBlockType {}
+impl StarsRenderBlockType {
+    pub const Setup_ADDRESS: usize = 0x1403A16C0;
+    /// Binds the state and the programs the stars draw with, and stages the extent of a star's quad in
+    /// clip units in vertex `cb1[4]` and their brightness and alpha in fragment `cb1[0]`. The vertical extent
+    /// is one over 720 whatever the display, and the horizontal one is that times the display's height
+    /// over its width, from [`GetDeviceInfo`](crate::graphics_engine::device::GetDeviceInfo). The vertex program
+    /// scales both by the star's own size.
+    pub unsafe fn Setup(
+        &self,
+        render_context: *mut crate::graphics_engine::graphics_engine::RenderContext,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                render_context: *mut crate::graphics_engine::graphics_engine::RenderContext,
+            ) = ::std::mem::transmute(Self::Setup_ADDRESS);
+            f(self as *const Self as _, render_context)
+        }
+    }
+}
+impl std::convert::AsRef<StarsRenderBlockType> for StarsRenderBlockType {
+    fn as_ref(&self) -> &StarsRenderBlockType {
+        self
+    }
+}
+impl std::convert::AsMut<StarsRenderBlockType> for StarsRenderBlockType {
+    fn as_mut(&mut self) -> &mut StarsRenderBlockType {
         self
     }
 }

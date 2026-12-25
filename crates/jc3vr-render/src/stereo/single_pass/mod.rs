@@ -81,7 +81,7 @@ pub(crate) mod screen_space_reflection;
 mod shader_detours;
 pub mod shader_identity;
 mod shader_policy;
-mod static_lights;
+mod sprite_width;
 mod sun;
 pub mod vegetation_once;
 mod viewport;
@@ -152,11 +152,11 @@ pub use shader_policy::{
     deferred_count, errored_count, no_refs_count, particle_domain_count, patched_count,
     terrain_counts,
 };
-pub(crate) use static_lights::EyeLightWidth;
+pub(crate) use sprite_width::{EyeSpriteWidth, ScreenSprites};
 pub(crate) use sun::{consumed_far_bits, far_depth_corrected, is_sun_pass, reissue_sun_pass};
 use viewport::{
     CollapseViewport, RS_SET_SCISSOR_RECTS, RS_SET_VIEWPORTS, bind_both_viewport_slots,
-    capture_viewport_slots, collapse_eye_width, collapse_full_viewport, ensure_collapse_viewport,
+    capture_viewport_slots, collapse_eye_size, collapse_full_viewport, ensure_collapse_viewport,
     eye_half_viewport, restore_viewport_slots, set_viewport_slots_uniform, unify_viewport_slots,
 };
 pub(crate) use viewport::{duplicate_current_viewport, with_wave_simulation_viewports};
