@@ -359,6 +359,10 @@ class RenderingSession(RequestChannel):
         end = time.monotonic() + self.options.startup_timeout
         if self.deadline is not None:
             end = min(end, self.deadline)
+        if self.options.suspended_start:
+            self._wait_for(lambda: any(self.sessions_dir.glob("*/session.log")),
+                           "the mod to start with the game", end - time.monotonic())
+            return None
         while True:
             self.assert_running()
             outcome = self.inject(timeout=min(30, max(0.1, end - time.monotonic())), check=False)
@@ -583,10 +587,20 @@ class RenderingSession(RequestChannel):
         chain = ["setpriv", "--inh-caps=-all", "--ambient-caps=-all", "steam-run", "env", *forwarded,
                  str(self.sniper), "--verb=waitforexitandrun", "--", "steam-runtime-launcher-service",
                  f"--bus-name={self.bus_name}", "--hint", "--", str(self.proton / "proton"),
-                 "waitforexitandrun", str(self.boot_injector), "--spawn", str(self.game)]
+                 "waitforexitandrun", *self._game_command()]
         return ["gamescope", "--backend", "headless", "--prefer-vk-device", self.gpu,
                 "-W", "1280", "-H", "720", "-w", "1280", "-h", "720", "-r", "30", "--",
                 sys.executable, "-m", "tools.rendering", "launch", "_child", str(self.display_file), *chain]
+
+    def _game_command(self):
+        """The injector that starts the game: jc3boot's, or the mod's own, which starts the game suspended
+        and loads both before it runs."""
+        if not self.options.suspended_start:
+            return [str(self.boot_injector), "--spawn", str(self.game)]
+        windows = lambda path: "Z:" + str(path).replace("/", "\\")
+        boot_payload = self.boot_injector.with_name("jc3boot_payload.dll")
+        return [str(self.injector), *INJECTOR_ROOT_ARGS, "--spawn", windows(self.game),
+                "--jc3boot", windows(boot_payload)]
 
     def _write_state(self):
         state = {"bus_name": self.bus_name, "gpu": self.gpu, "runtime_dir": str(self.runtime),

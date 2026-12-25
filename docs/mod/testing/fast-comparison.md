@@ -54,6 +54,8 @@ A staged scene's teleport and settle is paid once per location. The harness reco
 
 ## Re-injection
 
+A session injects the payload into the game once it runs. With `--suspended-start` it starts the game as the launcher does, with the payload loaded before any of the game's code runs, which is what the mod's changes to the game's startup need ([resource-cache.md](../resource-cache.md)).
+
 `iterate` re-injects through the injector's `--reload` (`tools/rendering/session/reinject.py`). Wine can keep the ejected image open until the ejecting injector exits, so on a sharing violation the harness runs a fresh injector.
 
 A payload that ran the shader identity census or the texture census cannot be ejected, because the census's detours pin the image, so `iterate` asks for a relaunch; the fast comparison arms neither. The game's video memory grows with each engine resize, each single-pass toggle, and each re-injection, partly through the UI's background texture, which Scaleform keeps at the old size ([`UIManager::InitBackGroundTexture`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/ui::ui_manager::UIManager##func-InitBackGroundTexture)), so a session needs a relaunch every few suites.

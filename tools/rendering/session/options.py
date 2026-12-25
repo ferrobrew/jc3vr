@@ -50,6 +50,9 @@ class Options:
     # Start with the controllers on, for the stages that script the hands, and with the player unhurt
     # by anything, since a script's own rockets are as deadly as the player's.
     controllers: bool = False
+    # Load the mod before any of the game's code runs, as the player's launcher does, rather than into
+    # the running game. What the mod changes in the game's startup only takes effect this way.
+    suspended_start: bool = False
     single_pass_probe: bool = False
     probe_yaw: float = 0.0
     probe_pitch: float = 0.0
@@ -108,6 +111,9 @@ def parse_args(argv=None, keep_alive=False, description=None):
     parser.add_argument("--controllers", action="store_true",
                         help="start with the controllers on and the player unhurt by anything, for the "
                              "stages that script the hands")
+    parser.add_argument("--suspended-start", action="store_true",
+                        help="load the mod before any of the game's code runs, as the player's launcher "
+                             "does, rather than into the running game")
     parser.add_argument("--gpu", help="Vulkan PCI vendor:device, e.g. 10de:2b85")
     parser.add_argument("--xdotool")
     parser.add_argument("--output", type=Path)

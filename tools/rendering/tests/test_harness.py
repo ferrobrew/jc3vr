@@ -375,6 +375,17 @@ class RunnerTests(unittest.TestCase):
         self.assertNotIn("DISPLAY=:42", command)
         self.assertNotIn("XR_RUNTIME_JSON=/host/native-runtime.json", command)
         self.assertIn("JC3VR_CONFIG_DIR=/private/config", command)
+        self.assertEqual(command[-3:], ["/build/boot.exe", "--spawn", "/game/JustCause3.exe"])
+
+    def test_a_suspended_start_loads_both_mods_before_the_game_runs(self):
+        self.runner.options.suspended_start = True
+        self.runner.boot_injector = Path("/build/boot.exe")
+        self.runner.injector = Path("/build/vr.exe")
+        self.runner.game = Path("/game/JustCause3.exe")
+        command = self.runner._game_command()
+        self.assertEqual(command[0], "/build/vr.exe")
+        self.assertEqual(command[-4:], ["--spawn", "Z:\\game\\JustCause3.exe",
+                                        "--jc3boot", "Z:\\build\\jc3boot_payload.dll"])
 
     def test_native_runtime_uses_private_config_without_windows_override(self):
         self.runner.runtime = self.root / "runtime"
