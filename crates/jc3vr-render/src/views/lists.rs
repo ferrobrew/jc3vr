@@ -35,7 +35,7 @@ use parking_lot::MutexGuard;
 
 use crate::views::{
     cone::{PlacedBox, ViewCone},
-    own::{ModelSet, takes_models},
+    own::{ModelSet, is_batch, takes_models},
 };
 
 /// What decides the entries a view keeps.
@@ -45,6 +45,35 @@ pub(super) struct Filter {
     pub(super) exclude: Exclude,
     /// How far beyond its box a model may reach, metres.
     pub(super) bounds_margin_m: f32,
+    /// The closed space the view's camera is in, whose walls hide the rest.
+    pub(super) space: Option<Space>,
+}
+
+/// A closed space as the models in it are told by it.
+#[derive(Clone, Copy)]
+pub(super) struct Space {
+    pub(super) bounds: PlacedBox,
+    /// Whether the client draws the walls itself, so that only the player's own models are in there.
+    pub(super) own_walls: bool,
+}
+
+impl Space {
+    /// Whether the model drawn with `info`, which is not the player's, is in the space, where `bounds` tells
+    /// how far it reaches. A batch of hardware instances stands for copies all over the scene.
+    ///
+    /// # Safety
+    ///
+    /// `info` is the render info of a live entry of a draw list being drawn.
+    pub(super) unsafe fn has(
+        &self,
+        info: usize,
+        bounds: impl FnOnce() -> Option<PlacedBox>,
+    ) -> bool {
+        !self.own_walls
+            // SAFETY: per this function's contract.
+            && !unsafe { is_batch(info) }
+            && bounds().is_none_or(|bounds| self.bounds.meets(&bounds))
+    }
 }
 
 /// What a pass's list held for a view, and what of it was drawn.
@@ -399,7 +428,12 @@ unsafe fn judge(filter: &Filter, entry: &RenderInstance, placed: Placed) -> Verd
                 .or_else(|| model.then(|| instance_box(entry, frame, margin)).flatten()),
         }
     };
+    // SAFETY: per this function's contract.
+    let hidden = filter
+        .space
+        .is_some_and(|space| unsafe { player_draw(info).is_none() && !space.has(info, || bounds) });
     match bounds {
+        _ if hidden => Verdict::Outside,
         None => Verdict::Unbounded,
         Some(bounds) if filter.cone.touches(&bounds) => Verdict::Inside,
         Some(_) => Verdict::Outside,

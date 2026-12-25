@@ -15,8 +15,8 @@
 //! The workers that build the eyes' lists note the models they add meanwhile ([`note_seen`]), so that the
 //! walk can tell what else those lists hold.
 //!
-//! There are two sets, since the game thread builds a frame's while the draw thread may still draw the
-//! last one's.
+//! Each view of a frame has a set, and there are two frames of them, since the game thread builds one's
+//! while the draw thread may still draw the last one's.
 //!
 //! Only models are found this way. The terrain, the vegetation, the lights, the roads, the water, and
 //! the particles a view draws are the eyes'.
@@ -43,6 +43,7 @@ pub(crate) use crate::views::own::set::{ModelSet, is_batch, takes_models};
 use crate::{
     tuning::RENDER,
     views::{
+        MAX_DRAWN,
         frame::Lens,
         own::{
             cull::{Found, Job, Tests},
@@ -60,7 +61,7 @@ mod set;
 /// A view's lists, built for one frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Built {
-    /// Which of the two sets holds them, and the build that filled it.
+    /// Which of the sets holds them, and the build that filled it.
     set: usize,
     id: u64,
     pub(crate) models: u32,
@@ -69,13 +70,13 @@ pub(crate) struct Built {
     pub(crate) cpu: Duration,
 }
 
-/// Take a set for the frame being prepared, and note from here on the models the eyes' lists are given.
-/// Game thread, before the engine's render update.
-pub(super) fn begin() -> usize {
-    let set = NEXT_SET.fetch_xor(1, Ordering::Relaxed);
-    SEEN[set].clear();
-    NOTING.store(set, Ordering::Release);
-    set
+/// Take the sets of the frame being prepared, one for each view it draws, and note from here on the models
+/// the eyes' lists are given. Game thread, before the engine's render update.
+pub(super) fn begin() -> [usize; MAX_DRAWN] {
+    let turn = NEXT_TURN.fetch_xor(1, Ordering::Relaxed);
+    SEEN[turn].clear();
+    NOTING.store(turn, Ordering::Release);
+    std::array::from_fn(|place| turn * MAX_DRAWN + place)
 }
 
 /// Note that the eyes' lists were given the model drawn with `info`. Any thread, while the engine builds
@@ -151,7 +152,8 @@ pub(super) unsafe fn build(index: usize, request: &ViewRequest) -> Option<Built>
             .run(world);
         }
     }
-    set.finish(SEEN[index].complete().then(|| &SEEN[index]));
+    let seen = &SEEN[index / MAX_DRAWN];
+    set.finish(seen.complete().then_some(seen));
     Some(Built {
         set: index,
         id,
@@ -196,7 +198,7 @@ pub(crate) fn open(built: Built) -> Option<MutexGuard<'static, Option<ModelSet>>
         .then_some(set)
 }
 
-/// Free both sets, for eject.
+/// Free every set, for eject.
 pub(super) fn release() {
     for set in &SETS {
         *set.lock() = None;
@@ -213,14 +215,14 @@ fn draw_index(updates: u32, buffers: u8) -> u8 {
     ((next + count - 1) % count) as u8
 }
 
-static SETS: [Mutex<Option<ModelSet>>; 2] = [const { Mutex::new(None) }; 2];
-/// What the eyes' lists were given on the frame each set is for.
+static SETS: [Mutex<Option<ModelSet>>; 2 * MAX_DRAWN] = [const { Mutex::new(None) }; 2 * MAX_DRAWN];
+/// What the eyes' lists were given on each of the two frames.
 static SEEN: [Seen; 2] = [const { Seen::new() }; 2];
 /// Which of them the workers add to, or [`NOWHERE`].
 static NOTING: AtomicUsize = AtomicUsize::new(NOWHERE);
 const NOWHERE: usize = usize::MAX;
-/// The set the next frame takes.
-static NEXT_SET: AtomicUsize = AtomicUsize::new(0);
+/// Which of the two frames of sets the next one takes.
+static NEXT_TURN: AtomicUsize = AtomicUsize::new(0);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 #[cfg(test)]

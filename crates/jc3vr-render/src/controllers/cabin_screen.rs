@@ -6,6 +6,8 @@
 //! cabin whose model has no inside gets a plain room first, which the eyes see wherever the player's own
 //! models are not before it.
 //!
+//! An [extra view](crate::views) from inside the cabin, such as a scope's, shows them too ([`draw_in_view`]).
+//!
 //! The picture is the last frame's, since the view is drawn after the eyes, and no older than the seat:
 //! until the first one is there, the dashboard shows the art it is modelled with.
 
@@ -19,13 +21,13 @@ use jc3gi::graphics_engine::{
 };
 use jc3vr_view::{
     controllers::cabin_screen::{CabinRoom, CabinScreen, VIEW, placed},
-    views::image,
+    views::{ViewCamera, ViewId, image},
 };
 use parking_lot::Mutex;
 use windows::{
     Win32::Graphics::Direct3D11::{
         D3D11_VIEWPORT, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader,
-        ID3D11Resource, ID3D11ShaderResourceView, ID3D11VertexShader,
+        ID3D11RenderTargetView, ID3D11ShaderResourceView, ID3D11VertexShader,
     },
     core::Interface as _,
 };
@@ -51,30 +53,12 @@ pub fn release_on_eject() {
 /// under the collapse, the caller has selected the eye with `set_collapse_ui_eye`.
 pub fn draw(context: &ID3D11DeviceContext, device: &Device, target: &Texture, eye: usize) {
     let mut state = STATE.lock();
-    let Some(screen) = placed().filter(|_| VIEWS_CONFIG.query(|config| config.enabled)) else {
-        state.since = None;
-        return;
-    };
-    if state.failed || jc3vr_core::clean_view::hides_everything() {
-        return;
-    }
     // SAFETY: the counters live for the process, and stand still while a dispatch draws.
     let frame = unsafe { get_render_frame_counters() }.m_FrameIndex;
-    let since = *state.since.get_or_insert(frame);
-    // An image from before the seat is of another cabin's camera, and one that is no longer renewed would
-    // show a road that stands still.
-    let oldest = RENDER
-        .get()
-        .views
-        .history_frames
-        .min(frame.wrapping_sub(since));
-    let picture = image(VIEW).filter(|image| frame.wrapping_sub(image.frame) <= oldest);
-    if picture.is_none() && screen.room.is_none() {
+    let Some(shown) = state.shown(frame) else {
         return;
-    }
-    // SAFETY: the engine singleton and its main depth texture are live while the engine renders.
-    let depth = unsafe { GraphicsEngine::get().and_then(|g| g.m_MainDepthTexture.as_ref()) };
-    let Some(depth) = depth.filter(|depth| !depth.m_SRV.as_raw().is_null()) else {
+    };
+    let Some(depth) = scene_depth() else {
         return;
     };
     let Some((view, viewport)) = view::current(eye) else {
@@ -83,7 +67,6 @@ pub fn draw(context: &ID3D11DeviceContext, device: &Device, target: &Texture, ey
     let size =
         |texture: &Texture| [texture.m_Width, texture.m_Height].map(|side| f32::from(side.max(1)));
     let pass = Pass {
-        target: &target.m_Texture,
         viewport: viewport.unwrap_or(D3D11_VIEWPORT {
             TopLeftX: 0.0,
             TopLeftY: 0.0,
@@ -92,22 +75,78 @@ pub fn draw(context: &ID3D11DeviceContext, device: &Device, target: &Texture, ey
             MinDepth: 0.0,
             MaxDepth: 1.0,
         }),
-        room: screen
-            .room
-            .map(|room| RoomConstants::new(&room, &screen, &view, size(target), size(depth))),
-        picture: picture.map(|picture| {
-            let tolerance = RENDER.get().cabin_screen.depth_tolerance_m;
-            (
-                constants(&screen, &view, size(target), size(depth), tolerance),
-                picture.shader_view,
-            )
-        }),
-        depth: depth.m_SRV.clone(),
+        ..Pass::of(shown, &view, size(target), size(depth), depth)
     };
-    if let Err(error) = state.draw(&device.m_Device, context, pass) {
-        state.failed = true;
-        tracing::error!(target: "views", "cabin screen: not drawn: {error:#}");
+    let drawn = state
+        .target
+        .of(&device.m_Device, &target.m_Texture)
+        .and_then(|target| state.draw(context, target, pass));
+    state.note(drawn);
+}
+
+/// Draw the cabin's screen, and its room, onto the finished picture `target` of the extra view `id`, of
+/// `size`, which `camera` drew into that corner of the scene's targets. The screen's own view shows neither,
+/// nor does a view from outside the room.
+///
+/// # Safety
+///
+/// `context` is the caller-locked immediate context, inside the view's walk.
+pub(crate) unsafe fn draw_in_view(
+    context: &ID3D11DeviceContext,
+    target: &ID3D11RenderTargetView,
+    id: ViewId,
+    camera: &ViewCamera,
+    size: [u32; 2],
+    frame: u32,
+) {
+    if id == VIEW {
+        return;
     }
+    let mut state = STATE.lock();
+    let Some(shown) = state.shown(frame) else {
+        return;
+    };
+    let eye = camera.pose.position;
+    if shown.screen.room.is_some_and(|room| !room.holds(eye)) {
+        return;
+    }
+    let Some(depth) = scene_depth() else {
+        return;
+    };
+    let view = EyeView {
+        position: eye,
+        offset_view_projection: camera.offset_view_projection(),
+        projection: camera.projection,
+    };
+    // The view's corner of the depth is as large as its picture.
+    let corner = size.map(|side| side as f32);
+    let pass = Pass {
+        viewport: D3D11_VIEWPORT {
+            TopLeftX: 0.0,
+            TopLeftY: 0.0,
+            Width: corner[0],
+            Height: corner[1],
+            MinDepth: 0.0,
+            MaxDepth: 1.0,
+        },
+        ..Pass::of(shown, &view, corner, corner, depth)
+    };
+    let drawn = state.draw(context, target.clone(), pass);
+    state.note(drawn);
+}
+
+/// The scene's depth, while the engine renders.
+fn scene_depth() -> Option<&'static Texture> {
+    // SAFETY: the engine singleton and its main depth texture are live while the engine renders.
+    unsafe { GraphicsEngine::get().and_then(|engine| engine.m_MainDepthTexture.as_ref()) }
+        .filter(|depth| !depth.m_SRV.as_raw().is_null())
+}
+
+/// What a frame shows in the cabin.
+struct Shown {
+    screen: CabinScreen,
+    /// The screen's picture, once there is one.
+    picture: Option<ID3D11ShaderResourceView>,
 }
 
 /// The constants of the shaders' `cbuffer Screen`.
@@ -216,15 +255,42 @@ impl RoomConstants {
     }
 }
 
-/// One eye's draw.
-struct Pass<'a> {
-    target: &'a ID3D11Resource,
+/// One eye's or view's draw.
+struct Pass {
     viewport: D3D11_VIEWPORT,
     /// The room around the screen, when the cabin has none of its own.
     room: Option<RoomConstants>,
     /// The screen and its picture, once there is one.
     picture: Option<(Constants, ID3D11ShaderResourceView)>,
     depth: ID3D11ShaderResourceView,
+}
+
+impl Pass {
+    /// The draw of `shown` as `eye` sees it, on a target and through a depth of these sizes. The viewport is
+    /// the caller's to set.
+    fn of(
+        shown: Shown,
+        eye: &EyeView,
+        target: [f32; 2],
+        depth_size: [f32; 2],
+        depth: &Texture,
+    ) -> Self {
+        let Shown { screen, picture } = shown;
+        Self {
+            viewport: D3D11_VIEWPORT::default(),
+            room: screen
+                .room
+                .map(|room| RoomConstants::new(&room, &screen, eye, target, depth_size)),
+            picture: picture.map(|picture| {
+                let tolerance = RENDER.get().cabin_screen.depth_tolerance_m;
+                (
+                    constants(&screen, eye, target, depth_size, tolerance),
+                    picture,
+                )
+            }),
+            depth: depth.m_SRV.clone(),
+        }
+    }
 }
 
 struct State {
@@ -246,20 +312,52 @@ impl State {
         }
     }
 
-    /// Draw one eye's room and screen. The caller must hold the engine context mutex.
+    /// What there is to show in a cabin on `frame`, if anything.
+    fn shown(&mut self, frame: u32) -> Option<Shown> {
+        let Some(screen) = placed().filter(|_| VIEWS_CONFIG.query(|config| config.enabled)) else {
+            self.since = None;
+            return None;
+        };
+        if self.failed || jc3vr_core::clean_view::hides_everything() {
+            return None;
+        }
+        let since = *self.since.get_or_insert(frame);
+        // An image from before the seat is of another cabin's camera, and one that is no longer renewed would
+        // show a road that stands still.
+        let oldest = RENDER
+            .get()
+            .views
+            .history_frames
+            .min(frame.wrapping_sub(since));
+        let picture = image(VIEW)
+            .filter(|image| frame.wrapping_sub(image.frame) <= oldest)
+            .map(|image| image.shader_view);
+        (picture.is_some() || screen.room.is_some()).then_some(Shown { screen, picture })
+    }
+
+    /// Draw nothing more this session once a draw has failed.
+    fn note(&mut self, drawn: anyhow::Result<()>) {
+        if let Err(error) = drawn {
+            self.failed = true;
+            tracing::error!(target: "views", "cabin screen: not drawn: {error:#}");
+        }
+    }
+
+    /// Draw one eye's or view's room and screen. The caller must hold the engine context mutex.
     fn draw(
         &mut self,
-        d3d: &ID3D11Device,
         context: &ID3D11DeviceContext,
-        pass: Pass<'_>,
+        target: ID3D11RenderTargetView,
+        pass: Pass,
     ) -> anyhow::Result<()> {
         if self.pipeline.is_none() {
-            self.pipeline = Some(Pipeline::new(d3d)?);
+            // SAFETY: the context belongs to the live device.
+            let d3d = unsafe { context.GetDevice() }.context("cabin screen: no device")?;
+            self.pipeline = Some(Pipeline::new(&d3d)?);
         }
         let Some(pipeline) = &self.pipeline else {
             return Ok(());
         };
-        let target = self.target.of(d3d, pass.target)?;
         // SAFETY: every bound object is ours or the engine's live resources; the context is the
         // caller-locked immediate context, and the saved state is restored before returning.
         unsafe {

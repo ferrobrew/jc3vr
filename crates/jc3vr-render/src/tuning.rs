@@ -11,6 +11,8 @@ use jc3vr_core::{
 };
 use serde::Deserialize;
 
+use crate::views::MAX_DRAWN;
+
 jc3vr_core::data_file! {
     /// The render layer's tuning file.
     pub static RENDER: RenderTuning = "render/render.toml";
@@ -209,6 +211,12 @@ impl Data for RenderTuning {
         )?;
         range("views.steady_share", self.views.steady_share, 0.01, 1.0)?;
         range("views.steady_width", self.views.steady_width, 0.0, 10.0)?;
+        if !(1..=MAX_DRAWN).contains(&self.views.per_frame) {
+            return Err(Invalid(format!(
+                "views.per_frame must be in [1, {MAX_DRAWN}], got {}",
+                self.views.per_frame
+            )));
+        }
         if !(1..=1000).contains(&self.views.history_frames) {
             return Err(Invalid(format!(
                 "views.history_frames must be in [1, 1000], got {}",
@@ -482,6 +490,9 @@ pub(crate) struct NearStippleTuning {
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ViewsTuning {
+    /// How many views a frame draws at most. Each costs about as much as the scene does in its picture's
+    /// size; with more asked for than this, they take turns.
+    pub(crate) per_frame: usize,
     /// How long a view may wait behind more important ones before it is drawn ahead of them, frames.
     /// Higher favours the important view; lower keeps the others smoother.
     pub(crate) max_age_frames: u32,

@@ -15,6 +15,7 @@ use std::{
     sync::atomic::{AtomicU8, Ordering},
 };
 
+use glam::Vec3;
 use jc3gi::graphics_engine::{
     graphics_engine::{GraphicsEngine, RenderContext},
     render_engine::RenderPassId,
@@ -27,8 +28,8 @@ use crate::{
     tuning::RENDER,
     views::{
         cone::PlacedBox,
-        lists,
-        own::{is_batch, takes_models},
+        lists::{self, Space},
+        own::takes_models,
         passes::runs,
         wait_for_sort,
     },
@@ -78,8 +79,7 @@ pub(crate) unsafe fn walk_eye_list<R>(
     let Some(engine) = (unsafe { GraphicsEngine::get() }) else {
         return walk();
     };
-    let margin = RENDER.get().views.enclosure_margin_m;
-    let space = PlacedBox::of_enclosure(&enclosure, margin);
+    let space = space_of(&enclosure);
     // SAFETY: per this function's contract, which holds for the list's entries. The sort runs beside the
     // dispatch and reads the list through the pass, so it has to be done before the pass is pointed at
     // another one.
@@ -90,14 +90,30 @@ pub(crate) unsafe fn walk_eye_list<R>(
             rc,
             |entry, frame| {
                 let info = entry.m_Info as usize;
-                player_draw(info).is_some()
-                    || (!enclosure.own_walls
-                        && !is_batch(info)
-                        && lists::bounds(entry, frame, 0.0)
-                            .is_none_or(|bounds| space.meets(&bounds)))
+                player_draw(info).is_some() || space.has(info, || lists::bounds(entry, frame, 0.0))
             },
             walk,
         )
+    }
+}
+
+/// The closed space of the frame this thread draws that `point` is in with the eyes, if any: a view from
+/// there sees what the eyes do of it.
+pub(super) fn around(point: Vec3) -> Option<Space> {
+    current()
+        .filter(|enclosure| enclosure.holds(point))
+        .map(|enclosure| space_of(&enclosure))
+}
+
+/// Run the passes of `range` a view from inside the space draws, through `draw`.
+pub(super) fn draw_view_passes(range: Range<i32>, mut draw: impl FnMut(i32, i32)) {
+    runs(range, outside, &mut draw);
+}
+
+fn space_of(enclosure: &Enclosure) -> Space {
+    Space {
+        bounds: PlacedBox::of_enclosure(enclosure, RENDER.get().views.enclosure_margin_m),
+        own_walls: enclosure.own_walls,
     }
 }
 
@@ -176,7 +192,6 @@ const OUTSIDE: [RenderPassId; 50] = [
 
 #[cfg(test)]
 mod tests {
-    use glam::Vec3;
     use jc3vr_view::views::Pose;
 
     use super::*;

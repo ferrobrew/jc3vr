@@ -9,7 +9,7 @@ The registry is `crates/jc3vr-view/src/views.rs`, between the clients in the lay
 - `request` runs on the game thread before the engine's render update and answers what the client wants this frame, or nothing: the camera's pose and field of view, the picture's size, what to leave out, how much larger than life the picture is shown, what it is exposed by, whether it takes the engine's world, how often to draw it, and its priority.
 - `refine` runs on the draw thread just before the view is drawn and brings the request up to date, so that a view follows a hand posed late in the frame.
 
-A frame draws one view at most, so its cost is bounded by the dearest view rather than their sum (`views/schedule.rs`). The highest priority goes first, and a view that has waited `views.max_age_frames` goes before all others. The image is published under the client's id with the camera it was drawn with, because it can be some frames old when it is shown.
+A frame draws up to `views.per_frame` views, one after the other in the same corner of the targets, and with more asked for they take turns (`views/schedule.rs`). The highest priority goes first, and a view that has waited `views.max_age_frames` goes before all others. The log says the most drawn in one frame so far. Each view costs about as much as the scene does at its picture's size. The image is published under the client's id with the camera it was drawn with, because it can be some frames old when it is shown.
 
 ## The walk
 
@@ -27,12 +27,12 @@ What the walk changes and the eyes' next frame reads is put back when it ends: t
 
 The eyes' draw lists hold what the eyes see, at the level of detail that suits them. A view finds its own models instead (`crates/jc3vr-render/src/views/own/`), so it can look where the eyes do not and draws little it has no use for:
 
-1. `prepare` picks the view the frame draws, on the game thread before the engine's render update.
+1. `prepare` picks the views the frame draws, on the game thread before the engine's render update.
 2. `build_models` runs when [`ModelInstance::ProcessInstancing`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstance##func-ProcessInstancing) ends the eyes' build. It runs the engine's cull over the static and the dynamic world with the view's frustum and no occluders, chooses each model's level of detail for the view's distance and magnification, and adds it to passes that stand in for the engine's. The field is `views.own_margin_deg` wider than the view's, because the view follows the hand until it is drawn. [`ModelInstanceManager::ShowUpdate`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstanceManager##func-ShowUpdate) must not run twice in a frame, since it stores the eyes' level and fade, so the mod makes the same choice itself and stores neither. It only raises a fade that the eyes' distance has lowered.
 3. `latch_models` runs in the engine's own [`CalculateConstantBufferIndices`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderEngine##func-CalculateConstantBufferIndices) and records which constant buffer each model is drawn from.
 4. In the walk, each pass that draws models is pointed at the view's entries (`lists.rs`) before [`RenderPass::Draw`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_pass::RenderPass##func-Draw), which does nothing for a pass with an empty list, and the engine sorts them for the view's camera. The eyes' lists also hold what the engine adds without its cull, such as plants and creatures, and those entries are kept. To tell them apart, the workers that build the eyes' lists note every model they add (`own/seen.rs`).
 
-There are two sets of lists, since a frame is prepared while the last one is drawn. A frame that ends without a build, as while the game is paused, draws the eyes' lists.
+Each view of a frame has a set of lists, and there are two frames of them, since one is prepared while the last one is drawn. A frame that ends without a build, as while the game is paused, draws the eyes' lists.
 
 ## What a view draws
 
@@ -46,7 +46,7 @@ A character's level of detail is part of its pose, and so is one for every camer
 
 The engine picks one world a frame. The mod already widens each of its picks from the centre camera to both eyes ([culling.md](../stereo/culling.md)), and every one of those hooks asks `world_view::cull_projection` (`crates/jc3vr-view/src/world_view.rs`) for the projection to use. A view whose request sets `world` takes that answer over: the hook gets the projection that shows the engine's camera what the view sees, whatever that camera's own pose. So the terrain, the vegetation, the roads, the lights, the particles, and the sun's shadows follow the view, with no second pick and at no extra cost.
 
-The eyes then lack all of it outside the view's field. This is for a view that shows the outside to someone who cannot see it, such as the screen in an enclosed vehicle. Such a view can also ask for the world some way behind its camera (`WorldPick::behind_m`), since the engine only updates and draws a model it has picked, and the vehicle around the player is behind a camera on its nose. The hand-over is per request and not per drawn view, so a view drawn every few frames keeps the world in between. `views.test.world` gives it to the test view, and with `views.test_yaw_deg` at half a turn it shows what lies behind the player.
+The eyes then lack all of it outside the view's field. This is for a view that shows the outside to someone who cannot see it, such as the screen in an enclosed vehicle. Such a view can also ask for the world some way behind its camera (`WorldPick::behind_m`), since the engine only updates and draws a model it has picked, and the vehicle around the player is behind a camera on its nose. Only one view can have the world: with several asking, the one with the highest priority does, and any other that looks elsewhere shows its own models over whatever terrain, plants, and lights that one's pick holds. Two cameras outside that look different ways, such as a second monitor for the rear, would need a pick each, which the engine has no way to make twice in a frame so far. The hand-over is per request and not per drawn view, so a view drawn every few frames keeps the world in between. `views.test.world` gives it to the test view, and with `views.test_yaw_deg` at half a turn it shows what lies behind the player.
 
 ## Eyes in a closed space
 
@@ -54,6 +54,8 @@ A view with the world can say that the eyes are in a closed space, a box placed 
 
 - The passes of the world outside are left out of the eyes' ranges: the ground, the plants, the roads and marks, the water, the clouds, the weather, and the particles. The passes that clear, copy, light, or measure the scene all run.
 - The lists of the passes that draw models keep the player's own models, those whose box reaches into the space or within `views.enclosure_margin_m` of it, and the few without a usable box. A client that draws the walls itself (`Enclosure::own_walls`) has them keep the player's own models alone. A batch of hardware instances is dropped, since its one entry stands for copies all over the scene. A list is only filtered once the engine's sort task ([`SortRenderPasses`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderEngine##func-SortRenderPasses)) is done: it runs beside the draw and finds each list through its pass, and a pass pointed at a shorter list meanwhile hands it that.
+
+A view whose camera is in the space with the eyes sees what they do: the scope of a rifle in a tank shows the cabin, magnified, and not the world behind the armour. The room and the monitor are no part of the scene, so they are drawn onto the finished picture of such a view as onto the eyes' (`controllers/cabin_screen.rs`).
 
 Whoever makes the request has to know that the space is closed. A hole in the walls shows the sky, and an eye that leans out through them has to be let out by the client, which stops asking for the enclosure.
 

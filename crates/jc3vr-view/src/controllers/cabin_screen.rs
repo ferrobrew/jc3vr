@@ -41,6 +41,14 @@ pub struct CabinRoom {
 }
 
 impl CabinRoom {
+    /// Whether `point`, in the space the room is placed in, is inside it.
+    pub fn holds(&self, point: Vec3) -> bool {
+        let to = point - self.centre;
+        [self.right, self.up, self.back]
+            .iter()
+            .all(|half| to.dot(*half).abs() <= half.length_squared())
+    }
+
     fn placed(&self, vehicle: Mat4) -> Self {
         Self {
             centre: vehicle.transform_point3(self.centre),

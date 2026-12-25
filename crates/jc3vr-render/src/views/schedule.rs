@@ -1,5 +1,5 @@
-//! Which of the views asked for is drawn on a frame: one at most, so a frame's cost is bounded by the
-//! dearest view and not by their sum.
+//! Which of the views asked for are drawn on a frame: a few at most, so that a frame's cost stays bounded
+//! however many are asked for.
 
 /// A view asked for on this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,12 +11,27 @@ pub(super) struct Candidate {
     pub(super) age: Option<u32>,
 }
 
-/// The place in `candidates` of the view to draw, if one is due.
+/// The places in `candidates` of the views to draw, the most important first: as many as `drawn` has room
+/// for, and `count` at most.
+pub(super) fn choose<const N: usize>(
+    mut candidates: [Option<Candidate>; N],
+    max_age: u32,
+    count: usize,
+) -> impl Iterator<Item = usize> {
+    std::iter::from_fn(move || {
+        let index = next(&candidates, max_age)?;
+        candidates[index] = None;
+        Some(index)
+    })
+    .take(count)
+}
+
+/// The place in `candidates` of the first view to draw, if one is due.
 ///
 /// A view past `max_age` frames goes before every one that is not, so a low priority slows a view
 /// down without stopping it. Otherwise the highest priority goes first, and among equals the one that
 /// has waited longest, then the first in order.
-pub(super) fn next(candidates: &[Option<Candidate>], max_age: u32) -> Option<usize> {
+fn next(candidates: &[Option<Candidate>], max_age: u32) -> Option<usize> {
     let rank = |candidate: &Candidate| {
         let age = candidate.age.unwrap_or(u32::MAX);
         // A view its own rate holds back this long is not late.
@@ -55,6 +70,16 @@ mod tests {
         assert_eq!(next(&[view(1, 1, 1), view(1, 1, 1)], MAX_AGE), Some(0));
         assert_eq!(next(&[None, view(0, 1, 1), None], MAX_AGE), Some(1));
         assert_eq!(next(&[None, None], MAX_AGE), None);
+    }
+
+    #[test]
+    fn a_frame_draws_as_many_as_it_may_and_each_once() {
+        let asked = [view(0, 1, 1), None, view(5, 1, 1), view(3, 2, 1)];
+        let places = |count| choose(asked, MAX_AGE, count).collect::<Vec<_>>();
+        assert_eq!(places(1), [2]);
+        assert_eq!(places(2), [2, 0]);
+        assert_eq!(places(3), [2, 0], "one waits for its rate");
+        assert!(places(0).is_empty());
     }
 
     #[test]

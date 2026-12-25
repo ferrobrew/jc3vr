@@ -9,8 +9,8 @@
 //! - [`refine`](ViewClient::refine) runs on the draw thread just before the view is drawn, and brings
 //!   the request up to date, so a view can follow something posed late in the frame.
 //!
-//! The render crate reads the dispatched frame's requests ([`requests`]), draws at most one view a
-//! frame, and publishes its image ([`publish_image`]). A consumer looks the image up by the client's
+//! The render crate reads the dispatched frame's requests ([`requests`]), draws a few of the views each
+//! frame, and publishes their images ([`publish_image`]). A consumer looks the image up by the client's
 //! id ([`image`]); it carries the camera it was drawn with, since it may be frames old by then.
 //!
 //! A view shows models at the level of detail chosen for the eyes, which a zoomed view shows larger than
@@ -121,6 +121,14 @@ pub struct Enclosure {
     /// Whether the client draws the walls itself, so that the eyes leave out the models around them too and
     /// see only the player's own.
     pub own_walls: bool,
+}
+
+impl Enclosure {
+    /// Whether `point`, in the world, is in the space.
+    pub fn holds(&self, point: Vec3) -> bool {
+        let at = self.pose.orientation.inverse() * (point - self.pose.position);
+        at.cmpge(self.min).all() && at.cmple(self.max).all()
+    }
 }
 
 /// The models a view leaves out.
@@ -373,6 +381,23 @@ mod tests {
             exposure: ViewExposure::Eyes,
             world: None,
         }
+    }
+
+    #[test]
+    fn a_closed_space_holds_what_is_in_it_however_it_is_turned() {
+        let space = Enclosure {
+            pose: Pose {
+                position: Vec3::new(100.0, 10.0, -50.0),
+                orientation: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+            },
+            min: Vec3::new(-1.0, 0.0, -3.0),
+            max: Vec3::new(1.0, 2.0, 3.0),
+            own_walls: false,
+        };
+        // Its long side lies along X in the world.
+        assert!(space.holds(Vec3::new(102.5, 11.0, -50.0)));
+        assert!(!space.holds(Vec3::new(100.0, 11.0, -47.5)));
+        assert!(!space.holds(Vec3::new(100.0, 12.5, -50.0)));
     }
 
     #[test]

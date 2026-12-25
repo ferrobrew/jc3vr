@@ -32,12 +32,15 @@ use windows::Win32::Graphics::{
     Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT},
 };
 
-use crate::views::{
-    bloom,
-    exposure::{self, Exposed, Rule},
-    gpu::{Constants, Image, ImageDesc, Kit, Quad, Sampling, Scope},
-    history::{self, Shown},
-    steady::{self, Blend},
+use crate::{
+    controllers::cabin_screen,
+    views::{
+        bloom,
+        exposure::{self, Exposed, Rule},
+        gpu::{Constants, Image, ImageDesc, Kit, Quad, Sampling, Scope},
+        history::{self, Shown},
+        steady::{self, Blend},
+    },
 };
 
 /// Keep what the engine's composite just drew with, for a view drawn later in the dispatch. Called
@@ -135,6 +138,7 @@ pub(super) fn resolve(
         if own.is_some() {
             exposure::meter(ctx, scene, &image.shader_view, id, size);
         }
+        cabin_screen::draw_in_view(ctx, &image.target, id, &camera, size, frame);
         Ok(image)
     });
     match drawn {
