@@ -525,6 +525,17 @@ pub(crate) fn draw_per_eye_half_ignoring_bound_vs(mut render: impl FnMut(usize))
     true
 }
 
+/// [`draw_per_eye_half_ignoring_bound_vs`] for a block that draws into a target of another size than the
+/// scene's, whose halves are those of the target the engine bound last. The block's vertex programs must
+/// be outside the rewrite here too.
+pub(crate) fn draw_per_eye_half_of_target(mut render: impl FnMut(usize)) -> bool {
+    let (Some((_, _, d3d)), Some(full)) = (eye_split_state(), collapse_full_viewport()) else {
+        return false;
+    };
+    per_eye_halves(full, d3d, &mut render);
+    true
+}
+
 /// Run `render` once per eye with that eye's half of `full` pinned on both viewport slots, then put
 /// `full` back for the draws that follow.
 pub(super) fn per_eye_halves(

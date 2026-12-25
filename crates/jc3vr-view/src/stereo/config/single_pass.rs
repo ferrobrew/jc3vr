@@ -237,6 +237,18 @@ single_pass_switches! {
         hover: "Draws the flares of lamps with each eye's own camera. Off, the flares of headlights \
                 are missing at night, or shine through walls.",
     }
+    /// Draw the beams of lamps, headlights, and searchlights once per eye with that eye's own camera.
+    /// Without this both eyes show them from the centred render camera, which carries eye 0's projection
+    /// and no display cant, so under asymmetric frusta or canted displays they lie beside their lamps. On
+    /// by default.
+    LightBeamsPerEye => light_beams_per_eye {
+        default: true,
+        rebuilds: false,
+        label: "Light beams per eye",
+        hover: "Draws the beams of street lamps, headlights, and searchlights with each eye's own \
+                camera. Off, they lie beside their lamps in a headset whose lenses are off the \
+                middle of its screens.",
+    }
     /// Draw the bark and foliage blocks once for both eyes instead of re-issuing them per eye. The
     /// block's `Draw` runs once with each draw's vertex shader swapped for a reprojected variant
     /// (built when the engine creates the shader, while single-pass is enabled): a plain draw is

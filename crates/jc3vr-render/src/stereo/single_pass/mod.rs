@@ -126,9 +126,9 @@ pub(crate) use per_eye_cb::PerEyeCb;
 #[cfg(test)]
 pub(crate) use per_eye_reissue::eye_half_screen_uv_rows;
 pub(crate) use per_eye_reissue::{
-    BoundVsGate, draw_per_eye_half, draw_per_eye_half_ignoring_bound_vs, per_eye_reissue_eye,
-    reproject_baked_cb_per_eye, reproject_baked_cb_per_eye_staged, screen_uv_cb_per_eye,
-    terrain_detail_per_eye,
+    BoundVsGate, draw_per_eye_half, draw_per_eye_half_ignoring_bound_vs,
+    draw_per_eye_half_of_target, per_eye_reissue_eye, reproject_baked_cb_per_eye,
+    reproject_baked_cb_per_eye_staged, screen_uv_cb_per_eye, terrain_detail_per_eye,
 };
 use per_eye_reissue::{
     PerEyeReissue, SET_VERTEX_PROGRAM_CONSTANTS, eye_split_state, per_eye_reissue_full_viewport,

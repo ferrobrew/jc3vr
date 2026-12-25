@@ -7,6 +7,7 @@
     {"name": "clouds_per_eye", "default": true, "rebuilds_shaders": true},
     {"name": "particles_per_eye", "default": true, "rebuilds_shaders": true},
     {"name": "flares_per_eye", "default": true, "rebuilds_shaders": false},
+    {"name": "light_beams_per_eye", "default": true, "rebuilds_shaders": false},
     {"name": "vegetation_once", "default": true, "rebuilds_shaders": false},
     {"name": "instanced_per_eye", "default": true, "rebuilds_shaders": false},
     {"name": "hw_instanced_once", "default": true, "rebuilds_shaders": false},

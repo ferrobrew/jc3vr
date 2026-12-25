@@ -107,6 +107,22 @@ The headlights of the traffic have a lens flare each at night (engine [rendering
 
 An extra view is drawn the same way, over its corner, and so is an eye in two-pass stereo, over the whole target. There the source is looked for in the right place, but the engine leaves the middle of the eye's lens and its distance from the centre camera out of the sprites' place. On a street of the capital at night, the headlights of both eyes then match a render of the one eye alone, with straight lenses and with the harness's canted `index` rig; without it, they have no glow.
 
+## Light beams
+
+The beams of street lamps, headlights, and searchlights are cones that [`RenderBlockSpotLightCone::Draw`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_block::RenderBlockSpotLightCone##func-Draw) places with the camera of the render context. Its pixel shader follows each ray through the cone from the same camera, so it cannot be put right by moving the cone alone. Under the collapse the context holds the centre camera with eye 0's projection and no display cant, and both eyes showed the beams beside their lamps where the lenses are off the middle of the screens or turned outward.
+
+`single_pass.light_beams_per_eye` draws the block once per eye (`hooks/graphics_engine/scene/light_beam.rs`) with the eye's own view, view-projection, and position in the context, on the eye's half of the target bound last. That is the half-size target the beams go to, so the halves are not the scene's.
+
+The street lamp of a capital street at night, as the pixels of the right eye that are more than two parts in 255 off a render of that eye alone:
+
+| Rig of the harness | Off | On | Two-pass |
+| --- | --- | --- | --- |
+| Straight lenses | 17 | 17 | 2 |
+| `beyond` | 12,981 | 121 | 9 |
+| `index`, canted | 9,996 | 305 | 0 |
+
+The straight rig shows little either way because its centre camera differs from an eye only by half the distance between the eyes.
+
 ## The terrain tessellation path
 
 The tessellated base terrain builds clip in the domain shader from its own `cb1` copy of the offset view-projection. The eye rides through the pipeline on the free `.z` of the `TEXCOORD3` interpolant: the vertex shader writes it (`inject_eye_forward_vertex_shader`), the hull shader's control-point phase forwards it (`forward_eye_hull_shader`, leaving the fork and join phases alone since they reuse the same registers for other values), and the domain shader reads it, writes `SV_ViewportArrayIndex`, and reads its camera rows from that eye's `cb13` slot, which is bound on the domain stage. Hull and domain shaders are gated structurally, and shadow permutations are excluded by name, an unnamed shader counting as a shadow pass, since failing open would eye-transform a shadow-atlas draw.
