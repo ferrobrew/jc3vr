@@ -7,3 +7,4 @@ pub mod draw_count;
 pub mod graphics_engine;
 #[cfg(feature = "profiler")]
 pub mod profiler;
+pub mod resource_cache;

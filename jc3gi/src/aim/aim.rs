@@ -672,14 +672,16 @@ impl std::convert::AsMut<PlayerAimRaycastCollector> for PlayerAimRaycastCollecto
 #[repr(C, align(16))]
 /// The player aim's ray filter (`CPlayerAimRaycastFilter`): an [`IgnoreMaterialFlagFilter`](crate::physics::IgnoreMaterialFlagFilter) that
 /// also rejects two ignored objects. A hit is rejected when the hit instance's owning game object is
-/// either ignored object or shares its object id; when, for the first ignored object, the hit is a
-/// weapon that character is using; or when the hit is a character with an unidentified exclusion flag set.
-/// Hits on vehicles are accepted once the first ignored object has been tested. Only the physics
-/// instance kinds of characters, rigid and static bodies, and a few others are accepted.
+/// either ignored object or shares its object id; when the hit is a weapon that an ignored character is
+/// using; or when the hit is a character with an unidentified exclusion flag set. Hits on vehicles are
+/// accepted once the first ignored object has been tested, so a vehicle is ignored only as the first,
+/// and a vehicle named second is hit all the same. Only the physics instance kinds of characters, rigid
+/// and static bodies, and a few others are accepted.
 pub struct PlayerAimRaycastFilter {
     pub base: crate::physics::IgnoreMaterialFlagFilter,
     /// The objects the filter never hits (primary game-object pointers, such as a `CCharacter`), or
-    /// null. The player aim sets the character and, outside the stunt position, its vehicle.
+    /// null, tested in order. The player aim's direct ray sets the character first and, outside the stunt
+    /// position, its vehicle second, which does not keep the ray from hitting that vehicle.
     pub m_IgnoreObject: [*mut ::std::ffi::c_void; 2],
 }
 fn _PlayerAimRaycastFilter_size_check() {

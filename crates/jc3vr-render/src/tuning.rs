@@ -2,8 +2,8 @@
 //! lens's source staleness and depth test, the temporal resolve's weights, clipping, and rejection, the camera-cut test FSR
 //! and the temporal resolve reset on, the cull camera's size-cull field of view, the spawn and
 //! terrain detail budgets' scales, the ambient occlusion's working scale, the menu blur's far focus,
-//! the near-eye stipple's band, the extra views' schedule and test view, and the diagnostic log
-//! intervals.
+//! the near-eye stipple's band, the extra views' schedule and test view, the diagnostic log intervals,
+//! and the size of the resource cache's handle table.
 
 use jc3vr_core::{
     config::{Invalid, positive, range},
@@ -48,6 +48,8 @@ pub struct RenderTuning {
     pub(crate) views: ViewsTuning,
     /// How often the diagnostic log lines are written.
     pub(crate) diagnostics: DiagnosticsTuning,
+    /// How much the game's store of loaded resources has room for.
+    pub(crate) resource_cache: ResourceCacheTuning,
 }
 
 impl RenderTuning {
@@ -238,7 +240,14 @@ impl Data for RenderTuning {
             "diagnostics.stipple_unopened_s",
             self.diagnostics.stipple_unopened_s,
             3600.0,
-        )
+        )?;
+        if self.resource_cache.min_handles > 16_777_216 {
+            return Err(Invalid(format!(
+                "resource_cache.min_handles must be at most 16777216, got {}",
+                self.resource_cache.min_handles
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -535,6 +544,21 @@ pub(crate) struct DiagnosticsTuning {
     /// The near-eye stipple's coverage line (see [`crate::hooks::graphics_engine::near_stipple`]),
     /// logged once per model.
     pub(crate) stipple_unopened_s: f32,
+}
+
+/// How much the game's store of loaded resources has room for.
+///
+/// The table [`crate::hooks::resource_cache`] enlarges.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ResourceCacheTuning {
+    /// The fewest references to loaded resources the game has room for. It crashes when they run out,
+    /// which its own number of them can while a distant place loads. Each takes 28 bytes. Read when the
+    /// game starts.
+    ///
+    /// The game asks for its own number in
+    /// [`m_MaxNumHandles`](jc3gi::game::ResourceCacheCreateParams::m_MaxNumHandles).
+    pub(crate) min_handles: u32,
 }
 
 #[cfg(test)]

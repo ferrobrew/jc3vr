@@ -1,0 +1,5 @@
+# A larger handle table
+
+The game's [resource cache](../engine/resource-cache.md) can run out of handles while a distant place loads, and the game then crashes. `crates/jc3vr-render/src/hooks/resource_cache.rs` detours [`ResourceCacheCreate`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/module/game##func-ResourceCacheCreate) and asks for at least `resource_cache.min_handles` of them (`data/render/render.toml`), twice the game's own number. Each takes 28 bytes, so the larger table costs 15 MB. The engine numbers handles in 32 bits, so nothing else depends on how many there are.
+
+The game creates the cache in its constructor, so the detour only takes effect when the payload is loaded before the game runs. The launcher does that (`scripts/vr_launch.sh`, which starts the game suspended), and the log then has a line `resource cache: the game creates its cache` with both numbers. Injected into a game that already runs, the mod leaves the table as it is. The capture harness does that unless a session is given `--suspended-start`.

@@ -817,14 +817,32 @@ impl std::convert::AsMut<ProjectContext> for ProjectContext {
 }
 #[repr(C, align(8))]
 /// The resource cache shared by resource handles and game-object initialization contexts.
+///
+/// Every reference to a resource is a handle of its own from a table of a fixed size
+/// ([`m_MaxNumHandles`](crate::game::ResourceCache::m_MaxNumHandles)). With the table full, a request for a resource, or for
+/// one more reference to a loaded one, fails and leaves the caller's handle null, and the texture
+/// cache's path for a texture that is not loaded
+/// ([`TextureCacheGetTexture`](crate::graphics_engine::render_engine::TextureCacheGetTexture)) uses that handle
+/// without checking it.
+///
+/// Loading a distant place holds the old place's handles until the new one's are loaded, so the count
+/// peaks there. More than half of the handles are textures'.
 pub struct ResourceCache {
-    _field_0: [u8; 88],
+    _field_0: [u8; 56],
+    /// The most handles out at once, from
+    /// [`ResourceCacheCreateParams::m_MaxNumHandles`](crate::game::ResourceCacheCreateParams::m_MaxNumHandles).
+    pub m_MaxNumHandles: u32,
+    _field_3c: [u8; 28],
     /// The resource records indexed by [`ResourceHandle::m_Index`](crate::game::ResourceHandle::m_Index).
     pub m_Resources: *mut crate::game::ResourceInfo,
+    _field_60: [u8; 8],
+    /// How many handles are out.
+    pub m_NumHandles: u32,
+    _field_6c: [u8; 4],
 }
 fn _ResourceCache_size_check() {
     unsafe {
-        ::std::mem::transmute::<[u8; 0x60], ResourceCache>([0u8; 0x60]);
+        ::std::mem::transmute::<[u8; 0x70], ResourceCache>([0u8; 0x70]);
     }
     unreachable!()
 }
@@ -836,6 +854,36 @@ impl std::convert::AsRef<ResourceCache> for ResourceCache {
 }
 impl std::convert::AsMut<ResourceCache> for ResourceCache {
     fn as_mut(&mut self) -> &mut ResourceCache {
+        self
+    }
+}
+#[derive(Copy, Clone)]
+#[repr(C, align(8))]
+/// What a [`ResourceCache`](crate::game::ResourceCache) is created with (`SResourceCacheCreateParams`): its allocator, its lock, and
+/// how much it holds. Its tables are allocated once, at these sizes, and never grow.
+pub struct ResourceCacheCreateParams {
+    _field_0: [u8; 52],
+    /// The most resources the cache holds at once.
+    pub m_MaxNumResources: u16,
+    _field_36: [u8; 2],
+    /// The most handles the cache has out at once. The game's cache is created with 512,000.
+    pub m_MaxNumHandles: u32,
+    _field_3c: [u8; 12],
+}
+fn _ResourceCacheCreateParams_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x48], ResourceCacheCreateParams>([0u8; 0x48]);
+    }
+    unreachable!()
+}
+impl ResourceCacheCreateParams {}
+impl std::convert::AsRef<ResourceCacheCreateParams> for ResourceCacheCreateParams {
+    fn as_ref(&self) -> &ResourceCacheCreateParams {
+        self
+    }
+}
+impl std::convert::AsMut<ResourceCacheCreateParams> for ResourceCacheCreateParams {
+    fn as_mut(&mut self) -> &mut ResourceCacheCreateParams {
         self
     }
 }
@@ -911,6 +959,21 @@ impl std::convert::AsRef<UpdateContexts> for UpdateContexts {
 impl std::convert::AsMut<UpdateContexts> for UpdateContexts {
     fn as_mut(&mut self) -> &mut UpdateContexts {
         self
+    }
+}
+pub const ResourceCacheCreate_ADDRESS: usize = 0x1410D04E0;
+/// `ResourceCacheCreate`: allocates a cache and its tables as `params` sizes them, or returns null when
+/// `params` has no lock. The game's constructor creates the game's caches through it.
+pub unsafe fn ResourceCacheCreate(
+    params: *const crate::game::ResourceCacheCreateParams,
+) -> *mut crate::game::ResourceCache {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            params: *const crate::game::ResourceCacheCreateParams,
+        ) -> *mut crate::game::ResourceCache = ::std::mem::transmute(
+            ResourceCacheCreate_ADDRESS,
+        );
+        f(params)
     }
 }
 pub const ResourceCacheGetPointer_ADDRESS: usize = 0x1410CFC60;

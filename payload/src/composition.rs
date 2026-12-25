@@ -45,7 +45,7 @@ use jc3vr_physical::controllers::{
 };
 #[cfg(feature = "profiler")]
 use jc3vr_render::hooks::profiler;
-use jc3vr_render::hooks::{clock, draw_count, graphics_engine};
+use jc3vr_render::hooks::{clock, draw_count, graphics_engine, resource_cache};
 use jc3vr_ui::pause_menu;
 use jc3vr_vehicles::{Registered as VehiclesRegistered, vehicles};
 use jc3vr_view::hooks::{camera, window_focus};
@@ -158,6 +158,7 @@ fn libraries(registered: &VehiclesRegistered) -> Vec<NamedLibrary> {
         library("sim", sim::hook_library),
         library("online", online::hook_library),
         library("clock", clock::hook_library),
+        library("resource_cache", resource_cache::hook_library),
         library("graphics_engine", graphics_engine::hook_library),
         library("draw_count", draw_count::hook_library),
         library("equipment", registered.equipment_hooks()),
@@ -225,6 +226,7 @@ mod tests {
             "sim",
             "online",
             "clock",
+            "resource_cache",
             "graphics_engine",
             "draw_count",
             "equipment",

@@ -13,6 +13,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | [vr-runtime.md](mod/vr-runtime.md) | OpenXR session, frame loop, off-axis projection, per-eye resolution, and desktop mirror. |
 | [threading.md](mod/threading.md) | Thread roles, VR runtime lock rules and guards, and the game simulation tick. |
 | [lifecycle.md](mod/lifecycle.md) | Startup order, shutdown preparation, hook removal, and module teardown. |
+| [resource-cache.md](mod/resource-cache.md) | A larger handle table for the game's resource cache, which can otherwise fill and crash the game while a distant place loads. |
 | [settings.md](mod/settings.md) | User settings aggregate, config slots, file loading, migration, and atomic saves. |
 | [tuning.md](mod/tuning.md) | Shipped TOML data files (`data/`), strict loading, lock-free hot reload, in-game saving, and rustdoc comment checks. |
 | [hud.md](mod/hud.md) | Floating stereo HUD panel, 3D world markers, HUD depth, in-headset egui debug panel, clean view, and UI laser pointer. |
@@ -138,6 +139,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 
 | Document | Scope |
 | --- | --- |
+| [resource-cache.md](engine/resource-cache.md) | The game's store of loaded resources: its fixed handle table, how full a load makes it, and the crash when it runs out. |
 | [scaleform.md](engine/scaleform.md) | Scaleform runtime, loader and VFS, standalone `.gfx` movies, font mapping, and building movies the loader accepts. |
 | [pause-menu.md](engine/pause-menu.md) | Pause and options menu Scaleform screens, `pause.gfx` structure, commands, and input routing. |
 | [button-hints-and-localisation.md](engine/button-hints-and-localisation.md) | Localisation string store, button-mapping prompts, and HUD button hints. |

@@ -190,3 +190,10 @@ views_interval_s = 1.0
 # How long a model the player carries is shown before it is logged that it has never turned
 # see-through near the eyes, seconds. Raising it waits longer for the model to come into view.
 stipple_unopened_s = 20.0
+
+# How much the game's store of loaded resources has room for.
+[resource_cache]
+# The fewest references to loaded resources the game has room for. It crashes when they run out,
+# which its own number of them can while a distant place loads. Each takes 28 bytes. Read when the
+# game starts.
+min_handles = 1048576
