@@ -98,6 +98,8 @@ The view now finds its own models ([extra-views.md](../rendering/extra-views.md#
 
 With every effect of its own ([extra-views.md](../rendering/extra-views.md#the-views-own-effects)) and at a headset's eye size, the test view takes a frame at the capital from about 9.7 to 11.0 ms, its GPU time from 9.5 to 10.8 ms, and the draw task from 7.7 to 9.05 ms. The effects' own share is within the noise (`extra-view` against `extra-view-plain`).
 
+A view that looks where the eyes do not has the world picked for it too ([extra-views.md](../rendering/extra-views.md#the-world-of-a-frame)). With the test view 60 degrees wide and turned to look behind the player, in three eight-second runs of each mode in a release build, that takes a frame at the capital from 11.2 to 12.7 ms, its GPU time from 11.1 to 12.6 ms, and the draw task from 10.0 to 11.7 ms, and in the meadow a frame from 8.4 to 8.75 ms (`extra-view` against `extra-view-eyes-world`). That is the price of the ground, the plants, and the shadows in the view's picture. By pass, the largest part is the casters of the sun's shadows. A view inside the eyes' field pays none of it.
+
 A cabin's camera screen is a wider view, and the eyes leave out the world outside while it is up. One round on a farm road, in a release build at a headset's eye size, had 7.5 ms a frame in the seat without the screen and 9.5 ms with it while the eyes still drew the world. What leaving it out saves is not measured.
 
 ### Left for a headset

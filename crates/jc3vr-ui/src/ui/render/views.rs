@@ -26,6 +26,10 @@ pub(super) fn section(ui: &mut egui::Ui, views: &mut ViewsConfig) {
             ),
         );
         ui.checkbox(
+            &mut views.shared_world,
+            "Pick the world for every view's camera (off, a view that looks elsewhere lacks the ground)",
+        );
+        ui.checkbox(
             &mut views.monitor_look,
             "Make a cabin's monitor look like one (glass, pixels, noise at night)",
         );

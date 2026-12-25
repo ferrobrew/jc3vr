@@ -5,7 +5,7 @@
 //! on, the walk's costs and what its filter kept are logged every `diagnostics.views_interval_s`
 //! ([`crate::views`]), and the capture harness's `view` plane holds the image.
 
-use glam::{Mat4, Quat};
+use glam::{Mat4, Quat, Vec3};
 use jc3vr_view::{
     stereo::center_transform,
     views::{
@@ -59,15 +59,16 @@ fn request() -> Option<ViewRequest> {
 }
 
 /// The eyes' centre camera as the thread calling last saw it rendered, turned about the world's up axis
-/// by the tuning's yaw.
+/// by the tuning's yaw and moved by its offset.
 fn ahead() -> Pose {
     let Some(center) = center_transform() else {
         return Pose::IDENTITY;
     };
     let (_, orientation, position) = Mat4::from(center).to_scale_rotation_translation();
-    let turn = Quat::from_rotation_y(RENDER.get().views.test_yaw_deg.to_radians());
+    let tuning = &RENDER.get().views;
+    let orientation = Quat::from_rotation_y(tuning.test_yaw_deg.to_radians()) * orientation;
     Pose {
-        position,
-        orientation: turn * orientation,
+        position: position + orientation * Vec3::from_array(tuning.test_offset_m),
+        orientation,
     }
 }

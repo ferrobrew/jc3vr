@@ -31,6 +31,74 @@ impl std::convert::AsMut<CascadeData> for CascadeData {
         self
     }
 }
+#[repr(C, align(4))]
+/// The planes that the casters of each shadow pass are culled with (`NGraphicsEngine::CCullGeometry`). The shadow
+/// manager holds one for each frame parity, and the culls of the models, the terrain, and the plants take a pass's
+/// planes from it. Only the counts are mapped.
+pub struct CullGeometry {
+    /// How many planes each shadow pass has.
+    pub m_NumberOfCullPlanes: [i32; 8],
+}
+fn _CullGeometry_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x20], CullGeometry>([0u8; 0x20]);
+    }
+    unreachable!()
+}
+impl CullGeometry {
+    pub const GeneratePlanes_ADDRESS: usize = 0x140178180;
+    /// Writes the planes of shadow pass `pass`. The first four are the sides of `shadow_camera`, which draws it. A
+    /// spot's pass (`spot`) gets its two ends besides. For a sun cascade, planes follow that `camera`'s
+    /// field makes when it is drawn out along `light`: they drop the casters whose shadows that camera cannot see.
+    /// `corners` is a table for the box tests. What `cascade` is for is not traced.
+    pub unsafe fn GeneratePlanes(
+        &mut self,
+        pass: u32,
+        spot: bool,
+        light: *const crate::types::math::Vector3,
+        camera: *const crate::camera::camera::Camera,
+        shadow_camera: *const crate::camera::camera::Camera,
+        corners: *const ::std::ffi::c_void,
+        cascade: *mut i32,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *mut Self,
+                pass: u32,
+                spot: bool,
+                light: *const crate::types::math::Vector3,
+                camera: *const crate::camera::camera::Camera,
+                shadow_camera: *const crate::camera::camera::Camera,
+                corners: *const ::std::ffi::c_void,
+                cascade: *mut i32,
+            ) = ::std::mem::transmute(Self::GeneratePlanes_ADDRESS);
+            f(
+                self as *mut Self as _,
+                pass,
+                spot,
+                light,
+                camera,
+                shadow_camera,
+                corners,
+                cascade,
+            )
+        }
+    }
+}
+impl CullGeometry {
+    /// How many planes a sun cascade has of its own box: the first of each pass, the four sides.
+    pub const CASCADE_SIDES: i32 = 4;
+}
+impl std::convert::AsRef<CullGeometry> for CullGeometry {
+    fn as_ref(&self) -> &CullGeometry {
+        self
+    }
+}
+impl std::convert::AsMut<CullGeometry> for CullGeometry {
+    fn as_mut(&mut self) -> &mut CullGeometry {
+        self
+    }
+}
 #[repr(C, align(8))]
 /// The cascaded sun-shadow system. Each sim frame, [`UpdateRender`](crate::graphics_engine::shadow_manager::ShadowManager::UpdateRender)
 /// fits the scheduled cascades to the active camera and writes the parity-buffered fit data; each

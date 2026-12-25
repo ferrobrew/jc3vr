@@ -28,6 +28,16 @@ impl WorldView {
         Self { world, projection }
     }
 
+    /// The camera's place in the world.
+    pub fn world(&self) -> Mat4 {
+        self.world
+    }
+
+    /// The world to view transform.
+    pub fn view(&self) -> Matrix4 {
+        Matrix4::from(self.world.as_dmat4().inverse().as_mat4())
+    }
+
     /// The camera's axis that points away from what it looks at.
     pub fn back(&self) -> Vec3 {
         self.world.z_axis.truncate()

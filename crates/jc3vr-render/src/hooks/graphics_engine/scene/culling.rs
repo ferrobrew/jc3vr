@@ -33,7 +33,8 @@
 //! active camera's frustum planes, which [`camera_update_frustum`] widens.
 //!
 //! While an extra view has the world, all of these take that view's frustum in place of the eyes'
-//! ([`jc3vr_view::world_view`]).
+//! ([`jc3vr_view::world_view`]). What the cameras of the other views see is let through beside it
+//! ([`crate::views::shared`]).
 
 use std::{
     ffi::c_void,
@@ -54,7 +55,7 @@ use jc3gi::{
 use jc3vr_view::world_view::cull_projection;
 use re_utilities::hook_library::HookLibrary;
 
-use crate::tuning::RENDER;
+use crate::{tuning::RENDER, views::shared};
 
 pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new()
@@ -117,6 +118,19 @@ fn get_bfbc_frustum_params(
     // otherwise be culled for both eyes; the cost is some overdraw of centre-occluded geometry.
     if main {
         unsafe { relax_main_view_occlusion(out_params) };
+    }
+
+    // What an extra view's camera sees passes the culls of the world too.
+    if main || is_active_camera(camera) {
+        // SAFETY: the engine's just-populated output pointer addresses the live parameters in its cache,
+        // which the callers only read.
+        unsafe {
+            if let Some(&parameters) = out_params.as_ref()
+                && !parameters.is_null()
+            {
+                shared::mark(parameters);
+            }
+        }
     }
 }
 

@@ -71,6 +71,9 @@ pub struct BenchmarkTable {
     /// Whether an extra view finds its own models (`views.own_models`) for the run; `None` keeps the
     /// configured one.
     view_own_models: Option<bool>,
+    /// Whether the world is picked for an extra view's camera too (`views.shared_world`) for the run; `None`
+    /// keeps the configured one.
+    view_shared_world: Option<bool>,
     /// The test view's ambient occlusion, soft foliage, and other effects (`views.test.effects`) for the
     /// run; `None` keeps the configured ones.
     view_effects: Option<bool>,
@@ -151,6 +154,7 @@ pub struct BenchmarkRequest {
     pub(crate) detail_distance: Option<bool>,
     pub(crate) extra_view: Option<bool>,
     pub(crate) view_own_models: Option<bool>,
+    pub(crate) view_shared_world: Option<bool>,
     pub(crate) view_effects: Option<bool>,
     pub(crate) fsr: Option<bool>,
     pub(crate) taa: Option<bool>,
@@ -288,6 +292,7 @@ impl BenchmarkRequest {
             detail_distance: table.detail_distance,
             extra_view: table.extra_view,
             view_own_models: table.view_own_models,
+            view_shared_world: table.view_shared_world,
             view_effects: table.view_effects,
             fsr: table.fsr,
             taa: table.taa,

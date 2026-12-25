@@ -694,7 +694,15 @@ impl std::convert::AsMut<GraphicsParams> for GraphicsParams {
 }
 #[repr(C, align(8))]
 /// A constant buffer handle.
-pub struct HConstantBuffer_t {}
+pub struct HConstantBuffer_t {
+    pub m_Buffer: crate::graphics_engine::device::ID3D11Buffer,
+}
+fn _HConstantBuffer_t_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x8], HConstantBuffer_t>([0u8; 0x8]);
+    }
+    unreachable!()
+}
 impl HConstantBuffer_t {}
 impl std::convert::AsRef<HConstantBuffer_t> for HConstantBuffer_t {
     fn as_ref(&self) -> &HConstantBuffer_t {
@@ -800,6 +808,28 @@ impl std::convert::AsRef<HRenderSetup_t> for HRenderSetup_t {
 }
 impl std::convert::AsMut<HRenderSetup_t> for HRenderSetup_t {
     fn as_mut(&mut self) -> &mut HRenderSetup_t {
+        self
+    }
+}
+#[repr(C, align(8))]
+/// A handle of a buffer that shaders read as a texture.
+pub struct HTextureBuffer_t {
+    pub m_Buffer: crate::graphics_engine::device::ID3D11Buffer,
+}
+fn _HTextureBuffer_t_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x8], HTextureBuffer_t>([0u8; 0x8]);
+    }
+    unreachable!()
+}
+impl HTextureBuffer_t {}
+impl std::convert::AsRef<HTextureBuffer_t> for HTextureBuffer_t {
+    fn as_ref(&self) -> &HTextureBuffer_t {
+        self
+    }
+}
+impl std::convert::AsMut<HTextureBuffer_t> for HTextureBuffer_t {
+    fn as_mut(&mut self) -> &mut HTextureBuffer_t {
         self
     }
 }

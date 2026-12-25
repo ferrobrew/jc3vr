@@ -296,6 +296,9 @@ fn start(state: &mut State, request: BenchmarkRequest, now: Instant) -> Result<R
         if let Some(own_models) = request.view_own_models {
             next.part_mut(&VIEWS_CONFIG).own_models = own_models;
         }
+        if let Some(shared_world) = request.view_shared_world {
+            next.part_mut(&VIEWS_CONFIG).shared_world = shared_world;
+        }
         if let Some(effects) = request.view_effects {
             next.part_mut(&VIEWS_CONFIG).test.effects = effects;
         }

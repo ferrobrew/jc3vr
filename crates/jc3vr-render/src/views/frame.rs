@@ -72,6 +72,14 @@ impl Lens {
         self
     }
 
+    /// The corners of the field `distance` metres out.
+    pub(super) fn corners(&self, distance: f32) -> [Vec3; 4] {
+        let [right, up] = self.tan;
+        [[-right, -up], [right, -up], [-right, up], [right, up]].map(|[x, y]| {
+            self.pose.position + self.pose.orientation * (Vec3::new(x, y, -1.0) * distance)
+        })
+    }
+
     fn projection(&self) -> OffAxisProjection {
         let [right, up] = self.tan.map(f32::atan);
         OffAxisProjection::new(

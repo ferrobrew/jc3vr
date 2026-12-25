@@ -121,6 +121,7 @@ fn _DeviceSurface_size_check() {
     }
     unreachable!()
 }
+pub use windows::Win32::Graphics::Direct3D11::ID3D11Buffer as ID3D11Buffer;
 pub use windows::Win32::Graphics::Direct3D11::ID3D11Device as ID3D11Device;
 pub use windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext as ID3D11DeviceContext;
 pub use windows::Win32::Graphics::Direct3D11::ID3D11InputLayout as ID3D11InputLayout;

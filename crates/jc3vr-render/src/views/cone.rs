@@ -29,6 +29,36 @@ impl ViewCone {
         Self { apex, normals }
     }
 
+    /// The field of a camera placed by `world` with the standard `projection`, which need not be as wide on
+    /// both sides.
+    pub(super) fn through(world: Mat4, projection: Mat4) -> Self {
+        let (across, along) = (projection.x_axis.x, projection.y_axis.y);
+        let (right, up) = (projection.z_axis.x, projection.z_axis.y);
+        let normals = [
+            Vec3::new(across, 0.0, right - 1.0),
+            Vec3::new(-across, 0.0, -right - 1.0),
+            Vec3::new(0.0, along, up - 1.0),
+            Vec3::new(0.0, -along, -up - 1.0),
+            Vec3::NEG_Z,
+        ]
+        .map(|normal| world.transform_vector3(normal).normalize_or_zero());
+        Self {
+            apex: world.w_axis.truncate(),
+            normals,
+        }
+    }
+
+    /// Whether `point` is inside.
+    pub(super) fn holds(&self, point: Vec3) -> bool {
+        let to = point - self.apex;
+        self.normals.iter().all(|normal| normal.dot(to) >= 0.0)
+    }
+
+    /// Whether what lies far along `way` is inside, wherever nearby it starts.
+    pub(super) fn holds_way(&self, way: Vec3) -> bool {
+        self.normals.iter().all(|normal| normal.dot(way) >= 0.0)
+    }
+
     /// Whether any part of `bounds` may be inside. A box outside every plane's half-space on its own
     /// is told to be inside, which a corner of the field can do.
     pub(super) fn touches(&self, bounds: &PlacedBox) -> bool {
@@ -213,6 +243,24 @@ mod tests {
             .unwrap();
             assert_eq!(cone(turn).touches(&bounds), inside);
         }
+    }
+
+    /// A field read from a projection is the one it was made of, on each side of its own width.
+    #[test]
+    fn a_projection_gives_its_field() {
+        let turn = Quat::from_euler(glam::EulerRot::YXZ, 1.0, 0.4, 0.0);
+        let world = Mat4::from_rotation_translation(turn, Vec3::new(100.0, 50.0, 0.0));
+        let (left, right, down, up) = (-0.5, 0.25, -0.75, 1.0);
+        let projection = Mat4::frustum_rh(left, right, down, up, 1.0, 100.0);
+        let field = ViewCone::through(world, projection);
+        let holds = |x: f32, y: f32| {
+            field.holds(world.transform_point3(Vec3::new(x * 10.0, y * 10.0, -10.0)))
+        };
+        assert!(holds(0.0, 0.0));
+        assert!(holds(left + 0.01, up - 0.01) && holds(right - 0.01, down + 0.01));
+        assert!(!holds(left - 0.01, 0.0) && !holds(right + 0.01, 0.0));
+        assert!(!holds(0.0, down - 0.01) && !holds(0.0, up + 0.01));
+        assert!(!field.holds(world.transform_point3(Vec3::Z)));
     }
 
     #[test]

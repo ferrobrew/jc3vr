@@ -185,6 +185,14 @@ name = "extra-view-eyes-models"
 extra_view = true
 view_own_models = false
 
+# The same view with the terrain, the plants, and the rest of the world picked for the eyes alone
+# (`views.shared_world` off). It is a view inside the eyes' field that this leaves as it is: turn the test view
+# (`views.test_yaw_deg` in `data/render/render.toml`) for one it does not.
+[[variant]]
+name = "extra-view-eyes-world"
+extra_view = true
+view_shared_world = false
+
 # The same view without its ambient occlusion, its soft foliage, and its other effects
 # (`views.test.effects` off).
 [[variant]]

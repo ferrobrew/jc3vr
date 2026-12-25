@@ -31,6 +31,28 @@ Terrain patches are selected against [`STerrainPatchSystem::m_TerrainCamera`](ht
 
 The detail rock skin allocates from fixed GPU buffers sized for the flatscreen view, and overflowing tiles render black ([terrain.md](../../engine/rendering/terrain.md#the-detail-skin)). At the first frame after injection, `scene::terrain` scales the buffer sizes by `terrain.detail_budget_scale` and re-creates the two terrain setup types.
 
+## The water boxes
+
+The still waters that are not the sea are culled apart, in [`WaterBoxAddToRenderBFBC`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/module/water_patch_manager##func-WaterBoxAddToRenderBFBC), which builds its own frustum from the active camera. The `water_box_add_to_render` detour (`scene/shared_cull.rs`) runs the same cull with the union.
+
+## The cameras of other views
+
+An extra view can look where neither eye does ([extra-views.md](../rendering/extra-views.md#the-world-of-a-frame)). The picks above come down to two questions, and the detours in `scene/shared_cull.rs` answer yes to both for whatever such a view's camera sees too (`crates/jc3vr-render/src/views/shared.rs`):
+
+- **Whether one box is in the active camera's field**, [`Camera::IsBoxVisible`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/camera::camera::Camera##func-IsBoxVisible). A box that fails is tested against the other cameras' fields.
+- **Which boxes of a cull world are in a frustum**, [`BFBCProcess`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/module/graphics_engine::bfbc##func-BFBCProcess). Its frustums narrow one another, so a second camera cannot be a second frustum. The test runs again for each other camera over the boxes culled so far ([`BFBCProcessFrustumCull`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/module/graphics_engine::bfbc##func-BFBCProcessFrustumCull)), and a box any of them sees is put back.
+
+A cull runs on worker threads, some time after its parameters were handed out. So the other cameras' frustums travel in the parameters themselves, in the last of the places for occluders, with a sum of the camera's own frustum beside them: a stack buffer that a marked copy once stood in is then not taken for marked. The parameters are marked where the main cull camera's and the active camera's are built, so shadows, reflections, and the enemies' sight are not touched. `BFBCProcess` takes the mark off again for the two worlds of models, since each view finds its own.
+
+Two more things follow the camera:
+
+- **The casters of the sun's shadows.** A cascade drops the casters whose shadows the active camera cannot see ([lighting-shadow-pipeline.md](../../engine/rendering/lighting-shadow-pipeline.md#36-the-casters-of-a-cascade)). While there is another camera, the `generate_planes` detour leaves a cascade the sides of its own box alone. The cascades stay fitted to the eyes; each covers the ground around the player as well as before him.
+- **What compute shaders pick.** The near ground's detail and the plants are picked again for the view ([extra-views.md](../rendering/extra-views.md#the-world-of-a-frame)). Its passes take their frustum planes from the view's camera (`set_render_context_frustum`), and the plants' update has its planes overwritten between the engine's upload and the dispatch (`veg_update_setup_per_frame_data`).
+
+The game asks the same questions for its own ends: whether an enemy or a mission's character is on the screen, and whether a place is out of sight and so free to spawn something in or remove it from. The answers count the other cameras too, so nothing appears or vanishes in a monitor's picture.
+
+What only another camera sees is in the eyes' lists too. The blocks of the ground and the plants have no box to test it by, and the GPU drops them.
+
 ## Level of detail
 
 The game chooses each model's level of detail from its distance and the active camera's [`Camera::m_FOVFactor`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/camera::camera::Camera##field-m_FOVFactor) ([model-culling.md](../../engine/rendering/model-culling.md#level-of-detail)). The mod tells the game that the camera's field of view is the headset's, which gives a factor less than half the flat game's, so static models and characters would change level at about 47% of the flat game's distance. A headset spreads its pixels about as densely as a monitor, so nothing makes up for that.

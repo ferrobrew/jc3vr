@@ -1,4 +1,33 @@
 #![cfg_attr(any(), rustfmt::skip)]
+#[derive(Copy, Clone)]
+#[repr(C, align(16))]
+/// One box of a cull world (`SBFBCAABB`), as [`BFBCProcess`](crate::graphics_engine::bfbc::BFBCProcess) tests it.
+pub struct BFBCAABB {
+    /// The lowest corner.
+    pub m_Min: crate::types::math::Vector3,
+    /// What the box's word starts from in every cull.
+    pub m_Flags: u32,
+    /// The highest corner.
+    pub m_Max: crate::types::math::Vector3,
+    _field_1c: [u8; 4],
+}
+fn _BFBCAABB_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x20], BFBCAABB>([0u8; 0x20]);
+    }
+    unreachable!()
+}
+impl BFBCAABB {}
+impl std::convert::AsRef<BFBCAABB> for BFBCAABB {
+    fn as_ref(&self) -> &BFBCAABB {
+        self
+    }
+}
+impl std::convert::AsMut<BFBCAABB> for BFBCAABB {
+    fn as_mut(&mut self) -> &mut BFBCAABB {
+        self
+    }
+}
 /// The function [`BFBCProcess`](crate::graphics_engine::bfbc::BFBCProcess) hands the boxes that passed: the context, how many there are, the
 /// caller's `user` word, and the boxes.
 pub type BFBCCallback = unsafe extern "system" fn(
@@ -256,6 +285,10 @@ impl std::convert::AsMut<BFBCStat> for BFBCStat {
         self
     }
 }
+/// The most boxes [`BFBCProcess`](crate::graphics_engine::bfbc::BFBCProcess) tests in one batch.
+pub const BFBC_BATCH_BOXES: u32 = 512;
+/// The bit a test sets in the word of a box it culls.
+pub const BFBC_CULLED: u32 = 1;
 pub const BFBCProcess_ADDRESS: usize = 0x141E47E40;
 /// Tests every box of `bfbc` with each of the `count` `process_functions` in order, a parameter each, and calls
 /// `callback` with batches of the ones that pass them all.
@@ -309,6 +342,29 @@ pub unsafe fn BFBCProcess(
             callback,
             stats,
         )
+    }
+}
+pub const BFBCProcessFrustumCull_ADDRESS: usize = 0x141E45E30;
+/// The frustum test ([`E_BFBC_PROCESSFUNCTION_FRUSTUM_CULL`](crate::graphics_engine::bfbc::BFBCProcessFunction::E_BFBC_PROCESSFUNCTION_FRUSTUM_CULL))
+/// of one batch of at most [`BFBC_BATCH_BOXES`](crate::graphics_engine::bfbc::BFBC_BATCH_BOXES) boxes: tests each of the `count` boxes against every frustum of
+/// `parameters` and sets [`BFBC_CULLED`](crate::graphics_engine::bfbc::BFBC_CULLED) in the word in `flags` of one that a frustum culls. A box whose
+/// word has the bit already is not tested. `state` may be null. Several threads can run it at once.
+pub unsafe fn BFBCProcessFrustumCull(
+    parameters: *const crate::graphics_engine::bfbc::BFBCFrustumCullParameters,
+    boxes: *const crate::graphics_engine::bfbc::BFBCAABB,
+    count: i32,
+    state: *mut crate::graphics_engine::bfbc::BFBCProcessState,
+    flags: *mut u32,
+) {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            parameters: *const crate::graphics_engine::bfbc::BFBCFrustumCullParameters,
+            boxes: *const crate::graphics_engine::bfbc::BFBCAABB,
+            count: i32,
+            state: *mut crate::graphics_engine::bfbc::BFBCProcessState,
+            flags: *mut u32,
+        ) = ::std::mem::transmute(BFBCProcessFrustumCull_ADDRESS);
+        f(parameters, boxes, count, state, flags)
     }
 }
 pub const BFBCCalculateCameraFrustum_ADDRESS: usize = 0x141E3B930;

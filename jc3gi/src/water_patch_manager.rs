@@ -60,3 +60,40 @@ impl std::convert::AsMut<WaterPatchManager> for WaterPatchManager {
         self
     }
 }
+/// The cull world of the water boxes, the still water that is not the sea: one box for each, whose user data is the
+/// water box. Null until the first is made.
+pub unsafe fn get_water_box_bfbc() -> &'static mut *mut crate::graphics_engine::bfbc::BFBCContext {
+    unsafe { &mut *(0x142EF52B8 as *mut *mut crate::graphics_engine::bfbc::BFBCContext) }
+}
+pub const WaterBoxAddToRenderBFBC_ADDRESS: usize = 0x140368B80;
+/// Culls the water boxes with `camera` (`NWater::WaterBoxAddToRenderBFBC`): builds a frustum from its view and
+/// projection, runs [`BFBCProcess`](crate::graphics_engine::bfbc::BFBCProcess) over [`water_box_bfbc`](get_water_box_bfbc) with the frustum
+/// test alone, and has [`BFBCCallbackWaterBox`](crate::water_patch_manager::BFBCCallbackWaterBox) add the ones that pass. The landscape manager calls it once a
+/// frame with the camera manager's active camera.
+pub unsafe fn WaterBoxAddToRenderBFBC(camera: *const crate::camera::camera::Camera) {
+    unsafe {
+        let f: unsafe extern "system" fn(camera: *const crate::camera::camera::Camera) = ::std::mem::transmute(
+            WaterBoxAddToRenderBFBC_ADDRESS,
+        );
+        f(camera)
+    }
+}
+pub const BFBCCallbackWaterBox_ADDRESS: usize = 0x140354E40;
+/// Adds the water boxes in `results` to the water's render passes (`NWater::BFBCCallbackWaterBox`). A
+/// [`BFBCCallback`](crate::graphics_engine::bfbc::BFBCCallback) that ignores `user`.
+pub unsafe fn BFBCCallbackWaterBox(
+    bfbc: *mut crate::graphics_engine::bfbc::BFBCContext,
+    count: i32,
+    user: *mut ::std::ffi::c_void,
+    results: *const crate::graphics_engine::bfbc::BFBCResult,
+) {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            bfbc: *mut crate::graphics_engine::bfbc::BFBCContext,
+            count: i32,
+            user: *mut ::std::ffi::c_void,
+            results: *const crate::graphics_engine::bfbc::BFBCResult,
+        ) = ::std::mem::transmute(BFBCCallbackWaterBox_ADDRESS);
+        f(bfbc, count, user, results)
+    }
+}

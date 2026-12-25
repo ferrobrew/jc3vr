@@ -51,6 +51,7 @@ class Variant:
     detail_distance: bool | None = None
     extra_view: bool | None = None
     view_own_models: bool | None = None
+    view_shared_world: bool | None = None
     view_effects: bool | None = None
 
 
@@ -100,7 +101,8 @@ def load_suite(path: Path) -> Suite:
         flags = {name: table.get(name) for name in ("overlap_render_update", "fsr", "hybrid_velocity",
                                                 "large_cache_cores", "jitter", "foveation",
                                                 "taa", "antialiasing", "detail_distance",
-                                                "extra_view", "view_own_models", "view_effects")}
+                                                "extra_view", "view_own_models", "view_shared_world",
+                                                "view_effects")}
         valid = (set(table) - {"name", "base", "switches", *flags} == set()
                  and isinstance(table.get("name"), str)
                  and table.get("base", "single_pass") in {m.value for m in BenchmarkMode}
@@ -113,7 +115,7 @@ def load_suite(path: Path) -> Suite:
                                  "switches table of booleans or one of overlap_render_update, "
                                  "fsr, taa, antialiasing, hybrid_velocity, jitter, foveation, "
                                  "large_cache_cores, detail_distance, extra_view, "
-                                 "view_own_models, and view_effects")
+                                 "view_own_models, view_shared_world, and view_effects")
         if flags["antialiasing"] is False and (flags["fsr"] is not False or flags["taa"]):
             raise BenchmarkError(f"{context}: antialiasing = false needs fsr = false and no taa")
         base = BenchmarkMode(table.get("base", "single_pass"))
@@ -124,5 +126,6 @@ def load_suite(path: Path) -> Suite:
                                 flags["large_cache_cores"], flags["jitter"], flags["foveation"],
                                 flags["taa"], flags["antialiasing"],
                                 flags["detail_distance"], flags["extra_view"],
-                                flags["view_own_models"], flags["view_effects"]))
+                                flags["view_own_models"], flags["view_shared_world"],
+                                flags["view_effects"]))
     return Suite(tuple(scenes), tuple(variants))

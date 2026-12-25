@@ -200,12 +200,20 @@ steady_width = 1.25
 # eyes' does. Each at least halves how far off it is. Lower can leave a screen too bright at first.
 settling_readings = 8
 
+# How far out from its camera a view has to be inside the eyes' field to need no more of the world than
+# they see, metres. Lower has the world picked for a scope that is held a little off.
+shared_reach_m = 5.0
+
 # The test view's vertical field of view, degrees.
 test_fov_deg = 5.0
 
 # How far to the left of straight ahead the test view looks, degrees. Half a turn looks behind the
 # player, where the eyes see nothing.
 test_yaw_deg = 0.0
+
+# Where the test view's camera is from between the eyes, metres: to the right, up, and back along the way
+# it looks. Far enough up puts it outside a vehicle the player sits in.
+test_offset_m = [0.0, 0.0, 0.0]
 
 # The test view's width and height, pixels.
 test_size_px = 1024

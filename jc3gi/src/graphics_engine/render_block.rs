@@ -3582,6 +3582,68 @@ impl std::convert::AsMut<RenderBlockTypeTerrainSetup> for RenderBlockTypeTerrain
     }
 }
 #[repr(C, align(8))]
+/// The render block type that picks the plants a frame draws on the GPU
+/// (`NGraphicsEngine::CRenderBlockVegUpdate::CRenderBlockVegUpdateType`). Its one block draws in
+/// [`PRE_RP_VEGETATION_UPDATE`](crate::graphics_engine::render_engine::RenderPassId::PRE_RP_VEGETATION_UPDATE): from the
+/// patches the vegetation system added for the frame, it tests every plant against the frusta of the camera, the
+/// sun-shadow passes, and the reflective-shadow passes, and writes the ones that pass, with their draw
+/// arguments, to buffers that the vegetation passes draw from. Only what the frusta come from is mapped.
+pub struct RenderBlockTypeVegUpdate {
+    _field_0: [u8; 352],
+    /// The planes of the frusta, uploaded each frame: [`VegCullPlane`](crate::graphics_engine::render_block::VegCullPlane)s, the camera's six first.
+    pub m_CullPlanes: *mut crate::graphics_engine::graphics_engine::HTextureBuffer_t,
+    _field_168: [u8; 224],
+    /// The constants of the update, uploaded each frame: they start as [`VegUpdateConstants`](crate::graphics_engine::render_block::VegUpdateConstants) does.
+    pub m_Constants: *mut crate::graphics_engine::graphics_engine::HConstantBuffer_t,
+    _field_250: [u8; 48],
+}
+fn _RenderBlockTypeVegUpdate_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x280], RenderBlockTypeVegUpdate>([0u8; 0x280]);
+    }
+    unreachable!()
+}
+impl RenderBlockTypeVegUpdate {
+    pub unsafe fn get() -> Option<&'static mut Self> {
+        unsafe {
+            let ptr: *mut Self = *(5417947752usize as *mut *mut Self);
+            ptr.as_mut()
+        }
+    }
+}
+impl RenderBlockTypeVegUpdate {
+    pub const SetupPerFrameData_ADDRESS: usize = 0x14034D960;
+    /// Uploads the frame's constants and planes, just before the update is dispatched: the camera's from the
+    /// camera manager's active camera, the shadow passes' from the shadow managers. `instances` is how many
+    /// plants the patches hold.
+    pub unsafe fn SetupPerFrameData(
+        &self,
+        ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
+        instances: u32,
+        frame: u32,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
+                instances: u32,
+                frame: u32,
+            ) = ::std::mem::transmute(Self::SetupPerFrameData_ADDRESS);
+            f(self as *const Self as _, ctx, instances, frame)
+        }
+    }
+}
+impl std::convert::AsRef<RenderBlockTypeVegUpdate> for RenderBlockTypeVegUpdate {
+    fn as_ref(&self) -> &RenderBlockTypeVegUpdate {
+        self
+    }
+}
+impl std::convert::AsMut<RenderBlockTypeVegUpdate> for RenderBlockTypeVegUpdate {
+    fn as_mut(&mut self) -> &mut RenderBlockTypeVegUpdate {
+        self
+    }
+}
+#[repr(C, align(8))]
 /// The `RenderBlockWeather` render block *type* (`NGraphicsEngine::CRenderBlockWeather::CRenderBlockTypeWeather`).
 pub struct RenderBlockTypeWeather {}
 impl RenderBlockTypeWeather {
@@ -3960,6 +4022,63 @@ impl std::convert::AsRef<TreeImpostorRBType> for TreeImpostorRBType {
 }
 impl std::convert::AsMut<TreeImpostorRBType> for TreeImpostorRBType {
     fn as_mut(&mut self) -> &mut TreeImpostorRBType {
+        self
+    }
+}
+#[derive(Copy, Clone)]
+#[repr(C, align(4))]
+/// A plane of a frustum as the plants are tested against it: a box is outside when the dot products of its
+/// lowest and highest corners with the two normals add up to more than the distance.
+/// [`Camera::m_AABNormal`](crate::camera::camera::Camera::m_AABNormal) holds the two of plane `i` at `2 * i`, and
+/// [`Camera::m_Distance`](crate::camera::camera::Camera::m_Distance) its distance.
+pub struct VegCullPlane {
+    pub m_Distance: f32,
+    pub m_NormalMin: crate::types::math::Vector3,
+    pub m_NormalMax: crate::types::math::Vector3,
+}
+fn _VegCullPlane_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x1C], VegCullPlane>([0u8; 0x1C]);
+    }
+    unreachable!()
+}
+impl VegCullPlane {}
+impl std::convert::AsRef<VegCullPlane> for VegCullPlane {
+    fn as_ref(&self) -> &VegCullPlane {
+        self
+    }
+}
+impl std::convert::AsMut<VegCullPlane> for VegCullPlane {
+    fn as_mut(&mut self) -> &mut VegCullPlane {
+        self
+    }
+}
+#[derive(Copy, Clone)]
+#[repr(C, align(4))]
+/// The start of the constants of [`RenderBlockTypeVegUpdate`](crate::graphics_engine::render_block::RenderBlockTypeVegUpdate).
+pub struct VegUpdateConstants {
+    /// Where the camera is.
+    pub m_CameraPosition: crate::types::math::Vector3,
+    _field_c: [u8; 36],
+    /// The camera's [`m_AABNormal`](crate::camera::camera::Camera::m_AABNormal), with its
+    /// [`m_Distance`](crate::camera::camera::Camera::m_Distance) in the fourth components of the first six and zero in the
+    /// rest.
+    pub m_AABNormal: [crate::types::math::Vector4; 12],
+}
+fn _VegUpdateConstants_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0xF0], VegUpdateConstants>([0u8; 0xF0]);
+    }
+    unreachable!()
+}
+impl VegUpdateConstants {}
+impl std::convert::AsRef<VegUpdateConstants> for VegUpdateConstants {
+    fn as_ref(&self) -> &VegUpdateConstants {
+        self
+    }
+}
+impl std::convert::AsMut<VegUpdateConstants> for VegUpdateConstants {
+    fn as_mut(&mut self) -> &mut VegUpdateConstants {
         self
     }
 }

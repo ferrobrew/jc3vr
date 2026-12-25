@@ -43,6 +43,17 @@ The detail factor is the object-detail setting's [`global_lod_factor`](https://f
 - `CModelInstanceManager::StartFade`: an instance not in view hides at once instead of fading.
 - [`RoadMeshManager::UpdateAddToRenderer`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::RoadMeshManager##func-UpdateAddToRenderer).
 - [`LightManager::UpdateRender`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::light_manager::LightManager##func-UpdateRender) / [`AddFarLightsToPass`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::light_manager::LightManager##func-AddFarLightsToPass) far-light cells.
+- The wires and other extruded objects (`CExtrudableObject::AddToRender`), the skid marks, and the grapple's wire.
+
+The local lights are not among them. [`LightManager::UpdateRender`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::light_manager::LightManager##func-UpdateRender) copies the ones in range to the frame, up to a fixed number, whichever way the camera looks.
+
+## Related: the water boxes
+
+[`WaterBoxAddToRenderBFBC`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/module/water_patch_manager##func-WaterBoxAddToRenderBFBC) culls the still waters that are not the sea ([`water_box_bfbc`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/water_patch_manager::water_box_bfbc)) with a frustum it builds itself from the active camera's view and projection, not with the cached parameters. The sea is drawn whole.
+
+## Related: the plants
+
+The vegetation's patches are culled with the terrain's ([terrain.md](terrain.md#culling-and-submission)). The plants in them are culled on the GPU, by the block of [`RenderBlockTypeVegUpdate`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_block::RenderBlockTypeVegUpdate) in [`PRE_RP_VEGETATION_UPDATE`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderPassId##variant-PRE_RP_VEGETATION_UPDATE). It tests every plant of the frame's patches against the planes of the camera, the shadow passes, and the reflective-shadow passes at once, and writes the ones that pass to buffers that all of those draw from. [`SetupPerFrameData`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_block::RenderBlockTypeVegUpdate##func-SetupPerFrameData) uploads the planes on the draw thread, the camera's straight from the active camera.
 
 ## Related: spawn visibility
 

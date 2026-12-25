@@ -10,6 +10,8 @@ pub(crate) mod culling;
 pub(crate) mod near_stipple;
 // The character render blocks' head hide and palette edit.
 pub mod render_block;
+// The visibility tests' answers for the cameras of the extra views.
+mod shared_cull;
 // The terrain detail block's per-eye re-issue and the detail-tessellation budget fix (black cliff-wall
 // tiles).
 pub mod terrain;
@@ -30,6 +32,7 @@ pub(super) fn hook_library() -> HookLibrary {
         .with_hook_library(render_block::hook_library())
         .with_hook_library(near_stipple::hook_library())
         .with_hook_library(culling::hook_library())
+        .with_hook_library(shared_cull::hook_library())
         .with_hook_library(terrain::hook_library())
         .with_hook_library(terrain_cull::hook_library())
         .with_hook_library(view_detail::hook_library())

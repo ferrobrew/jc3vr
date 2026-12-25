@@ -473,7 +473,12 @@ pub struct RenderPass {
     /// The camera supplied to the pass. [`SaveRenderFrameData`](crate::graphics_engine::render_pass::RenderPass::SaveRenderFrameData) copies
     /// it into [`ExternalRenderCamera`](crate::graphics_engine::render_pass::RenderPass::ExternalRenderCamera) before drawing.
     pub ExternalCamera: *mut crate::camera::camera::Camera,
-    _field_848: [u8; 16],
+    /// The camera whose frustum planes the pass puts in its context's global constants when it has no
+    /// [`ExternalCamera`](crate::graphics_engine::render_pass::RenderPass::ExternalCamera), or null for the render camera's. It draws with the render
+    /// camera all the same. The terrain passes have the terrain system's
+    /// ([`STerrainPatchSystem::m_TerrainCamera`](crate::graphics_engine::render_engine::STerrainPatchSystem::m_TerrainCamera)).
+    pub m_FrustumCamera: *const crate::camera::camera::Camera,
+    _field_850: [u8; 8],
     /// The spinlock serializing [`SortList`](crate::graphics_engine::render_pass::RenderPass::SortList) against concurrent callers
     /// (the render-engine sort task and the lazy sort in [`DoDraw`](crate::graphics_engine::render_pass::RenderPass::DoDraw)).
     pub m_SortLock: *mut ::std::ffi::c_void,
@@ -568,6 +573,23 @@ impl RenderPass {
                 ctx: *mut crate::graphics_engine::graphics_engine::RenderContext,
                 camera: *const crate::camera::camera::Camera,
             ) -> u64 = ::std::mem::transmute(Self::SetRenderContextCamera_ADDRESS);
+            f(ctx, camera)
+        }
+    }
+    pub const SetRenderContextFrustum_ADDRESS: usize = 0x140173BC0;
+    /// Replaces the frustum planes in the render context
+    /// ([`RenderContext::m_FrustumPlanes`](crate::graphics_engine::graphics_engine::RenderContext::m_FrustumPlanes)) with
+    /// those of `camera`. [`Draw`](crate::graphics_engine::render_pass::RenderPass::Draw) calls it after [`SetRenderContextCamera`](crate::graphics_engine::render_pass::RenderPass::SetRenderContextCamera)
+    /// with [`m_FrustumCamera`](crate::graphics_engine::render_pass::RenderPass::m_FrustumCamera), or the render camera for a pass without one. Static.
+    pub unsafe fn SetRenderContextFrustum(
+        ctx: *mut crate::graphics_engine::graphics_engine::RenderContext,
+        camera: *const crate::camera::camera::Camera,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                ctx: *mut crate::graphics_engine::graphics_engine::RenderContext,
+                camera: *const crate::camera::camera::Camera,
+            ) = ::std::mem::transmute(Self::SetRenderContextFrustum_ADDRESS);
             f(ctx, camera)
         }
     }

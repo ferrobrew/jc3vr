@@ -19,7 +19,7 @@
 //! while the draw thread may still draw the last one's.
 //!
 //! Only models are found this way. The terrain, the vegetation, the lights, the roads, the water, and
-//! the particles a view draws are the eyes'.
+//! the particles a view draws come from the frame's one pick of the world ([`crate::views::shared`]).
 
 use std::{
     sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering},

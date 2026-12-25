@@ -15,8 +15,9 @@
 //! through [`jc3vr_view::stereo::extra_view`]. The walk adds nothing to the frame the eyes keep:
 //! what it changes and the next frame reads is put back ([`walk::Walk`], [`light_grid`]).
 //!
-//! While the eyes are inside something closed, a view of the outside takes the world from them, and
-//! [`enclosed`] leaves the eyes, and a view from in there, what is in there with them.
+//! The engine picks the world that is not models once a frame, and [`shared`] has it picked for the views'
+//! cameras too. While the eyes are inside something closed, a view of the outside takes the world from them,
+//! and [`enclosed`] leaves the eyes, and a view from in there, what is in there with them.
 //!
 //! A frame without a request costs one load here.
 
@@ -30,6 +31,7 @@ mod exposure;
 mod fog;
 mod frame;
 mod gpu;
+mod gpu_picks;
 mod history;
 mod light_grid;
 mod lists;
@@ -39,6 +41,7 @@ mod passes;
 mod reflections;
 mod resolve;
 mod schedule;
+pub(crate) mod shared;
 mod skin;
 mod steady;
 mod test_client;
@@ -46,6 +49,7 @@ mod walk;
 
 use std::{
     cell::Cell,
+    cmp::Reverse,
     fmt::Write as _,
     ops::Range,
     sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
@@ -74,6 +78,7 @@ use parking_lot::Mutex;
 pub(crate) use crate::views::{
     bloom::{capture_glare, skip_glare},
     enclosed::{draw_eye_passes, walk_eye_list},
+    gpu_picks::aim_plants,
     resolve::capture_composite,
 };
 use crate::{
@@ -100,6 +105,7 @@ pub(crate) fn register_clients() {
 pub fn release_on_eject() {
     world_view::set(None);
     enclosed::set(None);
+    shared::set([None; MAX_DRAWN], None, None);
     release_images();
     resolve::release();
     light_grid::release();
@@ -117,10 +123,16 @@ pub fn release_on_eject() {
 /// Choose the views the frame being prepared draws, if any are due: called once a frame on the game
 /// thread, after the clients were asked and before the engine's render update.
 pub fn prepare() {
-    let config = VIEWS_CONFIG.query(|config| (config.enabled, config.filter && config.own_models));
-    OWN_MODELS.store(config.0 && config.1, Ordering::Relaxed);
+    let (enabled, own_models, shared_world) = VIEWS_CONFIG.query(|config| {
+        (
+            config.enabled,
+            config.filter && config.own_models,
+            config.shared_world,
+        )
+    });
+    OWN_MODELS.store(enabled && own_models, Ordering::Relaxed);
     let wanted = requests().filter(|_| {
-        config.0
+        enabled
             && !resolve::broken()
             && !jc3vr_core::is_shutting_down()
             && jc3vr_core::hooks::in_gameplay()
@@ -128,11 +140,16 @@ pub fn prepare() {
     // Every frame, whichever view it draws: the engine has one world, which must not change hands between
     // the frames of a view that is drawn seldom.
     let world = wanted.as_ref().and_then(world_of);
-    world_view::set(world.map(|(view, _)| view));
-    enclosed::set(world.and_then(|(_, pick)| pick.enclosure));
-    let mut chosen = wanted.map_or(NONE_CHOSEN, |requests| {
-        due(&requests, FRAME.fetch_add(1, Ordering::Relaxed))
+    world_view::set(world.map(|taken| taken.view));
+    enclosed::set(world.and_then(|taken| taken.pick.enclosure));
+    let mut chosen = wanted.as_ref().map_or(NONE_CHOSEN, |requests| {
+        due(requests, FRAME.fetch_add(1, Ordering::Relaxed))
     });
+    if let Some(requests) = &wanted {
+        share_world(&mut chosen, requests, world.as_ref(), shared_world);
+    } else {
+        shared::set([None; MAX_DRAWN], None, None);
+    }
     if chosen.iter().any(Option::is_some) {
         if finds_own_models() {
             for (view, set) in chosen.iter_mut().zip(own::begin()) {
@@ -231,6 +248,8 @@ pub(crate) unsafe fn draw_due(context: *mut HContext_t) {
     // SAFETY: the counters live for the process, and stand still while a dispatch draws.
     let frame = unsafe { get_render_frame_counters() }.m_FrameIndex;
     let mut drawn = 0;
+    // Once the GPU has picked for one view, what it picked for the frame's camera is gone.
+    let mut repicked = false;
     for view in chosen.into_iter().flatten() {
         let Some((_, client)) = clients().find(|&(place, _)| place == view.index) else {
             continue;
@@ -238,7 +257,12 @@ pub(crate) unsafe fn draw_due(context: *mut HContext_t) {
         let Some(request) = client.refined(view.request) else {
             continue;
         };
-        let view = Chosen { request, ..view };
+        repicked |= view.looks_elsewhere;
+        let view = Chosen {
+            request,
+            looks_elsewhere: repicked,
+            ..view
+        };
         let first = !ANNOUNCED[view.index].swap(true, Ordering::Relaxed);
         // SAFETY: per this function's contract.
         let result = unsafe { draw(engine, renderer, context, client, &view, frame) };
@@ -352,6 +376,8 @@ struct Chosen {
     /// The models it found, once the engine has ended the frame's draw-list build. A frame that ends
     /// without one, as while the game is paused, has none.
     models: Option<Built>,
+    /// Whether it looks where the camera the world is picked with does not.
+    looks_elsewhere: bool,
 }
 
 /// The views a frame draws, the most important first.
@@ -371,22 +397,68 @@ fn chosen() -> Drawn {
         .unwrap_or(NONE_CHOSEN)
 }
 
-/// The camera of the most important view that takes the world, its field wider by the margin its models are
-/// looked for with and as far back as the view asks, and what else it says of the world.
-fn world_of(requests: &Requests) -> Option<(WorldView, WorldPick)> {
-    let (request, pick) = requests
+/// The view that takes the world.
+#[derive(Clone, Copy)]
+struct Taken {
+    /// Its client's place among them.
+    index: usize,
+    /// The camera the world is picked with.
+    view: WorldView,
+    pick: WorldPick,
+}
+
+/// The most important view that takes the world, its camera as far back as the view asks.
+fn world_of(requests: &Requests) -> Option<Taken> {
+    let (index, request, pick) = requests
+        .iter()
+        .enumerate()
+        .filter_map(|(index, request)| {
+            let request = request.as_ref()?;
+            Some((index, request, request.world?))
+        })
+        .max_by_key(|(_, request, _)| request.priority)?;
+    let view = picking_lens(request)?
+        .moved_back(pick.behind_m)
+        .world_view();
+    Some(Taken { index, view, pick })
+}
+
+/// Have the engine pick the frame's world for the cameras of the views in `chosen` too, beside the one that has
+/// `taken` it or the eyes'. The ones of `requests` that wait for their turn come after, as far as there is room,
+/// so that the world does not change with every frame a view skips.
+fn share_world(chosen: &mut Drawn, requests: &Requests, taken: Option<&Taken>, shared_world: bool) {
+    let mut waiting: Vec<usize> = (0..MAX_CLIENTS)
+        .filter(|&index| requests[index].is_some())
+        .filter(|&index| chosen.iter().flatten().all(|view| view.index != index))
+        .collect();
+    waiting.sort_by_key(|&index| Reverse(requests[index].map(|request| request.priority)));
+    let mut sharing = chosen
         .iter()
         .flatten()
-        .filter_map(|request| Some((request, request.world?)))
-        .max_by_key(|(request, _)| request.priority)?;
+        .map(|view| view.index)
+        .chain(waiting)
+        .filter(|&index| shared_world && taken.is_none_or(|taken| taken.index != index));
+    let sharing: [Option<usize>; MAX_DRAWN] = std::array::from_fn(|_| sharing.next());
+    let picked = shared::set(
+        sharing.map(|index| picking_lens(&requests[index?]?)),
+        taken.map(|taken| &taken.view),
+        taken.and_then(|taken| taken.pick.enclosure.as_ref()),
+    );
+    for view in chosen.iter_mut().flatten() {
+        view.looks_elsewhere = sharing
+            .iter()
+            .zip(picked)
+            .any(|(&index, picked)| picked && index == Some(view.index));
+    }
+}
+
+/// The lens the world is picked with for `request`, its field wider by the margin its models are looked for
+/// with, since the view follows what it is on until it is drawn.
+fn picking_lens(request: &ViewRequest) -> Option<Lens> {
     // SAFETY: the camera is live on the game thread between two updates.
     let eyes = unsafe { CameraManager::get()?.m_ActiveCamera.as_ref()? };
     let margin = RENDER.get().views.own_margin_deg.to_radians();
-    let view = Lens::new(request, request.size, [eyes.m_Near, eyes.m_Far])
-        .widened(margin)
-        .moved_back(pick.behind_m)
-        .world_view();
-    Some((view, pick))
+    Some(Lens::new(request, request.size, [eyes.m_Near, eyes.m_Far]).widened(margin))
 }
 
 /// The views to draw on `frame`, which count as drawn from here on.
@@ -412,6 +484,7 @@ fn due(requests: &Requests, frame: u64) -> Drawn {
             request,
             set: None,
             models: None,
+            looks_elsewhere: false,
         });
     }
     drawn
@@ -478,6 +551,11 @@ unsafe fn draw(
     let filtering = lists::begin(filter, own);
     // SAFETY: per this function's contract; `camera` outlives the walk, which drops first.
     let mut walk = unsafe { Walk::begin(engine, renderer, context, &camera, size, target)? };
+    // A view from inside the closed space draws nothing of what these pick.
+    if chosen.looks_elsewhere && space.is_none() {
+        // SAFETY: per this function's contract, inside the walk.
+        unsafe { gpu_picks::repick(renderer, context) };
+    }
     walk.draw();
     // Inside the walk: a viewport bind is not split between the eyes there, and the engine's own
     // targets are bound again when the walk ends.

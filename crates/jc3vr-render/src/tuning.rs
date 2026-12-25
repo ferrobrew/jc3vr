@@ -212,7 +212,11 @@ impl Data for RenderTuning {
                 self.views.settling_readings
             )));
         }
+        positive("views.shared_reach_m", self.views.shared_reach_m, 1000.0)?;
         range("views.test_fov_deg", self.views.test_fov_deg, 0.1, 170.0)?;
+        for offset in self.views.test_offset_m {
+            range("views.test_offset_m", offset, -100.0, 100.0)?;
+        }
         if !(16..=4096).contains(&self.views.test_size_px) {
             return Err(Invalid(format!(
                 "views.test_size_px must be in [16, 4096], got {}",
@@ -588,11 +592,17 @@ pub(crate) struct ViewsTuning {
     /// How many readings a new view's exposure settles over before it follows the light as slowly as the
     /// eyes' does. Each at least halves how far off it is. Lower can leave a screen too bright at first.
     pub(crate) settling_readings: u32,
+    /// How far out from its camera a view has to be inside the eyes' field to need no more of the world than
+    /// they see, metres. Lower has the world picked for a scope that is held a little off.
+    pub(crate) shared_reach_m: f32,
     /// The test view's vertical field of view, degrees.
     pub(crate) test_fov_deg: f32,
     /// How far to the left of straight ahead the test view looks, degrees. Half a turn looks behind the
     /// player, where the eyes see nothing.
     pub(crate) test_yaw_deg: f32,
+    /// Where the test view's camera is from between the eyes, metres: to the right, up, and back along the
+    /// way it looks. Far enough up puts it outside a vehicle the player sits in.
+    pub(crate) test_offset_m: [f32; 3],
     /// The test view's width and height, pixels.
     pub(crate) test_size_px: u32,
 }
