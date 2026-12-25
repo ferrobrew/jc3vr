@@ -22,14 +22,16 @@ The debug UI's Air feature can also set a cockpit's controls from the hands: aft
 
 ## Cabins without windows
 
-The driver of an armoured carrier has no window to look out of, and the player's eyes are inside its mesh. A camera on the hull shows the road on the monitor in the middle of the dashboard, live and in place of the art it is modelled with (`crates/jc3vr-vehicles/src/vehicles/cabin/`).
+The driver of an armoured carrier or a tank has no window to look out of, and the player's eyes are inside its mesh. A camera on the outside shows the road on a screen before him, live (`crates/jc3vr-vehicles/src/vehicles/cabin/`). The CS Baltdjur has a monitor in the middle of its dashboard, whose painted art the picture replaces. The three tanks have no interior at all, so each has a vision slit in a dark frame right before the eyes.
 
 - `data/vehicles/cabins.toml` lists the cabins by the name of the part that is the interior, with the space inside the walls, the screen's place and size, and the camera's place, pitch, and field. All are in the vehicle's own space, and the file is read again when it is edited, so a screen can be fitted while sitting before it. A vehicle that is not in the table is left as it is.
+- A tank's driver sits in the turret and turns with it. Its cabin has a `turret_axis`, and the slit, the camera, and the walls turn about it by the yaw of the gun (`vehicles/turret.rs`), which is known at both ends of a tick and is blended as the vehicle's pose is.
+- A slit is a `window`: each eye sees through it what lies the way it looks, far away, since a flat picture a hand's breadth from the face could not be focused on. It is `sunk_m` deep in the wall, which does not cover it, and it backs away from eyes nearer than `picture.window_from_eyes_m`, so a driver who leans into it does not end up with his face in the frame.
 - The picture is an [extra view](../rendering/extra-views.md) with its own exposure. The camera and the screen both ride the pose the frame draws the vehicle at, which the detour on the vehicle's render update passes on, so neither lags behind the cabin at speed.
 - The screen is drawn onto the eyes' final image (`crates/jc3vr-render/src/controllers/cabin_screen.rs`), tested against the scene's depth: the steering wheel and the hands cover it. It shows the frame before's picture, since the view is drawn after the eyes.
 - While the eyes are inside the walls, the engine picks its world for the camera, and the eyes draw only the vehicle, Rico, and what he holds ([extra-views.md, "Eyes in a closed space"](../rendering/extra-views.md#eyes-in-a-closed-space)). An eye that leans out by more than `picture.lean_out_m` sees the world again.
 
-The cabin is found on every input tick, whether or not there are controllers. Both switches are under Vehicles in the debug UI and on by default: `controllers.vehicles.cabin.camera_screens`, and `hide_outside`, which is the A/B for what the eyes leave out. The CS Baltdjur is the one cabin in the table.
+The cabin is found on every input tick, whether or not there are controllers. Both switches are under Vehicles in the debug UI and on by default: `controllers.vehicles.cabin.camera_screens`, and `hide_outside`, which is the A/B for what the eyes leave out. The CS Baltdjur, the medium tank, the bavarium tank, and the Urga small tank are in the table.
 
 ## Cockpit buttons
 

@@ -11,13 +11,14 @@
 //! behind steel. An eye that leans out through the wall sees the world again.
 //!
 //! Where a frame draws the vehicle comes from the vehicle's own render update ([`note_render`]), which
-//! the camera and the screen both ride.
+//! the camera and the screen both ride. A cabin in a turret turns with it, as the driver's seat does
+//! ([`crate::vehicles::turret`]).
 
 pub mod table;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use jc3gi::{types::math::Matrix4, vehicle::vehicle::Vehicle};
 use jc3vr_body::controllers::mode::Mode;
 use jc3vr_core::game_tick::GameTick;
@@ -35,6 +36,7 @@ use crate::vehicles::{
     config::VEHICLES_CONFIG,
     entry::VehicleEntry,
     parts::named_parts,
+    turret,
 };
 
 /// The screens' picture. Registered once at startup.
@@ -86,30 +88,59 @@ pub fn stand_down() {
 
 fn plan(vehicle: &Vehicle, eyes: Vec3, hide_outside: bool) -> Option<Plan> {
     let cabin = find(vehicle)?;
-    let world = Mat4::from(vehicle.m_WorldMatrixT1);
+    // SAFETY: a live vehicle, on the game thread outside the world update.
+    let world = unsafe { place(vehicle, cabin.turret_axis, vehicle.m_WorldMatrixT1, 1.0) };
     let picture = CABINS.get().picture;
     let was_inside = PLAN.lock().as_ref().is_some_and(|plan| plan.enclosed);
     // Eyes that got out come back in only through the wall itself, so they do not flicker at the margin.
     let margin = if was_inside { picture.lean_out_m } else { 0.0 };
-    let inside = world.is_finite()
-        && world.determinant().abs() > f32::EPSILON
-        && cabin.holds(world.inverse().transform_point3(eyes), margin);
+    let placed = world.is_finite() && world.determinant().abs() > f32::EPSILON;
+    let eyes = placed.then(|| world.inverse().transform_point3(eyes))?;
+    let inside = cabin.holds(eyes, margin);
     Some(Plan {
         vehicle: std::ptr::from_ref(vehicle) as usize,
         world,
         enclosed: inside && hide_outside,
+        eyes,
         cabin,
         picture,
     })
 }
 
-/// Note that the frame being prepared draws `vehicle` at `world`. Any thread, in the vehicle's render
-/// update; costs one load for a vehicle whose cabin the player is not in.
+/// Note that the frame being prepared draws `vehicle` at `world`, `share` of the way through the last
+/// tick. Costs one load for a vehicle whose cabin the player is not in.
+///
+/// # Safety
+///
+/// `vehicle` must be null or live, in its own render update; any thread.
 #[inline]
-pub(crate) fn note_render(vehicle: usize, world: Matrix4) {
-    if vehicle != 0 && VEHICLE.load(Ordering::Acquire) == vehicle {
-        cabin_screen::set_vehicle(vehicle, Mat4::from(world));
+pub(crate) unsafe fn note_render(vehicle: *const Vehicle, world: Matrix4, share: f32) {
+    let address = vehicle as usize;
+    if address == 0 || VEHICLE.load(Ordering::Acquire) != address {
+        return;
     }
+    let axis = PLAN
+        .lock()
+        .as_ref()
+        .filter(|plan| plan.vehicle == address)
+        .and_then(|plan| plan.cabin.turret_axis);
+    // SAFETY: forwarded from the caller; the weapons change only on the game thread's ticks.
+    let placed = unsafe { place(&*vehicle, axis, world, share) };
+    cabin_screen::set_vehicle(address, placed);
+}
+
+/// Where a cabin is for its vehicle at `world`: with the vehicle, and with its turret when it turns
+/// about `axis`, `share` of the way through the last tick.
+///
+/// # Safety
+///
+/// `vehicle` must be live, while nothing changes its weapons.
+unsafe fn place(vehicle: &Vehicle, axis: Option<Vec2>, world: Matrix4, share: f32) -> Mat4 {
+    let world = Mat4::from(world);
+    axis.map_or(world, |axis| {
+        // SAFETY: forwarded from the caller.
+        world * turret::about(axis, unsafe { turret::yaw(vehicle, share) })
+    })
 }
 
 /// The cabin the player sits in.
@@ -117,9 +148,11 @@ pub(crate) fn note_render(vehicle: usize, world: Matrix4) {
 struct Plan {
     /// The vehicle's address, which only tells it from another.
     vehicle: usize,
-    /// Where the input tick found the vehicle, until its first render update.
+    /// Where the input tick found the cabin, until the vehicle's first render update.
     world: Mat4,
     enclosed: bool,
+    /// The eyes in the cabin's own space, which is what a screen is placed by.
+    eyes: Vec3,
     cabin: CabinEntry,
     picture: PictureTuning,
 }
@@ -137,6 +170,7 @@ fn set(plan: Option<Plan>) {
             target: "controllers",
             cabin = plan.as_ref().map(|plan| plan.cabin.part.as_str()),
             enclosed = enclosed(&plan),
+            eyes = ?plan.as_ref().map(|plan| plan.eyes),
             "vehicles: the cabin's camera screen"
         );
     }
@@ -162,7 +196,7 @@ fn find(vehicle: &Vehicle) -> Option<CabinEntry> {
 fn request() -> Option<ViewRequest> {
     let plan = PLAN.lock();
     let screen = plan.as_ref().map(|plan| {
-        let screen = plan.cabin.screen.placed(plan.picture.brightness);
+        let screen = plan.cabin.screen.placed(&plan.picture, plan.eyes);
         (plan.vehicle, screen)
     });
     cabin_screen::set_screen(screen);
@@ -172,7 +206,7 @@ fn request() -> Option<ViewRequest> {
 fn of_plan(plan: &Plan) -> ViewRequest {
     let Plan { cabin, picture, .. } = plan;
     let vehicle = cabin_screen::vehicle(plan.vehicle).unwrap_or(plan.world);
-    let size = picture.size(&cabin.screen);
+    let size = cabin.camera.size(&cabin.screen);
     ViewRequest {
         pose: carried(vehicle, cabin.camera.pose()),
         fov_y: cabin.camera.fov_y(size),
@@ -237,6 +271,7 @@ mod tests {
                 Vec3::new(100.0, 20.0, -50.0),
             ),
             enclosed,
+            eyes: Vec3::ZERO,
             cabin: table.cabin[0].clone(),
             picture: table.picture,
         }

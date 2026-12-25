@@ -2,9 +2,12 @@
 //! its dashboard, for each eye.
 //!
 //! It goes onto the eye's final image, as a lit screen that the scene's exposure does not dim, before the
-//! overlay and the panels, and under whatever the scene has before it: a hand, or the steering wheel. The
-//! picture is the last frame's, since the view is drawn after the eyes, and no older than the seat: until
-//! the first one is there, the dashboard shows the art it is modelled with.
+//! overlay and the panels, and under whatever the scene has before it: a hand, or the steering wheel. A
+//! screen right before the eyes is a window instead: each eye sees through it what lies the way it looks,
+//! so that the two agree on a picture far away.
+//!
+//! The picture is the last frame's, since the view is drawn after the eyes, and no older than the seat:
+//! until the first one is there, the dashboard shows the art it is modelled with.
 
 use anyhow::Context as _;
 use jc3gi::graphics_engine::{
@@ -14,7 +17,7 @@ use jc3gi::graphics_engine::{
 };
 use jc3vr_view::{
     controllers::cabin_screen::{CabinScreen, VIEW, placed},
-    views::image,
+    views::{ViewCamera, image},
 };
 use parking_lot::Mutex;
 use windows::{
@@ -90,6 +93,7 @@ pub fn draw(context: &ID3D11DeviceContext, device: &Device, target: &Texture, ey
         constants: constants(
             &screen,
             &view,
+            &picture.camera,
             size(target),
             size(depth),
             RENDER.get().cabin_screen.depth_tolerance_m,
@@ -109,42 +113,52 @@ pub fn draw(context: &ID3D11DeviceContext, device: &Device, target: &Texture, ey
 struct Constants {
     /// The eye's view-projection of a position relative to it.
     view_projection: [f32; 16],
+    /// The picture's camera's view-projection of a position relative to it.
+    picture_view_projection: [f32; 16],
     centre_from_eye: [f32; 3],
     brightness: f32,
+    /// To the middle of the frame's right edge, and of its top edge.
     right: [f32; 3],
     /// How much nearer than the screen the scene must be to cover it, metres.
     depth_tolerance: f32,
     up: [f32; 3],
-    padding: f32,
+    /// 1 for a window, 0 for a flat picture.
+    window: f32,
     /// Depth texels per target pixel.
     depth_scale: [f32; 2],
     /// The eye's projection's z row, from which the depth's view distance follows.
     depth_z_row: [f32; 2],
     /// The last depth texel.
     depth_max: [f32; 2],
-    padding2: [f32; 2],
+    /// The share of the framed screen that is the picture, across and down.
+    picture: [f32; 2],
 }
 
-/// The constants of `screen` as `eye` sees it, on a target and through a depth of these sizes.
+/// The constants of `screen` as `eye` sees it, showing what `camera` saw, on a target and through a depth of
+/// these sizes.
 fn constants(
     screen: &CabinScreen,
     eye: &EyeView,
+    camera: &ViewCamera,
     target: [f32; 2],
     depth: [f32; 2],
     depth_tolerance: f32,
 ) -> Constants {
+    let half = [screen.right, screen.up].map(|half| half.length().max(f32::MIN_POSITIVE));
+    let framed = half.map(|half| (half + screen.frame_m) / half);
     Constants {
         view_projection: eye.offset_view_projection.to_cols_array(),
+        picture_view_projection: camera.offset_view_projection().to_cols_array(),
         centre_from_eye: (screen.centre - eye.position).to_array(),
         brightness: screen.brightness,
-        right: screen.right.to_array(),
-        depth_tolerance,
-        up: screen.up.to_array(),
-        padding: 0.0,
+        right: (screen.right * framed[0]).to_array(),
+        depth_tolerance: depth_tolerance + screen.sunk_m,
+        up: (screen.up * framed[1]).to_array(),
+        window: f32::from(u8::from(screen.window)),
         depth_scale: [depth[0] / target[0], depth[1] / target[1]],
         depth_z_row: eye.z_row().into(),
         depth_max: depth.map(|side| side - 1.0),
-        padding2: [0.0; 2],
+        picture: framed.map(f32::recip),
     }
 }
 
@@ -259,12 +273,13 @@ const PIXEL_DXBC: &[u8] = include_bytes!(concat!(
 #[cfg(test)]
 mod tests {
     use glam::{Mat4, Vec3};
+    use jc3vr_view::views::Pose;
 
     use super::*;
 
     #[test]
     fn the_constants_fill_whole_registers() {
-        assert_eq!(size_of::<Constants>(), 144);
+        assert_eq!(size_of::<Constants>(), 208);
     }
 
     /// The depth is read where the pixel is, whichever of the two targets is the larger.
@@ -273,17 +288,29 @@ mod tests {
         let screen = CabinScreen {
             centre: Vec3::new(1.0, 2.0, -3.0),
             right: Vec3::X,
-            up: Vec3::Y,
+            up: Vec3::Y * 0.5,
+            frame_m: 0.25,
+            window: true,
+            sunk_m: 0.1,
             brightness: 1.0,
+        };
+        let camera = ViewCamera {
+            pose: Pose::IDENTITY,
+            projection: Mat4::IDENTITY,
         };
         let eye = EyeView {
             position: Vec3::new(1.0, 2.0, 0.0),
             offset_view_projection: Mat4::IDENTITY,
             projection: Mat4::IDENTITY,
         };
-        let constants = constants(&screen, &eye, [2000.0, 1000.0], [1000.0, 500.0], 0.01);
+        let sizes = [[2000.0, 1000.0], [1000.0, 500.0]];
+        let constants = constants(&screen, &eye, &camera, sizes[0], sizes[1], 0.01);
         assert_eq!(constants.centre_from_eye, [0.0, 0.0, -3.0]);
         assert_eq!(constants.depth_scale, [0.5, 0.5]);
         assert_eq!(constants.depth_max, [999.0, 499.0]);
+        // The frame is as wide on every side of a screen that is not square.
+        assert_eq!(constants.right, [1.25, 0.0, 0.0]);
+        assert_eq!(constants.up, [0.0, 0.75, 0.0]);
+        assert_eq!(constants.picture, [0.8, 0.5 / 0.75]);
     }
 }

@@ -65,6 +65,7 @@ mod speed;
 mod state;
 mod stunt;
 pub mod tuning;
+mod turret;
 mod types;
 pub mod wingsuit;
 

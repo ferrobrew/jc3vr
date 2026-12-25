@@ -1,19 +1,20 @@
-// Cabin screen vertex shader: the screen's rectangle. Positions are relative to the eye it is drawn for,
+// Cabin screen vertex shader: the screen's rectangle with its frame. Positions are relative to the eye it is drawn for,
 // projected through that eye's translation-free view-projection.
 
 cbuffer Screen : register(b0)
 {
     row_major float4x4 ViewProjection;
+    row_major float4x4 PictureViewProjection;  // the picture's camera's, of a position relative to it
     float3 CentreFromEye;
     float Brightness;
-    float3 Right;          // from the centre to the middle of the right edge
+    float3 Right;          // from the centre to the middle of the frame's right edge
     float DepthTolerance;  // metres
-    float3 Up;             // from the centre to the middle of the top edge
-    float Padding;
+    float3 Up;             // from the centre to the middle of the frame's top edge
+    float Window;          // 1 for a window, 0 for a flat picture
     float2 DepthScale;     // depth texels per target pixel
     float2 DepthZRow;      // the projection's z row (A, B)
     float2 DepthMax;       // the last depth texel
-    float2 Padding2;
+    float2 PictureShare;   // the share of the framed screen that is the picture
 };
 
 struct VSOut

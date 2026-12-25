@@ -1,6 +1,6 @@
 # Enclosed vehicles (issue #15)
 
-Open. Some vehicles, such as the CS Baltdjur armoured truck and the tanks, have no windows. The game's third-person camera does not need them, but the mod's camera is at the driver's eyes, inside the mesh, with no view of the road, obstacles, or enemies. The Baltdjur has a camera screen on its dashboard ([cockpit-controls.md, "Cabins without windows"](../mod/input/cockpit-controls.md#cabins-without-windows)), seen in the capture harness and not yet in a headset. The tanks have nothing yet. This page holds the engine findings the approach rests on.
+Open. Some vehicles, such as the CS Baltdjur armoured truck and the tanks, have no windows. The game's third-person camera does not need them, but the mod's camera is at the driver's eyes, inside the mesh, with no view of the road, obstacles, or enemies. The Baltdjur has a camera screen on its dashboard ([cockpit-controls.md, "Cabins without windows"](../mod/input/cockpit-controls.md#cabins-without-windows)), and the medium, bavarium, and Urga tanks have a vision slit that turns with the turret. All four have been seen in the capture harness and not yet in a headset. This page holds the engine findings the approach rests on.
 
 ## The vehicle camera path
 
@@ -21,4 +21,4 @@ A render pass can draw from a camera other than the render camera: [`RenderPass:
 ## Candidate approaches
 
 - A floating exterior camera: for an enclosed vehicle, place the head-tracked view at a fixed point behind and above the vehicle's matrix rather than at the driver's eyes, with a faded or eased transition and a short debounce on entry and exit. It costs no extra render. Letting the game's own follow camera through instead would lose head tracking.
-- **Taken for the Baltdjur:** an exterior camera's image on a screen in the cabin, from an extra scene render ([extra-views.md](../mod/rendering/extra-views.md)). It keeps the player in the seat. The eyes leave out the world they cannot see, which should pay for some of the third view; how much is not measured. The Baltdjur has a modelled cab with a monitor to put the picture on. The medium tank's model has no interior part, so it needs a cabin built for it first.
+- **Taken:** an exterior camera's image on a screen in the cabin, from an extra scene render ([extra-views.md](../mod/rendering/extra-views.md)). It keeps the player in the seat. The eyes leave out the world they cannot see, which should pay for some of the third view; how much is not measured. The Baltdjur has a modelled cab with a monitor to put the picture on. The tanks' models have no interior, only the inside of the armour, so theirs is a slit in a frame that the mod draws.

@@ -103,6 +103,8 @@ pub struct VehiclesTuning {
     pub(crate) impacts: ImpactLogTuning,
     /// When walking into an open doorway enters the vehicle.
     pub(crate) doorway: DoorwayTuning,
+    /// How the hand turns a turret that the driver sits in, such as a tank's.
+    pub(crate) gunner: GunnerTuning,
 }
 
 impl Data for VehiclesTuning {
@@ -117,7 +119,53 @@ impl Data for VehiclesTuning {
         self.driving_view.validate()?;
         self.calibration.validate()?;
         self.impacts.validate()?;
-        self.doorway.validate()
+        self.doorway.validate()?;
+        self.gunner.validate()
+    }
+}
+
+/// How the hand turns a turret that the driver sits in, such as a tank's.
+///
+/// The driver's own turret (`vehicles::driving::gunner`): it carries his view and his hand, so how far
+/// off the gun's line he points sets how fast it turns.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GunnerTuning {
+    /// How fast the turret turns for each degree the hand points off the gun's line, degrees per
+    /// second. Higher brings the gun round sooner and makes a fine aim harder.
+    pub(crate) follow_per_s: f32,
+    /// How far off the gun's line the hand may point without turning the turret, degrees.
+    pub(crate) still_deg: f32,
+    /// How far to either side of the gun's line the hand may point and still aim, degrees. Past it the
+    /// gun stays where it is.
+    pub(crate) cone_yaw_deg: f32,
+    /// How far up the hand may point and still aim, degrees.
+    pub(crate) cone_up_deg: f32,
+    /// How far down the hand may point and still aim, degrees. A resting hand points lower.
+    pub(crate) cone_down_deg: f32,
+    /// The farthest the turret may be sent ahead of where it is, degrees, for one that turns slower than
+    /// the hand asks.
+    pub(crate) lead_deg: f32,
+    /// How far off the point is that a gun aims at before the hand has aimed it, metres.
+    pub(crate) level_reach_m: f32,
+    /// How near the driver's heading must be to the turret's for him to be sitting in it, degrees.
+    pub(crate) rides_within_deg: f32,
+    /// The longest a tick may take for the turret to go on turning, seconds. After a longer one, such as a
+    /// menu's, it starts from where it is.
+    pub(crate) longest_tick_s: f32,
+}
+
+impl GunnerTuning {
+    fn validate(&self) -> Result<(), Invalid> {
+        positive("gunner.follow_per_s", self.follow_per_s, 100.0)?;
+        nonnegative("gunner.still_deg", self.still_deg, 45.0)?;
+        positive("gunner.cone_yaw_deg", self.cone_yaw_deg, 180.0)?;
+        positive("gunner.cone_up_deg", self.cone_up_deg, 90.0)?;
+        positive("gunner.cone_down_deg", self.cone_down_deg, 90.0)?;
+        positive("gunner.lead_deg", self.lead_deg, 90.0)?;
+        positive("gunner.level_reach_m", self.level_reach_m, 10_000.0)?;
+        positive("gunner.rides_within_deg", self.rides_within_deg, 45.0)?;
+        positive("gunner.longest_tick_s", self.longest_tick_s, 1.0)
     }
 }
 

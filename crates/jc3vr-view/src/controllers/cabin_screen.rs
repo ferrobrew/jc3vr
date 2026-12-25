@@ -21,6 +21,13 @@ pub struct CabinScreen {
     /// From the centre to the middle of the right edge, as the driver sees it, and of the top edge.
     pub right: Vec3,
     pub up: Vec3,
+    /// How far a frame reaches beyond the picture on every side, metres.
+    pub frame_m: f32,
+    /// Whether it is a window, through which each eye sees the picture at its true angles and far away,
+    /// rather than a flat picture.
+    pub window: bool,
+    /// How much nearer the eye than the screen the scene may be without covering it, metres.
+    pub sunk_m: f32,
     /// What the picture is multiplied by.
     pub brightness: f32,
 }
@@ -32,6 +39,9 @@ impl CabinScreen {
             centre: vehicle.transform_point3(self.centre),
             right: vehicle.transform_vector3(self.right),
             up: vehicle.transform_vector3(self.up),
+            frame_m: self.frame_m,
+            window: self.window,
+            sunk_m: self.sunk_m,
             brightness: self.brightness,
         }
     }
@@ -79,6 +89,9 @@ mod tests {
             centre: Vec3::new(0.0, 1.0, -1.0),
             right: Vec3::X * 0.2,
             up: Vec3::Y * 0.1,
+            frame_m: 0.0,
+            window: false,
+            sunk_m: 0.0,
             brightness: 1.0,
         };
         let world = Mat4::from_rotation_translation(

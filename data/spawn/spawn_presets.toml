@@ -42,6 +42,14 @@ label = "Armoured jeep with a gun"
 tags = "vehicle,ground,car,rebel,armored,urga,mounted,machinegun,r01_outpost,r02_outpost,r03_outpost"
 
 [[preset]]
+label = "Urga small tank"
+tags = "vehicle,ground,tank,military,armored,urga,cannon,not_shielded,r02_outpost,r03_outpost"
+
+[[preset]]
+label = "Bavarium tank"
+tags = "vehicle,military,shielded"
+
+[[preset]]
 label = "Rebel armoured carrier"
 tags = "vehicle,ground,truck,apc,rebel,armored,capstone,unarmed,r02_outpost,r03_outpost"
 

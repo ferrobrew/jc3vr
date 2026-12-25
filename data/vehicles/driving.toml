@@ -396,3 +396,36 @@ walk_budget = 2048
 
 # The most vehicles near Rico whose doors are looked at.
 max_vehicles = 8
+
+# How the hand turns a turret that the driver sits in, such as a tank's.
+[gunner]
+# How fast the turret turns for each degree the hand points off the gun's line, degrees per second.
+# Higher brings the gun round sooner and makes a fine aim harder.
+follow_per_s = 1.5
+
+# How far off the gun's line the hand may point without turning the turret, degrees.
+still_deg = 0.4
+
+# How far to either side of the gun's line the hand may point and still aim, degrees. Past it the
+# gun stays where it is.
+cone_yaw_deg = 50.0
+
+# How far up the hand may point and still aim, degrees.
+cone_up_deg = 40.0
+
+# How far down the hand may point and still aim, degrees. A resting hand points lower.
+cone_down_deg = 25.0
+
+# The farthest the turret may be sent ahead of where it is, degrees, for one that turns slower than
+# the hand asks.
+lead_deg = 10.0
+
+# How far off the point is that a gun aims at before the hand has aimed it, metres.
+level_reach_m = 200.0
+
+# How near the driver's heading must be to the turret's for him to be sitting in it, degrees.
+rides_within_deg = 2.0
+
+# The longest a tick may take for the turret to go on turning, seconds. After a longer one, such as
+# a menu's, it starts from where it is.
+longest_tick_s = 0.25

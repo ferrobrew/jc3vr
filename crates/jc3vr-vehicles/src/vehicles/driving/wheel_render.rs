@@ -11,8 +11,8 @@
 //! The detour also passes on the pose the vehicle is drawn at, which the cabin's screen and camera ride
 //! ([`cabin::note_render`]).
 //!
-//! The render update runs on worker threads, so the detour takes nothing from the rest of the mod
-//! but this module's own slot, which the input tick fills ([`publish`]): the vehicle, the part, the
+//! The render update runs on worker threads, so beside the cabin's place the detour takes nothing from
+//! the rest of the mod but this module's own slot, which the input tick fills ([`publish`]): the vehicle, the part, the
 //! hub and axis in the part's own space, and the angle. A vehicle that is not the published one
 //! passes through after one atomic load. The part is re-checked against the published one by its
 //! properties, and skipped once it, or a part it hangs from, has broken off.
@@ -104,7 +104,8 @@ fn update_render_model_matrices(this: *mut Vehicle, transform: *const Matrix4, d
     let address = this as usize;
     // SAFETY: the engine passes the pose its render update draws the vehicle at.
     if let Some(&transform) = unsafe { transform.as_ref() } {
-        cabin::note_render(address, transform);
+        // SAFETY: the engine passes its live vehicle, in the vehicle's own render update.
+        unsafe { cabin::note_render(this, transform, dtf) };
     }
     if address == 0 || VEHICLE.load(Ordering::Acquire) != address {
         return original();

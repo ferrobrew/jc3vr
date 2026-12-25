@@ -9,10 +9,12 @@
 //! - [`view`]: the driver's view moved per vehicle to a standard place behind the wheel;
 //! - [`wheel_render`]: the vehicle's rendered steering wheel turned with the steering;
 //! - [`haptics`]: the haptic cues the physical controls give the hands holding them;
-//! - [`aim`]: the driver's vehicle weapons aimed by the dominant hand.
+//! - [`aim`]: the driver's vehicle weapons aimed by the dominant hand;
+//! - [`gunner`]: that aim for a driver who sits in the turret he aims.
 
 pub mod aim;
 pub mod fit;
+mod gunner;
 pub(super) mod haptics;
 pub mod physical;
 pub mod steering;
