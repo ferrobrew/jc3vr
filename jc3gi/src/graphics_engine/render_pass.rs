@@ -469,7 +469,9 @@ pub struct RenderPass {
     pub m_SortStateFlags: crate::graphics_engine::render_pass::RenderPassSortState,
     /// The pass's [`RenderPassId`](crate::graphics_engine::render_engine::RenderPassId), stored narrow.
     pub m_Index: i16,
-    _field_a0: [u8; 1952],
+    /// The render setup [`PreDraw`](crate::graphics_engine::render_pass::RenderPass::PreDraw) binds for the pass, or null for the caller's.
+    pub m_RenderSetup: *mut crate::graphics_engine::graphics_engine::HRenderSetup_t,
+    _field_a8: [u8; 1944],
     /// The camera supplied to the pass. [`SaveRenderFrameData`](crate::graphics_engine::render_pass::RenderPass::SaveRenderFrameData) copies
     /// it into [`ExternalRenderCamera`](crate::graphics_engine::render_pass::RenderPass::ExternalRenderCamera) before drawing.
     pub ExternalCamera: *mut crate::camera::camera::Camera,

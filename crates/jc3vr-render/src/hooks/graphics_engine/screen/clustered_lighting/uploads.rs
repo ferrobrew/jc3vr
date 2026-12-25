@@ -1,15 +1,19 @@
 //! The constant-buffer uploads inside `DrawClustered` that the mod substitutes: the fragment cb1 tile
 //! bounds, and the light-assignment geometry shader's cb0 transform. Also holds the slot and matrix
 //! layout facts every substitution matches an upload against, including the vertex-side one the
-//! `SetVertexProgramConstants` owner calls into.
+//! `SetVertexProgramConstants` owner calls into. The fragment constants detour also moves the place of a
+//! lens flare's source to the screen the flare is drawn on ([`source_on_targets`]).
 
 use detours_macro::detour;
 use jc3gi::graphics_engine::graphics_engine::HContext_t;
 use re_utilities::hook_library::HookLibrary;
 
-use crate::hooks::graphics_engine::clustered_lighting::{
-    draw::{CLUSTERED_ACTIVE, OFF_AXIS_CB1},
-    split::active_split,
+use crate::hooks::graphics_engine::{
+    clustered_lighting::{
+        draw::{CLUSTERED_ACTIVE, OFF_AXIS_CB1},
+        split::active_split,
+    },
+    scene::lens_flare::source_on_targets,
 };
 
 pub(super) fn hook_library() -> HookLibrary {
@@ -65,6 +69,9 @@ fn set_fragment_program_constants(
         );
         return;
     }
+    // SAFETY: the engine uploads `count` float4 rows from `data`.
+    let moved = unsafe { source_on_targets(cb_index, start_offset, data, count) };
+    let data = moved.as_ref().map_or(data, |row| row.as_ptr());
     SET_FRAGMENT_PROGRAM_CONSTANTS
         .get()
         .unwrap()

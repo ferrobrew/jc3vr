@@ -59,7 +59,7 @@ pub(super) struct Quad<'a> {
 }
 
 /// The most textures a [`Quad`] reads, which is how many slots a [`Scope`] puts back.
-const MAX_TEXTURES: usize = 4;
+const MAX_TEXTURES: usize = 5;
 
 impl Kit {
     pub(super) fn new(device: &ID3D11Device) -> anyhow::Result<Self> {

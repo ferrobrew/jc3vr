@@ -4,7 +4,8 @@
 //! Such a pass covers whichever target it binds and finds its pixel in the scene by its place on that
 //! whole target. The scissor rectangle keeps it to the view's share of the target without moving that
 //! place, as it does for an eye's half ([`enter_per_eye_half_with`]). A pass that turns the place into a
-//! position in the world also needs [`corner_view_projection`].
+//! position in the world also needs [`corner_view_projection`]. A draw whose viewport is not the whole of
+//! its target is held to given pixels instead.
 //!
 //! [`enter_per_eye_half_with`]: crate::hooks::graphics_engine::reconstruction::enter_per_eye_half_with
 
@@ -17,29 +18,49 @@ use crate::hooks::graphics_engine::reconstruction::{
     SavedScissor, current_viewport, scissor, with_immediate_context,
 };
 
-/// Holds this thread's draws to a corner of what they draw to, until dropped.
+/// A part of what is drawn to.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Corner {
+    /// So large a share of each target from its top left, where the viewport covers the target.
+    Share([f32; 2]),
+    /// These pixels of each target, whatever the viewport is.
+    Pixels(RECT),
+}
+
+impl Corner {
+    /// The `size` corner, from the top left.
+    pub(crate) fn of_size([width, height]: [u32; 2]) -> Self {
+        Self::Pixels(RECT {
+            left: 0,
+            top: 0,
+            right: width as i32,
+            bottom: height as i32,
+        })
+    }
+}
+
+/// Holds this thread's draws to a part of what they draw to, until dropped.
 pub(crate) struct CornerMask {
     saved: Option<SavedScissor>,
 }
 
 impl CornerMask {
-    /// Hold them to the `share` of the target from its top left. `None` when the device is not up, with
-    /// nothing changed.
-    pub(crate) fn raise(share: [f32; 2]) -> Option<Self> {
+    /// Hold them to `corner`. `None` when the device is not up, with nothing changed.
+    pub(crate) fn raise(corner: Corner) -> Option<Self> {
         let viewport = current_viewport()?;
         let saved = with_immediate_context(SavedScissor::read);
         if with_immediate_context(scissor::apply) != Some(true) {
             return None;
         }
-        SHARE.set(Some(share));
-        clip(viewport, share);
+        CORNER.set(Some(corner));
+        clip(viewport, corner);
         Some(Self { saved })
     }
 }
 
 impl Drop for CornerMask {
     fn drop(&mut self) {
-        SHARE.set(None);
+        CORNER.set(None);
         with_immediate_context(scissor::restore);
         if let Some(saved) = &self.saved {
             with_immediate_context(|d3d| saved.restore(d3d));
@@ -49,13 +70,13 @@ impl Drop for CornerMask {
 
 /// Whether a corner mask is up on this thread.
 pub(super) fn raised() -> bool {
-    SHARE.get().is_some()
+    CORNER.get().is_some()
 }
 
 /// Move the mask to the corner of the target just bound.
 pub(super) fn follow() {
-    if let (Some(share), Some(viewport)) = (SHARE.get(), current_viewport()) {
-        clip(viewport, share);
+    if let (Some(corner), Some(viewport)) = (CORNER.get(), current_viewport()) {
+        clip(viewport, corner);
     }
 }
 
@@ -71,20 +92,25 @@ pub(crate) fn corner_view_projection(share: [f32; 2], view_projection: Mat4) -> 
     ) * view_projection
 }
 
-fn clip(viewport: D3D11_VIEWPORT, share: [f32; 2]) {
-    let far = |origin: f32, side: f32, share: f32| (origin + (side * share).ceil()) as i32;
-    let rect = RECT {
-        left: viewport.TopLeftX as i32,
-        top: viewport.TopLeftY as i32,
-        right: far(viewport.TopLeftX, viewport.Width, share[0]),
-        bottom: far(viewport.TopLeftY, viewport.Height, share[1]),
+fn clip(viewport: D3D11_VIEWPORT, corner: Corner) {
+    let rect = match corner {
+        Corner::Share([x, y]) => {
+            let far = |origin: f32, side: f32, share: f32| (origin + (side * share).ceil()) as i32;
+            RECT {
+                left: viewport.TopLeftX as i32,
+                top: viewport.TopLeftY as i32,
+                right: far(viewport.TopLeftX, viewport.Width, x),
+                bottom: far(viewport.TopLeftY, viewport.Height, y),
+            }
+        }
+        Corner::Pixels(rect) => rect,
     };
     // SAFETY: a two-element slice is a valid scissor-rect array.
     with_immediate_context(|d3d| unsafe { d3d.RSSetScissorRects(Some(&[rect, rect])) });
 }
 
 thread_local! {
-    static SHARE: Cell<Option<[f32; 2]>> = const { Cell::new(None) };
+    static CORNER: Cell<Option<Corner>> = const { Cell::new(None) };
 }
 
 #[cfg(test)]

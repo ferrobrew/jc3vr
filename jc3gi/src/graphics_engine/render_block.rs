@@ -244,6 +244,18 @@ for NvWaterHighEndRenderBlockType {
         self
     }
 }
+crate::__bitflags! {
+    #[doc =
+    " What a particle render block draws ([`RenderBlockParticle::m_Flags`](crate::graphics_engine::render_block::RenderBlockParticle::m_Flags)). Only some bits are listed."]
+    pub struct ParticleBlockFlags : u32 { const DISTORTION = 2usize as _; const ON_SCREEN
+    = 4usize as _; const FLARE = 8usize as _; }
+}
+fn _ParticleBlockFlags_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x4], ParticleBlockFlags>([0u8; 0x4]);
+    }
+    unreachable!()
+}
 #[repr(C, align(8))]
 /// The per-draw render block instance info (`CRBIInfo`): the instance's constant buffers, LOD state,
 /// colours, and world transforms. Every block of a model instance is drawn with the one its instance
@@ -1363,7 +1375,10 @@ impl std::convert::AsMut<RenderBlockLRParticleCompose> for RenderBlockLRParticle
 /// light world position and colour/scale from [`CRBIInfo`](crate::graphics_engine::render_block::RBIInfo), projects it through the render
 /// context's translation-bearing view-projection, converts the result to pixel coordinates, and
 /// uploads the screen-space sprite corners and scale to vertex constant buffer `cb1` registers 0..4
-/// and 5 before issuing a non-instanced [`DrawIndexed`](crate::graphics_engine::draw::DrawIndexed).
+/// and 5 before issuing a non-instanced [`DrawIndexed`](crate::graphics_engine::draw::DrawIndexed). The sprite's height is a share of the screen's,
+/// and its width follows from the render context's display size. Fragment constant `cb1[1]` holds the
+/// light's texture coordinate over the whole viewport in `xy` and its depth in `z`: the pixel shader
+/// compares the depth buffer about that coordinate with it, and dims the glow by how much is hidden.
 pub struct RenderBlockLightGlow {}
 impl RenderBlockLightGlow {
     pub const Draw_ADDRESS: usize = 0x14018F220;
@@ -1435,6 +1450,52 @@ impl std::convert::AsRef<RenderBlockOccluder> for RenderBlockOccluder {
 }
 impl std::convert::AsMut<RenderBlockOccluder> for RenderBlockOccluder {
     fn as_mut(&mut self) -> &mut RenderBlockOccluder {
+        self
+    }
+}
+#[repr(C, align(8))]
+/// A particle render block (`CRenderBlockParticle`): the billboards of one emitter.
+pub struct RenderBlockParticle {
+    _field_0: [u8; 456],
+    /// What the block draws, which also decides its pass.
+    pub m_Flags: crate::graphics_engine::render_block::ParticleBlockFlags,
+    _field_1cc: [u8; 4],
+}
+fn _RenderBlockParticle_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x1D0], RenderBlockParticle>([0u8; 0x1D0]);
+    }
+    unreachable!()
+}
+impl RenderBlockParticle {
+    pub const Draw_ADDRESS: usize = 0x140491720;
+    /// Draws the billboards. For a [`FLARE`](crate::graphics_engine::render_block::ParticleBlockFlags::FLARE) it first projects the source
+    /// through the render context's view-projection, draws nothing when that lies behind the camera, and
+    /// uploads the place as fragment constant `cb1[0]`: the texture coordinate over the whole viewport in
+    /// `xy`, and the depth in `z`. The pixel shader compares the depth buffer about that coordinate with
+    /// it, and dims the whole flare by how much of its source is hidden.
+    pub unsafe fn Draw(
+        &self,
+        render_context: *mut crate::graphics_engine::graphics_engine::RenderContext,
+        info: *const crate::graphics_engine::render_block::RBIInfo,
+    ) {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                render_context: *mut crate::graphics_engine::graphics_engine::RenderContext,
+                info: *const crate::graphics_engine::render_block::RBIInfo,
+            ) = ::std::mem::transmute(Self::Draw_ADDRESS);
+            f(self as *const Self as _, render_context, info)
+        }
+    }
+}
+impl std::convert::AsRef<RenderBlockParticle> for RenderBlockParticle {
+    fn as_ref(&self) -> &RenderBlockParticle {
+        self
+    }
+}
+impl std::convert::AsMut<RenderBlockParticle> for RenderBlockParticle {
+    fn as_mut(&mut self) -> &mut RenderBlockParticle {
         self
     }
 }
@@ -2777,6 +2838,157 @@ impl std::convert::AsRef<RenderBlockTypeMeshParticle> for RenderBlockTypeMeshPar
 }
 impl std::convert::AsMut<RenderBlockTypeMeshParticle> for RenderBlockTypeMeshParticle {
     fn as_mut(&mut self) -> &mut RenderBlockTypeMeshParticle {
+        self
+    }
+}
+#[repr(C, align(8))]
+/// The blur of the outlines' render block *type* (the
+/// `NGraphicsEngine::CRenderBlockOutlineEffectBlur::CRenderBlockTypeOutlineEffectBlur` singleton, type
+/// name `"OutlineEffectBlur"`).
+///
+/// The outline passes draw the outlined models, grown and in one colour, into a target of half the
+/// display's size. This block then blurs that target down and across, back into itself, and adds it to
+/// the scene wherever the stencil lacks the bit the outline mask set, so that the models themselves
+/// stay uncovered. Every one of its draws looks its source up by the place in the viewport times
+/// [`RenderContext::m_UVScale`](crate::graphics_engine::graphics_engine::RenderContext::m_UVScale). It can also
+/// blur with a compute shader, which nothing turns on.
+pub struct RenderBlockTypeOutlineEffectBlur {
+    pub base: crate::graphics_engine::render_engine::RenderBlockTypeBase,
+    _field_8: [u8; 136],
+    /// The render setup of the blur down, over the second of the two half-size targets.
+    pub m_BlurV: *mut crate::graphics_engine::graphics_engine::HRenderSetup_t,
+    /// The render setup of the blur across, over the half-size target the outlines were drawn into.
+    pub m_BlurH: *mut crate::graphics_engine::graphics_engine::HRenderSetup_t,
+    _field_a0: [u8; 8],
+    /// Whether the block draws anything.
+    pub m_Enabled: bool,
+    _field_a9: [u8; 7],
+}
+fn _RenderBlockTypeOutlineEffectBlur_size_check() {
+    unsafe {
+        ::std::mem::transmute::<
+            [u8; 0xB0],
+            RenderBlockTypeOutlineEffectBlur,
+        >([0u8; 0xB0]);
+    }
+    unreachable!()
+}
+impl RenderBlockTypeOutlineEffectBlur {
+    pub unsafe fn get() -> Option<&'static mut Self> {
+        unsafe {
+            let ptr: *mut Self = *(5417825712usize as *mut *mut Self);
+            ptr.as_mut()
+        }
+    }
+}
+impl RenderBlockTypeOutlineEffectBlur {
+    pub fn vftable(
+        &self,
+    ) -> *const crate::graphics_engine::render_engine::RenderBlockTypeBaseVftable {
+        self.base.vftable()
+            as *const crate::graphics_engine::render_engine::RenderBlockTypeBaseVftable
+    }
+    /// Creates the type's GPU resources (shaders, buffers) against the given
+    /// `SResourceContext`. Each type's `RegisterType` calls this at startup with the render
+    /// engine's own resource context.
+    pub unsafe fn Create(
+        &mut self,
+        resource_context: *mut crate::graphics_engine::render_engine::ResourceContext,
+    ) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Create).read();
+            f(self as *mut Self as _, resource_context)
+        }
+    }
+    /// Destroys the type's GPU resources.
+    pub unsafe fn Destroy(
+        &mut self,
+        resource_context: *mut crate::graphics_engine::render_engine::ResourceContext,
+    ) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Destroy).read();
+            f(self as *mut Self as _, resource_context)
+        }
+    }
+    /// Recreates the type's GPU resources against the given `SResourceContext`.
+    /// `CRenderEngine::RecreateRenderBlockTypes` calls this on every registered type with the
+    /// render engine's own resource context (the settings-change path). Several types,
+    /// including the terrain setup types, implement it as a no-op; for those, only
+    /// [`Destroy`](crate::graphics_engine::render_block::RenderBlockTypeAddFogVolume::Destroy) followed by [`Create`](crate::graphics_engine::render_block::RenderBlockTypeAddFogVolume::Create) rebuilds the resources.
+    pub unsafe fn Recreate(
+        &mut self,
+        resource_context: *mut crate::graphics_engine::render_engine::ResourceContext,
+    ) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Recreate).read();
+            f(self as *mut Self as _, resource_context)
+        }
+    }
+    /// Returns the type's display name (e.g. `"VolumetricTerrain"`, `"TerrainPatch"`).
+    pub unsafe fn GetTypeName(&self) -> *const u8 {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetTypeName).read();
+            f(self as *const Self as _)
+        }
+    }
+    /// Returns the type's name hash (the registry sort key).
+    pub unsafe fn GetHash(&self) -> u32 {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetHash).read();
+            f(self as *const Self as _)
+        }
+    }
+    /// Whether render passes draw blocks of this type: `CRenderPass::DoDraw` dispatches this
+    /// per type run (vtable slot [`IsEnabled`](crate::graphics_engine::render_block::RenderBlockTypeAddFogVolume::IsEnabled)) and skips every block whose
+    /// type reports disabled. The base implementation is compiled to a
+    /// constant `true`.
+    pub unsafe fn IsEnabled(&self) -> bool {
+        unsafe {
+            let f = (&raw const (*self.vftable()).IsEnabled).read();
+            f(self as *const Self as _)
+        }
+    }
+    /// Enables drawing of this type's blocks. The base implementation is
+    /// compiled to a no-op (the enabled flag was optimized out).
+    pub unsafe fn Enable(&mut self) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Enable).read();
+            f(self as *mut Self as _)
+        }
+    }
+    /// Disables drawing of this type's blocks. The base implementation is
+    /// compiled to a no-op (the enabled flag was optimized out), so a type's
+    /// [`IsEnabled`](crate::graphics_engine::render_block::RenderBlockTypeAddFogVolume::IsEnabled) implementation alone decides whether its blocks draw.
+    pub unsafe fn Disable(&mut self) {
+        unsafe {
+            let f = (&raw const (*self.vftable()).Disable).read();
+            f(self as *mut Self as _)
+        }
+    }
+}
+impl std::convert::AsRef<crate::graphics_engine::render_engine::RenderBlockTypeBase>
+for RenderBlockTypeOutlineEffectBlur {
+    fn as_ref(&self) -> &crate::graphics_engine::render_engine::RenderBlockTypeBase {
+        &self.base
+    }
+}
+impl std::convert::AsMut<crate::graphics_engine::render_engine::RenderBlockTypeBase>
+for RenderBlockTypeOutlineEffectBlur {
+    fn as_mut(
+        &mut self,
+    ) -> &mut crate::graphics_engine::render_engine::RenderBlockTypeBase {
+        &mut self.base
+    }
+}
+impl std::convert::AsRef<RenderBlockTypeOutlineEffectBlur>
+for RenderBlockTypeOutlineEffectBlur {
+    fn as_ref(&self) -> &RenderBlockTypeOutlineEffectBlur {
+        self
+    }
+}
+impl std::convert::AsMut<RenderBlockTypeOutlineEffectBlur>
+for RenderBlockTypeOutlineEffectBlur {
+    fn as_mut(&mut self) -> &mut RenderBlockTypeOutlineEffectBlur {
         self
     }
 }

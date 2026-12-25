@@ -226,6 +226,17 @@ single_pass_switches! {
                 distortion bubbles land at one eye-local position in both eyes. Reloads shaders to \
                 apply.",
     }
+    /// Draw each lens flare, such as a headlight's at night, once per eye with that eye's own camera. Its
+    /// draw then looks for the flare's source in that eye's half of the depth buffer, and puts the flare
+    /// where the eye sees the source. Without this it looks at a pixel of the wrong place, and the flare
+    /// is hidden by, or shows through, whatever stands there. On by default.
+    FlaresPerEye => flares_per_eye {
+        default: true,
+        rebuilds: false,
+        label: "Lens flares per eye",
+        hover: "Draws the flares of lamps with each eye's own camera. Off, the flares of headlights \
+                are missing at night, or shine through walls.",
+    }
     /// Draw the bark and foliage blocks once for both eyes instead of re-issuing them per eye. The
     /// block's `Draw` runs once with each draw's vertex shader swapped for a reprojected variant
     /// (built when the engine creates the shader, while single-pass is enabled): a plain draw is

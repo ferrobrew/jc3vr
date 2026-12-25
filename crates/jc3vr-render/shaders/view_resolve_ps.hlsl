@@ -7,7 +7,7 @@
 // The constants the engine's composite drew the eyes with, copied whole. Its rows:
 //   1: the white scale in xyz
 //   2: the exposure in x
-//   3: the weights of the bloom and of the secondary bloom in xy
+//   3: the weights of the bloom, of the secondary bloom, and of the latter where the lens is dirty in xyz
 //   10, 11: the operator's parameters
 //   12: the scale and offset of the graded colour in xy
 cbuffer Composite : register(b0)
@@ -32,6 +32,8 @@ Texture2D<float4> Scene : register(t0);
 Texture3D<float4> Grading : register(t1);
 Texture2D<float4> Bloom : register(t2);
 Texture2D<float4> SecondaryBloom : register(t3);
+// Black where the lens is clean, and all over when the engine has none.
+Texture2D<float4> LensDirt : register(t4);
 SamplerState Linear : register(s0);
 
 struct VSOut
@@ -76,7 +78,8 @@ float4 main(VSOut i) : SV_Target
     if (Blooms != 0)
     {
         light += Bloom.SampleLevel(Linear, i.uv, 0.0).rgb * Engine[3].x;
-        light += SecondaryBloom.SampleLevel(Linear, i.uv, 0.0).rgb * Engine[3].y;
+        float3 dirt = LensDirt.SampleLevel(Linear, i.uv, 0.0).rgb;
+        light += SecondaryBloom.SampleLevel(Linear, i.uv, 0.0).rgb * (Engine[3].y + dirt * Engine[3].z);
     }
     float3 mapped = tone_map(light) * Engine[1].xyz;
     // The grading table is indexed by the square root of the mapped colour and holds the same.

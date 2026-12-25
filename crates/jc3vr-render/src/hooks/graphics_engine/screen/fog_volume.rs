@@ -51,7 +51,7 @@ use crate::{
         reconstruction,
         reconstruction::{
             DispatchPhase, SplitOutcome, SplitPolicy,
-            corner::{CornerMask, corner_view_projection},
+            corner::{Corner, CornerMask, corner_view_projection},
             half_target_view_projection,
         },
     },
@@ -162,7 +162,7 @@ fn fog_volume_draw(
 unsafe fn generate_view(view: &ExtraView, rc: *mut RenderContext, draw: impl FnOnce()) {
     let share = std::array::from_fn(|axis| view.size[axis] as f32 / view.target[axis] as f32);
     // Without the mask the pass would draw the view's fog over the eyes' whole target, at their cost.
-    let Some(_mask) = CornerMask::raise(share) else {
+    let Some(_mask) = CornerMask::raise(Corner::Share(share)) else {
         return;
     };
     // SAFETY: per this function's contract; nothing else touches the context during the draw.

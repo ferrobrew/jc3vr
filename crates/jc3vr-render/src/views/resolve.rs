@@ -2,8 +2,9 @@
 //! and tone mapped as the eyes were (`shaders/view_resolve_ps.hlsl`).
 //!
 //! The view runs none of the engine's post chain. Instead, [`capture_composite`] keeps what the
-//! engine's composite drew the eyes with on the same dispatch (its constants, the operator, and the
-//! grading table), and the resolve adds the view's bloom ([`bloom`]) and applies the same curve with them.
+//! engine's composite drew the eyes with on the same dispatch (its constants, the operator, the
+//! grading table, and the dirt on the lens), and the resolve adds the view's bloom ([`bloom`]) and applies
+//! the same curve with them.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -177,6 +178,8 @@ struct Composite {
     /// The bytes of `constants`.
     width: u32,
     grading: Option<ID3D11ShaderResourceView>,
+    /// Where the lens is dirty, over the whole picture.
+    dirt: Option<ID3D11ShaderResourceView>,
 }
 
 impl Composite {
@@ -192,14 +195,14 @@ impl Composite {
         last: Option<Self>,
     ) -> anyhow::Result<Self> {
         let mut bound = [None];
-        let mut grading = [None];
+        let mut dirt_and_grading = [const { None }; 2];
         // SAFETY: per this function's contract; the out-pointers are live locals.
         unsafe {
             ctx.PSGetConstantBuffers(COMPOSITE_CONSTANTS_SLOT, Some(&mut bound));
-            ctx.PSGetShaderResources(COMPOSITE_GRADING_SLOT, Some(&mut grading));
+            ctx.PSGetShaderResources(COMPOSITE_DIRT_SLOT, Some(&mut dirt_and_grading));
         }
         let [bound] = bound;
-        let [grading] = grading;
+        let [dirt, grading] = dirt_and_grading;
         let bound: ID3D11Buffer = bound.context("views: the composite has no constants bound")?;
         let mut desc = D3D11_BUFFER_DESC::default();
         // SAFETY: `bound` is a live buffer.
@@ -238,14 +241,15 @@ impl Composite {
             constants,
             width: desc.ByteWidth,
             grading,
+            dirt,
         })
     }
 }
 
-/// Where the engine's composite reads its constants and its grading table, and how many rows of the
-/// constants it reads.
+/// Where the engine's composite reads its constants, how many rows of them it reads, and where it reads
+/// the dirt on the lens, with the grading table right after it.
 const COMPOSITE_CONSTANTS_SLOT: u32 = 1;
-const COMPOSITE_GRADING_SLOT: u32 = 11;
+const COMPOSITE_DIRT_SLOT: u32 = 10;
 const COMPOSITE_ROWS: u32 = 17;
 
 /// The resolve's one draw.
@@ -373,6 +377,7 @@ impl State {
                         composite.grading.clone(),
                         bloom,
                         secondary,
+                        composite.dirt.clone(),
                     ],
                     sampling: Sampling::Linear,
                     blend: None,

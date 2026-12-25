@@ -9,9 +9,10 @@
 //!   light's update, and the occlusion queries);
 //! - what the request's [`ViewQuality`] turns off.
 //!
-//! The characters' skin, the blended foliage, and the volumetric fog draw into targets the engine does not
-//! scale to the view's corner, and are seen to on their own ([`skin`](crate::views::skin),
-//! [`corner`](crate::views::corner), and the fog volume detour).
+//! The characters' skin, the blended foliage, the outlines, and the volumetric fog draw into targets the
+//! engine does not scale to the view's corner, and are seen to on their own
+//! ([`skin`](crate::views::skin), [`corner`](crate::views::corner), and the fog volume detour). So are
+//! the lens flares, which the engine places on the eyes' screen (the lens flare detour).
 
 use std::ops::Range;
 
@@ -79,27 +80,25 @@ const OWN: [RenderPassId; 3] = [
     RenderPassId::RP_FOG_VOLUME_UPSAMPLE,
 ];
 
-const NEVER: [RenderPassId; 12] = [
+const NEVER: [RenderPassId; 5] = [
     RenderPassId::RP_GLOBAL_ILLUMINATION,
     RenderPassId::RP_DEBUG_GI,
     RenderPassId::RP_OCCLUSION_QUERY,
-    RenderPassId::RP_LENSFLARE,
     RenderPassId::RP_SCENE_CAPTURE,
-    RenderPassId::RP_GHOST_EFFECT,
-    RenderPassId::RP_OUTLINE_MASK,
-    RenderPassId::RP_OUTLINE_EFFECT,
-    RenderPassId::RP_OUTLINE_EFFECT_NO_DEPTH,
-    RenderPassId::RP_OUTLINE_EFFECT_BLUR,
-    RenderPassId::RP_PARTICLE_ONSCREEN,
     RenderPassId::RP_CLEAR_SCREEN_SPACE_SUBSURFACE_SKIN,
 ];
 
-const EFFECTS: [RenderPassId; 5] = [
+const EFFECTS: [RenderPassId; 10] = [
     RenderPassId::RP_AO_VOLUMES,
     RenderPassId::RP_COPY_FRAMEBUFFER,
     RenderPassId::RP_FOG_VOLUME_GENERATE,
     RenderPassId::RP_FOG_VOLUME_APPLY,
     RenderPassId::RP_VEGETATION_TRANSPARENT_AOIT,
+    RenderPassId::RP_OUTLINE_MASK,
+    RenderPassId::RP_OUTLINE_EFFECT,
+    RenderPassId::RP_OUTLINE_EFFECT_NO_DEPTH,
+    RenderPassId::RP_OUTLINE_EFFECT_BLUR,
+    RenderPassId::RP_PARTICLE_ONSCREEN,
 ];
 
 const DECALS: [RenderPassId; 3] = [
@@ -116,8 +115,9 @@ const WATER: [RenderPassId; 5] = [
     RenderPassId::RP_WATER_GODRAYS,
 ];
 
-const TRANSPARENTS: [RenderPassId; 22] = [
+const TRANSPARENTS: [RenderPassId; 24] = [
     RenderPassId::RP_PRE_CLOUDS,
+    RenderPassId::RP_LENSFLARE,
     RenderPassId::RP_POST_CLOUDS,
     RenderPassId::RP_APPLY_CLOUDS,
     RenderPassId::RP_MODELS_TRANSPARENT,
@@ -138,6 +138,7 @@ const TRANSPARENTS: [RenderPassId; 22] = [
     RenderPassId::RP_SPOTLIGHT_VOLUMETRICS,
     RenderPassId::RP_PARTICLE_LOWRES_OVERLAY,
     RenderPassId::RP_Z_FINAL_TRANSPARENT,
+    RenderPassId::RP_GHOST_EFFECT,
     RenderPassId::RP_FINAL_TRANSPARENT,
 ];
 

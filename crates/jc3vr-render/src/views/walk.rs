@@ -75,7 +75,7 @@ impl Walk {
                 uv_scale: (*engine).m_UVScale,
                 grid: Some(grid),
                 skin: Some(SkinTargets::keep(size)),
-                setups: Some(CornerSetups::hold(&*renderer, size)),
+                setups: Some(CornerSetups::hold(&*renderer, size, target)),
                 scope: Some(extra_view::enter(ExtraView::new(camera, size, target))),
             };
             let scale = [

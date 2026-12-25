@@ -5,6 +5,8 @@ use re_utilities::hook_library::HookLibrary;
 
 // The VR two-eye cull-frustum widening (`GetBFBCFrustumParamsForCameraAndTime`).
 pub(crate) mod culling;
+// The lens flares, for each eye and for the extra views.
+pub(crate) mod lens_flare;
 // The near-eye stipple of the player's own geometry: the stippled pixel-shader variants and the
 // fragment-program bind that swaps them in.
 pub(crate) mod near_stipple;
@@ -30,6 +32,7 @@ pub(crate) mod water;
 pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new()
         .with_hook_library(render_block::hook_library())
+        .with_hook_library(lens_flare::hook_library())
         .with_hook_library(near_stipple::hook_library())
         .with_hook_library(culling::hook_library())
         .with_hook_library(shared_cull::hook_library())

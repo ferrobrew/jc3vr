@@ -854,7 +854,8 @@ impl std::convert::AsMut<RenderBlockPostEffects> for RenderBlockPostEffects {
 }
 #[repr(C, align(8))]
 /// The sun halo. [`PreApply`](crate::graphics_engine::post_effects::SunHaloEffect::PreApply) prepares it and sets the ready flag;
-/// [`Apply`](crate::graphics_engine::post_effects::SunHaloEffect::Apply) composites it.
+/// [`Apply`](crate::graphics_engine::post_effects::SunHaloEffect::Apply) composites it. The post block calls both when
+/// [`PostEffectsManager`](crate::graphics_engine::post_effects::PostEffectsManager) has the effect, but nothing ever makes it, so the game draws no halo.
 pub struct SunHaloEffect {
     _field_0: [u8; 276],
     /// The ready flag: [`PreApply`](crate::graphics_engine::post_effects::SunHaloEffect::PreApply) sets it when the halo is prepared, and

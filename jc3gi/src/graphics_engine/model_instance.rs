@@ -653,7 +653,8 @@ crate::__bitflags! {
     as _; const NO_SSSIZECULLING = 16384usize as _; const CURRENTLY_FADING = 32768usize
     as _; const CURRENTLY_LODFADING = 65536usize as _; const MASK_FROM_DAMAGE_POST_EFFECT
     = 262144usize as _; const VISIBLE_FOR_DECAL = 524288usize as _; const GHOST_EFFECT =
-    2097152usize as _; }
+    2097152usize as _; const OUTLINE_NO_DEPTH = 4194304usize as _; const OUTLINE =
+    16777216usize as _; }
 }
 fn _ModelInstanceFlags_size_check() {
     unsafe {

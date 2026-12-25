@@ -758,7 +758,7 @@ fn bound_scissor_count(rects: &[RECT; 2], reported: u32) -> u32 {
 
 /// The viewport bound on the immediate context, which is the space a scissor rectangle set now would
 /// be interpreted in.
-fn current_viewport() -> Option<D3D11_VIEWPORT> {
+pub(crate) fn current_viewport() -> Option<D3D11_VIEWPORT> {
     with_immediate_context(|d3d| {
         let mut count = 1u32;
         let mut viewports = [D3D11_VIEWPORT::default(); 1];
