@@ -89,3 +89,24 @@ character = [0.75, 0.45, 1.0]
 
 # A live grenade or a held grenade's pin.
 explosive = [1.0, 0.3, 0.25]
+
+# The glow round the edge of a thing in reach, which takes the place of its marker: a gun, an
+# object, a character, or a vehicle's door. It has the colour the marker would have.
+[outline]
+# How bright the glow is on a thing within reach that a squeeze would not take, because something
+# else is nearer, from 0 to 1. The same number looks about as bright by day and by night.
+reach_strength = 0.045
+
+# How bright the glow is on the thing a squeeze would take, from 0 to 1.
+chosen_strength = 0.14
+
+# How far the glow reaches out from a car's door or a person, from 0 to 1. It is as thick at any
+# distance, and grows fast: 0.01 is a line a few pixels wide.
+wide_thickness = 0.008
+
+# How far the glow reaches out from a gun or an object, from 0 to 1, where 1 is the widest line the
+# game draws round one.
+fine_thickness = 1.0
+
+# How long the glow takes to come up to its full brightness, or to go from it, seconds.
+fade_s = 0.12

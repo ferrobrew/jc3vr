@@ -102,7 +102,12 @@ pub(super) fn sockets(_game: &GameTick<'_>, b: &mut Begin) {
         occupied: b.free.map(|free| !free),
     };
     let (draws, others) = socket_candidates(&b.ticked, active, draw);
-    b.targets.extend(draws.iter().map(|c| place.on_skeleton(c)));
+    // The weapon a hand may draw glows in reach, where it can be seen, and has no ring.
+    b.targets.extend(
+        draws
+            .iter()
+            .map(|c| place.on_skeleton(c).of_models(b.ticked.docked(c))),
+    );
     // A held weapon's reach to the back's free sockets moves off their place; a draw stays on
     // the weapon the hand sees, and the attraction below keeps the place, as it travels the
     // weapon there.
@@ -216,7 +221,11 @@ pub(super) fn docked_guns(_game: &GameTick<'_>, b: &mut Begin) {
     let empty_handed = b.free == [true; 2];
     let mut docked = docked_candidates(&b.ticked, &b.active, b.free);
     volumes::reserve_long_guns(&mut docked, b.context.settings.dominant, empty_handed);
-    b.targets.extend(docked.iter().map(|c| b.place.touch(c)));
+    b.targets.extend(
+        docked
+            .iter()
+            .map(|c| b.place.touch(c).of_models(b.ticked.docked(c))),
+    );
 }
 
 /// The grenades in the world and the pins of the grenades in the hands.
@@ -227,7 +236,11 @@ pub(super) fn grenades(game: &GameTick<'_>, b: &mut Begin) {
         acting: b.context.modes.pouches,
     };
     let grenades = grenade::begin_tick(game, &inputs, GRENADE.get());
-    b.targets.extend(grenades.iter().map(|c| b.place.world(c)));
+    b.targets.extend(
+        grenades
+            .iter()
+            .map(|(c, models)| b.place.world(c).of_models(*models)),
+    );
     b.targets.extend(
         grenade::pin_candidates(&inputs, GRENADE.get())
             .iter()
@@ -245,7 +258,11 @@ pub(super) fn placed_charges(game: &GameTick<'_>, b: &mut Begin) {
             acting: b.context.modes.pouches,
         },
     );
-    b.targets.extend(placed.iter().map(|c| b.place.world(c)));
+    b.targets.extend(
+        placed
+            .iter()
+            .map(|(c, models)| b.place.world(c).of_models(*models)),
+    );
 }
 
 /// The weapons in the world without a body: in characters' hands, on racks, and in lockers.
@@ -258,7 +275,11 @@ pub(super) fn world_weapons(game: &GameTick<'_>, b: &mut Begin) {
             gameplay: b.context.modes.world,
         },
     );
-    b.targets.extend(taken.iter().map(|c| b.place.world(c)));
+    b.targets.extend(
+        taken
+            .iter()
+            .map(|(c, models)| b.place.world(c).of_models(*models)),
+    );
 }
 
 /// The reload's targets: the magazine pouch, the magazines in the world, the inserted magazine and
@@ -283,6 +304,11 @@ pub(super) fn reload(_game: &GameTick<'_>, b: &mut Begin) {
             // The action is on the gun in the other hand.
             (GrabVolume::WeaponAction | GrabVolume::InsertedMagazine, Some(hand)) => {
                 b.targets.push(b.place.on_hand(c, hand.other()));
+            }
+            (GrabVolume::WorldMagazine, _) => {
+                // SAFETY: the game tick, and the reload placed the magazine above.
+                let models = unsafe { reloads::loose_models(c.centre) };
+                b.targets.push(b.place.world(c).of_models(models));
             }
             _ => b.targets.push(b.place.world(c)),
         }

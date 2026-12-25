@@ -3,7 +3,7 @@
 //! colours.
 
 use jc3vr_core::{
-    config::{Invalid, positive, range},
+    config::{Invalid, nonnegative, positive, range},
     data::Data,
 };
 use serde::Deserialize;
@@ -23,6 +23,7 @@ jc3vr_core::data_file! {
 pub struct GrabTuning {
     pub reach: GrabReachTuning,
     pub markers: MarkersTuning,
+    pub outline: OutlineTuning,
 }
 
 impl Data for GrabTuning {
@@ -52,6 +53,12 @@ impl Data for GrabTuning {
             range(name, share, 0.0, 1.0)?;
         }
         range("markers.chosen_scale", m.chosen_scale, 0.5, 4.0)?;
+        let o = &self.outline;
+        range("outline.reach_strength", o.reach_strength, 0.0, 1.0)?;
+        range("outline.chosen_strength", o.chosen_strength, 0.0, 1.0)?;
+        range("outline.wide_thickness", o.wide_thickness, 0.0, 1.0)?;
+        range("outline.fine_thickness", o.fine_thickness, 0.0, 1.0)?;
+        nonnegative("outline.fade_s", o.fade_s, 5.0)?;
         let c = &m.colours;
         let colours = [
             ("markers.colours.no_fit", c.no_fit),
@@ -138,6 +145,28 @@ pub struct MarkersTuning {
     pub(crate) no_fit_share: f32,
     /// The markers' colour for each kind of thing.
     pub colours: MarkerColours,
+}
+
+/// The glow round the edge of a thing in reach, which takes the place of its marker: a gun, an object,
+/// a character, or a vehicle's door. It has the colour the marker would have.
+///
+/// The outlines of what a hand can take ([`glow`](crate::controllers::grab::glow)).
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutlineTuning {
+    /// How bright the glow is on a thing within reach that a squeeze would not take, because something
+    /// else is nearer, from 0 to 1. The same number looks about as bright by day and by night.
+    pub(crate) reach_strength: f32,
+    /// How bright the glow is on the thing a squeeze would take, from 0 to 1.
+    pub(crate) chosen_strength: f32,
+    /// How far the glow reaches out from a car's door or a person, from 0 to 1. It is as thick at any
+    /// distance, and grows fast: 0.01 is a line a few pixels wide.
+    pub(crate) wide_thickness: f32,
+    /// How far the glow reaches out from a gun or an object, from 0 to 1, where 1 is the widest line the
+    /// game draws round one.
+    pub(crate) fine_thickness: f32,
+    /// How long the glow takes to come up to its full brightness, or to go from it, seconds.
+    pub(crate) fade_s: f32,
 }
 
 /// The markers' colours, RGB from 0 to 1: one for each kind of thing a hand can take, and one for a

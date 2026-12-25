@@ -17,7 +17,7 @@
 use body_rig::math::geometry::{closest_on_segment, segment_distance};
 use glam::Vec3;
 use jc3gi::character::inventory::WeaponSlot;
-use jc3vr_body::controllers::grab::{Candidate, GrabVolume};
+use jc3vr_body::controllers::grab::{Candidate, GrabVolume, models::ModelSet};
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::weapons::{
@@ -51,6 +51,8 @@ pub struct WorldTarget {
     pub points: [Vec3; 2],
     /// The first gun's pose in the world, which a take slides the gun into the hand from.
     pub gun: Pose,
+    /// The models of the weapon, or of the one gun of a displayed pair, read while it was live.
+    pub models: ModelSet,
 }
 
 /// How near a hand must come to a target weapon's segment to take it, in player-scale metres, by
@@ -119,6 +121,20 @@ pub fn candidates(
         }
     }
     out
+}
+
+/// The target of `targets` that placed `candidate`: the one whose segment its grab point lies on.
+pub(crate) fn placed_by<'a>(
+    targets: &'a [WorldTarget],
+    candidate: &Candidate,
+) -> Option<&'a WorldTarget> {
+    let distance = |target: &WorldTarget| {
+        segment_distance(candidate.centre, target.points[0], target.points[1])
+    };
+    targets
+        .iter()
+        .filter(|target| distance(target).is_finite())
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
 }
 
 /// The target a grab at `point` took: the one whose segment is nearest it, within its radius of

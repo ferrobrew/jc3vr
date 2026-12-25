@@ -78,7 +78,9 @@ pub(crate) mod zones;
 
 pub(crate) use ammo::protected_rounds;
 pub use begin::pouch_note;
-pub(super) use begin::{BeginInputs, StockedPouch, begin_tick, belt_marks, stocked_pouch};
+pub(super) use begin::{
+    BeginInputs, StockedPouch, begin_tick, belt_marks, loose_models, stocked_pouch,
+};
 pub(crate) use begin::{BeltSpeedloader, belt_speedloaders};
 pub use finish::BeltEligibility;
 pub(super) use finish::{FinishInputs, FinishResult, finish_tick};

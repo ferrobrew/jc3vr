@@ -2,7 +2,7 @@
 
 The grip takes things: a gun from a socket, a rack, or a soldier's hands, a grenade from its pouch, a prop off the ground, the steering wheel, a door's handle, a wall to climb. This page covers how a hand's grip decides what it takes, when, what letting go does, the markers that show it, and the finger poses a held thing gets. The subsystems that act on what was taken describe their own side. The code is `crates/jc3vr-body/src/controllers/grab/` and `fingers/grip/`, tuned by `grab.toml` and `fingers.toml` in `data/body/`.
 
-The model is hold to hold everywhere: whatever a hand takes stays only while the hand stays closed, and letting go drops it with the hand's velocity or docks it in the socket under the hand. Of everything a hand can reach, the nearest grab point wins, whichever subsystem placed it, and every target has a marker. An empty grip in the air is a fist and fires no game action; on a surface it climbs. The grapple is on a face button, not the grip.
+The model is hold to hold everywhere: whatever a hand takes stays only while the hand stays closed, and letting go drops it with the hand's velocity or docks it in the socket under the hand. Of everything a hand can reach, the nearest grab point wins, whichever subsystem placed it, and every target has a marker or a glow. An empty grip in the air is a fist and fires no game action; on a surface it climbs. The grapple is on a face button, not the grip.
 
 ## Targets
 
@@ -47,6 +47,28 @@ What letting go does is the holder's, with one docking rule (`grab::resolve::doc
 ## Markers
 
 One renderer draws every target (`grab/markers.rs`) into the overlay, coloured by kind (`grab::Category`, colours in `markers.colours`): white for objects, gold for weapons and gun parts, blue for the body's sockets and pouches, green for vehicle controls, doors, and the helicopter, orange for climbing, violet for characters, and red for explosives. A marker shows always and faintly (the body's slots, the cockpit, the parachute's handles), only with a hand in reach (the world and the gun), or never (a reach margin). It brightens with a hand in reach, is brightest on the target a squeeze would take, and is solid while held; a refusal style marks a slot that will not take what the hand holds. Markers are anchored at render time ([render-time-anchoring.md](../rendering/render-time-anchoring.md)). `controllers.overlay.markers` (the pause menu's `GRIP MARKERS`) switches them all.
+
+### The glow
+
+A thing that has a model of its own shows that a hand can take it by a glow round its edge, in place of a ring floating on it (`grab/glow.rs`, `controllers.overlay.outlines`, on by default). The glow has the colour the ring would have. It is faint on what is only within reach, brighter on what a squeeze would take, and gone once a hand holds it. A gun the hand rests near stays a gun, with nothing in front of it.
+
+| What | Shown by |
+| --- | --- |
+| A gun on the ground, on a rack, on a character, or in a holster of the player's | The glow |
+| A loose or hinged object, a grenade, a placed charge, or a magazine in the world | The glow, where the engine can outline its model, or else the ring |
+| A character | The glow |
+| A vehicle's door, hood, or trunk | The glow round that part alone, and the ring at its handle, or where the grapple's line would take it from afar |
+| An empty holster, a pouch, a part of the held gun, a grenade in a locker, a vehicle's control, or a surface to climb | The ring |
+
+A holstered gun has no idle ring either, since the gun is there to be seen. One that is out of sight, over the shoulder or at the hip, still has [the grab hint](#the-grab-hint).
+
+The glow is the game's own outline (engine [rendering.md §3.5](../../engine/rendering/rendering.md#35-the-outlines)). The provider of a target names the models of the thing (`GripTarget::models`, `grab/models.rs`), which it reads where it knows the object to be live, since some targets are noted a moment before they are offered. The set only names them: the view crate's `outline` registry holds the addresses, and the render crate compares them with each instance the draw-list build is given ([`ModelInstanceManager::ShowUpdate`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::model_instance::ModelInstanceManager##func-ShowUpdate), `hooks/graphics_engine/scene/outline.rs`). An address that has gone outlines nothing. A model the game outlines itself is left alone.
+
+The flag is the instance's only for the length of that call. The colour and the thickness are read again as the frame is drawn, on another thread, so those stay on the instance, and it has its own back a few builds after its last outline, if it still holds what it was painted with. The engine adds an outline before it exposes the scene, so the hook divides the colour by the last frame's exposure, and a glow is about as bright in the picture by night as by day.
+
+Not every model can have one. Only some kinds of the engine's render block have an outline program (`outline::Reach`): cars, people, guns, and much of the scenery, but not the kinds that many barrels and crates are made of. A target whose main model has none keeps its ring. The thickness is also a different measure by kind, a share of the view for cars and people and a share of a fine line for guns and objects, so there is one for each. The log line `outline: a model in reach` gives each model's kinds the first time a hand comes near it.
+
+The strengths, the thicknesses, and the fade are `[outline]` in `data/hands/grab.toml`. The outline is as thick on the screen at any distance, and only what can be seen of a model has one.
 
 ## The grab hint
 

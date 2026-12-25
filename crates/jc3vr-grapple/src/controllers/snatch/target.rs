@@ -4,10 +4,13 @@
 use std::num::NonZeroUsize;
 
 use glam::Vec3;
-use jc3gi::physics::{PfxLayer, PhysicsSystem};
+use jc3gi::{
+    equipment::weapon::WeaponBase,
+    physics::{PfxLayer, PhysicsSystem},
+};
 use jc3vr_body::controllers::{
     aim::{grapple_weapons, ray::Ray, raycast, raycast::CastOptions},
-    grab::{RemoteKind, world_reach::DoorTarget},
+    grab::{RemoteKind, models::ModelSet, world_reach::DoorTarget},
     physics,
     physics::{
         bodies::game_object_of,
@@ -21,7 +24,7 @@ use jc3vr_core::game_tick::GameTick;
 use jc3vr_physical::controllers::{
     physical_hands,
     physical_hands::{
-        doors::engine::broken_off,
+        doors::engine::{broken_off, part_models},
         remote,
         remote::{NearBody, NearKind, RagdollTarget},
     },
@@ -342,6 +345,50 @@ impl OfferKind {
             Self::Ragdoll { character, .. } => Some(*character),
             Self::Door { door, .. } => Some(door.vehicle),
             Self::PlacedCharge { .. } => None,
+        }
+    }
+
+    /// The models of what the hand would catch, for its glow; empty once it is gone.
+    ///
+    /// # Safety
+    ///
+    /// The game thread, before the world update and the physics step.
+    pub(super) unsafe fn models(&self) -> ModelSet {
+        let weak = match self {
+            Self::Ground { weak, .. }
+            | Self::Rack { weak, .. }
+            | Self::Prop { weak, .. }
+            | Self::Ragdoll { weak, .. }
+            | Self::Grenade { weak, .. }
+            | Self::WorldGrenade { weak, .. }
+            | Self::Door { weak, .. } => Some(weak),
+            Self::Held(_) | Self::Holstered(_) | Self::PlacedCharge { .. } => None,
+        };
+        let alive = weak.map(Weak::lock);
+        if matches!(alive, Some(None)) {
+            return ModelSet::EMPTY;
+        }
+        // SAFETY: per this function's contract, and `alive` holds what the offer refers to weakly.
+        unsafe {
+            match self {
+                Self::Held(target) => target.models,
+                Self::Holstered(target) => target.models,
+                Self::Ground { weapon, .. } | Self::WorldGrenade { weapon, .. } => {
+                    ModelSet::of_weapon(weapon.get() as *const WeaponBase)
+                }
+                Self::Rack { weapon, gun, .. } => {
+                    ModelSet::of_gun(weapon.get() as *const WeaponBase, usize::from(*gun))
+                }
+                Self::Prop { object, .. } | Self::Grenade { object, .. } => {
+                    ModelSet::of_object(*object)
+                }
+                Self::Ragdoll { character, .. } => ModelSet::of_object(*character),
+                Self::Door { door, .. } => part_models(door.vehicle, door.part_index),
+                Self::PlacedCharge { identity } => placed_charges::charges()
+                    .iter()
+                    .find(|charge| charge.identity == *identity)
+                    .map_or(ModelSet::EMPTY, |charge| charge.models),
+            }
         }
     }
 

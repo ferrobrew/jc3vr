@@ -47,6 +47,7 @@ use jc3gi::{
     equipment::weapon::{WeaponBase, WeaponState},
 };
 use jc3vr_body::controllers::{
+    grab::models::ModelSet,
     held::{native::weapon_at, pickup::Refusal},
     physics::{characters::character_object, local_player::LocalPlayer, refs::Strong},
 };
@@ -100,6 +101,7 @@ pub(crate) unsafe fn targets(
                 slot,
                 points: points.map(&to_cockpit),
                 gun,
+                models: ModelSet::of_weapon(weapon),
             });
             false
         })

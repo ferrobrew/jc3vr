@@ -13,6 +13,7 @@ use jc3gi::{
     equipment::weapon::{WeaponBase, WeaponState},
 };
 use jc3vr_body::controllers::{
+    grab::models::ModelSet,
     held::{native::object_of, pickup::Refusal},
     physics::{
         characters::character_object,
@@ -133,6 +134,7 @@ pub(super) unsafe fn targets(
                 slot: WeaponSlot::E_SLOT_DUAL_WIELD,
                 points: points.map(to_cockpit),
                 gun: pose,
+                models: unsafe { ModelSet::of_gun(weapon, index) },
             });
         }
     }

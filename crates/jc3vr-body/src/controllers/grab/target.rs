@@ -7,6 +7,7 @@ use jc3vr_input::frame::Hand;
 
 use crate::controllers::grab::{
     Category, GrabVolume,
+    models::ModelSet,
     tuning::GRAB,
     world_reach::{DoorEligibility, Reach},
 };
@@ -26,6 +27,9 @@ pub struct GripTarget {
     pub held_by: Option<Hand>,
     /// How its marker is drawn.
     pub mark: Mark,
+    /// The models of the thing, which glow while a hand is within reach of it
+    /// ([`glow`](crate::controllers::grab::glow)); empty for what has none.
+    pub models: ModelSet,
     /// The physical provider's already-observed target, when supplied. Diagnostic only.
     pub observed: Option<Reach>,
     /// A bounded provider-owned offer for the current wrist summary, separate from diagnostics.
@@ -49,6 +53,7 @@ impl GripTarget {
             reach: TargetReach::Sphere { centre, radius },
             held_by: None,
             mark,
+            models: ModelSet::EMPTY,
             observed: None,
             door_eligibility: None,
         }
@@ -63,6 +68,7 @@ impl GripTarget {
             reach: TargetReach::Measured { distance },
             held_by: None,
             mark,
+            models: ModelSet::EMPTY,
             observed: None,
             door_eligibility: None,
         }
@@ -81,6 +87,11 @@ impl GripTarget {
     /// This target, ranked as `tier`.
     pub fn ranked(self, tier: Tier) -> Self {
         Self { tier, ..self }
+    }
+
+    /// This target, a thing that `models` are the models of.
+    pub fn of_models(self, models: ModelSet) -> Self {
+        Self { models, ..self }
     }
 
     /// Whether `hand` may take it.

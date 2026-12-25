@@ -28,7 +28,11 @@ use jc3vr_body::controllers::{
         },
         tuning::FINGERS_TUNING,
     },
-    grab::PickupKind,
+    grab::{
+        PickupKind,
+        models::ModelSet,
+        world_reach::{Reach, TargetKind},
+    },
     hands,
     hands::reach::{level_eyes, torso_heading},
     haptics, held,
@@ -96,6 +100,27 @@ pub fn main_thread_tick(game: &GameTick<'_>) {
         return;
     };
     run(&owner, dt);
+}
+
+/// The models of what `reach` found: a door's own, and all of anything else's.
+///
+/// # Safety
+///
+/// The game thread, outside the physics step, and `reach` must be of objects a cast met this tick.
+unsafe fn reach_models(reach: Option<&Reach>) -> ModelSet {
+    let Some(reach) = reach else {
+        return ModelSet::EMPTY;
+    };
+    // SAFETY: forwarded from the caller.
+    unsafe {
+        match reach.kind {
+            TargetKind::Door(door) => doors::engine::part_models(door.vehicle, door.part_index),
+            TargetKind::Character(character) => ModelSet::of_object(character.character),
+            TargetKind::Prop { .. } | TargetKind::Articulated { .. } | TargetKind::Weapon => {
+                ModelSet::of_object(reach.object)
+            }
+        }
+    }
 }
 
 /// The palms' simulation time not yet ticked, while a tick is due.
@@ -478,6 +503,8 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
                 palm: Some(palm),
                 speed,
                 reach,
+                // SAFETY: the game tick, outside the physics step, and the reach is this tick's.
+                models: unsafe { reach_models(reach.as_ref()) },
                 ..HandStatus::default()
             };
             continue;
@@ -580,6 +607,8 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
             push: hand_push,
             speed,
             reach,
+            // SAFETY: the game tick, outside the physics step, and the reach is this tick's.
+            models: unsafe { reach_models(reach.as_ref()) },
             held: None,
             shove,
             latched: false,

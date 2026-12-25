@@ -26,9 +26,12 @@ use jc3gi::{
         vehicle::{DoorInfo, DoorMapNode, DoorSlot, DoorState, Vehicle},
     },
 };
-use jc3vr_body::controllers::physics::{
-    bodies::{owner_of, slot},
-    vehicles,
+use jc3vr_body::controllers::{
+    grab::models::ModelSet,
+    physics::{
+        bodies::{owner_of, slot},
+        vehicles,
+    },
 };
 
 use crate::controllers::physical_hands::{
@@ -538,6 +541,19 @@ pub(crate) unsafe fn part_name(vehicle: NonZeroUsize, part_index: u32) -> Option
             .to_string_lossy()
             .into_owned(),
     )
+}
+
+/// The model of the part at part index `part_index` of `vehicle`.
+///
+/// # Safety
+///
+/// `vehicle` must be a live vehicle, on the game thread outside the physics step.
+pub unsafe fn part_models(vehicle: NonZeroUsize, part_index: u32) -> ModelSet {
+    let vehicle = unsafe { &mut *(vehicle.get() as *mut Vehicle) };
+    unsafe { vehicle.m_PfxVehicle.as_mut() }
+        .and_then(|pfx| unsafe { pfx.GetPartByIndex(part_index).as_ref() })
+        // SAFETY: the live vehicle's own part.
+        .map_or(ModelSet::EMPTY, |part| unsafe { ModelSet::of_part(part) })
 }
 
 /// The most doors a vehicle's door map is walked for, against a corrupt tree.

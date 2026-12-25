@@ -9,6 +9,8 @@ pub(crate) mod culling;
 pub(crate) mod lens_flare;
 // The beams of lamps, for each eye.
 mod light_beam;
+// The outlines of what a hand can take.
+pub(crate) mod outline;
 // The near-eye stipple of the player's own geometry: the stippled pixel-shader variants and the
 // fragment-program bind that swaps them in.
 pub(crate) mod near_stipple;

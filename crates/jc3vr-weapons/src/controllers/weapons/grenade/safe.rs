@@ -22,7 +22,8 @@ use jc3gi::{
     equipment::{explosive::Explosive, weapon::ThrownGrenadeWeapon},
 };
 use jc3vr_body::controllers::{
-    body::rig::frames::Frames, hands::late, physics::local_player::LocalPlayer,
+    body::rig::frames::Frames, grab::models::ModelSet, hands::late,
+    physics::local_player::LocalPlayer,
 };
 use jc3vr_core::game_tick::GameTick;
 use jc3vr_input::{
@@ -376,8 +377,8 @@ pub(crate) fn inert_in_world(owner: NonZeroUsize, body: u32) -> Option<SafeItemV
         })
 }
 
-/// World-space grab points for the inert loose items.
-pub(crate) fn loose() -> Vec<Vec3> {
+/// World-space grab points for the inert loose items, with each one's model.
+pub(crate) fn loose() -> Vec<(Vec3, ModelSet)> {
     let items = live::safe_items();
     let state = STATE.lock();
     state
@@ -388,7 +389,16 @@ pub(crate) fn loose() -> Vec<Vec3> {
                 item.binding.lease == entry.model && matches!(item.place, Place::World(_))
             })
         })
-        .filter_map(|entry| entry.actor.position())
+        .filter_map(|entry| {
+            let models = entry
+                .actor
+                .explosive()
+                .map_or(ModelSet::EMPTY, |explosive| {
+                    // SAFETY: the weak handle proved a strong reference to the object still exists.
+                    unsafe { ModelSet::one((*explosive).m_ModelInstance) }
+                });
+            Some((entry.actor.position()?, models))
+        })
         .collect()
 }
 

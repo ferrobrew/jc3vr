@@ -41,7 +41,7 @@ use jc3gi::{
 use jc3vr_body::controllers::{
     aim::targets::weak_target,
     body::rig::frames::Frames,
-    grab::{Candidate, GrabVolume, resolve::nearest_within},
+    grab::{Candidate, GrabVolume, models::ModelSet, resolve::nearest_within},
     hands::{ActiveHands, controller_grips},
     haptics, intent,
     intent::{
@@ -330,7 +330,7 @@ pub(super) fn begin_tick(
     game: &GameTick<'_>,
     inputs: &BeginInputs,
     tuning: &GrenadeTuning,
-) -> Vec<Candidate> {
+) -> Vec<(Candidate, ModelSet)> {
     {
         let mut state = STATE.lock();
         state.sightings.clear();
@@ -353,7 +353,7 @@ pub(super) fn begin_tick(
     STATE.lock().mouth = at_mouth(inputs, tuning);
     let mut candidates = Vec::new();
     // SAFETY: the local player, in the game tick.
-    candidates.extend(unsafe {
+    let displayed = unsafe {
         locker::begin(
             owner.character_mut(),
             inputs.free,
@@ -363,16 +363,23 @@ pub(super) fn begin_tick(
                 .map(|hand| hand.map(|hand| hand.grip.position)),
             |point| frames.cockpit.point_to_cockpit(point),
         )
-    });
-    for world in safe::loose() {
+    };
+    // A display's model may have gone from the world since it was noted, so it keeps its ring.
+    candidates.extend(
+        displayed
+            .into_iter()
+            .map(|candidate| (candidate, ModelSet::EMPTY)),
+    );
+    for (world, models) in safe::loose() {
         for hand in Hand::BOTH {
             if inputs.free[hand.index()] && !holds(hand) {
-                candidates.push(Candidate {
+                let candidate = Candidate {
                     volume: GrabVolume::LiveGrenade,
                     centre: frames.cockpit.point_to_cockpit(world),
                     radius: tuning.catch.radius_m,
                     hand: Some(hand),
-                });
+                };
+                candidates.push((candidate, models));
             }
         }
     }
@@ -383,7 +390,14 @@ pub(super) fn begin_tick(
             })
         };
         let free = Hand::BOTH.map(|hand| inputs.free[hand.index()] && !holds(hand));
-        candidates.extend(catch::candidates(&seen, tuning.catch.radius_m, free));
+        let caught = catch::candidates(&seen, tuning.catch.radius_m, free);
+        candidates.extend(caught.into_iter().map(|candidate| {
+            let models = seen
+                .iter()
+                .find(|sighting| sighting.cockpit == candidate.centre)
+                .map_or(ModelSet::EMPTY, |sighting| sighting.models);
+            (candidate, models)
+        }));
         STATE.lock().sightings = seen;
     }
     candidates

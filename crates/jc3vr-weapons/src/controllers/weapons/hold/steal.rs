@@ -53,6 +53,7 @@ use jc3gi::{
     types::math::Vector3,
 };
 use jc3vr_body::controllers::{
+    grab::models::ModelSet,
     hands::ik,
     held::pickup::Refusal,
     physics::{characters::character_position, local_player::LocalPlayer, refs::Weak},
@@ -144,6 +145,8 @@ pub(crate) unsafe fn observe(inventory: *mut Inventory) {
             slot,
             points,
             gun,
+            // SAFETY: as above.
+            models: unsafe { ModelSet::of_weapon(weapon) },
         })
     });
     let holstered = unsafe { holstered(character) };
@@ -189,6 +192,7 @@ pub fn targets(to_cockpit: impl Fn(Vec3) -> Vec3) -> Vec<WorldTarget> {
                 slot: w.slot,
                 points: w.points.map(to_cockpit),
                 gun: w.gun,
+                models: w.models,
             });
             let holstered = s.holstered.iter().flatten().map(move |h| WorldTarget {
                 kind: TargetKind::Holstered { character },
@@ -196,6 +200,7 @@ pub fn targets(to_cockpit: impl Fn(Vec3) -> Vec3) -> Vec<WorldTarget> {
                 slot: h.slot,
                 points: h.points.map(to_cockpit),
                 gun: h.gun,
+                models: h.models,
             });
             held.into_iter().chain(holstered)
         })
@@ -210,6 +215,8 @@ pub struct HolsteredTarget {
     pub slot: WeaponSlot,
     /// The gun's origin, world space.
     pub point: Vec3,
+    /// The gun's models, read while it was live.
+    pub models: ModelSet,
 }
 
 /// The guns holstered on characters noted recently, out of their hands. Forgets the characters not
@@ -225,6 +232,7 @@ pub fn holstered_targets() -> Vec<HolsteredTarget> {
                 weapon: h.weapon,
                 slot: h.slot,
                 point: h.gun.position,
+                models: h.models,
             })
         })
         .collect()
@@ -347,6 +355,7 @@ struct Wielded {
     /// gun's origin.
     points: [Vec3; 2],
     gun: Pose,
+    models: ModelSet,
 }
 
 /// A gun a noted character carries holstered on its body, seen on it.
@@ -357,6 +366,7 @@ struct Holstered {
     /// The gun's segment in the world, between its two grips, or a grip and the gun's origin.
     points: [Vec3; 2],
     gun: Pose,
+    models: ModelSet,
 }
 
 /// The slots of the guns a character holsters where they are seen.
@@ -406,6 +416,8 @@ unsafe fn holstered(character: &Character) -> [Option<Holstered>; HOLSTER_SLOTS.
             slot,
             points,
             gun,
+            // SAFETY: as above.
+            models: unsafe { ModelSet::of_weapon(weapon) },
         })
     })
 }

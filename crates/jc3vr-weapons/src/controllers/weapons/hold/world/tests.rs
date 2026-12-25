@@ -29,6 +29,7 @@ fn target(kind: TargetKind, a: Vec3, b: Vec3) -> WorldTarget {
         slot: WeaponSlot::E_SLOT_TWO_HANDED,
         points: [a, b],
         gun: Pose::IDENTITY,
+        models: ModelSet::EMPTY,
     }
 }
 

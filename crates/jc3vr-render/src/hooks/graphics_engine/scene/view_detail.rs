@@ -11,6 +11,10 @@
 //! on the workers that build the draw lists; a view that finds its own models chooses their levels itself
 //! ([`crate::views::own`]), and only one that draws the eyes' lists needs theirs finer. The detour also
 //! notes for such a view which models the eyes' lists are given.
+//!
+//! The draw-list build is also where a model gets an outline ([`outline`]), so the detour asks for one.
+//!
+//! [`outline`]: crate::hooks::graphics_engine::scene::outline
 
 use detours_macro::detour;
 use glam::Vec3;
@@ -26,7 +30,7 @@ use jc3gi::{
 use jc3vr_view::views::{detail_zoom, detail_zoomed};
 use re_utilities::hook_library::HookLibrary;
 
-use crate::{tuning::RENDER, views};
+use crate::{hooks::graphics_engine::scene::outline, tuning::RENDER, views};
 
 pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new()
@@ -60,6 +64,9 @@ fn show_update(
     } else {
         sq_distance
     };
+    // SAFETY: the engine passes a live instance, which this worker alone prepares, and the guard drops
+    // before the detour returns.
+    let _outline = unsafe { outline::prepare(instance) };
     let shown = SHOW_UPDATE.get().unwrap().call(
         this,
         instance,

@@ -13,6 +13,7 @@ use jc3gi::{
     equipment::weapon::{WeaponBase, WeaponData, WeaponState},
 };
 use jc3vr_body::controllers::{
+    grab::models::ModelSet,
     held::{native::gun_count, pickup::Refusal},
     physics::{characters::character_object, refs::Strong},
 };
@@ -114,6 +115,7 @@ pub(crate) unsafe fn targets(
             slot: WeaponSlot::E_SLOT_DUAL_WIELD,
             points: points.map(to_cockpit),
             gun: pose,
+            models: unsafe { ModelSet::of_gun(weapon, index) },
         });
     }
     let available = !state.sources.iter().any(|s| {

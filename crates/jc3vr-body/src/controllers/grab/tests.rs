@@ -382,7 +382,7 @@ fn every_kind_of_target_goes_through_the_resolver_and_the_renderer() {
                 "{volume:?} is taken"
             ),
         }
-        let prims = markers::primitives(&[target], &resolved, &test_frame());
+        let prims = markers::primitives(&[target], &resolved, &test_frame(), |_| true);
         assert!(!prims.is_empty(), "{volume:?} is drawn");
         let [r, g, b] = colour(volume.category());
         for prim in prims {
@@ -428,11 +428,17 @@ fn a_marker_shows_as_its_target_says() {
         [] => None,
         other => panic!("{other:?}"),
     };
-    assert_eq!(alpha(markers::primitives(&[pouch], &away, &frame)), None);
-    let idle = alpha(markers::primitives(&[always], &away, &frame)).unwrap();
-    assert_eq!(alpha(markers::primitives(&[never], &away, &frame)), None);
+    assert_eq!(
+        alpha(markers::primitives(&[pouch], &away, &frame, |_| true)),
+        None
+    );
+    let idle = alpha(markers::primitives(&[always], &away, &frame, |_| true)).unwrap();
+    assert_eq!(
+        alpha(markers::primitives(&[never], &away, &frame, |_| true)),
+        None
+    );
     let near = resolve(&[always], [at(0.05), None]);
-    let chosen = alpha(markers::primitives(&[always], &near, &frame)).unwrap();
+    let chosen = alpha(markers::primitives(&[always], &near, &frame, |_| true)).unwrap();
     assert!(
         chosen > idle,
         "the chosen target is brighter than an idle one"
@@ -444,11 +450,11 @@ fn a_marker_shows_as_its_target_says() {
     };
     let away_world = resolve(&[world], [at(1.0), None]);
     assert!(
-        markers::primitives(&[world], &away_world, &frame).is_empty(),
+        markers::primitives(&[world], &away_world, &frame, |_| true).is_empty(),
         "shown only in reach"
     );
     let near_world = resolve(&[world], [at(0.0), None]);
-    let prims = markers::primitives(&[world], &near_world, &frame);
+    let prims = markers::primitives(&[world], &near_world, &frame, |_| true);
     assert!(matches!(
         prims[0],
         Primitive::Sprite {

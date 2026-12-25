@@ -34,7 +34,7 @@ use jc3gi::equipment::{
     weapon::PlantedExplosiveWeapon,
 };
 use jc3vr_body::controllers::{
-    grab::{Candidate, GrabVolume},
+    grab::{Candidate, GrabVolume, models::ModelSet},
     hands::ActiveHands,
     physics::local_player::LocalPlayer,
 };
@@ -60,6 +60,8 @@ pub struct PlacedCharge {
     pub position: Vec3,
     /// The allocation observed with this position, never reconstructed from a stale address.
     pub identity: ChargeIdentity,
+    /// The charge's model.
+    pub models: ModelSet,
 }
 
 /// A pooled charge allocation, shared by physical flight and the queued recovery.
@@ -105,7 +107,7 @@ pub(crate) struct BeginInputs<'a> {
 
 /// Offer each placed charge near the player to the free hands, and note the charge nearest each
 /// of them for its grab.
-pub(crate) fn begin_tick(game: &GameTick<'_>, inputs: &BeginInputs) -> Vec<Candidate> {
+pub(crate) fn begin_tick(game: &GameTick<'_>, inputs: &BeginInputs) -> Vec<(Candidate, ModelSet)> {
     let mut state = STATE.lock();
     state.placed.offers = [None; 2];
     if !inputs.acting || state.stage != Stage::Idle || state.placed.charges.is_empty() {
@@ -132,6 +134,19 @@ pub(crate) fn begin_tick(game: &GameTick<'_>, inputs: &BeginInputs) -> Vec<Candi
         .map(|hand| hand.map(|hand| hand.grip.position));
     state.placed.offers = offers(&near, grips, inputs.free);
     candidates(&near, tuning.radius_m, inputs.free)
+        .into_iter()
+        .map(|candidate| {
+            let models = near
+                .iter()
+                .find(|(_, at)| *at == candidate.centre)
+                .and_then(|(charge, _)| {
+                    let mut charges = state.placed.charges.iter();
+                    charges.find(|placed| placed.charge == *charge)
+                })
+                .map_or(ModelSet::EMPTY, |placed| placed.models);
+            (candidate, models)
+        })
+        .collect()
 }
 
 /// The grab volumes of the charges `near` (each its address and its position in the cockpit
@@ -376,6 +391,8 @@ pub(super) unsafe fn read(weapon: &PlantedExplosiveWeapon) -> Vec<PlacedCharge> 
                     pool: explosive.m_PoolIndex,
                     instance: explosive.m_InstanceUniqueId,
                 },
+                // SAFETY: a live charge's model instance is live.
+                models: unsafe { ModelSet::one(explosive.m_ModelInstance) },
             })
         })
         .collect()
@@ -570,6 +587,7 @@ mod tests {
 
     fn placed(identity: ChargeIdentity) -> PlacedCharge {
         PlacedCharge {
+            models: ModelSet::EMPTY,
             charge: identity.charge,
             position: Vec3::ZERO,
             identity,

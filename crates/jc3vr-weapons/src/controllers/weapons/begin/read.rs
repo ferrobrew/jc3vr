@@ -3,6 +3,7 @@
 use glam::Mat4;
 use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{
+    grab::{Candidate, GrabVolume, models::ModelSet, socket::Socket},
     held::guns::{self, GunHolds},
     physics::local_player::LocalPlayer,
 };
@@ -48,6 +49,18 @@ pub(super) struct Ticked {
     pub(super) character: Option<Mat4>,
     /// The long guns docked on the shoulders, for a draw at any part of one.
     pub(super) docked_long: Vec<DockedLongGun>,
+    /// The models of the weapon docked on each socket that has one.
+    pub(super) docked_models: Vec<(Socket, ModelSet)>,
+}
+
+impl Ticked {
+    /// The models of the weapon docked on the socket `candidate` draws from.
+    pub(super) fn docked(&self, candidate: &Candidate) -> ModelSet {
+        self.docked_models
+            .iter()
+            .find(|(site, _)| candidate.volume == GrabVolume::Socket(*site))
+            .map_or(ModelSet::EMPTY, |(_, models)| *models)
+    }
 }
 
 /// Read the local player: the loadout table's and the hold's tick, the weapons in the hands, the
@@ -97,6 +110,16 @@ pub(super) fn player(game: &GameTick<'_>, b: &mut Begin) {
                         },
                     )
                 });
+            let docked_models =
+                snapshot
+                    .as_ref()
+                    .filter(|_| capabilities.guns)
+                    .map_or_else(Vec::new, |snapshot| {
+                        docks::socket_weapons(owner, snapshot)
+                            .into_iter()
+                            .map(|(site, weapon)| (site, ModelSet::of_weapon(weapon)))
+                            .collect()
+                    });
             let docked_long = match &snapshot {
                 Some(snapshot) if capabilities.guns => {
                     region_engine::docked_long_guns(owner, snapshot, config.dominant)
@@ -111,6 +134,7 @@ pub(super) fn player(game: &GameTick<'_>, b: &mut Begin) {
                 sockets,
                 character: Some(Mat4::from(owner.m_WorldMatrixT1)),
                 docked_long,
+                docked_models,
             }
         })
     };

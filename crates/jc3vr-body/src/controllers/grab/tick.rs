@@ -16,7 +16,7 @@ use crate::{
     contributions,
     controllers::{
         grab::{
-            GrabVolume, GripTarget, Reach, Resolved, Tier,
+            GrabVolume, GripTarget, Reach, Resolved, Tier, glow,
             latch::GripLatch,
             markers::{self, MarkerFrame},
             resolve::{self, losers, nearest_control, nearest_miss},
@@ -175,6 +175,8 @@ pub struct Finish<'a> {
     pub grabs: [Option<GrabVolume>; 2],
     /// Where the markers are placed, or `None` while the markers are off.
     pub markers: Option<MarkerFrame>,
+    /// Whether what has a model glows in place of its marker, while the markers are on.
+    pub glow: bool,
 }
 
 /// Publish the tick, submit its markers, and log each grip press and what a fist took.
@@ -185,6 +187,7 @@ pub fn finish(finish: &Finish) {
         grips,
         grabs,
         markers,
+        glow,
     } = *finish;
     for hand in Hand::BOTH {
         let i = hand.index();
@@ -197,8 +200,13 @@ pub fn finish(finish: &Finish) {
     }
     *LATCHES.lock() = latches;
     match markers {
-        Some(frame) => markers::submit(&tick.targets, &tick.resolved, &frame),
+        Some(frame) => markers::submit(&tick.targets, &tick.resolved, &frame, glow),
         None => markers::clear(),
+    }
+    if glow && markers.is_some() {
+        glow::submit(&tick.targets, &tick.resolved);
+    } else {
+        glow::clear();
     }
     {
         let mut placed = PLACED.lock();
@@ -230,6 +238,7 @@ pub fn stand_down() {
     *SEATED_DECLINED.lock() = [None; 2];
     *PLACED.lock() = Placed::default();
     markers::clear();
+    glow::clear();
     let mut published = STATUS.lock();
     published.0.live = false;
     published.0.hands = [HandStatus::default(); 2];

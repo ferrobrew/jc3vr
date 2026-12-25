@@ -24,7 +24,7 @@ use jc3gi::{
 };
 use jc3vr_body::controllers::{
     aim::gun,
-    grab::Candidate,
+    grab::{Candidate, models::ModelSet},
     hands::{ActiveHands, CockpitHand},
     held::HandlePlacement,
     physics::local_player::LocalPlayer,
@@ -180,7 +180,7 @@ pub(crate) struct TakeInputs<'a> {
 }
 
 /// Gather the targets and return their grab volumes.
-pub(crate) fn begin_tick(game: &GameTick<'_>, inputs: &TakeInputs) -> Vec<Candidate> {
+pub(crate) fn begin_tick(game: &GameTick<'_>, inputs: &TakeInputs) -> Vec<(Candidate, ModelSet)> {
     rack::tick();
     let acting = inputs.gameplay;
     let owner = LocalPlayer::get(game).filter(|_| acting);
@@ -218,6 +218,13 @@ pub(crate) fn begin_tick(game: &GameTick<'_>, inputs: &TakeInputs) -> Vec<Candid
     let points = inputs.active.hands.map(|h| h.map(|h| h.grip.position));
     state.offered = world::Offers::gather(&state.targets, take_radii(), inputs.free, points);
     world::candidates(&state.targets, take_radii(), inputs.free, points)
+        .into_iter()
+        .map(|candidate| {
+            let models = world::placed_by(&state.targets, &candidate)
+                .map_or(ModelSet::EMPTY, |target| target.models);
+            (candidate, models)
+        })
+        .collect()
 }
 
 /// Take the weapon `hand`'s grab of a

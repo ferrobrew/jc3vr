@@ -219,6 +219,7 @@ pub(super) fn evaluate(live: &mut Live<'_, '_>, routed: &Routed, hands: &Hands) 
         markers: active
             .filter(|_| settings.overlay.markers && !in_menu)
             .map(marker_frame),
+        glow: settings.overlay.outlines,
     });
     let view_frame = active.filter(|_| !in_menu).map(marker_frame);
     physical_hands::grab_view::submit(targets, view_frame.as_ref());

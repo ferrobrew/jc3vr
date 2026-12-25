@@ -280,6 +280,33 @@ impl GameObject {
             f(self as *const Self as _, out)
         }
     }
+    /// `GetModel(unsigned long long)`: the object's model instance at `index`, or null past the last
+    /// ([`GetNumModels`](crate::game::GameObject::GetNumModels)). A character's first is its body.
+    pub unsafe fn GetModelByIndex(
+        &self,
+        index: u64,
+    ) -> *mut crate::graphics_engine::model_instance::ModelInstance {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetModelByIndex).read();
+            f(self as *const Self as _, index)
+        }
+    }
+    /// `GetModel()`: the object's model instance, or null for an object without one.
+    pub unsafe fn GetModel(
+        &self,
+    ) -> *mut crate::graphics_engine::model_instance::ModelInstance {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetModel).read();
+            f(self as *const Self as _)
+        }
+    }
+    /// How many model instances the object has.
+    pub unsafe fn GetNumModels(&self) -> u64 {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetNumModels).read();
+            f(self as *const Self as _)
+        }
+    }
     /// Enables or disables the object. A rigid object's override
     /// ([`RigidObject`](crate::physics::RigidObject)) records the state and, when it changes, adds its
     /// body to the physics world on enabling and removes it on disabling. A gun's spare
@@ -443,9 +470,20 @@ pub struct GameObjectVftable {
     _vfunc_26: unsafe extern "system" fn(this: *mut crate::game::GameObject),
     _vfunc_27: unsafe extern "system" fn(this: *mut crate::game::GameObject),
     _vfunc_28: unsafe extern "system" fn(this: *mut crate::game::GameObject),
-    _vfunc_29: unsafe extern "system" fn(this: *mut crate::game::GameObject),
-    _vfunc_30: unsafe extern "system" fn(this: *mut crate::game::GameObject),
-    _vfunc_31: unsafe extern "system" fn(this: *mut crate::game::GameObject),
+    /// `GetModel(unsigned long long)`: the object's model instance at `index`, or null past the last
+    /// ([`GetNumModels`](crate::game::GameObject::GetNumModels)). A character's first is its body.
+    pub GetModelByIndex: unsafe extern "system" fn(
+        this: *const crate::game::GameObject,
+        index: u64,
+    ) -> *mut crate::graphics_engine::model_instance::ModelInstance,
+    /// `GetModel()`: the object's model instance, or null for an object without one.
+    pub GetModel: unsafe extern "system" fn(
+        this: *const crate::game::GameObject,
+    ) -> *mut crate::graphics_engine::model_instance::ModelInstance,
+    /// How many model instances the object has.
+    pub GetNumModels: unsafe extern "system" fn(
+        this: *const crate::game::GameObject,
+    ) -> u64,
     _vfunc_32: unsafe extern "system" fn(this: *mut crate::game::GameObject),
     _vfunc_33: unsafe extern "system" fn(this: *mut crate::game::GameObject),
     _vfunc_34: unsafe extern "system" fn(this: *mut crate::game::GameObject),

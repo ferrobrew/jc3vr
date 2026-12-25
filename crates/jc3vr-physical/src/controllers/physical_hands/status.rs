@@ -2,7 +2,7 @@
 //! when they acted.
 
 use glam::{Vec2, Vec3};
-use jc3vr_body::controllers::grab::world_reach::Reach;
+use jc3vr_body::controllers::grab::{models::ModelSet, world_reach::Reach};
 use jc3vr_core::published::Stamp;
 use jc3vr_input::frame::Hand;
 
@@ -56,6 +56,8 @@ pub struct HandStatus {
     pub speed: f32,
     /// What the hand could take with its grip.
     pub reach: Option<Reach>,
+    /// The models of what it could take, read when the reach met it.
+    pub models: ModelSet,
     /// What the hand holds.
     pub held: Option<HeldReport>,
     /// The palm's shove of the object it presses into.

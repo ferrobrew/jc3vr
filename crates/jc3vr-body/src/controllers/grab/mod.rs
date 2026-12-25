@@ -22,14 +22,17 @@
 //! of, the one whose grab point is nearest wins, with the fallbacks (a surface to climb, the
 //! helicopter to hang from, a reach margin) taken only when nothing else is, and a remote target
 //! for the grapple's snatch only when not even those are. It publishes the result for the
-//! readouts and the markers ([`markers`]), and logs each grip press with what the hand was within
-//! reach of and why the others lost. The grip takes the chosen target through
-//! [`latch::GripLatch`], continuously while it is held, and lets go of what it took when it opens;
-//! a held thing over a socket that fits it docks there ([`resolve::dock_target`]).
+//! readouts, the markers ([`markers`]), and the glow of what has a model ([`glow`]), and logs each
+//! grip press with what the hand was within reach of and why the others lost. The grip takes the
+//! chosen target through [`latch::GripLatch`], continuously while it is held, and lets go of what
+//! it took when it opens; a held thing over a socket that fits it docks there
+//! ([`resolve::dock_target`]).
 
 pub mod cockpit;
+pub mod glow;
 pub mod latch;
 pub mod markers;
+pub mod models;
 pub mod resolve;
 pub mod socket;
 pub mod target;
@@ -177,6 +180,15 @@ impl GrabVolume {
             GrabVolume::Snatch(RemoteKind::Door) => "car door to pull open",
             GrabVolume::GrappleLine => "grapple line",
         }
+    }
+
+    /// Whether a hand takes it by a handle of its own, which is worth pointing at even while the whole
+    /// thing glows.
+    pub const fn has_handle(self) -> bool {
+        matches!(
+            self,
+            GrabVolume::Pickup(PickupKind::Door) | GrabVolume::Snatch(RemoteKind::Door)
+        )
     }
 
     /// The kind of thing this is, which its marker's colour shows.

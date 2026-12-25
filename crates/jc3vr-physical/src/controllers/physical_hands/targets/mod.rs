@@ -56,8 +56,9 @@ pub fn targets(world_scale: f32, scans: &mut [Option<Scan>; 2]) -> Provided {
                 continue;
             }
             if let Some(reach) = status.reach {
-                out.targets
-                    .push(provided_reach(hand, &reach, scale, &state, now));
+                out.targets.push(
+                    provided_reach(hand, &reach, scale, &state, now).of_models(status.models),
+                );
             }
         }
         state.status.hands.map(|h| h.palm.map(|p| p.centre))

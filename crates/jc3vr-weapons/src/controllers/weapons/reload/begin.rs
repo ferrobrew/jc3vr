@@ -5,7 +5,7 @@
 use glam::Vec3;
 use jc3vr_body::controllers::{
     body::rig::frames::Frames,
-    grab::{Candidate, GrabVolume},
+    grab::{Candidate, GrabVolume, models::ModelSet},
     hands::ActiveHands,
     telemetry,
 };
@@ -42,6 +42,16 @@ pub(crate) struct BeginInputs<'a> {
     pub(crate) gun_side: Hand,
     /// Whether the tick's mode is one the weapon handling acts in.
     pub gameplay: bool,
+}
+
+/// The model of the magazine in the world whose grab point the begin half placed at `centre`.
+///
+/// # Safety
+///
+/// The game thread, after [`begin_tick`] on the same input tick.
+pub(crate) unsafe fn loose_models(centre: Vec3) -> ModelSet {
+    // SAFETY: forwarded from the caller.
+    unsafe { loose::models_at(&STATE.lock().loose_seen, centre) }
 }
 
 /// The first half of the reload's input tick: read the hands' weapons and their plans, carry their

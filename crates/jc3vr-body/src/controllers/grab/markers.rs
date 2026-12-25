@@ -27,7 +27,7 @@ use jc3vr_view::controllers::{
 
 use crate::{
     controllers::{
-        grab::{Category, GripTarget, MarkAt, MarkStyle, Resolved, Shown, tuning::GRAB},
+        grab::{Category, GripTarget, MarkAt, MarkStyle, Resolved, Shown, glow, tuning::GRAB},
         hands::CockpitHand,
     },
     tuning::FRESHNESS,
@@ -53,9 +53,17 @@ pub struct MarkLabel {
     pub clearance: f32,
 }
 
-/// Submit the markers of `targets`, resolved for the hands as `resolved` says, and their labels.
-pub fn submit(targets: &[GripTarget], resolved: &[Resolved; 2], frame: &MarkerFrame) {
-    let mut prims = primitives(targets, resolved, frame);
+/// Submit the markers of `targets`, resolved for the hands as `resolved` says, and their labels. While
+/// `glowing`, what glows instead ([`glow`](crate::controllers::grab::glow)) has no marker.
+pub fn submit(
+    targets: &[GripTarget],
+    resolved: &[Resolved; 2],
+    frame: &MarkerFrame,
+    glowing: bool,
+) {
+    let mut prims = primitives(targets, resolved, frame, |target| {
+        !(glowing && glow::replaces_ring(target))
+    });
     store::submit(
         Source::GrabMarkers,
         &mut prims,
@@ -109,11 +117,12 @@ pub(crate) fn labels(
         .collect()
 }
 
-/// The primitives that draw `targets`' markers.
+/// The primitives that draw the markers of those of `targets` that are `marked`.
 pub fn primitives(
     targets: &[GripTarget],
     resolved: &[Resolved; 2],
     frame: &MarkerFrame,
+    marked: impl Fn(&GripTarget) -> bool,
 ) -> Vec<Primitive> {
     let tuning = &GRAB.get().markers;
     let depth = DepthMode::XRay {
@@ -121,6 +130,9 @@ pub fn primitives(
     };
     let mut prims = Vec::new();
     for (index, target) in targets.iter().enumerate() {
+        if !marked(target) {
+            continue;
+        }
         let state = state_of(index, target, resolved);
         let Some(alpha) = alpha(target.mark.shown, state) else {
             continue;
@@ -207,12 +219,12 @@ pub fn colour(category: Category) -> [f32; 3] {
 
 /// How the hands stand to one target this tick.
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
-struct MarkState {
+pub(super) struct MarkState {
     /// The hand nearest the target among those within reach of it.
-    reacher: Option<Hand>,
+    pub(super) reacher: Option<Hand>,
     /// Whether a squeeze of some hand would take it.
-    chosen: bool,
-    held: bool,
+    pub(super) chosen: bool,
+    pub(super) held: bool,
 }
 
 /// Publish the labels to draw. Called each input tick of the markers.
@@ -220,7 +232,7 @@ fn publish_labels(labels: Vec<MarkLabel>) {
     LABELS.publish(labels);
 }
 
-fn state_of(index: usize, target: &GripTarget, resolved: &[Resolved; 2]) -> MarkState {
+pub(super) fn state_of(index: usize, target: &GripTarget, resolved: &[Resolved; 2]) -> MarkState {
     let mut state = MarkState {
         held: target.held_by.is_some(),
         ..MarkState::default()

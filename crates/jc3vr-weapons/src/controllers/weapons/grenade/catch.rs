@@ -23,7 +23,7 @@ use std::{num::NonZeroUsize, time::Instant};
 
 use glam::Vec3;
 use jc3gi::{equipment::explosive::Explosive, physics::PfxInstance};
-use jc3vr_body::controllers::grab::{Candidate, GrabVolume};
+use jc3vr_body::controllers::grab::{Candidate, GrabVolume, models::ModelSet};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -38,6 +38,8 @@ pub struct Sighting {
     pub owner: NonZeroUsize,
     /// The body's centre, cockpit frame.
     pub cockpit: Vec3,
+    /// The grenade's model.
+    pub models: ModelSet,
 }
 
 /// A grenade a hand holds.
@@ -141,6 +143,11 @@ pub(crate) unsafe fn sightings(
                 body: t.body,
                 owner: t.owner,
                 cockpit: to_cockpit(centre),
+                // SAFETY: the grenade's body still has the owner it was launched with, so the grenade is
+                // still there.
+                models: unsafe {
+                    ModelSet::one((*(t.explosive as *const Explosive)).m_ModelInstance)
+                },
             });
         }
         true
@@ -259,6 +266,7 @@ mod tests {
 
     fn sighting(x: f32) -> Sighting {
         Sighting {
+            models: ModelSet::EMPTY,
             explosive: 0x1000 + x.to_bits() as usize,
             body: 1,
             owner: NonZeroUsize::new(0x2000).unwrap(),

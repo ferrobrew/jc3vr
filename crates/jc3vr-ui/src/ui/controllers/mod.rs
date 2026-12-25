@@ -70,6 +70,9 @@ use crate::{
 pub(crate) fn controls(id: FeatureId) -> Option<FeatureBody> {
     let body: FeatureBody = match id {
         FeatureId::Devices => |ui, _| settings::devices(ui, &mut CONTROLLERS_CONFIG.edit()),
+        FeatureId::GripFingers => {
+            |ui, _| fingers::marker_settings(ui, &mut CONTROLLERS_CONFIG.edit().overlay)
+        }
         FeatureId::PhysicalHands => |ui, _| {
             physical_hands::physical_hands_settings(ui);
             ui.separator();

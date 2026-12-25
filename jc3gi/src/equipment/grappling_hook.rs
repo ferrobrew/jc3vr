@@ -972,6 +972,33 @@ impl GrapplingHook {
             f(self as *const Self as _, out)
         }
     }
+    /// `GetModel(unsigned long long)`: the object's model instance at `index`, or null past the last
+    /// ([`GetNumModels`](crate::equipment::grappling_hook::GrapplingHook::GetNumModels)). A character's first is its body.
+    pub unsafe fn GetModelByIndex(
+        &self,
+        index: u64,
+    ) -> *mut crate::graphics_engine::model_instance::ModelInstance {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetModelByIndex).read();
+            f(self as *const Self as _, index)
+        }
+    }
+    /// `GetModel()`: the object's model instance, or null for an object without one.
+    pub unsafe fn GetModel(
+        &self,
+    ) -> *mut crate::graphics_engine::model_instance::ModelInstance {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetModel).read();
+            f(self as *const Self as _)
+        }
+    }
+    /// How many model instances the object has.
+    pub unsafe fn GetNumModels(&self) -> u64 {
+        unsafe {
+            let f = (&raw const (*self.vftable()).GetNumModels).read();
+            f(self as *const Self as _)
+        }
+    }
     /// Enables or disables the object. A rigid object's override
     /// ([`RigidObject`](crate::physics::RigidObject)) records the state and, when it changes, adds its
     /// body to the physics world on enabling and removes it on disabling. A gun's spare

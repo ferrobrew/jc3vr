@@ -30,6 +30,7 @@ pub mod gpu_passes;
 pub mod headpose;
 pub mod hooks;
 pub mod hud;
+pub mod outline;
 pub mod recorder;
 pub mod stereo;
 pub mod tuning;

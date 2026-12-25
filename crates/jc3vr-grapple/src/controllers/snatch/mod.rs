@@ -282,7 +282,9 @@ pub fn targets(game: &GameTick<'_>, input: &OfferInput) -> Provided {
         input.hand,
         offer.distance,
         Mark::ring(MarkAt::World(offer.point), MARK_SIZE_M),
-    );
+    )
+    // SAFETY: the game tick, before the world update.
+    .of_models(unsafe { offer.kind.models() });
     let mut notes: [Vec<String>; 2] = Default::default();
     notes[input.hand.index()].push(format!(
         "snatch: {} at {:.1} m",

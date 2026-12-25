@@ -4,7 +4,7 @@
 use std::num::NonZeroUsize;
 
 use glam::{Vec2, Vec3};
-use jc3vr_body::controllers::haptics;
+use jc3vr_body::controllers::{grab::models::ModelSet, haptics};
 use jc3vr_core::published::{Stamp, Window};
 use jc3vr_input::{frame::Hand, haptics::cues::Event, motion};
 use parking_lot::Mutex;
@@ -166,6 +166,7 @@ pub(super) static STATE: Mutex<State> = Mutex::new(State {
             push: Vec2::ZERO,
             speed: 0.0,
             reach: None,
+            models: ModelSet::EMPTY,
             held: None,
             shove: None,
             latched: false,

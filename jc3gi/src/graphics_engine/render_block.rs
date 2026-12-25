@@ -351,6 +351,21 @@ impl RBIInfo {
     /// The bit of [`m_ConstantBufferUpdates`](crate::graphics_engine::render_block::RBIInfo::m_ConstantBufferUpdates) that marks the constants as
     /// changed.
     pub const CONSTANTS_DIRTY: u32 = 1;
+    /// The entry of [`m_aColor`](crate::graphics_engine::render_block::RBIInfo::m_aColor) that holds the colour of the instance's outline or glint.
+    /// A block reads an outline's when it is drawn, and draws it [`OUTLINE_GAIN`](crate::graphics_engine::render_block::RBIInfo::OUTLINE_GAIN) times
+    /// as bright, less the more of its night-time light
+    /// ([`m_TimeOfDayEmissiveScale`](crate::graphics_engine::graphics_engine::RenderContext::m_TimeOfDayEmissiveScale))
+    /// the scene has, down to half. It is added to the scene before the exposure.
+    pub const OUTLINE_COLOR: u32 = 2;
+    /// How much brighter than its colour an outline is drawn.
+    pub const OUTLINE_GAIN: f32 = 3.0;
+    /// The entry of [`m_aColor`](crate::graphics_engine::render_block::RBIInfo::m_aColor) whose component
+    /// [`OUTLINE_THICKNESS_COMPONENT`](crate::graphics_engine::render_block::RBIInfo::OUTLINE_THICKNESS_COMPONENT) is the thickness of the
+    /// instance's outline, or the width of its glint. The outline is as thick on the screen at any
+    /// distance.
+    pub const OUTLINE_THICKNESS_COLOR: u32 = 1;
+    /// The component of that entry: its blue.
+    pub const OUTLINE_THICKNESS_COMPONENT: u32 = 2;
     /// How far the count in [`m_ConstantBufferUpdates`](crate::graphics_engine::render_block::RBIInfo::m_ConstantBufferUpdates) is shifted.
     pub const UPDATE_COUNT_SHIFT: u32 = 1;
 }

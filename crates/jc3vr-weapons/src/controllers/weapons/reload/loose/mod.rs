@@ -36,7 +36,7 @@ use jc3gi::{
 };
 use jc3vr_body::controllers::{
     body::rig::frames::Frames,
-    grab::{Candidate, GrabVolume},
+    grab::{Candidate, GrabVolume, models::ModelSet},
     physics,
     physics::{
         error::PhysicsError,
@@ -294,6 +294,20 @@ pub fn candidates(seen: &[Sighting], radius_m: f32, hand: Hand) -> Vec<Candidate
             hand: Some(hand),
         })
         .collect()
+}
+
+/// The model of the magazine among `seen` whose grab point is `centre`.
+///
+/// # Safety
+///
+/// The game thread, on the input tick `seen` was read on.
+pub(super) unsafe fn models_at(seen: &[Sighting], centre: Vec3) -> ModelSet {
+    seen.iter()
+        .find(|sighting| sighting.cockpit == centre)
+        // SAFETY: per this function's contract, the sighting's read proved the prop live on this tick.
+        .map_or(ModelSet::EMPTY, |sighting| unsafe {
+            ModelSet::of_object(sighting.magazine.object)
+        })
 }
 
 /// Take the magazine of `sighting` into `hand` as the round in hand.
