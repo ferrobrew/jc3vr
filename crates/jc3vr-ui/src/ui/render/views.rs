@@ -25,6 +25,10 @@ pub(super) fn section(ui: &mut egui::Ui, views: &mut ViewsConfig) {
                 "Find each view's own models (off, a view shows only what the eyes see)",
             ),
         );
+        ui.checkbox(
+            &mut views.monitor_look,
+            "Make a cabin's monitor look like one (glass, pixels, noise at night)",
+        );
         ui.add_enabled_ui(views.test.enabled, |ui| {
             let test = &mut views.test;
             ui.checkbox(&mut test.exclude_player, "Leave the player out");

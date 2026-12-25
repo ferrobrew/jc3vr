@@ -97,15 +97,31 @@ pub struct CameraEntry {
 }
 
 impl CabinEntry {
-    /// The plain room the space inside is drawn as, for a vehicle whose model has no cabin.
-    pub(super) fn room(&self) -> Option<CabinRoom> {
+    /// The screen in the vehicle's own space, with the room around it when the cabin has none of its own and
+    /// the eyes are `enclosed` in it. From outside, they see the vehicle's hull instead.
+    pub(super) fn placed(&self, brightness: f32, enclosed: bool) -> CabinScreen {
+        let ScreenEntry {
+            centre,
+            size_m,
+            lean_deg,
+            frame_m,
+        } = self.screen;
+        let lean = Quat::from_rotation_x(-lean_deg.to_radians());
         let half = (self.inside_max - self.inside_min) * 0.5;
-        self.room.then(|| CabinRoom {
-            centre: self.inside_min + half,
-            right: Vec3::X * half.x,
-            up: Vec3::Y * half.y,
-            back: Vec3::Z * half.z,
-        })
+        CabinScreen {
+            centre,
+            right: Vec3::X * (size_m.x * 0.5),
+            up: lean * Vec3::Y * (size_m.y * 0.5),
+            frame_m,
+            brightness,
+            room: CabinRoom {
+                centre: self.inside_min + half,
+                right: Vec3::X * half.x,
+                up: Vec3::Y * half.y,
+                back: Vec3::Z * half.z,
+            },
+            draw_room: self.room && enclosed,
+        }
     }
 
     /// Whether `point`, in the vehicle's own space, is inside the walls or within `margin` of them.
@@ -145,21 +161,6 @@ impl CabinEntry {
         }
         range(&at("camera.pitch_deg"), self.camera.pitch_deg, -90.0, 90.0)?;
         range(&at("camera.fov_deg"), self.camera.fov_deg, 1.0, 150.0)
-    }
-}
-
-impl ScreenEntry {
-    /// The screen in the vehicle's own space, in `room` when the cabin has none of its own.
-    pub(super) fn placed(&self, brightness: f32, room: Option<CabinRoom>) -> CabinScreen {
-        let lean = Quat::from_rotation_x(-self.lean_deg.to_radians());
-        CabinScreen {
-            centre: self.centre,
-            right: Vec3::X * (self.size_m.x * 0.5),
-            up: lean * Vec3::Y * (self.size_m.y * 0.5),
-            frame_m: self.frame_m,
-            brightness,
-            room,
-        }
     }
 }
 
@@ -210,7 +211,7 @@ mod tests {
     fn every_shipped_screen_is_before_its_cabins_walls_and_its_camera_outside() {
         let table = CABINS.get();
         for cabin in &table.cabin {
-            let screen = cabin.screen.placed(1.0, cabin.room());
+            let screen = cabin.placed(1.0, true);
             for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
                 let corner = screen.centre + screen.right * x + screen.up * y;
                 assert!(cabin.holds(corner, 0.0), "{}: {corner}", cabin.part);
@@ -244,13 +245,9 @@ mod tests {
 
     #[test]
     fn a_screen_leans_its_top_away_from_the_driver() {
-        let entry = ScreenEntry {
-            centre: Vec3::ZERO,
-            size_m: Vec2::ONE,
-            lean_deg: 30.0,
-            frame_m: 0.0,
-        };
-        let up = entry.placed(1.0, None).up;
+        let mut cabin = CABINS.get().cabin[0].clone();
+        cabin.screen.lean_deg = 30.0;
+        let up = cabin.placed(1.0, true).up;
         assert!(up.y > 0.0 && up.z < 0.0, "ahead is -Z: {up}");
     }
 }

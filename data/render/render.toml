@@ -17,11 +17,43 @@ depth_tolerance_m = 0.015
 # the screen is set in does not.
 depth_tolerance_m = 0.01
 
-# How bright the walls are of a cabin that has none of its own, as a share of white.
-room_base = 0.045
+# How much light the walls give off in the dark, in a cabin that has none of its own, as a share of
+# white.
+room_base = 0.0008
 
-# How brightly the screen lights those walls, as a share of white right before it.
-room_glow = 0.6
+# How much of the light that reaches those walls from the screen they give back, as a fraction. Higher
+# makes the cabin brighter in the colours of the picture.
+room_glow = 0.8
+
+# How much of the screen's light the driver and the wall behind him throw back into the cabin, as a
+# fraction. Higher lifts the walls the screen does not shine on.
+room_bounce = 0.08
+
+# How bright the lamp behind the driver is in those cabins, as a share of white. The screen's glass
+# mirrors it.
+room_lamp = 0.8
+
+# How much light a black part of the picture gives off, as a share of white.
+black_level = 0.004
+
+# How much of the cabin the screen's glass mirrors when looked at straight on, as a fraction.
+reflectance = 0.08
+
+# How much darker the picture is in its corners than in its middle, as a fraction.
+edge_darkening = 0.3
+
+# How large one of the screen's pixels is, metres. Larger shows the pixels from further away.
+pixel_m = 0.001
+
+# How dark the gaps between the screen's pixels are when seen from close by, as a fraction.
+pixel_grid = 0.6
+
+# How strong the camera's noise is in the dark, as a share of the screen's range.
+noise = 0.07
+
+# The exposure at which the noise begins, and the one at which it is at its full strength. The camera's
+# exposure rises as the outside gets darker.
+noise_exposure = [0.3, 3.0]
 
 # How the anti-aliasing blends each frame with the frames before it.
 [taa]

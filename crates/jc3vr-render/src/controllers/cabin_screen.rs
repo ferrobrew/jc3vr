@@ -6,21 +6,23 @@
 //! cabin whose model has no inside gets a plain room first, which the eyes see wherever the player's own
 //! models are not before it.
 //!
+//! The shaders share `cabin.hlsli`. The picture lights the room and the frame in its own colours, and is shown
+//! as a monitor shows it, behind glass that mirrors the room's lamp ([`CabinScreenTuning`]).
+//!
 //! An [extra view](crate::views) from inside the cabin, such as a scope's, shows them too ([`draw_in_view`]).
 //!
 //! The picture is the last frame's, since the view is drawn after the eyes, and no older than the seat:
 //! until the first one is there, the dashboard shows the art it is modelled with.
 
-use std::marker::PhantomData;
-
 use anyhow::Context as _;
+use glam::Vec3;
 use jc3gi::graphics_engine::{
     device::Device,
     graphics_engine::{GraphicsEngine, get_render_frame_counters},
     texture::Texture,
 };
 use jc3vr_view::{
-    controllers::cabin_screen::{CabinRoom, CabinScreen, VIEW, placed},
+    controllers::cabin_screen::{CabinScreen, VIEW, placed},
     views::{ViewCamera, ViewId, image},
 };
 use parking_lot::Mutex;
@@ -39,7 +41,7 @@ use crate::{
         quad::{QuadPipeline, TargetView, constant_buffer, upload},
     },
     stereo::single_pass::create_own_shader,
-    tuning::RENDER,
+    tuning::{CabinScreenTuning, RENDER},
     views::config::VIEWS_CONFIG,
 };
 
@@ -55,13 +57,13 @@ pub fn draw(context: &ID3D11DeviceContext, device: &Device, target: &Texture, ey
     let mut state = STATE.lock();
     // SAFETY: the counters live for the process, and stand still while a dispatch draws.
     let frame = unsafe { get_render_frame_counters() }.m_FrameIndex;
+    let Some((view, viewport)) = view::current(eye) else {
+        return;
+    };
     let Some(shown) = state.shown(frame) else {
         return;
     };
     let Some(depth) = scene_depth() else {
-        return;
-    };
-    let Some((view, viewport)) = view::current(eye) else {
         return;
     };
     let size =
@@ -75,7 +77,10 @@ pub fn draw(context: &ID3D11DeviceContext, device: &Device, target: &Texture, ey
             MinDepth: 0.0,
             MaxDepth: 1.0,
         }),
-        ..Pass::of(shown, &view, size(target), size(depth), depth)
+        constants: Constants::new(&shown, &view, size(target), size(depth)),
+        room: shown.screen.draw_room,
+        picture: shown.picture,
+        depth: depth.m_SRV.clone(),
     };
     let drawn = state
         .target
@@ -103,13 +108,13 @@ pub(crate) unsafe fn draw_in_view(
         return;
     }
     let mut state = STATE.lock();
-    let Some(shown) = state.shown(frame) else {
+    let eye = camera.pose.position;
+    let Some(shown) = state
+        .shown(frame)
+        .filter(|shown| shown.screen.room.holds(eye))
+    else {
         return;
     };
-    let eye = camera.pose.position;
-    if shown.screen.room.is_some_and(|room| !room.holds(eye)) {
-        return;
-    }
     let Some(depth) = scene_depth() else {
         return;
     };
@@ -129,7 +134,10 @@ pub(crate) unsafe fn draw_in_view(
             MinDepth: 0.0,
             MaxDepth: 1.0,
         },
-        ..Pass::of(shown, &view, corner, corner, depth)
+        constants: Constants::new(&shown, &view, corner, corner),
+        room: shown.screen.draw_room,
+        picture: shown.picture,
+        depth: depth.m_SRV.clone(),
     };
     let drawn = state.draw(context, target.clone(), pass);
     state.note(drawn);
@@ -147,110 +155,95 @@ struct Shown {
     screen: CabinScreen,
     /// The screen's picture, once there is one.
     picture: Option<ID3D11ShaderResourceView>,
+    /// How the screen and the room look, with the noise of this picture.
+    look: CabinScreenTuning,
+    /// The engine's index of the frame.
+    frame: u32,
 }
 
-/// The constants of the shaders' `cbuffer Screen`.
+/// The constants of the shaders' `cbuffer Cabin`, which says what each one is. Places are metres in the
+/// room's own space.
 #[repr(C)]
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Constants {
     /// The eye's view-projection of a position relative to it.
     view_projection: [f32; 16],
     centre_from_eye: [f32; 3],
-    brightness: f32,
-    /// To the middle of the frame's right edge, and of its top edge.
+    room_base: f32,
     right: [f32; 3],
-    /// How much nearer than the screen the scene must be to cover it, metres.
-    depth_tolerance: f32,
+    room_glow: f32,
     up: [f32; 3],
-    padding: f32,
+    room_bounce: f32,
+    back: [f32; 3],
+    black_level: f32,
+    room_half: [f32; 3],
+    reflectance: f32,
+    screen_at: [f32; 3],
+    edge_darkening: f32,
+    screen_right: [f32; 3],
+    pixel_grid: f32,
+    screen_up: [f32; 3],
+    pixel_size: f32,
+    noise: f32,
+    room_lamp: f32,
+    brightness: f32,
+    depth_tolerance: f32,
     /// Depth texels per target pixel.
     depth_scale: [f32; 2],
     /// The eye's projection's z row, from which the depth's view distance follows.
     depth_z_row: [f32; 2],
     /// The last depth texel.
     depth_max: [f32; 2],
-    /// The share of the framed screen that is the picture, across and down.
-    picture: [f32; 2],
+    framed: [f32; 2],
+    seed: u32,
+    padding: [f32; 3],
 }
 
-/// The constants of `screen` as `eye` sees it, on a target and through a depth of these sizes.
-fn constants(
-    screen: &CabinScreen,
-    eye: &EyeView,
-    target: [f32; 2],
-    depth: [f32; 2],
-    depth_tolerance: f32,
-) -> Constants {
-    let half = [screen.right, screen.up].map(|half| half.length().max(f32::MIN_POSITIVE));
-    let framed = half.map(|half| (half + screen.frame_m) / half);
-    Constants {
-        view_projection: eye.offset_view_projection.to_cols_array(),
-        centre_from_eye: (screen.centre - eye.position).to_array(),
-        brightness: screen.brightness,
-        right: (screen.right * framed[0]).to_array(),
-        depth_tolerance,
-        up: (screen.up * framed[1]).to_array(),
-        padding: 0.0,
-        depth_scale: [depth[0] / target[0], depth[1] / target[1]],
-        depth_z_row: eye.z_row().into(),
-        depth_max: depth.map(|side| side - 1.0),
-        picture: framed.map(f32::recip),
-    }
-}
-
-/// The constants of the room's shaders' `cbuffer Room`.
-#[repr(C)]
-#[derive(Debug, Copy, Clone, PartialEq)]
-struct RoomConstants {
-    /// The eye's view-projection of a position relative to it.
-    view_projection: [f32; 16],
-    centre_from_eye: [f32; 3],
-    base: f32,
-    right: [f32; 3],
-    glow: f32,
-    up: [f32; 3],
-    padding0: f32,
-    back: [f32; 3],
-    padding1: f32,
-    /// The screen's centre from the room's, along the room's axes, metres.
-    screen_at: [f32; 3],
-    /// The screen's area, square metres.
-    screen_area: f32,
-    depth_scale: [f32; 2],
-    depth_z_row: [f32; 2],
-    depth_max: [f32; 2],
-    padding2: [f32; 2],
-}
-
-impl RoomConstants {
-    /// The constants of `room`, lit by `screen`, as `eye` sees it.
-    fn new(
-        room: &CabinRoom,
-        screen: &CabinScreen,
-        eye: &EyeView,
-        target: [f32; 2],
-        depth: [f32; 2],
-    ) -> Self {
-        let look = &RENDER.get().cabin_screen;
-        let to_screen = screen.centre - room.centre;
-        let along =
-            [room.right, room.up, room.back].map(|axis| to_screen.dot(axis.normalize_or_zero()));
+impl Constants {
+    /// The constants of `shown` as `eye` sees it, on a target and through a depth of these sizes.
+    fn new(shown: &Shown, eye: &EyeView, target: [f32; 2], depth: [f32; 2]) -> Self {
+        let Shown { screen, look, .. } = shown;
+        let room = &screen.room;
+        let axes = [room.right, room.up, room.back].map(|axis| axis.normalize_or_zero());
+        let along = |way: Vec3| axes.map(|axis| way.dot(axis));
+        let framed = [screen.right, screen.up].map(|half| {
+            let half = half.length().max(f32::MIN_POSITIVE);
+            (half + screen.frame_m) / half
+        });
+        let [right, up, back] = axes.map(|axis| axis.to_array());
         Self {
             view_projection: eye.offset_view_projection.to_cols_array(),
             centre_from_eye: (room.centre - eye.position).to_array(),
-            base: look.room_base,
-            right: room.right.to_array(),
-            glow: look.room_glow * screen.brightness,
-            up: room.up.to_array(),
-            padding0: 0.0,
-            back: room.back.to_array(),
-            padding1: 0.0,
-            screen_at: along,
-            screen_area: 4.0 * screen.right.length() * screen.up.length(),
+            room_base: look.room_base,
+            right,
+            room_glow: look.room_glow,
+            up,
+            room_bounce: look.room_bounce,
+            back,
+            black_level: look.black_level,
+            room_half: [room.right, room.up, room.back].map(Vec3::length),
+            reflectance: look.reflectance,
+            screen_at: along(screen.centre - room.centre),
+            edge_darkening: look.edge_darkening,
+            screen_right: along(screen.right),
+            pixel_grid: look.pixel_grid,
+            screen_up: along(screen.up),
+            pixel_size: look.pixel_m,
+            noise: look.noise,
+            // A cabin that the vehicle's model has shows no lamp of the mod's.
+            room_lamp: if screen.draw_room {
+                look.room_lamp
+            } else {
+                0.0
+            },
+            brightness: screen.brightness,
+            depth_tolerance: look.depth_tolerance_m,
             depth_scale: [depth[0] / target[0], depth[1] / target[1]],
             depth_z_row: eye.z_row().into(),
             depth_max: depth.map(|side| side - 1.0),
-            padding2: [0.0; 2],
+            framed,
+            seed: shown.frame,
+            padding: [0.0; 3],
         }
     }
 }
@@ -258,39 +251,12 @@ impl RoomConstants {
 /// One eye's or view's draw.
 struct Pass {
     viewport: D3D11_VIEWPORT,
-    /// The room around the screen, when the cabin has none of its own.
-    room: Option<RoomConstants>,
-    /// The screen and its picture, once there is one.
-    picture: Option<(Constants, ID3D11ShaderResourceView)>,
+    constants: Constants,
+    /// Whether to draw the room around the screen.
+    room: bool,
+    /// The screen's picture, once there is one.
+    picture: Option<ID3D11ShaderResourceView>,
     depth: ID3D11ShaderResourceView,
-}
-
-impl Pass {
-    /// The draw of `shown` as `eye` sees it, on a target and through a depth of these sizes. The viewport is
-    /// the caller's to set.
-    fn of(
-        shown: Shown,
-        eye: &EyeView,
-        target: [f32; 2],
-        depth_size: [f32; 2],
-        depth: &Texture,
-    ) -> Self {
-        let Shown { screen, picture } = shown;
-        Self {
-            viewport: D3D11_VIEWPORT::default(),
-            room: screen
-                .room
-                .map(|room| RoomConstants::new(&room, &screen, eye, target, depth_size)),
-            picture: picture.map(|picture| {
-                let tolerance = RENDER.get().cabin_screen.depth_tolerance_m;
-                (
-                    constants(&screen, eye, target, depth_size, tolerance),
-                    picture,
-                )
-            }),
-            depth: depth.m_SRV.clone(),
-        }
-    }
 }
 
 struct State {
@@ -314,7 +280,9 @@ impl State {
 
     /// What there is to show in a cabin on `frame`, if anything.
     fn shown(&mut self, frame: u32) -> Option<Shown> {
-        let Some(screen) = placed().filter(|_| VIEWS_CONFIG.query(|config| config.enabled)) else {
+        let (enabled, monitor_look) =
+            VIEWS_CONFIG.query(|config| (config.enabled, config.monitor_look));
+        let Some(screen) = placed().filter(|_| enabled) else {
             self.since = None;
             return None;
         };
@@ -329,10 +297,17 @@ impl State {
             .views
             .history_frames
             .min(frame.wrapping_sub(since));
-        let picture = image(VIEW)
-            .filter(|image| frame.wrapping_sub(image.frame) <= oldest)
-            .map(|image| image.shader_view);
-        (picture.is_some() || screen.room.is_some()).then_some(Shown { screen, picture })
+        let picture = image(VIEW).filter(|image| frame.wrapping_sub(image.frame) <= oldest);
+        if picture.is_none() && !screen.draw_room {
+            return None;
+        }
+        let exposure = picture.as_ref().map_or(0.0, |image| image.exposure);
+        Some(Shown {
+            screen,
+            picture: picture.map(|image| image.shader_view),
+            look: RENDER.get().cabin_screen.of(exposure, monitor_look),
+            frame,
+        })
     }
 
     /// Draw nothing more this session once a draw has failed.
@@ -367,16 +342,23 @@ impl State {
             context.OMSetBlendState(&pipeline.quad.blend, None, 0xffff_ffff);
             pipeline.quad.bind(context, &pass.viewport);
             context.PSSetSamplers(0, Some(&[Some(pipeline.quad.sampler.clone())]));
-            if let Some(room) = &pass.room {
-                pipeline.room.bind(context, room)?;
-                context.PSSetShaderResources(0, Some(&[Some(pass.depth.clone())]));
+            upload(context, &pipeline.constants, &pass.constants)?;
+            let constants = [Some(pipeline.constants.clone())];
+            context.VSSetConstantBuffers(0, Some(&constants));
+            context.PSSetConstantBuffers(0, Some(&constants));
+            let shows = pass.picture.is_some();
+            // Without a picture yet, the shaders read black: the room is there, and unlit.
+            context.VSSetShaderResources(0, Some(std::slice::from_ref(&pass.picture)));
+            context.PSSetShaderResources(0, Some(&[pass.picture, Some(pass.depth)]));
+            if pass.room {
+                pipeline.room.bind(context);
                 context.Draw(ROOM_VERTICES, 0);
             }
-            if let Some((constants, picture)) = pass.picture {
-                pipeline.screen.bind(context, &constants)?;
-                context.PSSetShaderResources(0, Some(&[Some(picture), Some(pass.depth)]));
+            if shows {
+                pipeline.screen.bind(context);
                 context.Draw(4, 0);
             }
+            context.VSSetShaderResources(0, Some(&[None]));
             context.PSSetShaderResources(0, Some(&[None, None]));
         }
         Ok(())
@@ -387,29 +369,29 @@ static STATE: Mutex<State> = Mutex::new(State::new());
 
 struct Pipeline {
     quad: QuadPipeline,
-    room: Stage<RoomConstants>,
-    screen: Stage<Constants>,
+    constants: ID3D11Buffer,
+    room: Stage,
+    screen: Stage,
 }
 
 impl Pipeline {
     fn new(d3d: &ID3D11Device) -> anyhow::Result<Self> {
         Ok(Self {
             quad: QuadPipeline::new(d3d)?,
+            constants: constant_buffer::<Constants>(d3d)?,
             room: Stage::new(d3d, ROOM_VERTEX_DXBC, ROOM_PIXEL_DXBC)?,
             screen: Stage::new(d3d, VERTEX_DXBC, PIXEL_DXBC)?,
         })
     }
 }
 
-/// A pair of shaders that share the constants `C`.
-struct Stage<C> {
+/// A pair of shaders.
+struct Stage {
     vertex_shader: ID3D11VertexShader,
     pixel_shader: ID3D11PixelShader,
-    constants: ID3D11Buffer,
-    of: PhantomData<C>,
 }
 
-impl<C: Copy> Stage<C> {
+impl Stage {
     fn new(d3d: &ID3D11Device, vertex: &[u8], pixel: &[u8]) -> anyhow::Result<Self> {
         let (mut vertex_shader, mut pixel_shader) = (None, None);
         // SAFETY: `d3d` is the live engine device, and both are whole compiled shaders.
@@ -422,27 +404,20 @@ impl<C: Copy> Stage<C> {
         Ok(Self {
             vertex_shader: vertex_shader.context("cabin screen: no vertex shader was created")?,
             pixel_shader: pixel_shader.context("cabin screen: no pixel shader was created")?,
-            constants: constant_buffer::<C>(d3d)?,
-            of: PhantomData,
         })
     }
 
-    /// Bind the shaders with `constants`.
+    /// Bind the shaders.
     ///
     /// # Safety
     ///
     /// `context` must be the caller-locked immediate context, its state saved.
-    unsafe fn bind(&self, context: &ID3D11DeviceContext, constants: &C) -> anyhow::Result<()> {
-        // SAFETY: every bound object is ours, on the context of this function's contract.
+    unsafe fn bind(&self, context: &ID3D11DeviceContext) {
+        // SAFETY: both shaders are ours, on the context of this function's contract.
         unsafe {
-            upload(context, &self.constants, constants)?;
-            let buffers = [Some(self.constants.clone())];
             context.VSSetShader(&self.vertex_shader, None);
-            context.VSSetConstantBuffers(0, Some(&buffers));
             context.PSSetShader(&self.pixel_shader, None);
-            context.PSSetConstantBuffers(0, Some(&buffers));
         }
-        Ok(())
     }
 }
 
@@ -470,69 +445,68 @@ const ROOM_PIXEL_DXBC: &[u8] = include_bytes!(concat!(
 
 #[cfg(test)]
 mod tests {
-    use glam::{Mat4, Quat, Vec3};
+    use glam::{Mat4, Quat};
+    use jc3vr_view::controllers::cabin_screen::CabinRoom;
 
     use super::*;
 
+    fn shown(turn: Quat, frame_m: f32) -> Shown {
+        Shown {
+            screen: CabinScreen {
+                centre: turn * Vec3::new(0.1, 2.3, 0.12),
+                right: turn * Vec3::X,
+                up: turn * Vec3::Y * 0.5,
+                frame_m,
+                brightness: 1.0,
+                room: CabinRoom {
+                    centre: turn * Vec3::new(0.0, 2.0, 1.0),
+                    right: turn * Vec3::X * 0.75,
+                    up: turn * Vec3::Y * 0.8,
+                    back: turn * Vec3::Z * 0.9,
+                },
+                draw_room: true,
+            },
+            picture: None,
+            look: RENDER.get().cabin_screen,
+            frame: 0,
+        }
+    }
+
+    const EYE: EyeView = EyeView {
+        position: Vec3::ZERO,
+        offset_view_projection: Mat4::IDENTITY,
+        projection: Mat4::IDENTITY,
+    };
+
     #[test]
     fn the_constants_fill_whole_registers() {
-        assert_eq!(size_of::<Constants>(), 144);
-        assert_eq!(size_of::<RoomConstants>(), 176);
+        assert_eq!(size_of::<Constants>(), 256);
     }
 
     /// The depth is read where the pixel is, whichever of the two targets is the larger.
     #[test]
     fn a_pixel_finds_its_depth_at_another_size() {
-        let screen = CabinScreen {
-            centre: Vec3::new(1.0, 2.0, -3.0),
-            right: Vec3::X,
-            up: Vec3::Y * 0.5,
-            frame_m: 0.25,
-            brightness: 1.0,
-            room: None,
-        };
-        let eye = EyeView {
-            position: Vec3::new(1.0, 2.0, 0.0),
-            offset_view_projection: Mat4::IDENTITY,
-            projection: Mat4::IDENTITY,
-        };
-        let sizes = [[2000.0, 1000.0], [1000.0, 500.0]];
-        let constants = constants(&screen, &eye, sizes[0], sizes[1], 0.01);
-        assert_eq!(constants.centre_from_eye, [0.0, 0.0, -3.0]);
+        let shown = shown(Quat::IDENTITY, 0.25);
+        let constants = Constants::new(&shown, &EYE, [2000.0, 1000.0], [1000.0, 500.0]);
         assert_eq!(constants.depth_scale, [0.5, 0.5]);
         assert_eq!(constants.depth_max, [999.0, 499.0]);
         // The frame is as wide on every side of a screen that is not square.
-        assert_eq!(constants.right, [1.25, 0.0, 0.0]);
-        assert_eq!(constants.up, [0.0, 0.75, 0.0]);
-        assert_eq!(constants.picture, [0.8, 0.5 / 0.75]);
+        assert_eq!(constants.framed, [1.25, 1.5]);
     }
 
-    /// The walls are lit from where the screen is on them, however the vehicle is turned.
+    /// The screen is where it is in the room, however the vehicle is turned.
     #[test]
-    fn the_room_has_the_screen_where_it_is_in_a_turned_vehicle() {
-        let turn = Quat::from_rotation_y(1.0);
-        let room = CabinRoom {
-            centre: turn * Vec3::new(0.0, 2.0, 1.0),
-            right: turn * Vec3::X * 0.75,
-            up: turn * Vec3::Y * 0.8,
-            back: turn * Vec3::Z * 0.9,
-        };
-        let screen = CabinScreen {
-            centre: turn * Vec3::new(0.1, 2.3, 0.12),
-            right: turn * Vec3::X * 0.3,
-            up: turn * Vec3::Y * 0.2,
-            frame_m: 0.0,
-            brightness: 1.0,
-            room: Some(room),
-        };
-        let eye = EyeView {
-            position: Vec3::ZERO,
-            offset_view_projection: Mat4::IDENTITY,
-            projection: Mat4::IDENTITY,
-        };
-        let constants = RoomConstants::new(&room, &screen, &eye, [1.0; 2], [1.0; 2]);
-        let at = Vec3::from_array(constants.screen_at);
-        assert!(at.abs_diff_eq(Vec3::new(0.1, 0.3, -0.88), 1e-5), "{at}");
-        assert!((constants.screen_area - 0.24).abs() < 1e-5);
+    fn the_room_has_the_screen_in_place_in_a_turned_vehicle() {
+        let shown = shown(Quat::from_rotation_y(1.0), 0.0);
+        let constants = Constants::new(&shown, &EYE, [1.0; 2], [1.0; 2]);
+        for (at, expected) in [
+            (constants.screen_at, Vec3::new(0.1, 0.3, -0.88)),
+            (constants.screen_right, Vec3::X),
+            (constants.screen_up, Vec3::Y * 0.5),
+            (constants.room_half, Vec3::new(0.75, 0.8, 0.9)),
+        ] {
+            let at = Vec3::from_array(at);
+            assert!(at.abs_diff_eq(expected, 1e-5), "{at} is not {expected}");
+        }
     }
 }

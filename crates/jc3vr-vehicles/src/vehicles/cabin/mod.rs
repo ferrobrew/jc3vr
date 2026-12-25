@@ -197,9 +197,7 @@ fn find(vehicle: &Vehicle) -> Option<CabinEntry> {
 fn request() -> Option<ViewRequest> {
     let plan = PLAN.lock();
     let screen = plan.as_ref().map(|plan| {
-        // From outside it, the eyes see the vehicle's own hull again.
-        let room = plan.cabin.room().filter(|_| plan.enclosed);
-        let screen = plan.cabin.screen.placed(plan.picture.brightness, room);
+        let screen = plan.cabin.placed(plan.picture.brightness, plan.enclosed);
         (plan.vehicle, screen)
     });
     cabin_screen::set_screen(screen);

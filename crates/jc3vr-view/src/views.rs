@@ -183,6 +183,8 @@ pub struct ViewImage {
     pub shader_view: ID3D11ShaderResourceView,
     pub camera: ViewCamera,
     pub size: [u32; 2],
+    /// What the scene's light was multiplied by for it.
+    pub exposure: f32,
     /// The engine's index of the frame it was drawn on.
     pub frame: u32,
 }

@@ -76,24 +76,7 @@ impl Data for RenderTuning {
             0.0,
             0.5,
         )?;
-        range(
-            "cabin_screen.depth_tolerance_m",
-            self.cabin_screen.depth_tolerance_m,
-            0.0,
-            0.5,
-        )?;
-        range(
-            "cabin_screen.room_base",
-            self.cabin_screen.room_base,
-            0.0,
-            1.0,
-        )?;
-        range(
-            "cabin_screen.room_glow",
-            self.cabin_screen.room_glow,
-            0.0,
-            10.0,
-        )?;
+        self.cabin_screen.validate()?;
         range("taa.history_weight", self.taa.history_weight, 0.0, 0.99)?;
         range(
             "taa.motion_history_weight",
@@ -290,18 +273,91 @@ pub(crate) struct ScopeLensTuning {
 
 /// The camera screen in the cabin of a vehicle without windows.
 ///
-/// The screen's depth test (see [`crate::controllers::cabin_screen`]). Where each screen is comes from the
-/// vehicles' own table.
+/// How the screen and the room around it look (see [`crate::controllers::cabin_screen`]). Where each screen
+/// is comes from the vehicles' own table.
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CabinScreenTuning {
     /// How much nearer the eye than the screen a thing must be to cover it, metres, so that the dashboard
     /// the screen is set in does not.
     pub(crate) depth_tolerance_m: f32,
-    /// How bright the walls are of a cabin that has none of its own, as a share of white.
+    /// How much light the walls give off in the dark, in a cabin that has none of its own, as a share of
+    /// white.
     pub(crate) room_base: f32,
-    /// How brightly the screen lights those walls, as a share of white right before it.
+    /// How much of the light that reaches those walls from the screen they give back, as a fraction.
+    /// Higher makes the cabin brighter in the colours of the picture.
     pub(crate) room_glow: f32,
+    /// How much of the screen's light the driver and the wall behind him throw back into the cabin, as a
+    /// fraction. Higher lifts the walls the screen does not shine on.
+    pub(crate) room_bounce: f32,
+    /// How bright the lamp behind the driver is in those cabins, as a share of white. The screen's glass
+    /// mirrors it.
+    pub(crate) room_lamp: f32,
+    /// How much light a black part of the picture gives off, as a share of white.
+    pub(crate) black_level: f32,
+    /// How much of the cabin the screen's glass mirrors when looked at straight on, as a fraction.
+    pub(crate) reflectance: f32,
+    /// How much darker the picture is in its corners than in its middle, as a fraction.
+    pub(crate) edge_darkening: f32,
+    /// How large one of the screen's pixels is, metres. Larger shows the pixels from further away.
+    pub(crate) pixel_m: f32,
+    /// How dark the gaps between the screen's pixels are when seen from close by, as a fraction.
+    pub(crate) pixel_grid: f32,
+    /// How strong the camera's noise is in the dark, as a share of the screen's range.
+    pub(crate) noise: f32,
+    /// The exposure at which the noise begins, and the one at which it is at its full strength. The
+    /// camera's exposure rises as the outside gets darker.
+    pub(crate) noise_exposure: [f32; 2],
+}
+
+impl CabinScreenTuning {
+    /// The look of a picture that was taken at `exposure`, with what sets a monitor apart from a window only
+    /// when it is to have a `monitor_look`.
+    pub(crate) fn of(self, exposure: f32, monitor_look: bool) -> Self {
+        if !monitor_look {
+            return Self {
+                black_level: 0.0,
+                reflectance: 0.0,
+                edge_darkening: 0.0,
+                pixel_grid: 0.0,
+                noise: 0.0,
+                ..self
+            };
+        }
+        let [begins, full] = self.noise_exposure;
+        let share = (exposure.max(f32::MIN_POSITIVE) / begins).ln() / (full / begins).ln();
+        Self {
+            noise: self.noise * share.clamp(0.0, 1.0),
+            ..self
+        }
+    }
+
+    fn validate(&self) -> Result<(), Invalid> {
+        for (key, value, max) in [
+            ("depth_tolerance_m", self.depth_tolerance_m, 0.5),
+            ("room_base", self.room_base, 1.0),
+            ("room_glow", self.room_glow, 10.0),
+            ("room_bounce", self.room_bounce, 1.0),
+            ("room_lamp", self.room_lamp, 1.0),
+            ("black_level", self.black_level, 1.0),
+            ("reflectance", self.reflectance, 1.0),
+            ("edge_darkening", self.edge_darkening, 1.0),
+            ("pixel_grid", self.pixel_grid, 1.0),
+            ("noise", self.noise, 1.0),
+        ] {
+            range(&format!("cabin_screen.{key}"), value, 0.0, max)?;
+        }
+        range("cabin_screen.pixel_m", self.pixel_m, 1e-5, 0.1)?;
+        let [begins, full] = self.noise_exposure;
+        positive("cabin_screen.noise_exposure begin", begins, 1e6)?;
+        positive("cabin_screen.noise_exposure full", full, 1e6)?;
+        if full <= begins {
+            return Err(Invalid(format!(
+                "cabin_screen.noise_exposure must rise, got {begins} then {full}"
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// How the anti-aliasing blends each frame with the frames before it.
@@ -597,5 +653,23 @@ mod tests {
     #[test]
     fn the_shipped_file_loads_and_validates() {
         assert_eq!(RENDER.get().validate(), Ok(()));
+    }
+
+    /// The camera's noise comes with the dark, and a picture without the monitor's look has none of it.
+    #[test]
+    fn a_monitor_is_noisy_at_night_alone() {
+        let screen = RENDER.get().cabin_screen;
+        let [begins, full] = screen.noise_exposure;
+        assert_eq!(screen.of(begins * 0.5, true).noise, 0.0);
+        assert_eq!(screen.of(0.0, true).noise, 0.0);
+        assert_eq!(screen.of(full * 2.0, true).noise, screen.noise);
+        let dusk = screen.of((begins * full).sqrt(), true).noise;
+        assert!((dusk - screen.noise * 0.5).abs() < 1e-4, "{dusk}");
+        let clear = screen.of(full, false);
+        assert_eq!(
+            (clear.noise, clear.pixel_grid, clear.reflectance),
+            (0.0, 0.0, 0.0)
+        );
+        assert_eq!(clear.room_glow, screen.room_glow);
     }
 }

@@ -120,7 +120,7 @@ pub(super) fn resolve(
     };
     let mut state = STATE.lock();
     // SAFETY: the immediate context under the engine's mutex, on the draw thread.
-    let drawn: anyhow::Result<Image> = d3d.with_lock(|ctx| unsafe {
+    let drawn: anyhow::Result<(Image, f32)> = d3d.with_lock(|ctx| unsafe {
         let own = match (exposure, &state.composite) {
             (ViewExposure::Own, Some(composite)) => {
                 let rule = composite.rule;
@@ -139,16 +139,19 @@ pub(super) fn resolve(
             exposure::meter(ctx, scene, &image.shader_view, id, size);
         }
         cabin_screen::draw_in_view(ctx, &image.target, id, &camera, size, frame);
-        Ok(image)
+        let eyes = state.composite.as_ref().map(|kept| kept.rule.of_eyes());
+        let exposure = own.map(|own| own.exposure).or(eyes).unwrap_or(0.0);
+        Ok((image, exposure))
     });
     match drawn {
-        Ok(target) => publish_image(
+        Ok((target, exposure)) => publish_image(
             id,
             ViewImage {
                 texture: target.texture,
                 shader_view: target.shader_view,
                 camera,
                 size,
+                exposure,
                 frame,
             },
         ),

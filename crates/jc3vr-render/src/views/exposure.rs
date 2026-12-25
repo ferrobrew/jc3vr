@@ -55,6 +55,11 @@ impl Rule {
         }
     }
 
+    /// The exposure of the eyes' image.
+    pub(super) fn of_eyes(&self) -> f32 {
+        self.eyes.exposure
+    }
+
     /// The exposure the engine heads for from a picture whose brightest part is as bright as `picture`.
     fn target(&self, picture: f32) -> f32 {
         self.limited(self.key / picture.max(DARKEST))

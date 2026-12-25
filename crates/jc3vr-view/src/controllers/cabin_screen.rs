@@ -26,11 +26,13 @@ pub struct CabinScreen {
     pub frame_m: f32,
     /// What the picture is multiplied by.
     pub brightness: f32,
-    /// The room it is in, or `None` in a vehicle whose model has one.
-    pub room: Option<CabinRoom>,
+    /// The space it is in, which its glass mirrors.
+    pub room: CabinRoom,
+    /// Whether to draw that space as a plain room, for a vehicle whose model has no inside.
+    pub draw_room: bool,
 }
 
-/// A plain room, seen from inside.
+/// The space in a cabin, as a box seen from inside.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct CabinRoom {
     pub centre: Vec3,
@@ -68,7 +70,8 @@ impl CabinScreen {
             up: vehicle.transform_vector3(self.up),
             frame_m: self.frame_m,
             brightness: self.brightness,
-            room: self.room.map(|room| room.placed(vehicle)),
+            room: self.room.placed(vehicle),
+            draw_room: self.draw_room,
         }
     }
 }
@@ -117,7 +120,13 @@ mod tests {
             up: Vec3::Y * 0.1,
             frame_m: 0.0,
             brightness: 1.0,
-            room: None,
+            room: CabinRoom {
+                centre: Vec3::Y,
+                right: Vec3::X,
+                up: Vec3::Y,
+                back: Vec3::Z,
+            },
+            draw_room: false,
         };
         let world = Mat4::from_rotation_translation(
             Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),

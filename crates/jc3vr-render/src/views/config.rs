@@ -19,6 +19,9 @@ pub struct ViewsConfig {
     /// Find the models a view shows with its own camera, at the level of detail it needs. Off, it draws
     /// the ones the eyes see. Needs `filter`.
     pub own_models: bool,
+    /// Show a cabin's camera picture as a monitor does: behind glass, with a pixel grid up close, blacks
+    /// that glow a little, darker corners, and noise at night. Off, it is as clear as a window.
+    pub monitor_look: bool,
     /// The test view.
     pub test: TestViewConfig,
 }
@@ -49,6 +52,7 @@ impl ViewsConfig {
             enabled: true,
             filter: true,
             own_models: true,
+            monitor_look: true,
             test: TestViewConfig::new(),
         }
     }
