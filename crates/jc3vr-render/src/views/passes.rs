@@ -2,13 +2,11 @@
 //!
 //! The walk asks the engine for its whole G-buffer and scene ranges, and the pass range detour draws
 //! them in runs around the passes a view draws itself ([`OWN`]) and the ones left out. Of the latter there
-//! are four kinds:
+//! are three kinds:
 //!
 //! - what is laid out for the eyes' screen, or keeps a history of it (the effects over the whole screen);
 //! - what the eyes' next frame reads (the capture the eyes' reflections look things up in, the indirect
 //!   light's update, and the occlusion queries);
-//! - what is drawn into the small target the low-resolution particles and the spotlights' cones share, and the
-//!   pass that puts it over the scene: the target is laid out for the eyes and holds what they last drew;
 //! - what the request's [`ViewQuality`] turns off.
 //!
 //! The characters' skin, the blended foliage, and the volumetric fog draw into targets the engine does not
@@ -81,7 +79,7 @@ const OWN: [RenderPassId; 3] = [
     RenderPassId::RP_FOG_VOLUME_UPSAMPLE,
 ];
 
-const NEVER: [RenderPassId; 15] = [
+const NEVER: [RenderPassId; 12] = [
     RenderPassId::RP_GLOBAL_ILLUMINATION,
     RenderPassId::RP_DEBUG_GI,
     RenderPassId::RP_OCCLUSION_QUERY,
@@ -94,9 +92,6 @@ const NEVER: [RenderPassId; 15] = [
     RenderPassId::RP_OUTLINE_EFFECT_BLUR,
     RenderPassId::RP_PARTICLE_ONSCREEN,
     RenderPassId::RP_CLEAR_SCREEN_SPACE_SUBSURFACE_SKIN,
-    RenderPassId::RP_PARTICLE_LOWRES,
-    RenderPassId::RP_SPOTLIGHT_VOLUMETRICS,
-    RenderPassId::RP_PARTICLE_LOWRES_OVERLAY,
 ];
 
 const EFFECTS: [RenderPassId; 5] = [
@@ -121,7 +116,7 @@ const WATER: [RenderPassId; 5] = [
     RenderPassId::RP_WATER_GODRAYS,
 ];
 
-const TRANSPARENTS: [RenderPassId; 19] = [
+const TRANSPARENTS: [RenderPassId; 22] = [
     RenderPassId::RP_PRE_CLOUDS,
     RenderPassId::RP_POST_CLOUDS,
     RenderPassId::RP_APPLY_CLOUDS,
@@ -139,6 +134,9 @@ const TRANSPARENTS: [RenderPassId; 19] = [
     RenderPassId::RP_MODELS_REFRACT,
     RenderPassId::RP_PARTICLE_GENERAL,
     RenderPassId::RP_PARTICLE_DISTORT,
+    RenderPassId::RP_PARTICLE_LOWRES,
+    RenderPassId::RP_SPOTLIGHT_VOLUMETRICS,
+    RenderPassId::RP_PARTICLE_LOWRES_OVERLAY,
     RenderPassId::RP_Z_FINAL_TRANSPARENT,
     RenderPassId::RP_FINAL_TRANSPARENT,
 ];

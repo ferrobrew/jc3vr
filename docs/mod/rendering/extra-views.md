@@ -53,7 +53,7 @@ The eyes then lack all of it outside the view's field. This is for a view that s
 A view with the world can say that the eyes are in a closed space, a box placed in the world (`WorldPick::enclosure`). The eyes then draw only what is in there with them (`enclosed.rs`):
 
 - The passes of the world outside are left out of the eyes' ranges: the ground, the plants, the roads and marks, the water, the clouds, the weather, and the particles. The passes that clear, copy, light, or measure the scene all run.
-- The lists of the passes that draw models keep the player's own models, those whose box reaches into the space or within `views.enclosure_margin_m` of it, and the few without a usable box. A batch of hardware instances is dropped, since its one entry stands for copies all over the scene. A list is only filtered once the engine's sort task ([`SortRenderPasses`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderEngine##func-SortRenderPasses)) is done: it runs beside the draw and finds each list through its pass, and a pass pointed at a shorter list meanwhile hands it that.
+- The lists of the passes that draw models keep the player's own models, those whose box reaches into the space or within `views.enclosure_margin_m` of it, and the few without a usable box. A client that draws the walls itself (`Enclosure::own_walls`) has them keep the player's own models alone. A batch of hardware instances is dropped, since its one entry stands for copies all over the scene. A list is only filtered once the engine's sort task ([`SortRenderPasses`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderEngine##func-SortRenderPasses)) is done: it runs beside the draw and finds each list through its pass, and a pass pointed at a shorter list meanwhile hands it that.
 
 Whoever makes the request has to know that the space is closed. A hole in the walls shows the sky, and an eye that leans out through them has to be let out by the client, which stops asking for the enclosure.
 
@@ -75,7 +75,9 @@ With all of them, matching patches of the view and the eye at the capital are wi
 
 The view's fullscreen passes share the pipeline, the targets, and the constants in `gpu.rs`, which puts back what the engine had bound. That includes every texture slot of the pixel shader. Drawing to a texture takes it out of the slots it is read from, the engine's record still has it there, and the engine then skips binding it: the lighting read no reflections at all until the slots were put back.
 
-Two things the eyes see are missing from a view: the particles the engine draws at a quarter of the size, which much smoke and fire is, and the light cones of spotlights. Both go through one small target that is laid out for the eyes and that the engine does not scale to the view.
+The light cones of spotlights need nothing: the engine draws them into a small target that it scales with the rest, and its composite reads the view's corner of it by [`RenderContext::m_UVScale`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::graphics_engine::RenderContext##field-m_UVScale) (engine [rendering.md §9](../../engine/rendering/rendering.md#9-viewport--render-resolution)). With a searchlight in the picture, a view correlates with the eye at 0.98.
+
+What a view still lacks: the subsurface blur of skin, the dirt on the lens, the flare of the sun and of lamps, and the outlines the game draws around things.
 
 ## Switches and checks
 
