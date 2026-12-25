@@ -206,7 +206,8 @@ pub(super) unsafe fn refresh(offer: &mut Offer, ray: &Ray) -> bool {
             if current.part_index != door.part_index || current.slot != door.slot {
                 return false;
             }
-            if !unsafe { in_sight(ray, point, door.vehicle.get()) } {
+            // The door's own vehicle hides it from the far side.
+            if !unsafe { in_sight(ray, point, 0) } {
                 return false;
             }
             *door = current;

@@ -26,7 +26,9 @@ use crate::controllers::{aim::ray::Ray, physics::local_player::LocalPlayer};
 /// What a cast should pass through.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
 pub struct CastOptions {
-    /// Game objects never hit (primary object pointers, such as a `CCharacter`), or zero.
+    /// Game objects never hit (primary object pointers, such as a `CCharacter`), or zero. A vehicle
+    /// must be the first: the engine's filter accepts any vehicle it hits before it compares the
+    /// second ([`PlayerAimRaycastFilter::m_IgnoreObject`]).
     pub ignore: [usize; 2],
     /// Pass through the materials bullets and rays pass through (foliage, fences, glass), as the
     /// game's aim ray does.
@@ -46,7 +48,7 @@ impl CastOptions {
     pub unsafe fn ignoring_player(other: usize) -> CastOptions {
         let player = unsafe { Character::GetLocalPlayerCharacter() } as usize;
         CastOptions {
-            ignore: [player, other],
+            ignore: [other, player],
             ..CastOptions::default()
         }
     }
@@ -56,21 +58,27 @@ impl CastOptions {
     #[inline]
     pub fn ignoring(player: &LocalPlayer<'_>, other: usize) -> CastOptions {
         CastOptions {
-            ignore: [player.address(), other],
+            ignore: [other, player.address()],
             ..CastOptions::default()
         }
     }
 
-    /// Pass through `rider` and the vehicle it rides, if any, and nothing else.
+    /// Pass through `rider` and the vehicle it rides, if any, and nothing else. In a stunt position
+    /// the vehicle stops the ray, as the game's own aim intends: the rider is outside it and can
+    /// aim at it.
     ///
     /// # Safety
     ///
     /// `rider` must be a live character, on the thread updating it.
     #[inline]
     pub unsafe fn ignoring_rider(rider: &Character) -> CastOptions {
-        let vehicle = unsafe { rider.GetVehiclePtr() } as usize;
+        let vehicle = if unsafe { rider.IsInStuntPosition() } {
+            0
+        } else {
+            unsafe { rider.GetVehiclePtr() as usize }
+        };
         CastOptions {
-            ignore: [rider as *const Character as usize, vehicle],
+            ignore: [vehicle, rider as *const Character as usize],
             ..CastOptions::default()
         }
     }
