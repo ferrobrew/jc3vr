@@ -8,13 +8,12 @@
 cbuffer Screen : register(b0)
 {
     row_major float4x4 ViewProjection;
-    row_major float4x4 PictureViewProjection;  // the picture's camera's, of a position relative to it
     float3 CentreFromEye;
     float Brightness;
     float3 Right;          // from the centre to the middle of the frame's right edge
     float DepthTolerance;  // metres
     float3 Up;             // from the centre to the middle of the frame's top edge
-    float Window;          // 1 for a window, 0 for a flat picture
+    float Pad;
     float2 DepthScale;     // depth texels per target pixel
     float2 DepthZRow;      // the projection's z row (A, B)
     float2 DepthMax;       // the last depth texel
@@ -40,17 +39,8 @@ float4 main(VSOut i) : SV_Target
     // Where the pixel is on the picture, which the frame lies beyond.
     float2 p = i.q / PictureShare;
     float3 fromEye = CentreFromEye + Right * i.q.x + Up * i.q.y;
-    float inPicture = 1.0;
-    float2 at = p;
-    if (Window > 0.5)
-    {
-        // What the camera sees in the direction the eye looks through this point, however far away.
-        float4 clip = mul(float4(fromEye, 0.0), PictureViewProjection);
-        at = clip.xy / max(clip.w, 1e-4);
-        inPicture = clip.w > 1e-4 && all(abs(at) <= 1.0) ? 1.0 : 0.0;
-    }
     // Every derivative is taken before the discard, where all pixels of a quad are still running.
-    float2 uv = float2(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5);
+    float2 uv = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
     float2 rim = max(fwidth(p), 1e-5);
     float2 across = ddx(uv);
     float2 down = ddy(uv);
@@ -70,7 +60,7 @@ float4 main(VSOut i) : SV_Target
                   + Picture.SampleLevel(Linear, uv - 0.125 * across - 0.375 * down, 0.0).rgb
                   + Picture.SampleLevel(Linear, uv + 0.375 * across - 0.125 * down, 0.0).rgb
                   + Picture.SampleLevel(Linear, uv - 0.375 * across + 0.125 * down, 0.0).rgb;
-    colour *= 0.25 * Brightness * inPicture;
+    colour *= 0.25 * Brightness;
 
     float2 beyond = saturate((abs(p) - 1.0) / rim);
     float framed = max(beyond.x, beyond.y);

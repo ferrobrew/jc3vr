@@ -1,4 +1,5 @@
-//! The camera screen in an enclosed vehicle's cabin, as the vehicles place it and its pass draws it.
+//! The camera screen in an enclosed vehicle's cabin, as the vehicles place it and its pass draws it, with
+//! the room around it where the vehicle's model has none.
 //!
 //! The vehicles, in a layer above, say on the game thread which screen a frame has ([`set_screen`]), and
 //! the vehicle's own render update says where the frame draws the vehicle ([`set_vehicle`]). The two meet
@@ -23,13 +24,31 @@ pub struct CabinScreen {
     pub up: Vec3,
     /// How far a frame reaches beyond the picture on every side, metres.
     pub frame_m: f32,
-    /// Whether it is a window, through which each eye sees the picture at its true angles and far away,
-    /// rather than a flat picture.
-    pub window: bool,
-    /// How much nearer the eye than the screen the scene may be without covering it, metres.
-    pub sunk_m: f32,
     /// What the picture is multiplied by.
     pub brightness: f32,
+    /// The room it is in, or `None` in a vehicle whose model has one.
+    pub room: Option<CabinRoom>,
+}
+
+/// A plain room, seen from inside.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct CabinRoom {
+    pub centre: Vec3,
+    /// From the centre to the middle of the right wall, the ceiling, and the wall behind the driver.
+    pub right: Vec3,
+    pub up: Vec3,
+    pub back: Vec3,
+}
+
+impl CabinRoom {
+    fn placed(&self, vehicle: Mat4) -> Self {
+        Self {
+            centre: vehicle.transform_point3(self.centre),
+            right: vehicle.transform_vector3(self.right),
+            up: vehicle.transform_vector3(self.up),
+            back: vehicle.transform_vector3(self.back),
+        }
+    }
 }
 
 impl CabinScreen {
@@ -40,9 +59,8 @@ impl CabinScreen {
             right: vehicle.transform_vector3(self.right),
             up: vehicle.transform_vector3(self.up),
             frame_m: self.frame_m,
-            window: self.window,
-            sunk_m: self.sunk_m,
             brightness: self.brightness,
+            room: self.room.map(|room| room.placed(vehicle)),
         }
     }
 }
@@ -90,9 +108,8 @@ mod tests {
             right: Vec3::X * 0.2,
             up: Vec3::Y * 0.1,
             frame_m: 0.0,
-            window: false,
-            sunk_m: 0.0,
             brightness: 1.0,
+            room: None,
         };
         let world = Mat4::from_rotation_translation(
             Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),

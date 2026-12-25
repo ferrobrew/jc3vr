@@ -114,6 +114,8 @@ const MOD_SHADERS: &[(&str, &[(&str, &str)])] = &[
             ("overlay_ps", "ps_5_0"),
             ("cabin_screen_vs", "vs_5_0"),
             ("cabin_screen_ps", "ps_5_0"),
+            ("cabin_room_vs", "vs_5_0"),
+            ("cabin_room_ps", "ps_5_0"),
             ("scope_lens_vs", "vs_5_0"),
             ("scope_lens_ps", "ps_5_0"),
             ("scope_lens_mask_ps", "ps_5_0"),

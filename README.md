@@ -45,7 +45,7 @@ jc3vr is a total VR conversion for Just Cause 3, rebuilding it as a first-person
     - Hand-over-hand steering wheels and handlebars with matching wheel rotation and working horn hubs.
     - Aircraft flight stick or yoke (with wrist-twist rudder), throttle with an afterburner gate for nitrous, and cockpit nitrous switches.
     - Helicopter cyclic and collective controls.
-    - A live camera view of the road where there are no windows: on the dashboard monitor of the CS Baltdjur, and through a vision slit in the tanks, which turns with the turret.
+    - A live camera view of the road where there are no windows: on the dashboard monitor of the CS Baltdjur, and on a monitor in the tanks, in a cabin that turns with the turret.
 - Vehicle combat and mounted gunnery: aiming built-in driver weapons and tank turrets with the dominant hand, firing handheld weapons from passenger or stunt seats, and operating mounted guns two-handed with physical handle grips, recoil kick, and the ability to rip them off their mounts.
 
 ## Full-body presence, neural IK, and locomotion

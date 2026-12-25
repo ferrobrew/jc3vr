@@ -80,6 +80,18 @@ impl Data for RenderTuning {
             0.0,
             0.5,
         )?;
+        range(
+            "cabin_screen.room_base",
+            self.cabin_screen.room_base,
+            0.0,
+            1.0,
+        )?;
+        range(
+            "cabin_screen.room_glow",
+            self.cabin_screen.room_glow,
+            0.0,
+            10.0,
+        )?;
         range("taa.history_weight", self.taa.history_weight, 0.0, 0.99)?;
         range(
             "taa.motion_history_weight",
@@ -278,6 +290,10 @@ pub(crate) struct CabinScreenTuning {
     /// How much nearer the eye than the screen a thing must be to cover it, metres, so that the dashboard
     /// the screen is set in does not.
     pub(crate) depth_tolerance_m: f32,
+    /// How bright the walls are of a cabin that has none of its own, as a share of white.
+    pub(crate) room_base: f32,
+    /// How brightly the screen lights those walls, as a share of white right before it.
+    pub(crate) room_glow: f32,
 }
 
 /// How the anti-aliasing blends each frame with the frames before it.

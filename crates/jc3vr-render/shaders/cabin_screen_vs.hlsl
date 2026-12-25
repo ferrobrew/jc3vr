@@ -4,13 +4,12 @@
 cbuffer Screen : register(b0)
 {
     row_major float4x4 ViewProjection;
-    row_major float4x4 PictureViewProjection;  // the picture's camera's, of a position relative to it
     float3 CentreFromEye;
     float Brightness;
     float3 Right;          // from the centre to the middle of the frame's right edge
     float DepthTolerance;  // metres
     float3 Up;             // from the centre to the middle of the frame's top edge
-    float Window;          // 1 for a window, 0 for a flat picture
+    float Pad;
     float2 DepthScale;     // depth texels per target pixel
     float2 DepthZRow;      // the projection's z row (A, B)
     float2 DepthMax;       // the last depth texel

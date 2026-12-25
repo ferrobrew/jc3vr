@@ -91,7 +91,8 @@ pub(crate) unsafe fn walk_eye_list<R>(
             |entry, frame| {
                 let info = entry.m_Info as usize;
                 player_draw(info).is_some()
-                    || (!is_batch(info)
+                    || (!enclosure.own_walls
+                        && !is_batch(info)
                         && lists::bounds(entry, frame, 0.0)
                             .is_none_or(|bounds| space.meets(&bounds)))
             },
@@ -188,6 +189,7 @@ mod tests {
             pose: Pose::IDENTITY,
             min: Vec3::ZERO,
             max: Vec3::ONE,
+            own_walls: false,
         };
         set(Some(space));
         assert_eq!(current(), Some(space));

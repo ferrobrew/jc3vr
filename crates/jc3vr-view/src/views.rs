@@ -118,6 +118,9 @@ pub struct Enclosure {
     /// The box's lowest and highest corners in the space `pose` places.
     pub min: Vec3,
     pub max: Vec3,
+    /// Whether the client draws the walls itself, so that the eyes leave out the models around them too and
+    /// see only the player's own.
+    pub own_walls: bool,
 }
 
 /// The models a view leaves out.

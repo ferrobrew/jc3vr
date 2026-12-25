@@ -9,7 +9,10 @@ use jc3vr_core::{
     config::{Invalid, nonnegative, positive, range},
     data::Data,
 };
-use jc3vr_view::{controllers::cabin_screen::CabinScreen, views::Pose};
+use jc3vr_view::{
+    controllers::cabin_screen::{CabinRoom, CabinScreen},
+    views::Pose,
+};
 use serde::Deserialize;
 
 jc3vr_core::data_file! {
@@ -40,9 +43,6 @@ pub struct PictureTuning {
     /// How far outside the cabin's walls the driver's eyes may lean before they see the world again, in
     /// metres.
     pub lean_out_m: f32,
-    /// The nearest a window comes to the driver's eyes, in metres. It backs away from a driver who leans
-    /// into it, who would otherwise see nothing but the frame.
-    pub window_from_eyes_m: f32,
 }
 
 /// One vehicle's cabin.
@@ -55,6 +55,9 @@ pub struct CabinEntry {
     pub inside_min: Vec3,
     /// The highest corner of the space inside the cabin's walls.
     pub inside_max: Vec3,
+    /// Whether the vehicle's model has no cabin: the space inside is then drawn as a plain dark room, in
+    /// place of the hull around it.
+    pub room: bool,
     /// Where the axis is that the cabin turns about with the vehicle's turret, across and along the
     /// vehicle, for a driver who sits in the turret. The cabin's other places are for a turret that points
     /// dead ahead. A cabin in the hull has no such axis.
@@ -77,13 +80,6 @@ pub struct ScreenEntry {
     pub lean_deg: f32,
     /// How wide a frame to draw around the screen, in metres: zero where the vehicle's own model has one.
     pub frame_m: f32,
-    /// Whether the screen is a window: it shows what lies in the direction each eye looks through it, far
-    /// away, rather than the whole picture flat on it. For one so near the eyes that a flat picture would
-    /// strain them.
-    pub window: bool,
-    /// How deep the screen sits in the wall around it, in metres: the wall does not cover it, and neither
-    /// does a hand that close before it.
-    pub sunk_m: f32,
 }
 
 /// The camera outside whose picture the screen shows.
@@ -94,14 +90,24 @@ pub struct CameraEntry {
     pub position: Vec3,
     /// How far up the camera looks, in degrees; a negative angle looks down.
     pub pitch_deg: f32,
-    /// How wide a field the camera sees, in degrees across. A window needs all that the eyes can see through
-    /// it, and is black beyond.
+    /// How wide a field the camera sees, in degrees across.
     pub fov_deg: f32,
     /// The picture's width in pixels; its height follows from the screen's shape.
     pub width_px: u32,
 }
 
 impl CabinEntry {
+    /// The plain room the space inside is drawn as, for a vehicle whose model has no cabin.
+    pub(super) fn room(&self) -> Option<CabinRoom> {
+        let half = (self.inside_max - self.inside_min) * 0.5;
+        self.room.then(|| CabinRoom {
+            centre: self.inside_min + half,
+            right: Vec3::X * half.x,
+            up: Vec3::Y * half.y,
+            back: Vec3::Z * half.z,
+        })
+    }
+
     /// Whether `point`, in the vehicle's own space, is inside the walls or within `margin` of them.
     pub(super) fn holds(&self, point: Vec3, margin: f32) -> bool {
         point.cmpge(self.inside_min - margin).all() && point.cmple(self.inside_max + margin).all()
@@ -130,7 +136,6 @@ impl CabinEntry {
         }
         range(&at("screen.lean_deg"), self.screen.lean_deg, -90.0, 90.0)?;
         nonnegative(&at("screen.frame_m"), self.screen.frame_m, 1.0)?;
-        nonnegative(&at("screen.sunk_m"), self.screen.sunk_m, 1.0)?;
         if !(16..=4096).contains(&self.camera.width_px) {
             return Err(Invalid(format!(
                 "{} must be in [16, 4096], got {}",
@@ -144,25 +149,16 @@ impl CabinEntry {
 }
 
 impl ScreenEntry {
-    /// The screen in the vehicle's own space, for a driver whose eyes are at `eyes` in it.
-    pub(super) fn placed(&self, picture: &PictureTuning, eyes: Vec3) -> CabinScreen {
+    /// The screen in the vehicle's own space, in `room` when the cabin has none of its own.
+    pub(super) fn placed(&self, brightness: f32, room: Option<CabinRoom>) -> CabinScreen {
         let lean = Quat::from_rotation_x(-self.lean_deg.to_radians());
-        // Toward the driver.
-        let out = lean * Vec3::Z;
-        let back = if self.window {
-            (picture.window_from_eyes_m - (eyes - self.centre).dot(out)).max(0.0)
-        } else {
-            0.0
-        };
         CabinScreen {
-            centre: self.centre - out * back,
+            centre: self.centre,
             right: Vec3::X * (self.size_m.x * 0.5),
             up: lean * Vec3::Y * (self.size_m.y * 0.5),
             frame_m: self.frame_m,
-            window: self.window,
-            // The wall it backs into does not cover it either.
-            sunk_m: self.sunk_m + back,
-            brightness: picture.brightness,
+            brightness,
+            room,
         }
     }
 }
@@ -195,11 +191,6 @@ impl Data for CabinFile {
         nonnegative("picture.brightness", picture.brightness, 10.0)?;
         nonnegative("picture.world_behind_m", picture.world_behind_m, 200.0)?;
         nonnegative("picture.lean_out_m", picture.lean_out_m, 2.0)?;
-        nonnegative(
-            "picture.window_from_eyes_m",
-            picture.window_from_eyes_m,
-            1.0,
-        )?;
         let mut seen = HashSet::new();
         for cabin in &self.cabin {
             cabin.validate()?;
@@ -219,7 +210,7 @@ mod tests {
     fn every_shipped_screen_is_before_its_cabins_walls_and_its_camera_outside() {
         let table = CABINS.get();
         for cabin in &table.cabin {
-            let screen = cabin.screen.placed(&table.picture, far_back(&cabin.screen));
+            let screen = cabin.screen.placed(1.0, cabin.room());
             for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
                 let corner = screen.centre + screen.right * x + screen.up * y;
                 assert!(cabin.holds(corner, 0.0), "{}: {corner}", cabin.part);
@@ -239,8 +230,6 @@ mod tests {
             size_m: Vec2::new(0.4, 0.2),
             lean_deg: 0.0,
             frame_m: 0.0,
-            window: false,
-            sunk_m: 0.0,
         };
         let camera = CameraEntry {
             position: Vec3::ZERO,
@@ -260,41 +249,8 @@ mod tests {
             size_m: Vec2::ONE,
             lean_deg: 30.0,
             frame_m: 0.0,
-            window: false,
-            sunk_m: 0.0,
         };
-        let up = entry.placed(&CABINS.get().picture, far_back(&entry)).up;
+        let up = entry.placed(1.0, None).up;
         assert!(up.y > 0.0 && up.z < 0.0, "ahead is -Z: {up}");
-    }
-
-    #[test]
-    fn a_window_backs_away_from_a_driver_who_leans_into_it() {
-        let picture = &CABINS.get().picture;
-        let nearest = picture.window_from_eyes_m;
-        let mut entry = ScreenEntry {
-            centre: Vec3::new(0.0, 2.0, 0.5),
-            size_m: Vec2::ONE,
-            lean_deg: 0.0,
-            frame_m: 0.0,
-            window: true,
-            sunk_m: 0.1,
-        };
-        let eyes = |ahead: f32| entry.centre + Vec3::Z * ahead;
-        for (ahead, back) in [(nearest + 0.1, 0.0), (0.0, nearest), (-0.1, nearest + 0.1)] {
-            let placed = entry.placed(picture, eyes(ahead));
-            assert!((entry.centre.z - placed.centre.z - back).abs() < 1e-5);
-            assert!((placed.sunk_m - entry.sunk_m - back).abs() < 1e-5);
-        }
-        entry.window = false;
-        let flat = entry.placed(picture, entry.centre);
-        assert_eq!(
-            flat.centre, entry.centre,
-            "a flat screen is part of the cabin"
-        );
-    }
-
-    /// Eyes a metre before `screen`.
-    fn far_back(screen: &ScreenEntry) -> Vec3 {
-        screen.centre + Vec3::Z
     }
 }

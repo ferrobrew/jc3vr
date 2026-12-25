@@ -227,6 +227,7 @@ mod tests {
                 },
                 min: Vec3::new(-1.0, 0.0, -2.0),
                 max: Vec3::new(1.0, 2.0, 3.0),
+                own_walls: false,
             },
             0.25,
         );

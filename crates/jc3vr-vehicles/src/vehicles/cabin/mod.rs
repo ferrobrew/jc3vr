@@ -100,7 +100,8 @@ fn plan(vehicle: &Vehicle, eyes: Vec3, hide_outside: bool) -> Option<Plan> {
     Some(Plan {
         vehicle: std::ptr::from_ref(vehicle) as usize,
         world,
-        enclosed: inside && hide_outside,
+        // A room of the mod's own cannot be seen with the hull still around the eyes.
+        enclosed: inside && (hide_outside || cabin.room),
         eyes,
         cabin,
         picture,
@@ -196,7 +197,9 @@ fn find(vehicle: &Vehicle) -> Option<CabinEntry> {
 fn request() -> Option<ViewRequest> {
     let plan = PLAN.lock();
     let screen = plan.as_ref().map(|plan| {
-        let screen = plan.cabin.screen.placed(&plan.picture, plan.eyes);
+        // From outside it, the eyes see the vehicle's own hull again.
+        let room = plan.cabin.room().filter(|_| plan.enclosed);
+        let screen = plan.cabin.screen.placed(plan.picture.brightness, room);
         (plan.vehicle, screen)
     });
     cabin_screen::set_screen(screen);
@@ -228,6 +231,7 @@ fn of_plan(plan: &Plan) -> ViewRequest {
                 pose: carried(vehicle, Pose::IDENTITY),
                 min: cabin.inside_min,
                 max: cabin.inside_max,
+                own_walls: cabin.room,
             }),
         }),
     }

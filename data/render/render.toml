@@ -17,6 +17,12 @@ depth_tolerance_m = 0.015
 # the screen is set in does not.
 depth_tolerance_m = 0.01
 
+# How bright the walls are of a cabin that has none of its own, as a share of white.
+room_base = 0.045
+
+# How brightly the screen lights those walls, as a share of white right before it.
+room_glow = 0.6
+
 # How the anti-aliasing blends each frame with the frames before it.
 [taa]
 # How much of each pixel comes from the past frames when it is still, as a fraction. Higher averages
