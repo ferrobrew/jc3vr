@@ -100,7 +100,16 @@ With every effect of its own ([extra-views.md](../rendering/extra-views.md#the-v
 
 A view that looks where the eyes do not has the world picked for it too ([extra-views.md](../rendering/extra-views.md#the-world-of-a-frame)). With the test view 60 degrees wide and turned to look behind the player, in three eight-second runs of each mode in a release build, that takes a frame at the capital from 11.2 to 12.7 ms, its GPU time from 11.1 to 12.6 ms, and the draw task from 10.0 to 11.7 ms, and in the meadow a frame from 8.4 to 8.75 ms (`extra-view` against `extra-view-eyes-world`). That is the price of the ground, the plants, and the shadows in the view's picture. By pass, the largest part is the casters of the sun's shadows. A view inside the eyes' field pays none of it.
 
-A cabin's camera screen is a wider view, and the eyes leave out the world outside while it is up. One round on a farm road, in a release build at a headset's eye size, had 7.5 ms a frame in the seat without the screen and 9.5 ms with it while the eyes still drew the world. What leaving it out saves is not measured.
+A cabin's camera screen is a wider view, and the eyes leave out the world outside while it is up, so a frame inside a tank costs less than one on foot at the same place:
+
+| Median frame time | Farm road | Capital |
+| --- | --- | --- |
+| On foot, with the tank behind the player | 7.6 ms | 12.4 ms |
+| In the tank's seat without a cabin, the eyes drawing the world | 7.3 ms | 11.9 ms |
+| With the screen, and the eyes still drawing the world | 9.8 ms | 13.6 ms |
+| With the cabin as shipped | 6.7 ms | 9.4 ms |
+
+From on foot to the cabin, the GPU's time falls from 7.1 to 6.5 ms on the road and from 12.0 to 8.0 ms at the capital, the draw task from 4.6 to 4.0 ms and from 10.5 to 6.2 ms, and the 99th percentile of the frame from 11.9 to 10.3 ms and from 18.6 to 12.6 ms. The medians are of nine five-second runs of each in a release build at a headset's eye size. The three in the seat took turns, and the runs on foot came first. A few compilers ran elsewhere on the machine throughout, so a difference of a few tenths of a millisecond means little.
 
 ### Left for a headset
 
