@@ -98,6 +98,12 @@ impl Data for RenderTuning {
             1.0,
         )?;
         range(
+            "waterline.both_sides_m",
+            self.waterline.both_sides_m,
+            0.0,
+            10.0,
+        )?;
+        range(
             "waterline.glow_depth_m",
             self.waterline.glow_depth_m,
             0.01,
@@ -457,6 +463,10 @@ pub(crate) struct WaterlineTuning {
     /// Too little shows the bottom without the water's fog for a moment as a wave comes over the
     /// eyes, and too much tints what stands in the trough of a wave near them.
     pub(crate) wave_slack_m: f32,
+    /// How far from the surface of the water the eyes still see each side of it drawn on its own, metres. It
+    /// must cover the error of the measured height and the waves right before the eyes; higher draws the water
+    /// twice for longer.
+    pub(crate) both_sides_m: f32,
     /// How deep below the waves the eyes have the whole of the glow of the water, metres. The glow comes up
     /// from nothing at the surface, so that it does not flicker as the waves pass over the eyes.
     pub(crate) glow_depth_m: f32,

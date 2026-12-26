@@ -31,6 +31,8 @@ mod view_models;
 // The water blocks' per-eye re-issues under the collapse: the legacy family's screen-UV bias and the
 // WaveWorks family's per-eye camera.
 pub(crate) mod water;
+// Each side of the water's surface with its own shader, while the eyes are at the surface.
+mod water_sides;
 
 /// Bundle the world-geometry detours into one hook library.
 pub(super) fn hook_library() -> HookLibrary {
@@ -47,4 +49,5 @@ pub(super) fn hook_library() -> HookLibrary {
         .with_hook_library(view_detail::hook_library())
         .with_hook_library(view_models::hook_library())
         .with_hook_library(water::hook_library())
+        .with_hook_library(water_sides::hook_library())
 }

@@ -116,6 +116,12 @@ pub(crate) unsafe fn fog_from_under(rc: *const RenderContext) -> Option<Staged> 
     WaterRows::staged()?.up_to(level).stage().map(Staged)
 }
 
+/// Whether the view `rc` draws is so near the surface of the water that it may see either side of it.
+pub(crate) fn at_surface(rc: &RenderContext) -> bool {
+    POST_FX_CONFIG.query(|config| config.underwater_by_waves)
+        && (height(rc) - surface()).abs() < RENDER.get().waterline.both_sides_m
+}
+
 #[detour(
     address = jc3gi::graphics_engine::post_effects::PostEffectsManager::IsUnderWater_ADDRESS
 )]
@@ -300,6 +306,7 @@ mod tests {
 
     const TUNING: WaterlineTuning = WaterlineTuning {
         wave_slack_m: 0.1,
+        both_sides_m: 0.5,
         glow_depth_m: 0.5,
         glow_reach_m: 100.0,
     };

@@ -78,7 +78,11 @@ pub struct NvWaterHighEndRenderBlock {
     /// Whether the camera is below the ocean surface. [`Draw`](crate::graphics_engine::render_block::NvWaterHighEndRenderBlock::Draw) selects the below-water
     /// vertex/fragment permutations when set, and [`Setup`](crate::graphics_engine::render_block::NvWaterHighEndRenderBlock::Setup) stages the underwater
     /// tweak set (specular, transparency depth, refraction disturbance) instead of the above-water
-    /// one.
+    /// one. The surface is drawn without culling
+    /// ([`SetCullFace`](crate::graphics_engine::draw::SetCullFace)), so the one choice holds for both of its sides.
+    /// [`Setup`](crate::graphics_engine::render_block::NvWaterHighEndRenderBlock::Setup) decides it once a frame, in
+    /// [`PRE_RP_WATER_CS_PRE`](crate::graphics_engine::render_engine::RenderPassId::PRE_RP_WATER_CS_PRE), from the height of
+    /// the water and of its waves at the render camera.
     pub m_UnderWater: bool,
     _field_1a5: [u8; 15723],
     /// The ocean simulation clock in seconds, advanced once per game frame by `UpdateSimulation`

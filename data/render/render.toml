@@ -124,6 +124,11 @@ resolution = 0.5
 # too much tints what stands in the trough of a wave near them.
 wave_slack_m = 0.1
 
+# How far from the surface of the water the eyes still see each side of it drawn on its own, metres.
+# It must cover the error of the measured height and the waves right before the eyes; higher draws
+# the water twice for longer.
+both_sides_m = 0.5
+
 # How deep below the waves the eyes have the whole of the glow of the water, metres. The glow comes
 # up from nothing at the surface, so that it does not flicker as the waves pass over the eyes.
 glow_depth_m = 0.5

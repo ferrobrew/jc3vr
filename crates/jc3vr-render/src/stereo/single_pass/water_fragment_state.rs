@@ -1,9 +1,9 @@
-//! The water's second eye under the double-wide collapse: the pixel-stage state the engine binds
-//! once for a water surface's first draw, captured while the first eye's draws run and put back for
-//! the second eye's, whose draws find it unbound.
+//! The water's later runs under the double-wide collapse: the pixel-stage state the engine binds
+//! once for a water surface's first draw, captured while the first run's draws are issued and put back
+//! for the others (the second eye's, and the other side of the surface), whose draws find it unbound.
 //!
-//! [`begin_water_surface`] opens a replay for one water surface and [`WaterReplayGuard::begin_eye`]
-//! switches between capturing (eye 0) and restoring (eye 1). The draw detours reach it through
+//! [`begin_water_surface`] opens a replay for one water surface and [`WaterReplayGuard::begin_run`]
+//! switches between capturing (the first run) and restoring (every other). The draw detours reach it through
 //! [`packed_water_context`], once per draw, on the draw thread: the state is thread-local, and the
 //! guard is not `Send`.
 //!
@@ -38,11 +38,12 @@ pub(crate) fn begin_water_surface() -> WaterReplayGuard {
 }
 
 impl WaterReplayGuard {
-    pub(crate) fn begin_eye(&self, eye: usize) {
+    /// Begin a run of the surface's draw: capture on the first, restore on every one after it.
+    pub(crate) fn begin_run(&self, first: bool) {
         if !self.active {
             return;
         }
-        STATE.with_borrow_mut(|state| state.begin_eye(eye));
+        STATE.with_borrow_mut(|state| state.begin_run(first));
     }
 }
 
@@ -88,11 +89,11 @@ thread_local! {
 
 const CONSTANT_SLOT: u32 = 2;
 const PROGRAM_SAMPLER_SLOTS: [u32; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
-/// The pixel resource slots the second eye's run can find unbound: the shadow maps, and the three
+/// The pixel resource slots a later run can find unbound: the shadow maps, and the three
 /// sky-lighting textures the water shaders light the surface from.
 const RESOURCE_SLOTS: [u32; 7] = [13, 14, 22, 23, 24, 44, 45];
 /// The pixel constant slots bound for the whole pass, which the engine empties when it resets the context
-/// after the first eye's draws: the frame's lighting constants, which the sky lighting reads, and the
+/// after each run's draws: the frame's lighting constants, which the sky lighting reads, and the
 /// mod's own buffer of the eyes' cameras. The shader of the surface seen from below reads its camera there
 /// alone, and with the buffer gone it fogs the surface from the origin of the world, which is solid. The
 /// shaders of the surface seen from above have variants for each eye that do not read it.
@@ -134,12 +135,13 @@ impl State {
         self.snapshot = Snapshot::default();
     }
 
-    fn begin_eye(&mut self, eye: usize) {
-        self.phase = match eye {
-            0 => Phase::Capture,
-            1 => Phase::Restore,
-            _ => Phase::Idle,
+    fn begin_run(&mut self, first: bool) {
+        self.phase = if first {
+            Phase::Capture
+        } else {
+            Phase::Restore
         };
+        self.shadows_restored = false;
     }
 
     fn shadow_restore_pending(&self) -> bool {
@@ -252,7 +254,7 @@ unsafe fn restore_draw(ctx: &ID3D11DeviceContext) {
     let key = shader.as_raw() as usize;
     if unsafe { captured_buffer(ctx) }.is_none() {
         STATE.with_borrow(|state| {
-            if let Some(entry) = program_entry(&state.snapshot.programs, key)
+            if let Some(entry) = captured_for(&state.snapshot.programs, key)
                 && let Some(saved) = entry.buffer.as_ref()
             {
                 unsafe { bind_buffer(ctx, saved) };
@@ -264,7 +266,7 @@ unsafe fn restore_draw(ctx: &ID3D11DeviceContext) {
             continue;
         }
         STATE.with_borrow(|state| {
-            if let Some(entry) = program_entry(&state.snapshot.programs, key)
+            if let Some(entry) = captured_for(&state.snapshot.programs, key)
                 && let Some(saved) = entry.samplers[index].as_ref()
             {
                 unsafe { ctx.PSSetSamplers(slot, Some(&[Some(saved.clone())])) };
@@ -420,6 +422,12 @@ fn program_entry<T>(entries: &[(usize, T)], program: usize) -> Option<&T> {
         .map(|(_, value)| value)
 }
 
+/// What was captured for `program`, or for the first program drawn when `program` was not drawn on the first
+/// run: the shader of the other side of the surface, which takes the same constants and samplers.
+fn captured_for<T>(entries: &[(usize, T)], program: usize) -> Option<&T> {
+    program_entry(entries, program).or_else(|| entries.first().map(|(_, value)| value))
+}
+
 fn program_entry_mut<T>(entries: &mut [(usize, T)], program: usize) -> Option<&mut T> {
     entries
         .iter_mut()
@@ -463,13 +471,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn phase_persists_for_the_whole_eye() {
+    fn phase_persists_for_the_whole_run() {
         let guard = begin_water_surface();
-        guard.begin_eye(0);
+        guard.begin_run(true);
         assert_eq!(STATE.with_borrow(|state| state.phase), Phase::Capture);
-        guard.begin_eye(1);
+        guard.begin_run(false);
         assert_eq!(STATE.with_borrow(|state| state.phase), Phase::Restore);
-        guard.begin_eye(2);
+        drop(guard);
         assert_eq!(STATE.with_borrow(|state| state.phase), Phase::Idle);
     }
 
@@ -477,8 +485,8 @@ mod tests {
     fn nested_guard_is_inert() {
         let outer = begin_water_surface();
         let inner = begin_water_surface();
-        outer.begin_eye(0);
-        inner.begin_eye(1);
+        outer.begin_run(true);
+        inner.begin_run(false);
         assert_eq!(STATE.with_borrow(|state| state.phase), Phase::Capture);
         drop(inner);
         assert_eq!(STATE.with_borrow(|state| state.phase), Phase::Capture);
@@ -515,13 +523,23 @@ mod tests {
     }
 
     #[test]
-    fn shadow_restore_fires_once() {
+    fn shadow_restore_fires_once_a_run() {
         let guard = begin_water_surface();
-        guard.begin_eye(1);
+        guard.begin_run(false);
         STATE.with_borrow_mut(|state| state.snapshot.shadows = Some(Shadows::default()));
         assert!(STATE.with_borrow(State::shadow_restore_pending));
         STATE.with_borrow_mut(State::mark_shadows_restored);
         assert!(!STATE.with_borrow(State::shadow_restore_pending));
+        guard.begin_run(false);
+        assert!(STATE.with_borrow(State::shadow_restore_pending));
+    }
+
+    #[test]
+    fn a_program_the_first_run_did_not_draw_takes_the_first_ones_state() {
+        let entries = [(0x1000, 1), (0x2000, 2)];
+        assert_eq!(captured_for(&entries, 0x2000), Some(&2));
+        assert_eq!(captured_for(&entries, 0x3000), Some(&1));
+        assert_eq!(captured_for::<i32>(&[], 0x1000), None);
     }
 
     #[test]

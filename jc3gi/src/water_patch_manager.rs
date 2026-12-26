@@ -49,6 +49,20 @@ impl WaterPatchManager {
             f(self as *mut Self as _)
         }
     }
+    pub const IsCameraBelowWaterLevel_ADDRESS: usize = 0x14033CDD0;
+    /// Whether the camera is below the surface of the water: the WaveWorks ocean's
+    /// [`m_UnderWater`](crate::graphics_engine::render_block::NvWaterHighEndRenderBlock::m_UnderWater) while it is in use,
+    /// and whether the active camera is below the open sea otherwise. `CFogManager::Update` picks the colours of the
+    /// fog by it, `CSkyGradient::UpdateRender` draws the underwater gradient, and the ground haze and the characters'
+    /// final pose read it too.
+    pub unsafe fn IsCameraBelowWaterLevel(&self) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(this: *const Self) -> bool = ::std::mem::transmute(
+                Self::IsCameraBelowWaterLevel_ADDRESS,
+            );
+            f(self as *const Self as _)
+        }
+    }
 }
 impl std::convert::AsRef<WaterPatchManager> for WaterPatchManager {
     fn as_ref(&self) -> &WaterPatchManager {

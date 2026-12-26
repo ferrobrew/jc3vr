@@ -123,6 +123,20 @@ impl std::convert::AsMut<CreateVertexProgramParams> for CreateVertexProgramParam
         self
     }
 }
+#[repr(i32)]
+#[derive(PartialEq, Eq, PartialOrd, Ord, Debug, Copy, Clone)]
+/// Which triangles the rasterizer leaves out, by the way their corners wind on the screen.
+pub enum CullFace {
+    CULLFACE_NONE = 1isize as _,
+    CULLFACE_FRONT = 2isize as _,
+    CULLFACE_BACK = 3isize as _,
+}
+fn _CullFace_size_check() {
+    unsafe {
+        ::std::mem::transmute::<[u8; 0x4], CullFace>([0u8; 0x4]);
+    }
+    unreachable!()
+}
 #[repr(C, align(8))]
 pub struct HDomainProgram_t {
     pub m_Program: crate::graphics_engine::draw::DomainShaderPtr,
@@ -730,6 +744,21 @@ pub unsafe fn ResolveSurface(
             params: *mut ::std::ffi::c_void,
         ) = ::std::mem::transmute(ResolveSurface_ADDRESS);
         f(ctx, params)
+    }
+}
+pub const SetCullFace_ADDRESS: usize = 0x141966AB0;
+/// Sets which triangles the rasterizer leaves out, for the draws after it. Like the other state setters it only
+/// notes the state, which the next draw or `FlushContext` binds.
+pub unsafe fn SetCullFace(
+    ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
+    face: crate::graphics_engine::draw::CullFace,
+) {
+    unsafe {
+        let f: unsafe extern "system" fn(
+            ctx: *mut crate::graphics_engine::graphics_engine::HContext_t,
+            face: crate::graphics_engine::draw::CullFace,
+        ) = ::std::mem::transmute(SetCullFace_ADDRESS);
+        f(ctx, face)
     }
 }
 pub const SetScissorEnable_ADDRESS: usize = 0x141966B80;

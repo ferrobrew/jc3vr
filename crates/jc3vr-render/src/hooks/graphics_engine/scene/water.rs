@@ -59,6 +59,7 @@ use re_utilities::hook_library::HookLibrary;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 
 use crate::{
+    hooks::graphics_engine::scene::water_sides::{Sides, each_side},
     probes,
     probes::{BlockScope, PipelinePoint},
     stereo::single_pass::{
@@ -146,8 +147,12 @@ fn nv_water_high_end_draw(
                 pass,
                 eye: draw_index(),
             };
-            // SAFETY: the scope carries no pointer.
-            unsafe { probes::block_scope(surface, || detour.call(this, rc, info)) };
+            // SAFETY: the scope carries no pointer, and `this` and `rc` are live, on the draw thread.
+            unsafe {
+                probes::block_scope(surface, || {
+                    plain_sides(this, rc, || detour.call(this, rc, info));
+                });
+            }
             probes::point(PipelinePoint::AfterWater(draw_index()));
         } else {
             detour.call(this, rc, info);
@@ -155,7 +160,7 @@ fn nv_water_high_end_draw(
     }
 }
 
-/// The WaveWorks simulation step, suppressed on the second eye of an [`nv_water_per_eye`] re-issue.
+/// The WaveWorks simulation step, suppressed on every run of an [`nv_water_per_eye`] re-issue but the first.
 ///
 /// Re-issuing the block's `Draw` re-drives everything in it, and this one call is the only part that
 /// is not idempotent: it advances the simulation clock, blocks on the readback staging cursor, and
@@ -437,28 +442,66 @@ unsafe fn nv_water_per_eye(
         probes::point(PipelinePoint::BeforeWater);
     }
     let replay = water_surface.then(begin_water_surface);
+    // SAFETY: both are live, and nothing draws the block's sides yet.
+    let sides = unsafe { Sides::of(this, rc) };
 
     draw_per_eye_half_ignoring_bound_vs(|eye| {
-        if let Some(replay) = &replay {
-            replay.begin_eye(eye);
-        }
-        // SAFETY: `rc` is live, and `this` is the live block whose `Setup` reads it. The two trailing
-        // arguments are the draw-list sort ids, which this block's `Setup` override does not read.
+        // SAFETY: `rc` is live.
         unsafe {
             (*rc).m_View = eyes[eye].view;
             (*rc).m_ProjectionF = eyes[eye].projection;
-            SUPPRESS_SIMULATION_STEP.store(eye != 0, Ordering::Relaxed);
-            (*this).Setup(rc, 0, 0);
         }
-        let _camera = EyeGlobals::stage(eye);
+        let mut run = |first_side: bool| {
+            let first = eye == 0 && first_side;
+            if let Some(replay) = &replay {
+                replay.begin_run(first);
+            }
+            SUPPRESS_SIMULATION_STEP.store(!first, Ordering::Relaxed);
+            // SAFETY: `rc` is live, and `this` is the live block whose `Setup` reads it. The two trailing
+            // arguments are the draw-list sort ids, which this block's `Setup` override does not read.
+            unsafe { (*this).Setup(rc, 0, 0) };
+            let _camera = EyeGlobals::stage(eye);
+            draw();
+        };
+        // SAFETY: `this` is live, on the draw thread, per the caller contract.
+        let mut surface = || unsafe { each_side(this, sides, &mut run) };
         if water_surface {
             // SAFETY: the scope carries no pointer.
-            unsafe { probes::block_scope(BlockScope::WaterSurface { pass, eye }, &mut draw) };
+            unsafe { probes::block_scope(BlockScope::WaterSurface { pass, eye }, &mut surface) };
             probes::point(PipelinePoint::AfterWater(eye));
         } else {
-            draw();
+            surface();
         }
     })
+}
+
+/// Draw the ocean once for each of the sides the one view `rc` draws can see: an eye with a target of its own.
+/// An extra view has the engine's side alone.
+///
+/// # Safety
+///
+/// As [`nv_water_per_eye`], after the engine's own `Setup` for this draw.
+unsafe fn plain_sides(
+    this: *const NvWaterHighEndRenderBlock,
+    rc: *mut RenderContext,
+    mut draw: impl FnMut(),
+) {
+    // SAFETY: per this function's contract.
+    let sides = unsafe { Sides::of(this, rc) };
+    if extra_view::drawing() || !sides.both() {
+        return draw();
+    }
+    let replay = begin_water_surface();
+    // SAFETY: as above; the sort ids are not read, as in `nv_water_per_eye`.
+    unsafe {
+        each_side(this, sides, |first| {
+            replay.begin_run(first);
+            SUPPRESS_SIMULATION_STEP.store(!first, Ordering::Relaxed);
+            (*this).Setup(rc, 0, 0);
+            draw();
+        });
+    }
+    SUPPRESS_SIMULATION_STEP.store(false, Ordering::Relaxed);
 }
 
 /// The passes whose [`NvWaterHighEndRenderBlock::Draw`] body is not the water surface: the compute
@@ -471,7 +514,7 @@ const NV_WATER_AUXILIARY_PASSES: [i32; 3] = [
     RenderPassId::PRE_RP_WATER_FOAM_PRE as i32,
 ];
 
-/// Raised for the duration of the second eye's re-issue; see [`wave_works_simulation_step`].
+/// Raised for every run of the surface's draw after the first; see [`wave_works_simulation_step`].
 static SUPPRESS_SIMULATION_STEP: AtomicBool = AtomicBool::new(false);
 
 /// Restores the render context's view/projection and clears the simulation-suppression flag on drop,
