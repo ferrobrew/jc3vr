@@ -46,6 +46,8 @@ pub struct PostFxConfig {
     pub skip_player_damage: bool,
     pub skip_sun_halo: bool,
     pub skip_histogram: bool,
+    /// Whether an eye is under water by the waves as they stand at the camera, rather than by the calm sea.
+    pub underwater_by_waves: bool,
 }
 impl PostFxConfig {
     pub const fn new() -> Self {
@@ -59,6 +61,7 @@ impl PostFxConfig {
             skip_player_damage: false,
             skip_sun_halo: false,
             skip_histogram: false,
+            underwater_by_waves: true,
         }
     }
 }

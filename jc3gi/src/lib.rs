@@ -124,6 +124,7 @@ pub mod havok;
 pub mod heat_manager;
 pub mod input;
 pub mod interaction;
+pub mod landscape_manager;
 pub mod location;
 pub mod memory;
 pub mod mission;

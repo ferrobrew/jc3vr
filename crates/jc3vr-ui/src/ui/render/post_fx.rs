@@ -36,6 +36,14 @@ pub(super) fn section(ui: &mut egui::Ui, post_fx: &mut PostFxConfig) {
         );
     });
 
+    ui.checkbox(
+        &mut post_fx.underwater_by_waves,
+        "Underwater by the waves",
+    )
+    .on_hover_text(
+        "The water's fog comes on as the waves pass over your eyes. Off, it goes by the level of the \
+         calm sea, as in the original game.",
+    );
     ui.collapsing("Post-FX stages (skip to bisect)", |ui| {
         ui.checkbox(
             &mut post_fx.skip_histogram,

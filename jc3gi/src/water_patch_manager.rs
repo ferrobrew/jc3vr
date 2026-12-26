@@ -60,10 +60,20 @@ impl std::convert::AsMut<WaterPatchManager> for WaterPatchManager {
         self
     }
 }
+/// [`water_level_at_camera`](get_water_level_at_camera) without the waves (`NWater::s_CachedAverageWaterLevelAtCamera`), written with it.
+pub unsafe fn get_average_water_level_at_camera() -> &'static mut f32 {
+    unsafe { &mut *(0x142D4C0E0 as *mut f32) }
+}
 /// The cull world of the water boxes, the still water that is not the sea: one box for each, whose user data is the
 /// water box. Null until the first is made.
 pub unsafe fn get_water_box_bfbc() -> &'static mut *mut crate::graphics_engine::bfbc::BFBCContext {
     unsafe { &mut *(0x142EF52B8 as *mut *mut crate::graphics_engine::bfbc::BFBCContext) }
+}
+/// The height of the water's surface at the active camera, with its waves
+/// (`NWater::s_WaterLevelCachedAtCamera`): the level of the sea, or of the water box the camera is over, plus the
+/// height of the wave there. `CGameCameraManager::UpdateRender` writes it once a frame, after the camera's.
+pub unsafe fn get_water_level_at_camera() -> &'static mut f32 {
+    unsafe { &mut *(0x142D4C0E4 as *mut f32) }
 }
 pub const WaterBoxAddToRenderBFBC_ADDRESS: usize = 0x140368B80;
 /// Culls the water boxes with `camera` (`NWater::WaterBoxAddToRenderBFBC`): builds a frustum from its view and

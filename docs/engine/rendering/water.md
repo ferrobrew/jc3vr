@@ -1,0 +1,26 @@
+# Water at the camera
+
+How the game decides that a view is under water, and what changes in the picture when it is. The mod's use is in [waterline.md](../../mod/rendering/waterline.md).
+
+## Three tests that differ
+
+The game asks whether the camera is under water in three ways, and near the surface they disagree:
+
+- **The calm open sea.** [`PostEffectsManager::IsUnderWater`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::post_effects::PostEffectsManager##func-IsUnderWater) compares [`RenderContext::m_RenderCameraPosition`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::graphics_engine::RenderContext##field-m_RenderCameraPosition) with the height of the sea without waves. Its answer goes into [`m_CameraUnderwater`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::graphics_engine::RenderContextFlags##flag-m_CameraUnderwater) for every pass. Neither the waves nor the lakes count: a lake above the sea is never under water by this test.
+- **The surface with its waves.** [`water_level_at_camera`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/water_patch_manager::water_level_at_camera) is the height of the sea, or of the lake the camera is over, plus the height of the wave there. [`average_water_level_at_camera`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/water_patch_manager::average_water_level_at_camera) is the same without the wave. Both are measured once a frame at the active camera. The underwater light shafts ([`RP_WATER_GODRAYS`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderPassId##variant-RP_WATER_GODRAYS)) and the culling of the terrain go by it.
+- **The ocean's own.** [`NvWaterHighEndRenderBlock::m_UnderWater`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_block::NvWaterHighEndRenderBlock##field-m_UnderWater) is set by the same query at the render camera, and selects the shader of the surface seen from below.
+
+The measured height is not quite the drawn one. In a calm sea at dusk it stood about 4 cm below the surface in the picture, and strayed about 3 cm to either side of that, with no delay between them. In rougher water it strays further.
+
+## The level the shaders have
+
+[`RenderEngine::m_ActiveWaterPlaneLevel`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderEngine##field-m_ActiveWaterPlaneLevel) is staged in row 7 of the fragment global constants ([`RenderEngine::m_FPGlobalConstData`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderEngine##field-m_FPGlobalConstData)). It is the height of the surface at the camera while the camera is above it, and the calm height once a wave covers the camera. A camera between the calm level and the crest over it is therefore above the level the shaders have, although it is under water.
+
+## What the water adds to the picture
+
+- **Its fog.** With [`m_CameraUnderwater`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::graphics_engine::RenderContextFlags##flag-m_CameraUnderwater) set, [`RenderBlockDeferredLighting::DrawClustered`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_block::RenderBlockDeferredLighting##func-DrawClustered) draws with its full program, whose last lines blend in the water's fog by the distance from the camera. It fogs what lies up to 0.3 m above the level of row 7, and nothing at all when the camera's height in row 5 is above that level. The colour and the density are in row 13, and the colour's direction in row 44.
+- **The colour of the fog.** [`FogManager`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/landscape_manager::FogManager) chooses [`m_WaterFogBelowColor`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/landscape_manager::FogManager##field-m_WaterFogBelowColor) while the ocean's own test holds, and [`m_WaterFogAboveColor`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/landscape_manager::FogManager##field-m_WaterFogAboveColor) otherwise. The second is black in the shipped environments.
+- **Its glow.** The volumetric fog ([`RenderBlockFogVolume::Draw`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_block::RenderBlockFogVolume##func-Draw)) is lit by the water around the camera, and [`RP_FOG_VOLUME_APPLY`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/graphics_engine::render_engine::RenderPassId##variant-RP_FOG_VOLUME_APPLY) adds it to the scene. By day it is a small part of the light, and by night most of it. For a camera above the level of row 7, the march towards anything below that level ends there, and the glow is gone.
+- **The surface from below.** The pixel shader `nvwaterbelow` bends the lit scene behind the surface and fogs it by its distance from the camera, for a camera below the level of row 7.
+
+So between the calm level and a crest, the original game shows the bottom as through air. With the camera a few centimetres from the surface, as a swimmer's eyes are, it changes between the looks as the head bobs.

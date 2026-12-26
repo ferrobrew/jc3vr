@@ -8,10 +8,13 @@ use re_utilities::hook_library::HookLibrary;
 pub mod post_effects;
 // The auto-exposure / tone-mapping detours.
 pub mod tone_mapping;
+// Whether an eye is under the water, waves and all.
+pub(crate) mod waterline;
 
 /// Bundle the post-chain detours into one hook library.
 pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new()
         .with_hook_library(tone_mapping::hook_library())
         .with_hook_library(post_effects::hook_library())
+        .with_hook_library(waterline::hook_library())
 }

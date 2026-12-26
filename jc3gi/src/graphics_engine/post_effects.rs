@@ -624,6 +624,25 @@ fn _PostEffectsManager_size_check() {
     unreachable!()
 }
 impl PostEffectsManager {
+    pub const IsUnderWater_ADDRESS: usize = 0x1400F9CE0;
+    /// Whether the render camera
+    /// ([`m_RenderCameraPosition`](crate::graphics_engine::graphics_engine::RenderContext::m_RenderCameraPosition)) is
+    /// under water, which `CRenderPass::SetupRenderContext` stores in
+    /// [`m_CameraUnderwater`](crate::graphics_engine::graphics_engine::RenderContextFlags::m_CameraUnderwater) for
+    /// every pass. It compares the camera with the manager's sea level parameter, which the environment
+    /// blends to the height of the calm open sea, so neither the waves nor the water boxes count.
+    pub unsafe fn IsUnderWater(
+        &self,
+        rc: *const crate::graphics_engine::graphics_engine::RenderContext,
+    ) -> bool {
+        unsafe {
+            let f: unsafe extern "system" fn(
+                this: *const Self,
+                rc: *const crate::graphics_engine::graphics_engine::RenderContext,
+            ) -> bool = ::std::mem::transmute(Self::IsUnderWater_ADDRESS);
+            f(self as *const Self as _, rc)
+        }
+    }
     pub const ApplyWorldFilters_ADDRESS: usize = 0x14014BFE0;
     /// Enqueues the world post-effect block, then steps the world fade accumulator
     /// ([`ApplyWorldFadeFilter`](crate::graphics_engine::post_effects::PostEffectsManager::ApplyWorldFadeFilter)). `dt` flows only into

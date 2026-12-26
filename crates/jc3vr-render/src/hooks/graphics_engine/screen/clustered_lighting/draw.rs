@@ -23,6 +23,7 @@ use crate::{
             },
             view_grid::ViewGrid,
         },
+        post::waterline,
         reconstruction,
     },
     probes,
@@ -53,6 +54,8 @@ fn draw_clustered(
     a3: *mut c_void,
     a4: *mut HTexture_t,
 ) {
+    // SAFETY: `rc` is the live render context of this dispatch, which this thread alone uses.
+    let _under = unsafe { waterline::light_from_under(rc) };
     if let Some(view) = extra_view::current() {
         // SAFETY: `rc` is the live render context for this dispatch, for the duration of the call.
         let _grid = unsafe { ViewGrid::stage(rc, &view) };

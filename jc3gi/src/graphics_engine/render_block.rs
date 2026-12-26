@@ -158,7 +158,10 @@ impl NvWaterHighEndRenderBlock {
     /// block's far-LOD flag is set it then draws the far skirt quad as a plain [`DrawIndexed`](crate::graphics_engine::draw::DrawIndexed).
     ///
     /// The save and the restore of the WaveWorks savestate both happen inside this call, so no D3D
-    /// state it captures outlives the call.
+    /// state it captures outlives the call. With tessellation on
+    /// ([`m_TessellationOptions`](crate::graphics_engine::render_block::NvWaterHighEndRenderBlockType::m_TessellationOptions)) the call ends with
+    /// [`ResetContext`](crate::graphics_engine::draw::ResetContext) and binds the render setup again, so whatever
+    /// was bound for the whole pass is gone after it.
     pub unsafe fn Draw(
         &self,
         rc: *mut crate::graphics_engine::graphics_engine::RenderContext,
@@ -1034,7 +1037,9 @@ impl RenderBlockFogVolume {
     /// attributes, or the optimized one) and overwrites the bilateral-upsample fog target.
     /// Each pixel samples depth at its UV, reconstructs the world position through `InvViewProj`, and
     /// ray-marches from the fragment GlobalConstants camera position towards it, sampling the sun
-    /// shadow cascade and cloud shadow map along the way.
+    /// shadow cascade and cloud shadow map along the way. For a camera above
+    /// [`m_ActiveWaterPlaneLevel`](crate::graphics_engine::render_engine::RenderEngine::m_ActiveWaterPlaneLevel) and
+    /// a position below it, the march ends where the ray meets that height.
     ///
     /// In
     /// [`RP_FOG_VOLUME_UPSAMPLE`](crate::graphics_engine::render_engine::RenderPassId::RP_FOG_VOLUME_UPSAMPLE)

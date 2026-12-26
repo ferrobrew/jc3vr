@@ -383,7 +383,19 @@ pub struct RenderEngine {
     /// The accumulated frame time, copied per pass into the render context and staged as the
     /// GlobalConstants frame-time term.
     pub m_AccFrameTime: u32,
-    _field_1480: [u8; 216],
+    _field_1480: [u8; 184],
+    /// The height of the water the shaders fog what lies under. While the active camera is above the
+    /// water it is
+    /// [`water_level_at_camera`](crate::water_patch_manager::get_water_level_at_camera), waves and all, and once
+    /// the camera is under a wave it is
+    /// [`average_water_level_at_camera`](crate::water_patch_manager::get_average_water_level_at_camera), without
+    /// them. The full lighting program fogs nothing for a camera above this height, and the volumetric fog
+    /// ends its march at it on the way to what lies below
+    /// ([`RenderBlockFogVolume::Draw`](crate::graphics_engine::render_block::RenderBlockFogVolume::Draw)). So a
+    /// camera between the calm level and a crest over it gets neither the fog nor the glow of the water.
+    /// The water patch manager writes it once a frame.
+    pub m_ActiveWaterPlaneLevel: f32,
+    _field_153c: [u8; 28],
     /// The precipitation density, copied per pass into
     /// [`RenderContext::m_PrecipitationDensity`](crate::graphics_engine::graphics_engine::RenderContext::m_PrecipitationDensity).
     pub m_PrecipitationDensity: f32,
@@ -479,8 +491,9 @@ pub struct RenderEngine {
     /// wetness, shadow, and per-view camera rows filled by
     /// [`SetGlobalShaderConstants`](crate::graphics_engine::render_engine::RenderEngine::SetGlobalShaderConstants), uploaded by
     /// [`SetAllGlobalShaderProgramConstants`](crate::graphics_engine::render_engine::RenderEngine::SetAllGlobalShaderProgramConstants). Row 0 `.w`
-    /// is the sea level, and row 8 `.zw` is `(1 / DisplayWidth, 1 / DisplayHeight)` from
-    /// `Graphics::GetDeviceInfo` (the device display size, not the bound render setup's).
+    /// is the sea level, row 7 `.w` is [`m_ActiveWaterPlaneLevel`](crate::graphics_engine::render_engine::RenderEngine::m_ActiveWaterPlaneLevel), and
+    /// row 8 `.zw` is `(1 / DisplayWidth, 1 / DisplayHeight)` from `Graphics::GetDeviceInfo` (the device
+    /// display size, not the bound render setup's).
     pub m_FPGlobalConstData: [crate::types::math::Vector4; 95],
     _field_221c: [u8; 4],
 }

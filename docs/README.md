@@ -46,6 +46,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | [rendering/render-time-anchoring.md](mod/rendering/render-time-anchoring.md) | Anchoring player-relative visuals to the latest tracking sample at render time while keeping grounded legs interpolated. |
 | [rendering/shader-patching.md](mod/rendering/shader-patching.md) | In-memory DXBC shader patching at creation time and the sun-shadow PCF dither fix. |
 | [rendering/near-stipple.md](mod/rendering/near-stipple.md) | Screen-door stipple of the player's body, worn gear, and weapons where they come too close to an eye: the guns it spares, its anti-aliasing, how the two eyes' patterns relate, and its relation to the near-field hide. |
+| [rendering/waterline.md](mod/rendering/waterline.md) | The water's fog and glow by the waves at the eyes instead of the calm sea, and the surface seen from below in both eyes. |
 | [rendering/ui-decoupling.md](mod/rendering/ui-decoupling.md) | Splitting individual HUD clips out of the Scaleform panel texture into the spatial atlas. |
 | [rendering/extra-views.md](mod/rendering/extra-views.md) | Drawing the world again from a camera besides the eyes, for the scope's picture: the client registry, the second walk of the engine's passes, the models a view finds with its own camera, what it leaves out, and its limits. |
 | [rendering/render-trace.md](mod/rendering/render-trace.md) | Per-draw render trace capture and inspection. |
@@ -158,6 +159,7 @@ Start with [architecture.md](architecture.md) for the payload lifecycle, the pat
 | [rendering/render-setups-reinit.md](engine/rendering/render-setups-reinit.md) | Runtime resolution resize path and render-setup allocation. |
 | [rendering/model-culling.md](engine/rendering/model-culling.md) | Instance culling and per-render-block frustum culling. |
 | [rendering/terrain.md](engine/rendering/terrain.md) | Terrain render blocks, patch culling, hull shader discards, and the detail skin buffer budget. |
+| [rendering/water.md](engine/rendering/water.md) | How the game decides that a view is under water, and the fog, the glow, and the surface it then draws. |
 | [rendering/window-glass.md](engine/rendering/window-glass.md) | Window glass damage state and how panes are drawn and hidden. |
 | [rendering/ui-rendering.md](engine/rendering/ui-rendering.md) | Scaleform UI update, render-target capture, composition, and the HUD movie layout. |
 

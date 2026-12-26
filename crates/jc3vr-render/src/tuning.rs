@@ -41,6 +41,8 @@ pub struct RenderTuning {
     pub(crate) ssao: SsaoTuning,
     /// The volumetric fog.
     pub(crate) fog_volume: FogVolumeTuning,
+    /// How the view crosses the surface of the water.
+    pub(crate) waterline: WaterlineTuning,
     /// The blur behind the in-game menus.
     pub(crate) menu_blur: MenuBlurTuning,
     /// How the player's own body, wingsuit, and weapons turn see-through when they come too close
@@ -89,6 +91,24 @@ impl Data for RenderTuning {
         positive("taa.current_sharpness", self.taa.current_sharpness, 64.0)?;
         range("taa.depth_tolerance", self.taa.depth_tolerance, 0.0, 1.0)?;
         positive("camera_cut.ndc", self.camera_cut.ndc, 2.0)?;
+        range(
+            "waterline.wave_slack_m",
+            self.waterline.wave_slack_m,
+            0.0,
+            1.0,
+        )?;
+        range(
+            "waterline.glow_depth_m",
+            self.waterline.glow_depth_m,
+            0.01,
+            10.0,
+        )?;
+        range(
+            "waterline.glow_reach_m",
+            self.waterline.glow_reach_m,
+            1.0,
+            1000.0,
+        )?;
         positive(
             "camera_cut.probe_depth_m",
             self.camera_cut.probe_depth_m,
@@ -425,6 +445,24 @@ pub(crate) struct CameraCutTuning {
     ///
     /// The view depth of the near probe.
     pub(crate) probe_depth_m: f32,
+}
+
+/// How the view crosses the surface of the water.
+///
+/// See `crate::hooks::graphics_engine::post::waterline`.
+#[derive(Copy, Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WaterlineTuning {
+    /// How far the waves as drawn may stand above the height the game measures at the eyes, metres.
+    /// Too little shows the bottom without the water's fog for a moment as a wave comes over the
+    /// eyes, and too much tints what stands in the trough of a wave near them.
+    pub(crate) wave_slack_m: f32,
+    /// How deep below the waves the eyes have the whole of the glow of the water, metres. The glow comes up
+    /// from nothing at the surface, so that it does not flicker as the waves pass over the eyes.
+    pub(crate) glow_depth_m: f32,
+    /// How far down the glow reaches at that depth, metres: at least the depth of the sea where one swims,
+    /// or the last of it comes up at once.
+    pub(crate) glow_reach_m: f32,
 }
 
 /// Which objects are drawn and spawned for the headset's wider view.

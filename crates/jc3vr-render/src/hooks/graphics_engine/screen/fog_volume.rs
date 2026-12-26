@@ -48,6 +48,7 @@ use re_utilities::hook_library::HookLibrary;
 
 use crate::{
     hooks::graphics_engine::{
+        post::waterline,
         reconstruction,
         reconstruction::{
             DispatchPhase, SplitOutcome, SplitPolicy,
@@ -124,6 +125,8 @@ fn fog_volume_draw(
     if context.m_ActiveRenderPass != RenderPassId::RP_FOG_VOLUME_GENERATE as i32 {
         return call();
     }
+    // SAFETY: as above; this thread draws the frame.
+    let _under = unsafe { waterline::fog_from_under(rc) };
     if let Some(view) = extra_view::current() {
         // SAFETY: as above.
         return unsafe { generate_view(&view, rc, call) };
