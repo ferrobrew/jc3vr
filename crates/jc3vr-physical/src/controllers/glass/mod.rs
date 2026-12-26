@@ -41,8 +41,6 @@ pub mod strike;
 mod swings;
 pub mod tuning;
 
-use std::num::NonZeroUsize;
-
 pub use config::GlassConfig;
 use glam::Vec3;
 use jc3gi::physics::{GameMaterialId, PhysicsSystem};
@@ -58,6 +56,7 @@ use jc3vr_body::controllers::{
     scheme,
 };
 use jc3vr_core::{
+    game_ptr::GamePtr,
     published::Stamp,
     thread_role::{self, ThreadRole},
 };
@@ -223,7 +222,7 @@ pub unsafe fn main_thread_tick() {
             .direction_to_world(swing.to - swing.from)
             .normalize_or_zero()
             * speed_mps;
-        let ignore = held[striker.hand.index()].map_or(0, NonZeroUsize::get);
+        let ignore = held[striker.hand.index()].map_or(0, GamePtr::address);
         // SAFETY: forwarded from the caller: the game thread outside the physics step; the ignored
         // object is a prop the hand holds this tick, or none.
         let hit = unsafe { cast_for_glass(&sweep, ignore) };

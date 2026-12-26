@@ -4,7 +4,7 @@
 //! and read only while the local player's hook still holds it as its active wire and the seat
 //! still owns it ([`active_wire`]). Every function runs on the game thread in the input tick.
 
-use std::{mem::MaybeUninit, num::NonZeroUsize};
+use std::mem::MaybeUninit;
 
 use glam::{Mat4, Vec3};
 use jc3gi::{
@@ -28,7 +28,6 @@ use jc3vr_body::controllers::{
     },
     body_frame, hands, physics,
     physics::{
-        bodies::game_object_of,
         grapple_hook as hook,
         grapple_hook::{BodyHit, CustomOwner},
         local_player::LocalPlayer,
@@ -36,7 +35,7 @@ use jc3vr_body::controllers::{
         vehicles::vehicle_body,
     },
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 use jc3vr_view::controllers::cockpit::CockpitTransform;
 
@@ -105,13 +104,13 @@ pub(super) unsafe fn fire(
     game: &GameTick<'_>,
     target: Target,
     hand: Hand,
-) -> Result<NonZeroUsize, Refusal> {
+) -> Result<GamePtr<GrapplingHookWire>, Refusal> {
     let mut local_player = LocalPlayer::get(game).ok_or(Refusal::NoPlayer)?;
     let (character, hook) = local_player.character_and_hook().ok_or(Refusal::NoPlayer)?;
-    let vehicle = NonZeroUsize::new(unsafe { character.GetVehiclePtr() } as usize)
-        .ok_or(Refusal::NoPlayer)?;
+    let vehicle = GamePtr::new(unsafe { character.GetVehiclePtr() }).ok_or(Refusal::NoPlayer)?;
     let body = unsafe { vehicle_body(vehicle) }.ok_or(Refusal::NoPlayer)?;
-    let state = unsafe { physics::bodies::read(body, vehicle) }.map_err(|_| Refusal::NoPlayer)?;
+    let state = unsafe { physics::bodies::read(body, vehicle.physics_object()) }
+        .map_err(|_| Refusal::NoPlayer)?;
     let speed = unsafe { hook.GetTuning().as_ref() }
         .ok_or(Refusal::FireRefused)?
         .m_GrappleFireSpeed;
@@ -129,10 +128,10 @@ pub(super) unsafe fn fire(
     };
     let mut info = unsafe { target_info(at, Some(hit)) };
     unsafe {
-        hook.FireHookCustom(&mut info, vehicle.get() as *mut _, false);
+        hook.FireHookCustom(&mut info, vehicle.as_ptr().cast(), false);
         info.m_TargetGameObject.Assign(&null_weak());
     }
-    let wire = NonZeroUsize::new(hook.m_ActiveWire.px as usize);
+    let wire = GamePtr::new(hook.m_ActiveWire.px);
     let Some(wire) = wire.filter(|_| hook.m_State == GrapplingHookState::GHS_CUSTOM_ACTIVE_WIRE)
     else {
         hook::release_custom(CustomOwner::Seat);
@@ -145,7 +144,7 @@ pub(super) unsafe fn fire(
         position: car_at,
         normal: Vec3::Y,
         distance: 0.0,
-        object: Some(vehicle),
+        object: Some(vehicle.physics_object()),
         body,
         material: None,
     };
@@ -185,7 +184,7 @@ pub(super) unsafe fn fire(
     Ok(wire)
 }
 
-pub(super) unsafe fn read(wire: NonZeroUsize) -> WireReading {
+pub(super) unsafe fn read(wire: GamePtr<GrapplingHookWire>) -> WireReading {
     let Some(active) = (unsafe { active_wire(wire) }) else {
         return if unsafe { ready() } {
             hook::release_custom(CustomOwner::Seat);
@@ -210,7 +209,7 @@ pub(super) unsafe fn read(wire: NonZeroUsize) -> WireReading {
     }
 }
 
-pub(super) unsafe fn track_hand(wire: NonZeroUsize, hand: Hand) -> bool {
+pub(super) unsafe fn track_hand(wire: GamePtr<GrapplingHookWire>, hand: Hand) -> bool {
     let Some(at) = hand_point(hand) else {
         return false;
     };
@@ -272,7 +271,7 @@ fn hand_point(hand: Hand) -> Option<Vec3> {
     point.is_finite().then_some(point)
 }
 
-pub(super) unsafe fn attachment_point(wire: NonZeroUsize) -> Option<Vec3> {
+pub(super) unsafe fn attachment_point(wire: GamePtr<GrapplingHookWire>) -> Option<Vec3> {
     let end = hook::attached_hook_end(unsafe { active_wire(wire) }?)?;
     let at = Vec3::from_array(end.m_WorldPositionT1.data);
     at.is_finite().then_some(at)
@@ -280,7 +279,7 @@ pub(super) unsafe fn attachment_point(wire: NonZeroUsize) -> Option<Vec3> {
 
 pub(super) unsafe fn tether(
     game: &GameTick<'_>,
-    wire: NonZeroUsize,
+    wire: GamePtr<GrapplingHookWire>,
     second: Option<Target>,
 ) -> bool {
     if unsafe { active_wire(wire) }.is_none() {
@@ -323,7 +322,7 @@ pub(super) unsafe fn tether(
     true
 }
 
-pub(super) unsafe fn cancel(wire: NonZeroUsize) {
+pub(super) unsafe fn cancel(wire: GamePtr<GrapplingHookWire>) {
     if unsafe { active_wire(wire) }.is_some()
         && let Some(hook) = unsafe { hook::local_hook() }
     {
@@ -350,7 +349,7 @@ unsafe fn target_info(at: Vec3, hit: Option<RayHit>) -> HookTargetInfo {
     let Some(object) = hit.and_then(|hit| hit.object) else {
         return info;
     };
-    let object = game_object_of(object);
+    let object = object.game_object().as_ptr();
     let mut matrix = Matrix4::from(Mat4::IDENTITY);
     if !unsafe { (*object).GetTransform(&mut matrix) } {
         return info;
@@ -382,16 +381,16 @@ unsafe fn cast_info(hit: RayHit) -> CastRayInfo {
     info.base.m_BodyId = hit.body;
     info.m_GameObject = hit
         .object
-        .map_or(std::ptr::null_mut(), |owner| owner.get() as *mut _);
+        .map_or(std::ptr::null_mut(), |owner| owner.as_ptr().cast());
     info
 }
 
-unsafe fn active_wire(wire: NonZeroUsize) -> Option<&'static GrapplingHookWire> {
+unsafe fn active_wire(wire: GamePtr<GrapplingHookWire>) -> Option<&'static GrapplingHookWire> {
     if !hook::owns_custom(CustomOwner::Seat, wire) {
         return None;
     }
     let hook = unsafe { hook::local_hook() }?;
-    if hook.m_ActiveWire.px as usize != wire.get() {
+    if hook.m_ActiveWire.px != wire.as_ptr() {
         return None;
     }
     unsafe { hook.m_ActiveWire.px.as_ref() }

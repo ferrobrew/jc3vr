@@ -26,7 +26,7 @@ pub mod tuning;
 mod warning;
 mod world;
 
-use std::{cell::Cell, num::NonZeroUsize, time::Duration};
+use std::{cell::Cell, time::Duration};
 
 use detours_macro::detour;
 use glam::Vec3;
@@ -36,6 +36,7 @@ use jc3gi::{
         weapon::{ThrownGrenadeWeapon, WeaponBase, WeaponInputs, WeaponState},
     },
     input::input_action_map::Action,
+    physics::PhysicsGameObject,
     types::math::{Matrix4, Vector3},
 };
 use jc3vr_body::controllers::{
@@ -53,7 +54,7 @@ use jc3vr_body::controllers::{
     telemetry,
     telemetry::Thrown,
 };
-use jc3vr_core::{game_tick::GameTick, published::EventLog};
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick, published::EventLog};
 use jc3vr_input::{
     frame::{Hand, Pose},
     haptics::cues::Event,
@@ -220,7 +221,7 @@ pub(crate) fn take_thrown() -> [bool; 2] {
 /// The grapple's snatch brought the inert grenade whose body is `body`, owned by `owner`, to
 /// `hand`: the next input tick takes it into that hand through the loadout, as a hand closing on it
 /// would. `false` when no inert grenade lying in the world has that body.
-pub fn snatched(hand: Hand, owner: NonZeroUsize, body: u32) -> bool {
+pub fn snatched(hand: Hand, owner: GamePtr<PhysicsGameObject>, body: u32) -> bool {
     let Some(item) = safe::inert_in_world(owner, body) else {
         return false;
     };
@@ -289,14 +290,14 @@ unsafe fn consume_world_pickup(weapon: &mut WeaponBase) {
 /// Whether the physics game object `owner`'s body `body` is an inert grenade lying in the world,
 /// which the snatch brings to the hand as a grenade rather than as a loose object.
 #[inline]
-pub fn inert_in_world(owner: NonZeroUsize, body: u32) -> bool {
+pub fn inert_in_world(owner: GamePtr<PhysicsGameObject>, body: u32) -> bool {
     safe::inert_in_world(owner, body).is_some()
 }
 
 /// The inert grenades lying in the world, each with its physics game object, its body, and its
 /// grab point in the world, for the snatch to offer near its aim as it offers weapons lying there.
 #[inline]
-pub fn inert_lying() -> Vec<(NonZeroUsize, u32, Vec3)> {
+pub fn inert_lying() -> Vec<(GamePtr<PhysicsGameObject>, u32, Vec3)> {
     safe::loose_bodies()
 }
 

@@ -1,10 +1,10 @@
 //! The pickups' simulation tick: take hold and let go as the input tick asked, keep the grips on
 //! latched doors, characters, and doors being torn off, and drive what the hands carry.
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
-use jc3gi::vehicle::vehicle::DoorSlot;
+use jc3gi::{
+    character::character::Character, physics::PhysicsGameObject, vehicle::vehicle::DoorSlot,
+};
 use jc3vr_body::controllers::{
     grab::world_reach::TargetKind,
     physics::{
@@ -16,7 +16,7 @@ use jc3vr_body::controllers::{
     },
     telemetry::{Released, Thrown, note_release, note_throw},
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::physical_hands::{
@@ -151,7 +151,7 @@ pub(crate) struct TickOutcome {
     pub regrips: u64,
     /// The characters a hand's grip toppled this tick, so a second hand seizing the same one on
     /// the same tick does not topple it again.
-    pub(crate) toppled: Vec<NonZeroUsize>,
+    pub(crate) toppled: Vec<GamePtr<Character>>,
     /// Why each hand's hold was torn away this tick by its strain, when it was, with what the
     /// strain measured.
     pub(crate) torn: [Option<Tear>; 2],
@@ -166,7 +166,7 @@ pub(crate) struct TickOutcome {
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct RagdollHold {
     /// The character whose ragdoll it is.
-    pub(crate) character: NonZeroUsize,
+    pub(crate) character: GamePtr<Character>,
     /// Where the hand holds it and would have it.
     pub(crate) grab: Grab,
 }
@@ -554,8 +554,8 @@ unsafe fn tick_with(
                                 break 'grab;
                             }
                             // SAFETY: forwarded from the caller; only the body's owner is read.
-                            let owned =
-                                unsafe { bodies::owner_of(target.body) } == Some(target.character);
+                            let owned = unsafe { bodies::owner_of(target.body) }
+                                == Some(target.character.physics_object());
                             tracing::info!(
                                 hand = hand.label(),
                                 seated = target.seated.is_some(),
@@ -855,7 +855,7 @@ unsafe fn tick_with(
                     k,
                     &held,
                     DriveRecord {
-                        object: held.object.get(),
+                        object: held.object.address(),
                         body: held.body,
                         before: body,
                         commanded: None,
@@ -893,7 +893,7 @@ unsafe fn tick_with(
                         k,
                         &held,
                         DriveRecord {
-                            object: held.object.get(),
+                            object: held.object.address(),
                             body: held.body,
                             before: body,
                             commanded: Some(solution.velocities),
@@ -948,7 +948,7 @@ unsafe fn tick_with(
                 k,
                 &held,
                 DriveRecord {
-                    object: held.object.get(),
+                    object: held.object.address(),
                     body: held.body,
                     before: body,
                     commanded: Some(solution.velocities),
@@ -1020,7 +1020,11 @@ fn release_landed(state: &mut PickupState, landing: Landing, outcome: &mut TickO
 
 /// The body reads and writes a pickup tick makes, which the tests stand in for.
 trait BodyEngine {
-    fn read(&mut self, body: u32, object: NonZeroUsize) -> Result<bodies::BodyState, PhysicsError>;
+    fn read(
+        &mut self,
+        body: u32,
+        object: GamePtr<PhysicsGameObject>,
+    ) -> Result<bodies::BodyState, PhysicsError>;
     fn release_joints(&mut self, held: &Held);
     fn drive(&mut self, held: &Held, velocity: Velocities) -> Result<(), PhysicsError>;
     /// The motion of the point `at` that `hand` lets go of, held since `since_s` (display time)
@@ -1032,7 +1036,11 @@ trait BodyEngine {
         false
     }
     /// Turn a placed object at rest loose ([`bodies::loosen`]); a dynamic body is left as it is.
-    fn loosen(&mut self, _body: u32, _object: NonZeroUsize) -> Result<(), PhysicsError> {
+    fn loosen(
+        &mut self,
+        _body: u32,
+        _object: GamePtr<PhysicsGameObject>,
+    ) -> Result<(), PhysicsError> {
         Ok(())
     }
 }
@@ -1040,7 +1048,11 @@ trait BodyEngine {
 struct NativeBodies;
 
 impl BodyEngine for NativeBodies {
-    fn read(&mut self, body: u32, object: NonZeroUsize) -> Result<bodies::BodyState, PhysicsError> {
+    fn read(
+        &mut self,
+        body: u32,
+        object: GamePtr<PhysicsGameObject>,
+    ) -> Result<bodies::BodyState, PhysicsError> {
         unsafe { bodies::read(body, object) }
     }
     fn release_joints(&mut self, held: &Held) {
@@ -1055,7 +1067,11 @@ impl BodyEngine for NativeBodies {
     fn rests_against_player(&mut self, body: u32) -> bool {
         unsafe { drawn_body::rests_against(body) }
     }
-    fn loosen(&mut self, body: u32, object: NonZeroUsize) -> Result<(), PhysicsError> {
+    fn loosen(
+        &mut self,
+        body: u32,
+        object: GamePtr<PhysicsGameObject>,
+    ) -> Result<(), PhysicsError> {
         let changed = unsafe { bodies::loosen(object, body) }?;
         if changed {
             tracing::info!(

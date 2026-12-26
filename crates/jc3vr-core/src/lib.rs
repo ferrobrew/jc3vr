@@ -26,6 +26,8 @@
 //! - [`session`] and [`logging`]: the session folder and the log.
 //! - [`game_tick`]: the token that proves code runs on the game thread at one of the frame's
 //!   serial points, which the handles to game objects borrow.
+//! - [`game_ptr`]: the typed pointer to a game object, and the conversions between an object's
+//!   class, its physics game object, and its `CGameObject` subobject.
 //! - [`thread_role`], [`cpu_placement`], [`module`], [`hash`], and [`clean_view`]: small
 //!   process-wide services.
 //!
@@ -38,6 +40,7 @@ pub mod core_tuning;
 pub mod cpu_placement;
 pub mod data;
 pub mod frame_timing;
+pub mod game_ptr;
 pub mod game_tick;
 pub mod hash;
 pub mod hooks;

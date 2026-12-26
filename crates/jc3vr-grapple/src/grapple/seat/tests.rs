@@ -1,6 +1,6 @@
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
+use jc3gi::equipment::grappling_hook::GrapplingHookWire;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 use crate::{
@@ -110,8 +110,8 @@ fn input(seated: bool, fire: bool, target: Option<Vec3>) -> SeatTickInput {
     }
 }
 
-fn wire() -> NonZeroUsize {
-    NonZeroUsize::new(0x1000).unwrap()
+fn wire() -> GamePtr<GrapplingHookWire> {
+    GamePtr::new(0x1000 as *const _).unwrap()
 }
 
 fn flying(flown_s: f32) -> Phase {

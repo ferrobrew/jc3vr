@@ -2,15 +2,19 @@
 //! ([`TearGesture`]), and the game's own break-off damage, applied at once on the game thread when
 //! the vehicle and the part allow it.
 
-use std::{fmt, mem::MaybeUninit, num::NonZeroUsize};
+use std::{fmt, mem::MaybeUninit};
 
 use glam::{Mat4, Vec3};
-use jc3gi::vehicle::{parts::ConstraintInfo, vehicle::Vehicle};
+use jc3gi::{
+    physics::PhysicsGameObject,
+    vehicle::{parts::ConstraintInfo, vehicle::Vehicle},
+};
 use jc3vr_body::controllers::{
     grab::world_reach::DoorTarget,
     physics::{bodies::owner_of, vehicles},
     telemetry::report,
 };
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::physical_hands::doors::{engine, tuning::TearTuning};
 
@@ -65,7 +69,7 @@ impl TearGrip {
     /// The game thread, outside the physics step. The queued target need not still be live.
     pub unsafe fn take(
         door: DoorTarget,
-        object: NonZeroUsize,
+        object: GamePtr<PhysicsGameObject>,
         body: u32,
     ) -> Result<Acquisition, AcquireRefusal> {
         take_with(door, object, body, &mut NativeAcquisition)
@@ -147,7 +151,7 @@ pub(crate) unsafe fn hinge(grip: &mut TearGrip, anchor: Vec3) -> Option<(f32, f3
         return None;
     }
     let read = unsafe { engine::door(grip.door.vehicle, grip.door.part_index) }?;
-    let vehicle = unsafe { &mut *(grip.door.vehicle.get() as *mut Vehicle) };
+    let vehicle = unsafe { &mut *grip.door.vehicle.as_ptr() };
     let pfx = unsafe { vehicle.m_PfxVehicle.as_mut() }?;
     let mut info = MaybeUninit::<ConstraintInfo>::uninit();
     if !unsafe { pfx.GetConstraintInfoFromPrototype(read.part_hash?, info.as_mut_ptr()) } {
@@ -169,11 +173,15 @@ pub(crate) unsafe fn hinge(grip: &mut TearGrip, anchor: Vec3) -> Option<(f32, f3
 ///
 /// # Safety
 /// The held object's body ownership must have been checked this tick.
-pub(crate) unsafe fn continuity(grip: &TearGrip, object: NonZeroUsize, body: u32) -> TearResult {
+pub(crate) unsafe fn continuity(
+    grip: &TearGrip,
+    object: GamePtr<PhysicsGameObject>,
+    body: u32,
+) -> TearResult {
     if !unsafe { vehicles::owns_body(grip.door.vehicle, grip.vehicle_body) } {
         return TearResult::Lost;
     }
-    let vehicle = unsafe { &mut *(grip.door.vehicle.get() as *mut Vehicle) };
+    let vehicle = unsafe { &mut *grip.door.vehicle.as_ptr() };
     let Some(pfx) = (unsafe { vehicle.m_PfxVehicle.as_mut() }) else {
         return TearResult::Lost;
     };
@@ -204,12 +212,16 @@ fn body_continuity(same: bool, broken: bool, open: bool) -> TearResult {
 ///
 /// # Safety
 /// The game thread, outside the physics step; the held body's owner was checked this tick.
-pub(crate) unsafe fn tear(grip: &TearGrip, object: NonZeroUsize, body: u32) -> TearResult {
+pub(crate) unsafe fn tear(
+    grip: &TearGrip,
+    object: GamePtr<PhysicsGameObject>,
+    body: u32,
+) -> TearResult {
     let current = unsafe { continuity(grip, object, body) };
     if current != TearResult::Refused {
         return current;
     }
-    let vehicle = unsafe { &mut *(grip.door.vehicle.get() as *mut Vehicle) };
+    let vehicle = unsafe { &mut *grip.door.vehicle.as_ptr() };
     let Some(pfx) = (unsafe { vehicle.m_PfxVehicle.as_mut() }) else {
         return TearResult::Lost;
     };
@@ -271,7 +283,7 @@ fn report_refusal(grip: &TearGrip, refusal: TearRefusal) {
 
 fn take_with(
     door: DoorTarget,
-    object: NonZeroUsize,
+    object: GamePtr<PhysicsGameObject>,
     body: u32,
     engine: &mut impl AcquisitionEngine,
 ) -> Result<Acquisition, AcquireRefusal> {
@@ -301,33 +313,43 @@ fn take_with(
 }
 
 trait AcquisitionEngine {
-    fn owner(&mut self, body: u32) -> Option<NonZeroUsize>;
-    fn alive(&mut self, vehicle: NonZeroUsize, body: u32) -> bool;
-    fn vehicle_of(&mut self, object: NonZeroUsize) -> Option<NonZeroUsize>;
-    fn vehicle_body(&mut self, vehicle: NonZeroUsize) -> Option<u32>;
-    fn continuity(&mut self, grip: &TearGrip, object: NonZeroUsize, body: u32) -> TearResult;
+    fn owner(&mut self, body: u32) -> Option<GamePtr<PhysicsGameObject>>;
+    fn alive(&mut self, vehicle: GamePtr<Vehicle>, body: u32) -> bool;
+    fn vehicle_of(&mut self, object: GamePtr<PhysicsGameObject>) -> Option<GamePtr<Vehicle>>;
+    fn vehicle_body(&mut self, vehicle: GamePtr<Vehicle>) -> Option<u32>;
+    fn continuity(
+        &mut self,
+        grip: &TearGrip,
+        object: GamePtr<PhysicsGameObject>,
+        body: u32,
+    ) -> TearResult;
 }
 
 struct NativeAcquisition;
 
 impl AcquisitionEngine for NativeAcquisition {
-    fn owner(&mut self, body: u32) -> Option<NonZeroUsize> {
+    fn owner(&mut self, body: u32) -> Option<GamePtr<PhysicsGameObject>> {
         unsafe { owner_of(body) }
     }
 
-    fn alive(&mut self, vehicle: NonZeroUsize, body: u32) -> bool {
+    fn alive(&mut self, vehicle: GamePtr<Vehicle>, body: u32) -> bool {
         unsafe { vehicles::owns_body(vehicle, body) }
     }
 
-    fn vehicle_of(&mut self, object: NonZeroUsize) -> Option<NonZeroUsize> {
+    fn vehicle_of(&mut self, object: GamePtr<PhysicsGameObject>) -> Option<GamePtr<Vehicle>> {
         unsafe { vehicles::vehicle_of(object) }
     }
 
-    fn vehicle_body(&mut self, vehicle: NonZeroUsize) -> Option<u32> {
+    fn vehicle_body(&mut self, vehicle: GamePtr<Vehicle>) -> Option<u32> {
         unsafe { vehicles::vehicle_body(vehicle) }
     }
 
-    fn continuity(&mut self, grip: &TearGrip, object: NonZeroUsize, body: u32) -> TearResult {
+    fn continuity(
+        &mut self,
+        grip: &TearGrip,
+        object: GamePtr<PhysicsGameObject>,
+        body: u32,
+    ) -> TearResult {
         unsafe { continuity(grip, object, body) }
     }
 }

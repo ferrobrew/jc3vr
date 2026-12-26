@@ -553,11 +553,14 @@ fn held_others() -> live::HeldOthers {
     let mut hands = [None; 2];
     let props = contributions::get().map_or([None; 2], |c| (c.held_props)());
     for (hand, prop) in Hand::BOTH.into_iter().zip(props) {
-        hands[hand.index()] = prop.map(|object| live::HeldOther {
-            object: ObjectAddress::new(object),
-            kind: ItemKind::Prop,
-            source: TakeSource::World,
-        });
+        // The table holds the object by its address, as an identity.
+        hands[hand.index()] = prop
+            .and_then(|object| ObjectAddress::from_address(object.address()))
+            .map(|object| live::HeldOther {
+                object,
+                kind: ItemKind::Prop,
+                source: TakeSource::World,
+            });
     }
     let grenade =
         grenade::held().map(|(hand, object, source)| (hand, object, ItemKind::Grenade, source));

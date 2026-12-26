@@ -6,8 +6,6 @@
 //! into a swing is never refused, since the game has already turned its button into a reel: its
 //! line is taken in to the length that clears the ground instead.
 
-use std::num::NonZeroUsize;
-
 use body_rig::math::constants::GRAVITY_MPS2;
 use glam::Vec3;
 use jc3gi::{
@@ -15,7 +13,7 @@ use jc3gi::{
     equipment::{grapple_point_proxy::GrapplePointProxy, grappling_hook::GrapplingHook},
 };
 use jc3vr_body::controllers::{facts, haptics, physics::characters::character_position};
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::haptics::cues::Event;
 
 use crate::grapple::{
@@ -213,9 +211,6 @@ pub(super) unsafe fn start(
             inverse_mass: 1.0 / mass_kg,
         })
     });
-    let Some(proxy_id) = NonZeroUsize::new(std::ptr::from_ref(proxy) as usize) else {
-        return;
-    };
     let mut pump = Pump::default();
     pump.sample(pump_sample, input.real_dt, &pump_tuning);
     let mut take_in = TakeIn::default();
@@ -228,7 +223,7 @@ pub(super) unsafe fn start(
         let mut shared = SHARED.lock();
         shared.active = Some(Active {
             held,
-            proxy: proxy_id,
+            proxy: GamePtr::from_ref(proxy),
             rider_mass_kg,
             target,
             take_in,

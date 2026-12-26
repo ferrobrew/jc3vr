@@ -1,7 +1,7 @@
 //! The snatch's calls into the game: the custom fire of the local player's hook at a weapon and its
 //! wire, and the weapon's body.
 
-use std::{mem::MaybeUninit, num::NonZeroUsize, ptr};
+use std::{mem::MaybeUninit, ptr};
 
 use glam::{Mat4, Vec3};
 use jc3gi::{
@@ -11,7 +11,7 @@ use jc3gi::{
         weapon::{WeaponBase, WeaponState},
         wire_end::{HookTargetInfo, WireEnd, WireEndState},
     },
-    physics::{CastRayInfo, CastRayInfoBase, PfxCharacterInstance},
+    physics::{CastRayInfo, CastRayInfoBase, PfxCharacterInstance, PhysicsGameObject},
     types::{
         math::{Matrix4, Vector3},
         shared_ptr::SharedPtr,
@@ -21,7 +21,6 @@ use jc3vr_body::controllers::{
     aim::gun,
     physics,
     physics::{
-        bodies::game_object_of,
         characters::character_position,
         grapple_hook as hook,
         grapple_hook::{BodyHit, CustomOwner, local_hook},
@@ -29,7 +28,7 @@ use jc3vr_body::controllers::{
         refs::{Strong, null_weak},
     },
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_weapons::controllers::weapons::{engine, grenade};
 
 use crate::controllers::snatch::{Refusal, config::SNATCH, sling_hooks};
@@ -53,24 +52,27 @@ pub(super) fn busy(hook: &GrapplingHook) -> Option<Refusal> {
 /// `object` must be a live physics game object held alive, on the game thread before the world
 /// update.
 pub(super) unsafe fn fire(
-    object: NonZeroUsize,
+    object: GamePtr<PhysicsGameObject>,
     hit: BodyHit,
-) -> Result<(NonZeroUsize, BodyHit), Refusal> {
+) -> Result<(GamePtr<GrapplingHookWire>, BodyHit), Refusal> {
     let at = unsafe { hit.point() }.ok_or(Refusal::Gone)?;
     let (wire, attached) = unsafe { fire_target(object, at, Some(hit)) }?;
     let attached = attached.ok_or(Refusal::FireRefused)?;
     Ok((wire, attached))
 }
 
-pub(super) unsafe fn fire_object(object: NonZeroUsize, at: Vec3) -> Result<NonZeroUsize, Refusal> {
+pub(super) unsafe fn fire_object(
+    object: GamePtr<PhysicsGameObject>,
+    at: Vec3,
+) -> Result<GamePtr<GrapplingHookWire>, Refusal> {
     unsafe { fire_target(object, at, None) }.map(|(wire, _)| wire)
 }
 
 unsafe fn fire_target(
-    object: NonZeroUsize,
+    object: GamePtr<PhysicsGameObject>,
     at: Vec3,
     hit: Option<BodyHit>,
-) -> Result<(NonZeroUsize, Option<BodyHit>), Refusal> {
+) -> Result<(GamePtr<GrapplingHookWire>, Option<BodyHit>), Refusal> {
     let hook = unsafe { local_hook() }.ok_or(Refusal::NoPlayer)?;
     if let Some(refusal) = busy(hook) {
         return Err(refusal);
@@ -81,7 +83,7 @@ unsafe fn fire_target(
     info.m_WasInRange = true;
     info.m_BoneIndex = NO_BONE;
     let local = unsafe { object_local(object, at) }.ok_or(Refusal::Gone)?;
-    let game_object = game_object_of(object).cast();
+    let game_object = object.game_object().as_ptr().cast();
     if !unsafe { hook::claim_custom(CustomOwner::Snatch) } {
         return Err(Refusal::HookBusy);
     }
@@ -91,7 +93,7 @@ unsafe fn fire_target(
         // The fire copied the target info into the wire's end; this copy's weak reference is ours.
         info.m_TargetGameObject.Assign(&null_weak());
     }
-    let wire = NonZeroUsize::new(hook.m_ActiveWire.px as usize);
+    let wire = GamePtr::new(hook.m_ActiveWire.px);
     if hook.m_State != GrapplingHookState::GHS_CUSTOM_ACTIVE_WIRE || wire.is_none() {
         hook::release_custom(CustomOwner::Snatch);
         return Err(Refusal::FireRefused);
@@ -179,7 +181,7 @@ pub(super) fn check_anchor(
 
 unsafe fn attach_body(
     hook: &mut GrapplingHook,
-    wire: NonZeroUsize,
+    wire: GamePtr<GrapplingHookWire>,
     hit: BodyHit,
 ) -> Option<BodyHit> {
     let at = unsafe { hit.point() }?;
@@ -192,10 +194,10 @@ unsafe fn attach_body(
         px: character,
         pn: holder.control_block(),
     };
-    if hook.m_ActiveWire.px as usize != wire.get() {
+    if hook.m_ActiveWire.px != wire.as_ptr() {
         return None;
     }
-    let active = unsafe { &mut *(wire.get() as *mut GrapplingHookWire) };
+    let active = unsafe { &mut *wire.as_ptr() };
     let end = hook::hook_end_mut(active);
     if end.m_WireEndState != WireEndState::GWES_EXTENDING || !end.m_PointProxy.is_null() {
         return None;
@@ -206,7 +208,7 @@ unsafe fn attach_body(
     cast.base.__vftable = CastRayInfo::VFTABLE;
     cast.base.m_Normal = vector(-Vec3::from_array(end.m_HookDirection.data));
     cast.base.m_BodyId = hit.body;
-    cast.m_GameObject = hit.owner.get() as *mut _;
+    cast.m_GameObject = hit.owner.as_ptr().cast();
     unsafe { end.Attach(&vector(at), &mut cast, &owner, false) };
     if end.m_WireEndState != WireEndState::GWES_ATTACHED {
         return None;
@@ -263,7 +265,7 @@ unsafe fn attach_body(
 /// # Safety
 ///
 /// The game thread, before the world update; the anchor is not kept past the tick.
-pub(super) unsafe fn anchor(wire: NonZeroUsize) -> Option<Anchor> {
+pub(super) unsafe fn anchor(wire: GamePtr<GrapplingHookWire>) -> Option<Anchor> {
     let end = unsafe { hook_end(wire) }?;
     let proxy = unsafe { end.m_PointProxy.as_ref() }?;
     let mut body = PfxCharacterInstance::INVALID_BODY_ID;
@@ -311,7 +313,7 @@ pub(super) enum WireReading {
 /// # Safety
 ///
 /// The game thread, before the world update.
-pub(super) unsafe fn read_wire(wire: NonZeroUsize) -> (WireReading, Option<f32>) {
+pub(super) unsafe fn read_wire(wire: GamePtr<GrapplingHookWire>) -> (WireReading, Option<f32>) {
     let Some(active) = (unsafe { active_wire(wire) }) else {
         hook::release_custom(CustomOwner::Snatch);
         return (WireReading::Gone, None);
@@ -337,7 +339,7 @@ pub(super) unsafe fn read_wire(wire: NonZeroUsize) -> (WireReading, Option<f32>)
 /// # Safety
 ///
 /// The game thread, before the world update.
-pub(super) unsafe fn cancel(wire: NonZeroUsize) {
+pub(super) unsafe fn cancel(wire: GamePtr<GrapplingHookWire>) {
     if unsafe { active_wire(wire) }.is_some()
         && let Some(hook) = unsafe { local_hook() }
     {
@@ -352,9 +354,10 @@ pub(super) unsafe fn cancel(wire: NonZeroUsize) {
 /// # Safety
 ///
 /// The game thread, before the world update.
-pub(super) unsafe fn device_proxy(wire: NonZeroUsize) -> Option<usize> {
+pub(super) unsafe fn device_proxy(wire: GamePtr<GrapplingHookWire>) -> Option<usize> {
     let wire = unsafe { active_wire(wire) }?;
-    NonZeroUsize::new(hook::device_end(wire).m_PointProxy as usize).map(NonZeroUsize::get)
+    let proxy = hook::device_end(wire).m_PointProxy;
+    (!proxy.is_null()).then_some(proxy as usize)
 }
 
 /// Destroy the native rope's constraint on the custom wire `wire`, while it is the hook's active
@@ -363,9 +366,9 @@ pub(super) unsafe fn device_proxy(wire: NonZeroUsize) -> Option<usize> {
 /// # Safety
 ///
 /// The game thread, before the world update.
-pub(super) unsafe fn remove_constraint(wire: NonZeroUsize) {
+pub(super) unsafe fn remove_constraint(wire: GamePtr<GrapplingHookWire>) {
     if unsafe { active_wire(wire) }.is_some() {
-        unsafe { (&mut *(wire.get() as *mut GrapplingHookWire)).DestroyConstraint() };
+        unsafe { (*wire.as_ptr()).DestroyConstraint() };
     }
 }
 
@@ -374,9 +377,9 @@ pub(super) unsafe fn remove_constraint(wire: NonZeroUsize) {
 /// # Safety
 ///
 /// The game thread, before the world update; the end is not kept past the tick.
-pub(super) unsafe fn hook_end(wire: NonZeroUsize) -> Option<&'static mut WireEnd> {
+pub(super) unsafe fn hook_end(wire: GamePtr<GrapplingHookWire>) -> Option<&'static mut WireEnd> {
     unsafe { active_wire(wire) }?;
-    let wire = unsafe { &mut *(wire.get() as *mut GrapplingHookWire) };
+    let wire = unsafe { &mut *wire.as_ptr() };
     Some(hook::hook_end_mut(wire))
 }
 
@@ -387,20 +390,20 @@ pub(super) unsafe fn hook_end(wire: NonZeroUsize) -> Option<&'static mut WireEnd
 /// # Safety
 ///
 /// The game thread, before the world update.
-pub(super) unsafe fn exclude_rope(wire: NonZeroUsize) {
-    sling_hooks::exclude(Some(wire.get()));
+pub(super) unsafe fn exclude_rope(wire: GamePtr<GrapplingHookWire>) {
+    sling_hooks::exclude(Some(wire.address()));
     unsafe { remove_constraint(wire) };
 }
 
-/// The weapon at `address`, while it lies in the world, with its first gun's body.
+/// `weapon`, while it lies in the world, with its first gun's body.
 ///
 /// # Safety
 ///
-/// `address` must be a weapon held alive, on the game thread before the world update.
+/// `weapon` must be held alive, on the game thread before the world update.
 pub(super) unsafe fn dropped(
-    address: NonZeroUsize,
+    weapon: GamePtr<WeaponBase>,
 ) -> Result<(&'static mut WeaponBase, u32), Refusal> {
-    let weapon = unsafe { &mut *(address.get() as *mut WeaponBase) };
+    let weapon = unsafe { &mut *weapon.as_ptr() };
     // Read as the raw value: a state the enum does not name is not a dropped one.
     let state = unsafe { (&raw const weapon.m_State).cast::<i32>().read() };
     if state != WeaponState::E_WS_DROPPED as i32 {
@@ -415,28 +418,28 @@ pub(super) unsafe fn dropped(
     Ok((weapon, body))
 }
 
-/// What a hand grenade at `address` is to the snatch: `None` for a weapon that is not a hand
+/// What `weapon` is to the snatch as a hand grenade: `None` for a weapon that is not a hand
 /// grenade, `Some(true)` for a finite one lying in the world, which the snatch yanks in and the
 /// catch takes as the grenade it is ([`grenade::finite_world_pickup`]), and `Some(false)` for a
 /// grenade on a display, which stays where it is for the hand in reach to take.
 ///
 /// # Safety
 ///
-/// `address` must be a weapon held alive, on the game thread.
-pub(super) unsafe fn hand_grenade(address: NonZeroUsize) -> Option<bool> {
-    let weapon = unsafe { &*(address.get() as *const WeaponBase) };
+/// `weapon` must be held alive, on the game thread.
+pub(super) unsafe fn hand_grenade(weapon: GamePtr<WeaponBase>) -> Option<bool> {
+    let weapon = unsafe { &*weapon.as_ptr() };
     unsafe { engine::is_hand_grenade(weapon) }.then(|| grenade::finite_world_pickup(weapon))
 }
 
-/// Whether the weapon at `address` is still on its mount ([`WeaponState::E_WS_MOUNTED`]). A gun
+/// Whether `weapon` is still on its mount ([`WeaponState::E_WS_MOUNTED`]). A gun
 /// torn or blown off its mount is dropped and is snatched as any weapon: the hands' table holsters
 /// a heavy weapon the pickup leaves dropped, so it can take one from the world.
 ///
 /// # Safety
 ///
-/// `address` must be a weapon held alive, on the game thread.
-pub(super) unsafe fn on_mount(address: NonZeroUsize) -> bool {
-    unsafe { (*(address.get() as *const WeaponBase)).m_State == WeaponState::E_WS_MOUNTED }
+/// `weapon` must be held alive, on the game thread.
+pub(super) unsafe fn on_mount(weapon: GamePtr<WeaponBase>) -> bool {
+    unsafe { (*weapon.as_ptr()).m_State == WeaponState::E_WS_MOUNTED }
 }
 
 /// Where the local player stands, world space.
@@ -451,23 +454,23 @@ pub(super) fn player_position(game: &GameTick<'_>) -> Option<Vec3> {
 const NO_BONE: i32 = -1;
 
 /// The local player's active wire, when it is `wire`.
-unsafe fn active_wire(wire: NonZeroUsize) -> Option<&'static GrapplingHookWire> {
+unsafe fn active_wire(wire: GamePtr<GrapplingHookWire>) -> Option<&'static GrapplingHookWire> {
     let hook = unsafe { local_hook() }?;
-    if hook.m_ActiveWire.px as usize != wire.get() {
+    if hook.m_ActiveWire.px != wire.as_ptr() {
         return None;
     }
     unsafe { hook.m_ActiveWire.px.as_ref() }
 }
 
-pub(super) unsafe fn object_local(object: NonZeroUsize, at: Vec3) -> Option<Vec3> {
+pub(super) unsafe fn object_local(object: GamePtr<PhysicsGameObject>, at: Vec3) -> Option<Vec3> {
     let inverse = unsafe { object_frame(object) }?.inverse();
     let local = inverse.transform_point3(at);
     (inverse.is_finite() && local.is_finite()).then_some(local)
 }
 
-pub(super) unsafe fn object_frame(object: NonZeroUsize) -> Option<Mat4> {
+pub(super) unsafe fn object_frame(object: GamePtr<PhysicsGameObject>) -> Option<Mat4> {
     let mut matrix = Matrix4::from(Mat4::IDENTITY);
-    if !unsafe { (*game_object_of(object)).GetTransform(&mut matrix) } {
+    if !unsafe { (*object.game_object().as_ptr()).GetTransform(&mut matrix) } {
         return None;
     }
     let matrix = Mat4::from(matrix);

@@ -6,8 +6,6 @@
 //! and holds the target) and the device's (on the gauntlet). The engine side is in
 //! `docs/engine/gameplay/grapple-pipeline.md`.
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
 use jc3gi::{
     character::character::Character,
@@ -15,7 +13,9 @@ use jc3gi::{
         grappling_hook::{GrapplingHook, GrapplingHookState, GrapplingHookWire, WireState},
         wire_end::{WireEnd, WireEndState},
     },
+    physics::PhysicsGameObject,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use parking_lot::Mutex;
 
 use crate::controllers::physics;
@@ -24,7 +24,7 @@ use crate::controllers::physics;
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct BodyHit {
     pub body: u32,
-    pub owner: NonZeroUsize,
+    pub owner: GamePtr<PhysicsGameObject>,
     pub local_point: Vec3,
 }
 
@@ -35,7 +35,7 @@ impl BodyHit {
     /// # Safety
     ///
     /// The main thread, outside the physics step.
-    pub unsafe fn at(body: u32, owner: NonZeroUsize, world: Vec3) -> Option<Self> {
+    pub unsafe fn at(body: u32, owner: GamePtr<PhysicsGameObject>, world: Vec3) -> Option<Self> {
         let state = unsafe { physics::bodies::read(body, owner) }.ok()?;
         let local_point = state.pose.local(world);
         local_point.is_finite().then_some(Self {
@@ -78,7 +78,7 @@ pub unsafe fn claim_custom(owner: CustomOwner) -> bool {
     let mut claim = CUSTOM.lock();
     if claim.is_some_and(|claim| {
         claim.wire.is_some_and(|wire| {
-            hook.m_ActiveWire.px as usize != wire.get()
+            hook.m_ActiveWire.px != wire.as_ptr()
                 && hook.m_State == GrapplingHookState::GHS_INACTIVE
                 && !hook.m_ActiveWire.exists()
                 && !hook.m_AttachmentWire.exists()
@@ -100,7 +100,7 @@ pub unsafe fn claim_custom(owner: CustomOwner) -> bool {
 }
 
 /// Record `wire` as the wire `owner`'s claim made, if `owner` holds the claim.
-pub fn own_custom(owner: CustomOwner, wire: NonZeroUsize) {
+pub fn own_custom(owner: CustomOwner, wire: GamePtr<GrapplingHookWire>) {
     let mut claim = CUSTOM.lock();
     if let Some(claim) = claim.as_mut().filter(|claim| claim.owner == owner) {
         claim.wire = Some(wire);
@@ -109,7 +109,7 @@ pub fn own_custom(owner: CustomOwner, wire: NonZeroUsize) {
 
 /// Whether `owner` holds the claim and made `wire` under it.
 #[inline]
-pub fn owns_custom(owner: CustomOwner, wire: NonZeroUsize) -> bool {
+pub fn owns_custom(owner: CustomOwner, wire: GamePtr<GrapplingHookWire>) -> bool {
     CUSTOM
         .lock()
         .is_some_and(|claim| claim.owner == owner && claim.wire == Some(wire))
@@ -126,7 +126,7 @@ pub fn release_custom(owner: CustomOwner) {
 #[derive(Copy, Clone)]
 struct CustomClaim {
     owner: CustomOwner,
-    wire: Option<NonZeroUsize>,
+    wire: Option<GamePtr<GrapplingHookWire>>,
 }
 
 static CUSTOM: Mutex<Option<CustomClaim>> = Mutex::new(None);

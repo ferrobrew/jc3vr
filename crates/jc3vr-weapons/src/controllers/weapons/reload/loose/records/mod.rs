@@ -63,7 +63,7 @@ impl Records {
             || key.spare == 0
             || self.slots.iter().flatten().any(|entry| match entry {
                 Entry::Reserved { key: old, .. } => old.spare == key.spare,
-                Entry::World { magazine, .. } => magazine.object.get() == key.spare,
+                Entry::World { magazine, .. } => magazine.object.address() == key.spare,
             })
         {
             return None;
@@ -118,7 +118,7 @@ impl Records {
         else {
             return None;
         };
-        if actual != token || key.spare != captured.object.get() {
+        if actual != token || key.spare != captured.object.address() {
             return None;
         }
         let Captured {

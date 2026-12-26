@@ -18,9 +18,9 @@ fn key(index: usize) -> DropKey {
 
 fn captured(index: usize, rounds: i32) -> Captured {
     Captured {
-        object: NonZeroUsize::new(key(index).spare).unwrap(),
+        object: GamePtr::new(key(index).spare as *const _).unwrap(),
         body: index as u32,
-        owner: NonZeroUsize::new(index + 1000).unwrap(),
+        owner: GamePtr::new((index + 1000) as *const _).unwrap(),
         tag: 1,
         rounds,
     }

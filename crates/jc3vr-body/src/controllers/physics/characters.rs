@@ -6,24 +6,25 @@
 //!
 //! Every function here runs on the game thread outside the physics step.
 
+use std::ptr;
+
 use glam::{Mat4, Vec3};
 use jc3gi::{
     aim::target::FactionRelation, animation::symbol_table::EventIdSymbolTable,
     character::character::Character, faction::GetRelation, game::GameObject,
     physics::PfxCharacterInstance, state::StateBitFlag,
 };
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::{controllers::aim_state::StateBit, hooks::character::acts::resolve_act_id};
 
 /// `character`'s `CGameObject` subobject, as a weapon's holder names it and the pickups take it
-/// as their activator.
+/// as their activator, or null for a null character.
 #[inline]
 pub fn character_object(character: *const Character) -> *mut GameObject {
-    character
-        .cast::<u8>()
-        .wrapping_add(Character::GAME_OBJECT_BASE_OFFSET as usize)
-        .cast::<GameObject>()
-        .cast_mut()
+    GamePtr::new(character).map_or(ptr::null_mut(), |character| {
+        character.game_object().as_ptr()
+    })
 }
 
 /// `character`'s world transform, as its last simulation tick placed it.

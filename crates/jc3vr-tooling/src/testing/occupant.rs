@@ -9,7 +9,7 @@
 //! ([`staged_drag`]), along a path out from the seat. What becomes of the seat, the character, and
 //! the vehicle is sampled to the end and goes into the stage's result.
 
-use std::{num::NonZeroUsize, time::Duration};
+use std::time::Duration;
 
 use glam::Vec3;
 use jc3gi::{
@@ -19,6 +19,7 @@ use jc3gi::{
 use jc3vr_body::controllers::physics::{
     bodies, characters::character_position, refs::Weak, scan, vehicles,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_physical::controllers::physical_hands::{
     characters::{SeatOut, StagedGrip, leaving, staged_drag, take_out},
     doors::engine as door_engine,
@@ -224,10 +225,10 @@ pub(crate) struct OccupantRun {
 
 /// The vehicle and the character the run works on.
 struct Chosen {
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     /// The vehicle's body, which proves it alive.
     vehicle_body: u32,
-    character: NonZeroUsize,
+    character: GamePtr<Character>,
     /// The character's own weak reference, which proves it alive: the game may remove a body.
     character_life: Weak,
     door_opened: bool,
@@ -366,8 +367,8 @@ impl OccupantRun {
             .ok_or("occupant: no character on foot is near")?;
         // SAFETY: both owned bodies this tick, on the game thread.
         let entered = unsafe {
-            (*(character.get() as *mut Character))
-                .EnterVehicleInstantly(vehicle_at.get() as *mut Vehicle, self.request.seat.seat())
+            (*character.as_ptr())
+                .EnterVehicleInstantly(vehicle_at.as_ptr(), self.request.seat.seat())
         };
         if !entered {
             return Err("occupant: the vehicle has no such seat".to_owned());
@@ -384,7 +385,7 @@ impl OccupantRun {
             .find_map(|&(at, body, _)| {
                 // SAFETY: the vehicle owned a body this tick.
                 let occupant = unsafe { vehicle(at).GetOccupant(self.request.seat.seat()) };
-                let occupant = NonZeroUsize::new(occupant as usize)?;
+                let occupant = GamePtr::new(occupant)?;
                 if unsafe { character_at(occupant) }.m_IsPlayer {
                     return None;
                 }
@@ -403,9 +404,13 @@ impl Chosen {
     /// # Safety
     ///
     /// The game thread; `character` must be a live character.
-    unsafe fn new(vehicle: NonZeroUsize, vehicle_body: u32, character: NonZeroUsize) -> Self {
+    unsafe fn new(
+        vehicle: GamePtr<Vehicle>,
+        vehicle_body: u32,
+        character: GamePtr<Character>,
+    ) -> Self {
         // SAFETY: forwarded from the caller.
-        let character_life = unsafe { Weak::of(&(*bodies::game_object_of(character)).m_WeakThis) };
+        let character_life = unsafe { Weak::of(&(*character.game_object().as_ptr()).m_WeakThis) };
         Self {
             vehicle,
             vehicle_body,
@@ -420,14 +425,14 @@ impl Chosen {
 
     /// Ask the seat's door to open and stay open.
     unsafe fn open_door(&mut self, seat: StagedSeat) {
-        unsafe { (*(self.vehicle.get() as *mut Vehicle)).OpenDoor(seat.door(), true, 5.0) };
+        unsafe { (*self.vehicle.as_ptr()).OpenDoor(seat.door(), true, 5.0) };
         self.door_opened = true;
     }
 
     /// Take the seat's occupant out.
     unsafe fn take_out(&mut self, seat: StagedSeat, at: Duration) -> Result<(), String> {
         let occupant = unsafe { vehicle(self.vehicle).GetOccupant(seat.seat()) };
-        if occupant as usize != self.character.get() {
+        if occupant != self.character.as_ptr() {
             return Err("occupant: the character is not in the seat".to_owned());
         }
         // SAFETY: the seat's node holds the live character, and the vehicle's body proves it live.
@@ -486,7 +491,8 @@ impl Chosen {
         let middle = unsafe { StagedGrip::middle(self.character) }
             .filter(|_| ragdolling)
             .unwrap_or_else(|| character_position(character));
-        let state = unsafe { bodies::read(self.vehicle_body, self.vehicle) }.ok()?;
+        let state =
+            unsafe { bodies::read(self.vehicle_body, self.vehicle.physics_object()) }.ok()?;
         Some(Sample {
             after_s: self
                 .out
@@ -510,8 +516,8 @@ impl Chosen {
 /// The vehicles and the characters near a place, each with one of its bodies and how far
 /// it is, the nearest first.
 struct Nearby {
-    vehicles: Vec<(NonZeroUsize, u32, f32)>,
-    characters: Vec<(NonZeroUsize, u32, f32)>,
+    vehicles: Vec<(GamePtr<Vehicle>, u32, f32)>,
+    characters: Vec<(GamePtr<Character>, u32, f32)>,
 }
 
 /// # Safety
@@ -538,17 +544,12 @@ unsafe fn nearby(near_to: Vec3, within_m: f32) -> Result<Nearby, String> {
         let Some(owner) = (unsafe { bodies::owner_of(body) }) else {
             continue;
         };
-        let list = if unsafe { vehicles::vehicle_owning(body) } == Some(owner) {
-            &mut near.vehicles
-        } else if unsafe { bodies::is_type(owner, Character::TYPE_ID()) }
-            && !unsafe { character_at(owner) }.m_IsPlayer
+        if let Some(vehicle) = unsafe { vehicles::vehicle_owning(body) } {
+            note(&mut near.vehicles, vehicle, body, distance);
+        } else if let Some(character) = unsafe { owner.downcast::<Character>() }
+            && !unsafe { character_at(character) }.m_IsPlayer
         {
-            &mut near.characters
-        } else {
-            continue;
-        };
-        if !list.iter().any(|&(known, _, _)| known == owner) {
-            list.push((owner, body, distance));
+            note(&mut near.characters, character, body, distance);
         }
     }
     near.vehicles.sort_by(|a, b| a.2.total_cmp(&b.2));
@@ -556,12 +557,19 @@ unsafe fn nearby(near_to: Vec3, within_m: f32) -> Result<Nearby, String> {
     Ok(near)
 }
 
+/// Add `object` to `list` by its body `body`, `distance` away, unless another of its bodies did.
+fn note<T>(list: &mut Vec<(GamePtr<T>, u32, f32)>, object: GamePtr<T>, body: u32, distance: f32) {
+    if !list.iter().any(|&(known, _, _)| known == object) {
+        list.push((object, body, distance));
+    }
+}
+
 /// The vehicle nearest `to`, within `within_m` metres.
 ///
 /// # Safety
 ///
 /// The game thread, outside the physics step.
-pub(super) unsafe fn nearest_vehicle(to: Vec3, within_m: f32) -> Result<NonZeroUsize, String> {
+pub(super) unsafe fn nearest_vehicle(to: Vec3, within_m: f32) -> Result<GamePtr<Vehicle>, String> {
     // SAFETY: forwarded from the caller.
     unsafe { nearby(to, within_m) }?
         .vehicles
@@ -573,15 +581,15 @@ pub(super) unsafe fn nearest_vehicle(to: Vec3, within_m: f32) -> Result<NonZeroU
 /// # Safety
 ///
 /// `at` must be a live vehicle.
-unsafe fn vehicle<'a>(at: NonZeroUsize) -> &'a Vehicle {
-    unsafe { &*(at.get() as *const Vehicle) }
+unsafe fn vehicle<'a>(at: GamePtr<Vehicle>) -> &'a Vehicle {
+    unsafe { &*at.as_ptr() }
 }
 
 /// # Safety
 ///
 /// `at` must be a live character.
-unsafe fn character_at<'a>(at: NonZeroUsize) -> &'a Character {
-    unsafe { &*(at.get() as *const Character) }
+unsafe fn character_at<'a>(at: GamePtr<Character>) -> &'a Character {
+    unsafe { &*at.as_ptr() }
 }
 
 /// How far the door by `seat` stands open on its hinge, degrees; `None` once it has broken off, or
@@ -590,7 +598,7 @@ unsafe fn character_at<'a>(at: NonZeroUsize) -> &'a Character {
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle.
-unsafe fn door_open_deg(vehicle: NonZeroUsize, seat: StagedSeat) -> Option<f32> {
+unsafe fn door_open_deg(vehicle: GamePtr<Vehicle>, seat: StagedSeat) -> Option<f32> {
     // SAFETY: forwarded from the caller.
     unsafe { door_engine::doors(vehicle) }
         .into_iter()

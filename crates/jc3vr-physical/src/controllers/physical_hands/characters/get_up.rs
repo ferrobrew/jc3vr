@@ -16,13 +16,12 @@
 //!
 //! [`RagdollingControllerParams`]: jc3gi::character::control_parameters::RagdollingControllerParams
 
-use std::num::NonZeroUsize;
-
 use jc3gi::{animation::symbol_table::EventIdSymbolTable, character::character::Character};
 use jc3vr_body::{
     controllers::physics::{bodies::owner_of, characters as engine},
     hooks::character::resolve_act_id,
 };
+use jc3vr_core::game_ptr::GamePtr;
 
 /// Write back the ragdolling timers of `character`, held by its body `body`, so no get-up
 /// condition holds: the total below zero, as the ragdolling state task keeps it while the
@@ -34,12 +33,12 @@ use jc3vr_body::{
 ///
 /// The game thread, outside the physics step and the game's update. The body's current owner is
 /// checked first.
-pub(crate) unsafe fn hold_timers(character: NonZeroUsize, body: u32) -> bool {
-    if unsafe { owner_of(body) } != Some(character) {
+pub(crate) unsafe fn hold_timers(character: GamePtr<Character>, body: u32) -> bool {
+    if unsafe { owner_of(body) } != Some(character.physics_object()) {
         return false;
     }
     // SAFETY: the body's owner proves the character live.
-    let character = unsafe { &mut *(character.get() as *mut Character) };
+    let character = unsafe { &mut *character.as_ptr() };
     if unsafe { engine::protection(character) }.is_some()
         || unsafe { engine::dead(character) }
         || !unsafe { character.IsRagdolling() }
@@ -61,12 +60,12 @@ pub(crate) unsafe fn hold_timers(character: NonZeroUsize, body: u32) -> bool {
 /// # Safety
 ///
 /// The game thread, outside the physics step. The body's current owner is checked first.
-pub(crate) unsafe fn held_state(character: NonZeroUsize, body: u32) -> Option<HeldState> {
-    if unsafe { owner_of(body) } != Some(character) {
+pub(crate) unsafe fn held_state(character: GamePtr<Character>, body: u32) -> Option<HeldState> {
+    if unsafe { owner_of(body) } != Some(character.physics_object()) {
         return None;
     }
     // SAFETY: the body's owner proves the character live.
-    let character = unsafe { &*(character.get() as *const Character) };
+    let character = unsafe { &*character.as_ptr() };
     Some(HeldState {
         getting_up: unsafe { engine::getting_up(character) },
         ragdolling: unsafe { character.IsRagdolling() },
@@ -94,12 +93,12 @@ pub(crate) struct HeldState {
 ///
 /// The game thread, outside the physics step and the game's update. The body's current owner is
 /// checked first.
-pub(crate) unsafe fn back_to_ragdoll(character: NonZeroUsize, body: u32) -> BackToRagdoll {
-    if unsafe { owner_of(body) } != Some(character) {
+pub(crate) unsafe fn back_to_ragdoll(character: GamePtr<Character>, body: u32) -> BackToRagdoll {
+    if unsafe { owner_of(body) } != Some(character.physics_object()) {
         return BackToRagdoll::Gone;
     }
     // SAFETY: the body's owner proves the character live.
-    let character = unsafe { &mut *(character.get() as *mut Character) };
+    let character = unsafe { &mut *character.as_ptr() };
     if unsafe { engine::protection(character) }.is_some() || unsafe { engine::dead(character) } {
         return BackToRagdoll::Left;
     }
@@ -225,12 +224,12 @@ impl HoldEnding {
 /// # Safety
 ///
 /// The game thread, outside the physics step. The body's current owner is checked first.
-pub(crate) unsafe fn hold_end(character: NonZeroUsize, body: u32) -> HoldEnd {
-    if unsafe { owner_of(body) } != Some(character) {
+pub(crate) unsafe fn hold_end(character: GamePtr<Character>, body: u32) -> HoldEnd {
+    if unsafe { owner_of(body) } != Some(character.physics_object()) {
         return HoldEnd::Gone;
     }
     // SAFETY: the body's owner proves the character live.
-    let character = unsafe { &*(character.get() as *const Character) };
+    let character = unsafe { &*character.as_ptr() };
     HoldEnd::classify(
         true,
         unsafe { engine::dead(character) },

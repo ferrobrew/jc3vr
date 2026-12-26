@@ -16,7 +16,6 @@
 
 use std::{
     cell::Cell,
-    num::NonZeroUsize,
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -25,10 +24,10 @@ use glam::Vec3;
 use jc3gi::{
     aim::aim::{PlayerAimControl, PlayerAimRaycastCollector},
     equipment::weapon::{WeaponBase, WeaponState},
-    physics::{CastRayInfo, PfxLayer},
+    physics::{CastRayInfo, PfxLayer, PhysicsGameObject},
     types::math::Vector3,
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
@@ -40,7 +39,6 @@ use crate::{
             tuning_file::AIM,
         },
         physics::{
-            bodies::game_object_of,
             body_pose,
             refs::{Strong, Weak},
         },
@@ -57,8 +55,8 @@ pub(super) fn hook_library() -> HookLibrary {
 /// the object the aim's own ray hit.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Aimed {
-    /// The object (its physics game object: a `CWeaponBase` for a weapon).
-    pub object: NonZeroUsize,
+    /// The object: a `CWeaponBase` for a weapon.
+    pub object: GamePtr<PhysicsGameObject>,
     /// Whether it is a weapon lying in the world.
     pub weapon: bool,
     /// The body the ray hit.
@@ -110,12 +108,11 @@ pub(super) fn in_grapple_pass<R>(f: impl FnOnce() -> R) -> R {
 ///
 /// `object` must be a live physics game object.
 #[inline]
-pub unsafe fn is_dropped_weapon(object: NonZeroUsize) -> bool {
-    let game_object = game_object_of(object);
-    if !unsafe { (*game_object).IsType(WeaponBase::TYPE_ID()) } {
+pub unsafe fn is_dropped_weapon(object: GamePtr<PhysicsGameObject>) -> bool {
+    let Some(weapon) = (unsafe { object.downcast::<WeaponBase>() }) else {
         return false;
-    }
-    let weapon = object.get() as *const WeaponBase;
+    };
+    let weapon = weapon.as_ptr().cast_const();
     // Read as the raw value: a state the enum does not name is not a dropped one.
     let state = unsafe { (&raw const (*weapon).m_State).cast::<i32>().read() };
     unowned_dropped(state, unsafe { (*weapon).m_Holder.px.is_null() }, unsafe {
@@ -180,7 +177,7 @@ unsafe fn merge_weapon(
     };
     info.base.m_HitDistance = hit.distance / length;
     info.base.m_BodyId = hit.body;
-    info.m_GameObject = object.get() as *mut _;
+    info.m_GameObject = object.as_ptr().cast();
     // A holey hit beyond the weapon would win the slots that stop at holey geometry.
     if let Some(collector) = unsafe { collector.as_mut() }
         && collector.m_HasHoleyHit
@@ -188,7 +185,8 @@ unsafe fn merge_weapon(
     {
         collector.m_HasHoleyHit = false;
     }
-    let weapon = unsafe { &*(object.get() as *const WeaponBase) };
+    // SAFETY: the search finds only weapons ([`is_dropped_weapon`]).
+    let weapon = unsafe { &*object.downcast_unchecked::<WeaponBase>().as_ptr() };
     // SAFETY: the weapon's own weak reference to itself, live while it is.
     let weak = unsafe { Weak::of(&weapon.m_WeakThis) };
     *AIMED.lock() = Some((
@@ -218,7 +216,8 @@ unsafe fn aimed_hit(
 ) -> Option<(Aimed, Weak, Stamp)> {
     let aim = unsafe { aim.as_ref() }?;
     let info = unsafe { info.as_ref() }?;
-    let object = NonZeroUsize::new(info.m_GameObject as usize)?;
+    // The engine declares the hit object untyped; it is a physics game object.
+    let object = GamePtr::<PhysicsGameObject>::new(info.m_GameObject.cast())?;
     let fraction = info.base.m_HitDistance;
     let length = aim.m_RayCastDistance;
     if !(0.0..1.0).contains(&fraction) || !(length.is_finite() && length > 0.0) {
@@ -227,7 +226,7 @@ unsafe fn aimed_hit(
     let start = Vec3::from_array(unsafe { ray_start.as_ref() }?.data);
     let direction = Vec3::from_array(unsafe { ray_dir.as_ref() }?.data);
     let distance = fraction * length;
-    let game_object = game_object_of(object);
+    let game_object = object.game_object().as_ptr();
     // SAFETY: the hit object is live during its cast, and so is its weak reference to itself.
     let weak = unsafe { Weak::of(&(*game_object).m_WeakThis) };
     Some((
@@ -256,7 +255,7 @@ unsafe fn find_weapon(
     info: *mut CastRayInfo,
     ray_start: *const Vector3,
     ray_dir: *const Vector3,
-) -> Option<(RayHit, NonZeroUsize, f32)> {
+) -> Option<(RayHit, GamePtr<PhysicsGameObject>, f32)> {
     let aim = unsafe { aim.as_ref() }?;
     let info = unsafe { info.as_ref() }?;
     let start = Vec3::from_array(unsafe { ray_start.as_ref() }?.data);

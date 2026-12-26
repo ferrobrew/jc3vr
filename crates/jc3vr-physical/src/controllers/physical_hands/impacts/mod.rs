@@ -19,7 +19,6 @@ mod tests;
 
 use std::{
     mem::MaybeUninit,
-    num::NonZeroUsize,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
@@ -39,7 +38,7 @@ use jc3vr_body::controllers::{
     },
     scheme,
 };
-use jc3vr_core::{game_tick::GameTick, published::Stamp};
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick, published::Stamp};
 use jc3vr_input::{frame::Hand, haptics::cues::Event};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -50,7 +49,6 @@ use crate::controllers::physical_hands::{
         leaving,
         tuning::{CHARACTERS, ObjectDamageTuning},
     },
-    engine,
     impacts::{
         policy::{Motion, object_damage},
         state::{Contact, Enabled, FlagCall, Identity, Lease, Observation, State},
@@ -79,11 +77,11 @@ pub fn hook_library() -> HookLibrary {
 }
 
 /// Publish current holders after the pickup tick. Both jointed and carried holds use this path.
-pub(super) fn publish(held: [Option<(u32, NonZeroUsize)>; 2]) {
+pub(super) fn publish(held: [Option<(u32, GamePtr<PhysicsGameObject>)>; 2]) {
     STATE.lock().publish(held, Stamp::now());
 }
 
-pub(super) fn obstruction(body: u32, owner: NonZeroUsize, lag: Vec3) -> Vec3 {
+pub(super) fn obstruction(body: u32, owner: GamePtr<PhysicsGameObject>, lag: Vec3) -> Vec3 {
     let enabled = enabled();
     STATE
         .lock()
@@ -203,7 +201,7 @@ pub(crate) fn deliver(game: &GameTick<'_>) {
             || target.as_ref().is_some_and(|(identity, strong)| {
                 !unsafe { participant_live(&world, *identity, strong) }
                     || unsafe { body::in_player_group(identity.body) }
-                    || identity.owner.get()
+                    || identity.owner.address()
                         == LocalPlayer::get(game).map_or(0, |player| player.address())
             })
         {
@@ -336,7 +334,7 @@ unsafe fn observe_contacts(
         }
         let player = unsafe { Character::GetLocalPlayerCharacter() } as usize;
         if !lease.armed
-            || other_owner.is_some_and(|owner| owner.get() == player)
+            || other_owner.is_some_and(|owner| owner.address() == player)
             || unsafe { identity(&world, lease.identity.body, lease.identity.owner) }
                 != Some(lease.identity)
             || leases.iter().flatten().any(|l| l.identity.body == other)
@@ -389,9 +387,9 @@ unsafe fn observe_contacts(
             std::process::abort();
         }
         let held_ref =
-            unsafe { Weak::of(&(*bodies::game_object_of(lease.identity.owner)).m_WeakThis) };
+            unsafe { Weak::of(&(*lease.identity.owner.game_object().as_ptr()).m_WeakThis) };
         let target = target.map(|identity| {
-            let weak = unsafe { Weak::of(&(*bodies::game_object_of(identity.owner)).m_WeakThis) };
+            let weak = unsafe { Weak::of(&(*identity.owner.game_object().as_ptr()).m_WeakThis) };
             (identity, weak)
         });
         retained.push(Retained {
@@ -423,9 +421,9 @@ pub(super) unsafe fn native_hit(recipient: *mut PhysicsGameObject) {
         .iter()
         .filter_map(|entry| {
             let (target_identity, target_ref) = entry.target.as_ref()?;
-            let target = if entry.held.owner.get() == recipient as usize {
+            let target = if entry.held.owner.address() == recipient as usize {
                 entry.held
-            } else if target_identity.owner.get() == recipient as usize {
+            } else if target_identity.owner.address() == recipient as usize {
                 *target_identity
             } else {
                 return None;
@@ -485,7 +483,7 @@ fn enabled() -> Enabled {
 }
 
 unsafe fn participant_live(world: &World, id: Identity, strong: &Strong) -> bool {
-    strong.object() == bodies::game_object_of(id.owner)
+    strong.object() == id.owner.game_object().as_ptr()
         && unsafe { identity(world, id.body, id.owner) } == Some(id)
 }
 
@@ -528,8 +526,10 @@ unsafe fn damage(
     // A character always takes the calibrated strike. Its capsule turns every contact into a
     // native hit reaction call, and the native reaction does nothing visible for a hand-held prop,
     // so deferring to that call would leave nearly every held prop's blow without effect.
-    if contact.character && unsafe { engine::is_character(target_identity.owner) } {
-        let victim = unsafe { &mut *(target_identity.owner.get() as *mut Character) };
+    if contact.character
+        && let Some(victim) = unsafe { target_identity.owner.downcast() }
+    {
+        let victim = unsafe { &mut *victim.as_ptr() };
         // A native reaction that also acted is logged, so that a session shows any blow the
         // character took twice.
         if native[1] {
@@ -564,7 +564,7 @@ unsafe fn damage(
         let source = unsafe { &(*target.object()).m_WeakThis };
         let dealt = unsafe {
             blows::dispatch_damage(
-                contact.identity.owner.get() as *mut PhysicsGameObject,
+                contact.identity.owner.as_ptr(),
                 DamageContext {
                     source,
                     body: Some(target_identity.body),
@@ -587,7 +587,11 @@ unsafe fn damage(
     }
 }
 
-unsafe fn identity(world: &World, body: u32, owner: NonZeroUsize) -> Option<Identity> {
+unsafe fn identity(
+    world: &World,
+    body: u32,
+    owner: GamePtr<PhysicsGameObject>,
+) -> Option<Identity> {
     if unsafe { bodies::owner_of(body) } != Some(owner) {
         return None;
     }
@@ -595,15 +599,15 @@ unsafe fn identity(world: &World, body: u32, owner: NonZeroUsize) -> Option<Iden
         world: world.world() as *const hknpWorld as usize,
         body,
         owner,
-        instance: unsafe { bodies::instance_of(world.world(), body) }?,
-        control: unsafe { (*bodies::game_object_of(owner)).m_WeakThis.pn } as usize,
+        instance: unsafe { bodies::instance_of(world.world(), body) }?.address(),
+        control: unsafe { (*owner.game_object().as_ptr()).m_WeakThis.pn } as usize,
     })
 }
 
 unsafe fn observe(
     world: &World,
     body: u32,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     fallback: Option<Motion>,
 ) -> Option<Observation> {
     let identity = unsafe { identity(world, body, owner) }?;

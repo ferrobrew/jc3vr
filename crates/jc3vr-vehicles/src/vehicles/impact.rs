@@ -5,10 +5,9 @@
 //! vehicle's forward (negative while reversing), and the vehicle's type, so that a stop against
 //! something behind a reversing car reads as one.
 
-use std::num::NonZeroUsize;
-
 use glam::{Mat4, Vec3};
 use jc3vr_body::controllers::physics::{vehicles as body_vehicles, world::World};
+use jc3vr_core::game_ptr::GamePtr;
 use parking_lot::Mutex;
 
 use crate::vehicles::{
@@ -65,8 +64,7 @@ impl Sample {
 /// The game thread, outside the physics step; `entry` keeps the vehicle alive.
 unsafe fn sample(entry: &VehicleEntry) -> Option<Sample> {
     let vehicle = entry.vehicle();
-    let handle = NonZeroUsize::new(std::ptr::from_ref(vehicle) as usize)?;
-    let body = unsafe { body_vehicles::vehicle_body(handle) }?;
+    let body = unsafe { body_vehicles::vehicle_body(GamePtr::from_ref(vehicle)) }?;
     let world = unsafe { World::get() }?;
     let motion = world.motion(world.slot(body)?)?;
     let velocity = Vec3::from_array(motion.m_linearVelocity.data);

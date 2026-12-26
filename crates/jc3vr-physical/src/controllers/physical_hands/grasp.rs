@@ -426,9 +426,10 @@ impl AngularTracker {
 
 #[cfg(test)]
 mod tests {
-    use std::{f32::consts::FRAC_PI_2, num::NonZeroUsize};
+    use std::f32::consts::FRAC_PI_2;
 
     use body_rig::math::constants::GRAVITY_MPS2;
+    use jc3vr_core::game_ptr::GamePtr;
 
     use super::*;
     use crate::controllers::physical_hands::pickup::{HandStrength, PICKUP};
@@ -526,7 +527,7 @@ mod tests {
 
     fn reach(distance: f32, kind: TargetKind) -> Reach {
         Reach {
-            object: NonZeroUsize::new(0x1000).unwrap(),
+            object: GamePtr::new(0x1000 as *const _).unwrap(),
             body: 1,
             point: Vec3::ZERO,
             distance,

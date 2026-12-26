@@ -1,15 +1,14 @@
 //! The physical hands' ray queries: casts on the query layer that continue past glass, either
 //! every pane or only the panes the glass brought down, whose shapes still answer queries.
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
-use jc3gi::physics::{GameMaterialId, PhysicsSystem};
+use jc3gi::physics::{GameMaterialId, PhysicsGameObject, PhysicsSystem};
 use jc3vr_body::controllers::aim::{
     ray::Ray,
     raycast,
     raycast::{CastOptions, RaycastError},
 };
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::{
     glass::bullets::names_hidden_pane,
@@ -54,7 +53,7 @@ pub(crate) unsafe fn cast_solid(
 pub(crate) unsafe fn crosses_hidden_pane(
     from: Vec3,
     to: Vec3,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     options: &CastOptions,
 ) -> Result<bool, RaycastError> {
     crosses_pane_of(from, to, owner, options, |ray, distance, options| unsafe {
@@ -121,7 +120,7 @@ impl GlassPolicy {
 fn crosses_pane_of(
     from: Vec3,
     to: Vec3,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     options: &CastOptions,
     mut cast: impl FnMut(&Ray, f32, &CastOptions) -> Result<Option<(SurfaceHit, bool)>, RaycastError>,
 ) -> Result<bool, RaycastError> {
@@ -136,10 +135,10 @@ fn crosses_pane_of(
     Ok(crossed)
 }
 
-fn surface_owner(surface: Surface) -> Option<NonZeroUsize> {
+fn surface_owner(surface: Surface) -> Option<GamePtr<PhysicsGameObject>> {
     match surface {
         Surface::Solid { object, .. } => object,
-        Surface::Character { object, .. } => Some(object),
+        Surface::Character { object, .. } => Some(object.physics_object()),
     }
 }
 
@@ -211,8 +210,6 @@ pub(crate) fn continue_cast<H: HitPoint>(
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroUsize;
-
     use test_case::test_case;
 
     use super::*;
@@ -225,7 +222,7 @@ mod tests {
             position: Vec3::new(x, 0.0, 0.0),
             normal: Vec3::NEG_X,
             surface: Surface::Solid {
-                object: NonZeroUsize::new(123),
+                object: GamePtr::new(123 as *const _),
                 body: 456,
             },
             material,
@@ -380,7 +377,7 @@ mod tests {
     fn owned_by(x: f32, material: Option<u32>, owner: usize) -> SurfaceHit {
         SurfaceHit {
             surface: Surface::Solid {
-                object: NonZeroUsize::new(owner),
+                object: GamePtr::new(owner as *const _),
                 body: 1,
             },
             ..hit(x, material)
@@ -391,7 +388,7 @@ mod tests {
         crosses_pane_of(
             Vec3::ZERO,
             Vec3::X * 4.0,
-            NonZeroUsize::new(owner).unwrap(),
+            GamePtr::new(owner as *const _).unwrap(),
             &CastOptions::default(),
             |ray, distance, _| {
                 Ok(panes

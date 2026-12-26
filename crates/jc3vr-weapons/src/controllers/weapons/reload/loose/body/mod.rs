@@ -34,7 +34,7 @@ impl Bodies for NativeBodies {
         unsafe { physics::set_body_velocities(magazine.body, magazine.owner, linear, angular) }
     }
     fn disable(&mut self, magazine: Loose) {
-        unsafe { (*physics::bodies::game_object_of(magazine.object)).Enable(false) };
+        unsafe { (*magazine.object.game_object().as_ptr()).Enable(false) };
     }
 }
 

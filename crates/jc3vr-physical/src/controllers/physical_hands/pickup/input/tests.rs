@@ -1,5 +1,3 @@
-use std::num::NonZeroUsize;
-
 use glam::{Quat, Vec3};
 use jc3gi::vehicle::vehicle::DoorSlot;
 use jc3vr_body::controllers::{
@@ -11,7 +9,7 @@ use jc3vr_body::controllers::{
     intent::controls::ButtonControl,
     physics::rigid::BodyPose,
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::frame::Pose;
 
 use super::*;
@@ -231,7 +229,7 @@ fn tick_inputs() -> TickInputs {
 
 fn reach() -> Reach {
     Reach {
-        object: NonZeroUsize::new(8).unwrap(),
+        object: GamePtr::new(0x80 as *const _).unwrap(),
         body: 3,
         point: Vec3::ZERO,
         distance: 0.05,
@@ -261,7 +259,7 @@ fn held() -> Held {
 
 fn door() -> DoorTarget {
     DoorTarget {
-        vehicle: reach().object,
+        vehicle: GamePtr::new(0x80 as *const _).unwrap(),
         vehicle_body: Some(3),
         part_index: 1,
         slot: DoorSlot::FRONT_LEFT,
@@ -284,7 +282,7 @@ fn latch() -> Latch {
 fn seize() -> Seize {
     Seize {
         target: CharacterTarget {
-            character: reach().object,
+            character: GamePtr::new(0x80 as *const _).unwrap(),
             body: 3,
             seated: None,
             ragdoll: false,

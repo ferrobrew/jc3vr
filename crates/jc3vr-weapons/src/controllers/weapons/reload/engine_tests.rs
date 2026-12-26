@@ -1,4 +1,6 @@
-use std::{cell::Cell, num::NonZeroUsize};
+use std::cell::Cell;
+
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::weapons::reload::{
     engine::{DetachOutcome, finish_detach},
@@ -45,9 +47,9 @@ fn unretained_drop_does_not_clear_ammo_or_refund_reserve() {
 #[test]
 fn retained_drop_commits_exactly_one_ammo_transfer_after_owner_read_callback() {
     let magazine = Loose::test(
-        NonZeroUsize::new(1).unwrap(),
+        GamePtr::new(0x10 as *const _).unwrap(),
         1,
-        NonZeroUsize::new(1).unwrap(),
+        GamePtr::new(0x10 as *const _).unwrap(),
         1,
         17,
     );

@@ -1,5 +1,4 @@
-use std::num::NonZeroUsize;
-
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 use super::*;
@@ -28,9 +27,9 @@ fn mailbox() -> Mailbox {
 
 fn retained() -> DetachOutcome {
     DetachOutcome::Retained(Loose::test(
-        NonZeroUsize::new(1).unwrap(),
+        GamePtr::new(0x10 as *const _).unwrap(),
         2,
-        NonZeroUsize::new(3).unwrap(),
+        GamePtr::new(0x30 as *const _).unwrap(),
         4,
         17,
     ))

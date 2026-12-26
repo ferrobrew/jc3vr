@@ -1,5 +1,3 @@
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
 use jc3gi::vehicle::vehicle::DoorSlot;
 use jc3vr_body::controllers::{
@@ -10,7 +8,7 @@ use jc3vr_body::controllers::{
         world_reach::{DoorEligibility, DoorTarget, Reach, TargetKind},
     },
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 
 use super::*;
 use crate::controllers::config::ControllersConfig;
@@ -34,7 +32,7 @@ impl DoorProvider {
     /// The target `hand` reaches of `kind`, offered when it is a latched door.
     fn target(&self, hand: Hand, kind: TargetKind) -> GripTarget {
         let reach = Reach {
-            object: NonZeroUsize::new(0x1000).unwrap(),
+            object: GamePtr::new(0x1000 as *const _).unwrap(),
             body: 1,
             point: Vec3::ZERO,
             distance: 0.02,
@@ -62,7 +60,7 @@ impl DoorProvider {
         self.target(
             hand,
             TargetKind::Door(DoorTarget {
-                vehicle: NonZeroUsize::new(0x2000).unwrap(),
+                vehicle: GamePtr::new(0x2000 as *const _).unwrap(),
                 vehicle_body: Some(1),
                 part_index: 2,
                 slot: DoorSlot::FRONT_LEFT,

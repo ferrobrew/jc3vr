@@ -11,13 +11,14 @@
 //! as on any loose object; a body whose box comes to overlap the capsule is noted for the log and
 //! the recording.
 
-use std::{collections::HashSet, num::NonZeroUsize};
+use std::collections::HashSet;
 
 use jc3gi::{
     character::character::Character,
     havok::hkAabb,
     physics::{
-        CustomGroupCollisionFilter as Filter, PhysicsSystem, hknpBody, hknpConstraint, hknpWorld,
+        CustomGroupCollisionFilter as Filter, PhysicsGameObject, PhysicsSystem, hknpBody,
+        hknpConstraint, hknpWorld,
     },
     vehicle::vehicle::Vehicle,
 };
@@ -26,7 +27,7 @@ use jc3vr_body::controllers::{
     scheme,
     telemetry::report,
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use parking_lot::Mutex;
 
 use crate::controllers::physical_hands::{
@@ -40,7 +41,7 @@ use crate::controllers::physical_hands::{
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(super) struct Subject {
     pub body: u32,
-    pub owner: NonZeroUsize,
+    pub owner: GamePtr<PhysicsGameObject>,
     pub(crate) assembly: Assembly,
 }
 
@@ -52,11 +53,17 @@ pub(super) enum Assembly {
 }
 
 impl Subject {
-    fn covers(self, body: u32, owner: Option<NonZeroUsize>) -> bool {
+    fn covers(self, body: u32, owner: Option<GamePtr<PhysicsGameObject>>) -> bool {
         owner == Some(self.owner) && (self.assembly == Assembly::Character || self.body == body)
     }
 
-    fn includes(self, body: u32, owner: Option<NonZeroUsize>, seed_group: u32, group: u32) -> bool {
+    fn includes(
+        self,
+        body: u32,
+        owner: Option<GamePtr<PhysicsGameObject>>,
+        seed_group: u32,
+        group: u32,
+    ) -> bool {
         self.covers(body, owner)
             || self.assembly == Assembly::Character && seed_group != 0 && seed_group == group
     }
@@ -136,8 +143,7 @@ pub(super) unsafe fn step() {
         })
         .collect();
     let player = unsafe { Character::GetLocalPlayerCharacter().as_ref() };
-    let player_owner =
-        player.and_then(|player| NonZeroUsize::new(player as *const Character as usize));
+    let player_owner = player.map(|player| GamePtr::from_ref(player).physics_object());
     let proxy = player.and_then(|player| unsafe { proxy_body(player) });
     let player_group = proxy
         .and_then(|body| unsafe { live_body(world.world(), body) })
@@ -183,7 +189,7 @@ pub(super) unsafe fn step() {
             // is gripped, with the player free to stand on it: neither is stood on and let go.
             if let Some((subject, ..)) = matched
                 && subject.assembly != Assembly::Character
-                && !unsafe { bodies::is_type(subject.owner, Vehicle::TYPE_ID()) }
+                && !unsafe { subject.owner.is_type(Vehicle::TYPE_ID()) }
                 && let Some(identity) = identity
             {
                 watched.push((
@@ -230,7 +236,7 @@ pub(super) unsafe fn step() {
                      boxes overlap by ({:.0}, {:.0}, {:.0}) mm, the feet are {} the body's top; \
                      {suppressed} more since the last note",
                         observed.subject.body,
-                        observed.subject.owner.get(),
+                        observed.subject.owner.address(),
                         observed.standing.top_above_base_m * 1000.0,
                         observed.standing.overlap_m[0] * 1000.0,
                         observed.standing.overlap_m[1] * 1000.0,
@@ -253,7 +259,7 @@ pub(super) unsafe fn step() {
                             "body {} of object {:#x}: its top is {:.0} mm above the capsule's base; \
                          the hold ends",
                             observed.subject.body,
-                            observed.subject.owner.get(),
+                            observed.subject.owner.address(),
                             observed.standing.top_above_base_m * 1000.0,
                         ))
                     },
@@ -415,7 +421,8 @@ pub(super) struct Context {
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub(super) struct Identity {
     pub(super) body: u32,
-    owner: Option<NonZeroUsize>,
+    owner: Option<GamePtr<PhysicsGameObject>>,
+    /// The body's engine instance and its shape, as identity keys: compared, never followed.
     instance: Option<usize>,
     shape: usize,
 }
@@ -426,7 +433,7 @@ impl Identity {
         Some(Self {
             body,
             owner: unsafe { bodies::body_owner(world, body) },
-            instance: unsafe { bodies::instance_of(world, body) },
+            instance: unsafe { bodies::instance_of(world, body) }.map(GamePtr::address),
             shape: slot.m_shape as usize,
         })
     }
@@ -601,7 +608,7 @@ struct Watches {
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Watch {
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     under_since: Option<Stamp>,
     landed: bool,
     overlapping: bool,
@@ -758,8 +765,8 @@ static STATE: Mutex<State> = Mutex::new(State {
 /// # Safety
 ///
 /// `owner` must be a live physics game object, on the thread stepping the carry collision.
-unsafe fn vehicle_owned(owner: NonZeroUsize) -> bool {
-    unsafe { bodies::is_type(owner, Vehicle::TYPE_ID()) || vehicles::is_vehicle_part(owner) }
+unsafe fn vehicle_owned(owner: GamePtr<PhysicsGameObject>) -> bool {
+    unsafe { owner.is_type(Vehicle::TYPE_ID()) || vehicles::is_vehicle_part(owner) }
 }
 
 #[cfg(test)]
@@ -801,8 +808,8 @@ mod tests {
 
     #[test]
     fn an_assembly_includes_every_owned_body_and_native_group_member() {
-        let owner = NonZeroUsize::new(100).unwrap();
-        let other = NonZeroUsize::new(200).unwrap();
+        let owner = GamePtr::new(100 as *const _).unwrap();
+        let other = GamePtr::new(200 as *const _).unwrap();
         let subject = Subject {
             body: 7,
             owner,
@@ -816,7 +823,7 @@ mod tests {
 
     #[test]
     fn a_panel_does_not_suppress_its_vehicle_assembly() {
-        let owner = NonZeroUsize::new(100).unwrap();
+        let owner = GamePtr::new(100 as *const _).unwrap();
         let subject = Subject {
             body: 7,
             owner,
@@ -824,7 +831,7 @@ mod tests {
         };
         assert!(subject.includes(7, Some(owner), 3, 3));
         assert!(!subject.includes(8, Some(owner), 3, 3));
-        assert!(!subject.includes(7, NonZeroUsize::new(200), 3, 3));
+        assert!(!subject.includes(7, GamePtr::new(200 as *const _), 3, 3));
     }
 
     #[test]
@@ -891,7 +898,7 @@ mod tests {
         Observed {
             subject: Subject {
                 body,
-                owner: NonZeroUsize::new(owner).unwrap(),
+                owner: GamePtr::new(owner as *const _).unwrap(),
                 assembly: Assembly::Body,
             },
             standing,
@@ -1078,8 +1085,8 @@ mod tests {
 
     #[test]
     fn a_landing_subject_covers_only_its_own_body() {
-        let owner = NonZeroUsize::new(8).unwrap();
-        let other = NonZeroUsize::new(9).unwrap();
+        let owner = GamePtr::new(0x80 as *const _).unwrap();
+        let other = GamePtr::new(9 as *const _).unwrap();
         let body = Subject {
             body: 7,
             owner,

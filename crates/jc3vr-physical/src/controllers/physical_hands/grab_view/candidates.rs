@@ -3,13 +3,13 @@
 //! through the collider view's read ([`collider_view::scan_moving`]), and each body near a hand is
 //! told apart by its owner the way the reach tells what it hits apart ([`classify`]).
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
+use jc3gi::physics::PhysicsGameObject;
 use jc3vr_body::controllers::{
     grab::world_reach::TargetKind,
     physics::{bodies, error::PhysicsError, vehicles},
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::physical_hands::{
@@ -53,7 +53,7 @@ pub(super) unsafe fn scan(
     let snapshot =
         unsafe { collider_view::scan_moving(centre, radius + spread, tuning.scan_max_bodies) }?;
 
-    let mut found: Vec<(NonZeroUsize, Candidate)> = Vec::new();
+    let mut found: Vec<(GamePtr<PhysicsGameObject>, Candidate)> = Vec::new();
     for body in &snapshot.bodies {
         if !matches!(body.kind, BodyKind::Dynamic | BodyKind::Vehicle) {
             continue;
@@ -102,7 +102,7 @@ pub(super) unsafe fn scan(
 ///
 /// The main thread, outside the physics step; `object` must be the live owner of `body`.
 unsafe fn kind_of(
-    object: NonZeroUsize,
+    object: GamePtr<PhysicsGameObject>,
     body: u32,
     standing_on: Option<u32>,
 ) -> Option<CandidateKind> {

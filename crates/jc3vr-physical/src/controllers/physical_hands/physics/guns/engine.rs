@@ -10,6 +10,7 @@ use jc3vr_body::controllers::{
     held::guns::HeldGun,
     physics::{bodies, error::PhysicsError},
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Pose;
 
 use crate::controllers::physical_hands::{
@@ -129,7 +130,8 @@ pub(super) unsafe fn check_own_body(held: &HeldGun) -> Result<(), GunError> {
     let world = world.world();
     if world.m_motions.is_null()
         || unsafe { bodies::slot(world, held.body) }.is_none()
-        || unsafe { bodies::instance_of(world, held.body) } != Some(held.wrapper.get())
+        || unsafe { bodies::instance_of(world, held.body) }.map(GamePtr::address)
+            != Some(held.wrapper.get())
     {
         return Err(GunError::GunGone);
     }

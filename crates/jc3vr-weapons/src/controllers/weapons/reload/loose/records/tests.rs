@@ -1,6 +1,7 @@
-use std::{num::NonZeroUsize, time::Duration};
+use std::time::Duration;
 
 use jc3vr_body::controllers::physics::error::PhysicsError;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 use super::*;
@@ -15,9 +16,9 @@ fn key(index: usize) -> DropKey {
 
 fn captured(index: usize, rounds: i32) -> Captured {
     Captured {
-        object: NonZeroUsize::new(key(index).spare).unwrap(),
+        object: GamePtr::new(key(index).spare as *const _).unwrap(),
         body: index as u32,
-        owner: NonZeroUsize::new(index + 1000).unwrap(),
+        owner: GamePtr::new((index + 1000) as *const _).unwrap(),
         tag: 1,
         rounds,
     }

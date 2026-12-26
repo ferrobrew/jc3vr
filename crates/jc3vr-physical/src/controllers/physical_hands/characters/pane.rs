@@ -5,10 +5,10 @@
 //! a hand still outside crosses. Where no part of the vehicle crosses that way at all, the cabin is
 //! open there ([`open_to`]).
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
+use jc3gi::vehicle::vehicle::Vehicle;
 use jc3vr_body::controllers::{aim::raycast::CastOptions, physics::vehicles};
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::{
     glass::bullets,
@@ -24,7 +24,7 @@ use crate::controllers::{
 /// The game thread, outside the physics step; `vehicle` must be the live vehicle the occupant is
 /// attached to.
 pub(crate) unsafe fn reached_through(
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     eyes: Vec3,
     palm: Vec3,
     target: Vec3,
@@ -37,7 +37,8 @@ pub(crate) unsafe fn reached_through(
     any_leg_crosses(&[eyes, palm, target], |from, to| {
         // A cast the engine refuses shows no way in, which leaves the occupant out of reach as it
         // was.
-        unsafe { query::crosses_hidden_pane(from, to, vehicle, &options) }.unwrap_or(false)
+        unsafe { query::crosses_hidden_pane(from, to, vehicle.physics_object(), &options) }
+            .unwrap_or(false)
     })
 }
 
@@ -49,7 +50,7 @@ pub(crate) unsafe fn reached_through(
 ///
 /// The game thread, outside the physics step; `vehicle` must be the live vehicle the occupant is
 /// attached to.
-pub(crate) unsafe fn open_to(vehicle: NonZeroUsize, eyes: Vec3, palm: Vec3) -> bool {
+pub(crate) unsafe fn open_to(vehicle: GamePtr<Vehicle>, eyes: Vec3, palm: Vec3) -> bool {
     if !eyes.is_finite() || !palm.is_finite() {
         return false;
     }

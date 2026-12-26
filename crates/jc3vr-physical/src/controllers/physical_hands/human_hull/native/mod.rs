@@ -260,13 +260,14 @@ impl NativeState {
         let type_id = unsafe { Character::TYPE_ID() };
         let settings = bodies.iter().filter_map(|&id| {
             let owner = unsafe { bodies::body_owner(world, id) }?;
-            if !owners.insert(owner.get()) {
+            if !owners.insert(owner) {
                 return None;
             }
-            if !unsafe { bodies::is_type(owner, type_id) } {
+            if !unsafe { owner.is_type(type_id) } {
                 return None;
             }
-            let character = unsafe { &*(owner.get() as *const Character) };
+            // SAFETY: tested to be a character just above.
+            let character = unsafe { &*owner.downcast_unchecked::<Character>().as_ptr() };
             let proxy = unsafe { character.m_PfxCharacter.px.as_ref() }?;
             Some(
                 unsafe { proxy.m_Owner.as_mut() }

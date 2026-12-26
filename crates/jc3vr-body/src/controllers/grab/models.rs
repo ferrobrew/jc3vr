@@ -7,15 +7,13 @@
 //! A provider reads them where it has the live object, and the set then only names them: an address in
 //! it is compared with those of the models being drawn and never followed.
 
-use std::num::NonZeroUsize;
-
 use jc3gi::{
     equipment::weapon::{ModelAttachementWeaponComponent, WeaponBase},
-    game::GameObject,
     graphics_engine::model_instance::ModelInstance,
     physics::PhysicsGameObject,
     vehicle::parts::PartInstance,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_view::outline::Reach;
 
 use crate::controllers::held::native;
@@ -111,21 +109,19 @@ impl ModelSet {
         }
     }
 
-    /// The models of the physics game object at `object`: a gun with its parts, a character with what he
+    /// The models of the physics game object `object`: a gun with its parts, a character with what he
     /// wears, or a loose object. A vehicle has none of its own, only its parts do ([`Self::of_part`]).
     ///
     /// # Safety
     ///
-    /// `object` must be a live [`PhysicsGameObject`], on the game thread.
-    pub unsafe fn of_object(object: NonZeroUsize) -> Self {
-        // SAFETY: per this function's contract; the subobject lies at this offset in every one.
+    /// `object` must be live, on the game thread.
+    pub unsafe fn of_object(object: GamePtr<PhysicsGameObject>) -> Self {
+        // SAFETY: per this function's contract.
         unsafe {
-            let game_object = &*((object.get()
-                + PhysicsGameObject::GAME_OBJECT_BASE_OFFSET as usize)
-                as *const GameObject);
-            if game_object.IsType(WeaponBase::TYPE_ID()) {
-                return Self::of_weapon(object.get() as *const WeaponBase);
+            if let Some(weapon) = object.downcast::<WeaponBase>() {
+                return Self::of_weapon(weapon.as_ptr());
             }
+            let game_object = &*object.game_object().as_ptr();
             let mut set = Self::EMPTY;
             for index in 0..game_object.GetNumModels().min(Self::CAPACITY as u64) {
                 set.add(game_object.GetModelByIndex(index));

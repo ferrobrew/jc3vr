@@ -19,11 +19,12 @@
 //!
 //! [`PickupTuning::max_articulated_mass_kg`]: crate::controllers::physical_hands::pickup::PickupTuning::max_articulated_mass_kg
 
-use std::{collections::VecDeque, num::NonZeroUsize};
+use std::collections::VecDeque;
 
 use glam::Vec3;
-use jc3gi::physics::{hknpConstraint, hknpConstraintManager};
+use jc3gi::physics::{PhysicsGameObject, hknpConstraint, hknpConstraintManager};
 use jc3vr_body::controllers::physics::{bodies, rigid};
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::{
     physical_hands,
@@ -176,7 +177,7 @@ pub(crate) unsafe fn damp_assembly(
 /// One dynamic body of a held body's assembly, as read for its damping.
 struct Member {
     body: u32,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     mass_kg: f32,
     linear: Vec3,
     centre: Vec3,

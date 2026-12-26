@@ -15,7 +15,7 @@
 //! Everything here runs in the game stage, on the game thread before the world update, with the
 //! local player's character.
 
-use std::{fmt, num::NonZeroUsize, ptr::NonNull};
+use std::{fmt, ptr::NonNull};
 
 use glam::{Mat4, Vec3};
 use jc3gi::{
@@ -26,6 +26,7 @@ use jc3gi::{
     equipment::weapon::{WeaponBase, WeaponData, WeaponState},
 };
 use jc3vr_body::controllers::{aim::gun, hands::grip, physics, physics::release::ReleaseMotion};
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Pose;
 
 use crate::controllers::weapons::{
@@ -166,7 +167,6 @@ unsafe fn throw(
     release: ReleaseMotion,
 ) -> Thrown {
     let body = diagnostic.native_body_id;
-    let address = diagnostic.weapon;
     unsafe { weapon.OnDrop() };
     // The immediate drop fulfils a request queued by a heavy weapon's recursive unequip.
     weapon.m_DeferredDrop = false;
@@ -174,11 +174,11 @@ unsafe fn throw(
     let requested = diagnostic.prepare_release(release, max_speed_mps);
     let linear = requested.linear;
     let angular = requested.angular;
-    match (body, NonZeroUsize::new(address)) {
-        (Some(body), Some(owner_object)) => {
+    match (body, GamePtr::new(weapon)) {
+        (Some(body), Some(weapon)) => {
             // SAFETY: the game stage runs on the game thread before the world update.
             let result = unsafe {
-                physics::set_body_velocities(body, owner_object, linear, angular)
+                physics::set_body_velocities(body, weapon.physics_object(), linear, angular)
             }
             .inspect_err(|e| {
                 tracing::debug!(target: "controllers", error = %e, "hold: the dropped weapon keeps the game's velocity");

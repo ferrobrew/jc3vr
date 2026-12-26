@@ -1,11 +1,13 @@
 //! The reach's scan for one hand on one tick: a fixed-size record of the branches the reach
 //! evaluated, what each found, and the reach each branch and the whole scan selected.
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
-use jc3gi::vehicle::vehicle::DoorSlot;
+use jc3gi::{
+    physics::PhysicsGameObject,
+    vehicle::vehicle::{DoorSlot, Vehicle},
+};
 use jc3vr_body::controllers::grab::world_reach::Reach;
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::physical_hands::{bodies::Unclassified, doors::acquisition::PanelRefusal};
 
@@ -38,9 +40,9 @@ pub enum ScanResult {
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct ScanEntry {
     pub branch: Branch,
-    pub object: Option<NonZeroUsize>,
+    pub object: Option<GamePtr<PhysicsGameObject>>,
     pub body: Option<u32>,
-    pub door: Option<(NonZeroUsize, DoorSlot, u32)>,
+    pub door: Option<(GamePtr<Vehicle>, DoorSlot, u32)>,
     pub point: Option<Vec3>,
     pub distance: Option<f32>,
     pub mass_kg: Option<f32>,

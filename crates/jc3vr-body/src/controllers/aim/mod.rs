@@ -41,8 +41,6 @@ pub mod sights;
 pub mod targets;
 pub mod tuning_file;
 
-use std::num::NonZeroUsize;
-
 use detours_macro::detour;
 use glam::Vec3;
 pub use grapple::camera_matrix_override;
@@ -539,7 +537,7 @@ fn grapple_readout(
         SlotFlags {
             hit: aim.m_DirectHits[GRAPPLE] || !aim.m_Target[GRAPPLE].is_null(),
             valid: aim.m_HasLastValidGrapple && aim.m_IsInRange[GRAPPLE],
-            object: NonZeroUsize::new(aim.m_LastHitGrappleTargetGO[0] as usize).is_some(),
+            object: !aim.m_LastHitGrappleTargetGO[0].is_null(),
         },
         fire_enabled,
     );
@@ -618,6 +616,8 @@ static RAYCAST_ERROR: Mutex<Option<RaycastError>> = Mutex::new(None);
 
 #[cfg(test)]
 mod tests {
+    use jc3vr_core::game_ptr::GamePtr;
+
     use super::*;
 
     const SLOT: SlotFlags = SlotFlags {
@@ -641,7 +641,7 @@ mod tests {
             position: Vec3::new(0.0, 0.0, -distance),
             normal: Vec3::Z,
             distance,
-            object: object.then(|| NonZeroUsize::new(0x1000).unwrap()),
+            object: object.then(|| GamePtr::new(0x1000 as *const _).unwrap()),
             body: 0,
             material: None,
         }

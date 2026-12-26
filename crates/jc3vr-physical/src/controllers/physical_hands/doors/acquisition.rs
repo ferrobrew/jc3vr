@@ -1,8 +1,8 @@
 //! Pure acquisition of a door panel reported by a ray on the vehicle's body.
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
+use jc3gi::physics::PhysicsGameObject;
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::physical_hands::{
     doors::{
@@ -18,7 +18,10 @@ use crate::controllers::physical_hands::{
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(crate) enum PanelBody {
     LatchedHandle,
-    OpenPanel { object: NonZeroUsize, body: u32 },
+    OpenPanel {
+        object: GamePtr<PhysicsGameObject>,
+        body: u32,
+    },
 }
 
 /// A panel's geometry, outward direction, and body a hand can take there.
@@ -177,7 +180,7 @@ mod tests {
                 Vec3::ZERO,
                 Vec3::new(0.1, 1.0, 1.0),
             ),
-            body: (!latched).then_some((NonZeroUsize::new(8).unwrap(), 3)),
+            body: (!latched).then_some((GamePtr::new(0x80 as *const _).unwrap(), 3)),
             part_hash: None,
         }
     }
@@ -265,9 +268,13 @@ mod tests {
         let entry = ScanEntry {
             branch:
                 crate::controllers::physical_hands::pickup::diagnostics::scan::Branch::DoorPanel,
-            object: NonZeroUsize::new(8),
+            object: GamePtr::new(0x80 as *const _),
             body: Some(3),
-            door: Some((NonZeroUsize::new(8).unwrap(), door.slot, door.part_index)),
+            door: Some((
+                GamePtr::new(0x80 as *const _).unwrap(),
+                door.slot,
+                door.part_index,
+            )),
             point: None,
             distance: None,
             mass_kg: None,
@@ -352,7 +359,7 @@ mod tests {
         assert_eq!(
             acquisition.body,
             PanelBody::OpenPanel {
-                object: NonZeroUsize::new(8).unwrap(),
+                object: GamePtr::new(0x80 as *const _).unwrap(),
                 body: 3,
             }
         );
@@ -398,7 +405,7 @@ mod tests {
     #[test]
     fn a_latched_panel_with_a_separate_body_is_not_reclassified() {
         let mut door = door(true);
-        door.body = Some((NonZeroUsize::new(8).unwrap(), 3));
+        door.body = Some((GamePtr::new(0x80 as *const _).unwrap(), 3));
         assert_eq!(
             panel(
                 &door,

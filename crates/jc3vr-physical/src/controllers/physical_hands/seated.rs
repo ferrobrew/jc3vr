@@ -5,10 +5,8 @@
 //! ([`glass_stop`](crate::controllers::physical_hands::glass_stop)), probed in the cockpit frame
 //! the vehicle carries.
 
-use std::num::NonZeroUsize;
-
 use glam::{Vec2, Vec3};
-use jc3gi::character::character::Character;
+use jc3gi::{character::character::Character, vehicle::vehicle::Vehicle};
 use jc3vr_body::controllers::{
     aim::raycast::CastOptions,
     body,
@@ -19,7 +17,7 @@ use jc3vr_body::controllers::{
     haptics,
     physics::release,
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::{
     frame::{Hand, Pose},
     haptics::cues::Event,
@@ -54,7 +52,7 @@ use crate::controllers::{
 };
 
 pub(super) unsafe fn run(owner: &Character, dt: f32) {
-    let Some(vehicle) = NonZeroUsize::new(unsafe { owner.GetVehiclePtr() } as usize) else {
+    let Some(vehicle) = GamePtr::new(unsafe { owner.GetVehiclePtr() }) else {
         stand_down(Idle::Mode);
         return;
     };
@@ -343,7 +341,7 @@ pub(super) unsafe fn run(owner: &Character, dt: f32) {
     }
 }
 
-fn scope(state: &mut PickupState, vehicle: NonZeroUsize) {
+fn scope(state: &mut PickupState, vehicle: GamePtr<Vehicle>) {
     state.seizes = [None; 2];
     state.regrips = [None; 2];
     state.hijack_clicks = [false; 2];
@@ -373,12 +371,12 @@ fn scope(state: &mut PickupState, vehicle: NonZeroUsize) {
     }
 }
 
-fn in_scope(reach: Reach, vehicle: NonZeroUsize) -> bool {
+fn in_scope(reach: Reach, vehicle: GamePtr<Vehicle>) -> bool {
     matches!(reach.kind, TargetKind::Door(door) if door.vehicle == vehicle)
 }
 
 unsafe fn panel_reach(
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     hit: SurfaceHit,
     palm: &PalmBox,
     world_scale: f32,
@@ -400,7 +398,7 @@ unsafe fn panel_reach(
 }
 
 unsafe fn panel_reach_with(
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     hit: SurfaceHit,
     palm: &PalmBox,
     reach: PanelReach,
@@ -430,8 +428,8 @@ mod tests {
         pickup::{Held, Request, diagnostics::RequestKey},
     };
 
-    fn vehicle() -> NonZeroUsize {
-        NonZeroUsize::new(64).unwrap()
+    fn vehicle() -> GamePtr<Vehicle> {
+        GamePtr::new(64 as *const _).unwrap()
     }
 
     fn door() -> DoorTarget {
@@ -447,7 +445,7 @@ mod tests {
 
     fn reach(kind: TargetKind) -> Reach {
         Reach {
-            object: NonZeroUsize::new(128).unwrap(),
+            object: GamePtr::new(128 as *const _).unwrap(),
             body: 7,
             point: Vec3::ZERO,
             normal: Vec3::X,
@@ -479,7 +477,7 @@ mod tests {
     fn only_the_occupied_vehicles_doors_are_in_scope() {
         assert!(in_scope(reach(TargetKind::Door(door())), vehicle()));
         let other = DoorTarget {
-            vehicle: NonZeroUsize::new(256).unwrap(),
+            vehicle: GamePtr::new(256 as *const _).unwrap(),
             ..door()
         };
         assert!(!in_scope(reach(TargetKind::Door(other)), vehicle()));
@@ -500,7 +498,7 @@ mod tests {
                 target: reach(TargetKind::Weapon),
             }),
             Request::Grab(reach(TargetKind::Door(DoorTarget {
-                vehicle: NonZeroUsize::new(256).unwrap(),
+                vehicle: GamePtr::new(256 as *const _).unwrap(),
                 ..door()
             }))),
         ] {
@@ -551,7 +549,7 @@ mod tests {
     fn another_vehicles_holds_and_latches_are_removed() {
         let mut state = PickupState::new();
         let other = DoorTarget {
-            vehicle: NonZeroUsize::new(256).unwrap(),
+            vehicle: GamePtr::new(256 as *const _).unwrap(),
             ..door()
         };
         state.held[0] = Some(held(HeldKind::Door, false));

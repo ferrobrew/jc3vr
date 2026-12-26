@@ -1,9 +1,8 @@
-use std::num::NonZeroUsize;
-
 use glam::{Mat4, Quat};
 use jc3vr_body::controllers::{
     body::rig::frames::Frames, hands::pose::CockpitHand, intent::controls::ButtonControl,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_view::controllers::cockpit::CockpitTransform;
 
 use super::*;
@@ -284,9 +283,9 @@ fn state_retained_result_enters_nonexpiring_insertion_once_without_chamber_chang
         }; 2];
         let record = *state.records.get(key);
         let magazine = loose::Loose::test(
-            NonZeroUsize::new(1).unwrap(),
+            GamePtr::new(0x10 as *const _).unwrap(),
             1,
-            NonZeroUsize::new(1).unwrap(),
+            GamePtr::new(0x10 as *const _).unwrap(),
             2,
             rounds,
         );
@@ -367,9 +366,9 @@ fn delayed_retained_result_cannot_replace_changed_input_context() {
         state.extract_with(&tick(0.1, 17), &inputs(false, true), &config, &mut engine);
         assert_eq!(engine.submitted.len(), 1);
         let magazine = loose::Loose::test(
-            NonZeroUsize::new(1).unwrap(),
+            GamePtr::new(0x10 as *const _).unwrap(),
             1,
-            NonZeroUsize::new(1).unwrap(),
+            GamePtr::new(0x10 as *const _).unwrap(),
             2,
             17,
         );

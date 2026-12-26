@@ -51,19 +51,19 @@ pub mod pull;
 pub mod ragdoll;
 pub mod tuning;
 
-use std::num::NonZeroUsize;
-
 pub use engine::{GunnerOut, Protection, SeatOut};
 use glam::{Mat4, Vec3};
 use jc3gi::{
     character::character::{Character, SafeBoneIndex},
-    vehicle::vehicle::DoorSlot,
+    physics::PhysicsGameObject,
+    vehicle::vehicle::{DoorSlot, Vehicle},
 };
 use jc3vr_body::controllers::{
     clock::TimeScale,
     grab::world_reach::{CharacterTarget, Reach, SeatAccess, Seated, TargetKind},
     physics::{bodies, bodies::owner_of, characters as engine},
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::physical_hands::{
@@ -113,10 +113,10 @@ pub(crate) unsafe fn topples(target: CharacterTarget) -> bool {
     if target.seated.is_some() || target.ragdoll {
         return false;
     }
-    if unsafe { owner_of(target.body) } != Some(target.character) {
+    if unsafe { owner_of(target.body) } != Some(target.character.physics_object()) {
         return false;
     }
-    let character = unsafe { &*(target.character.get() as *const Character) };
+    let character = unsafe { &*target.character.as_ptr() };
     !unsafe { engine::keeps_footing(character) } && !unsafe { engine::dead(character) }
 }
 
@@ -148,37 +148,39 @@ pub(crate) fn topple_direction(palm_velocity: Vec3, normal: Vec3) -> Option<Vec3
 /// The game thread, outside the physics step; `object` must be a live character from a cast this
 /// tick.
 pub(crate) unsafe fn reach(
-    object: NonZeroUsize,
+    object: GamePtr<Character>,
     body: u32,
     hit: &SurfaceHit,
     palm: Vec3,
     world_scale: f32,
 ) -> Result<Reach, Unavailable> {
-    let character = unsafe { &*(object.get() as *const Character) };
+    let character = unsafe { &*object.as_ptr() };
     if let Some(protection) = unsafe { engine::protection(character) } {
         return Err(Unavailable::Protected(protection));
     }
     let hostile = unsafe { engine::hostile(character) };
     let distance = hit.position.distance(palm);
-    let reach =
-        |reached: NonZeroUsize, body: u32, seated: Option<Seated>, mass_kg: Option<f32>| Reach {
-            object: reached,
+    let reach = |reached: GamePtr<PhysicsGameObject>,
+                 body: u32,
+                 seated: Option<Seated>,
+                 mass_kg: Option<f32>| Reach {
+        object: reached,
+        body,
+        point: hit.position,
+        distance,
+        normal: hit.normal,
+        kind: TargetKind::Character(CharacterTarget {
+            character: object,
             body,
-            point: hit.position,
-            distance,
-            normal: hit.normal,
-            kind: TargetKind::Character(CharacterTarget {
-                character: object,
-                body,
-                seated,
-                ragdoll: mass_kg.is_some(),
-                hostile,
-                mass_kg: mass_kg.unwrap_or(0.0),
-            }),
-        };
+            seated,
+            ragdoll: mass_kg.is_some(),
+            hostile,
+            mass_kg: mass_kg.unwrap_or(0.0),
+        }),
+    };
     if unsafe { character.IsAttachedToVehicle() } {
-        let vehicle = NonZeroUsize::new(unsafe { character.GetVehiclePtr() } as usize)
-            .ok_or(Unavailable::NoOpening)?;
+        let vehicle =
+            GamePtr::new(unsafe { character.GetVehiclePtr() }).ok_or(Unavailable::NoOpening)?;
         let access = if unsafe { character.IsRidingMC() } {
             SeatAccess::Exposed
         } else if let Some((slot, open_deg)) = unsafe { open_door_near(vehicle, palm, world_scale) }
@@ -191,7 +193,12 @@ pub(crate) unsafe fn reach(
         } else {
             return Err(Unavailable::NoOpening);
         };
-        return Ok(reach(object, body, Some(Seated { vehicle, access }), None));
+        return Ok(reach(
+            object.physics_object(),
+            body,
+            Some(Seated { vehicle, access }),
+            None,
+        ));
     }
     if let Some(ragdoll) = unsafe { Ragdoll::of(character) } {
         let bone = ragdoll
@@ -205,10 +212,10 @@ pub(crate) unsafe fn reach(
     let identity = standing_body(
         body,
         unsafe { engine::proxy_body(character) },
-        |body| unsafe { owner_of(body) == Some(object) },
+        |body| unsafe { owner_of(body) == Some(object.physics_object()) },
     )
     .ok_or(Unavailable::NoBody)?;
-    Ok(reach(object, identity, None, None))
+    Ok(reach(object.physics_object(), identity, None, None))
 }
 
 /// The ragdoll body a hand that reached `target` at `point` takes when the character has fallen
@@ -226,10 +233,10 @@ pub(crate) unsafe fn fallen_reach(
     point: Vec3,
     palm: Vec3,
 ) -> Option<Reach> {
-    if unsafe { owner_of(target.body) } != Some(target.character) {
+    if unsafe { owner_of(target.body) } != Some(target.character.physics_object()) {
         return None;
     }
-    let character = unsafe { &*(target.character.get() as *const Character) };
+    let character = unsafe { &*target.character.as_ptr() };
     if unsafe { engine::protection(character) }.is_some() {
         return None;
     }
@@ -316,10 +323,10 @@ pub enum SeizeStep {
 
 impl Seize {
     pub(crate) unsafe fn point(&self) -> Option<Vec3> {
-        if unsafe { owner_of(self.target.body) } != Some(self.target.character) {
+        if unsafe { owner_of(self.target.body) } != Some(self.target.character.physics_object()) {
             return None;
         }
-        let character = unsafe { &*(self.target.character.get() as *const Character) };
+        let character = unsafe { &*self.target.character.as_ptr() };
         if unsafe { engine::protection(character) }.is_some() {
             return None;
         }
@@ -351,11 +358,11 @@ impl Seize {
         // A ragdoll's bones need not be owned by the character object; the ragdoll itself and the
         // bone read prove the character live. Every other target still needs the owner proof.
         if !self.target.ragdoll
-            && unsafe { owner_of(self.target.body) } != Some(self.target.character)
+            && unsafe { owner_of(self.target.body) } != Some(self.target.character.physics_object())
         {
             return None;
         }
-        let character = unsafe { &*(self.target.character.get() as *const Character) };
+        let character = unsafe { &*self.target.character.as_ptr() };
         if unsafe { engine::protection(character) }.is_some() {
             return None;
         }
@@ -402,7 +409,7 @@ impl Seize {
     ///
     /// The game thread, outside the physics step.
     pub unsafe fn step(&self, palm: Vec3, yank_m: f32) -> SeizeStep {
-        if unsafe { owner_of(self.target.body) } != Some(self.target.character) {
+        if unsafe { owner_of(self.target.body) } != Some(self.target.character.physics_object()) {
             return SeizeStep::Lost;
         }
         let Some(at) = (unsafe { self.point() }) else {
@@ -423,11 +430,11 @@ impl Seize {
 /// The game thread, outside the physics step and the game's update. The target's current owner is
 /// checked first.
 pub(crate) unsafe fn gunner_out(target: CharacterTarget) -> GunnerOut {
-    if unsafe { owner_of(target.body) } != Some(target.character) {
+    if unsafe { owner_of(target.body) } != Some(target.character.physics_object()) {
         return GunnerOut::NotAGunner;
     }
     // SAFETY: the body's owner proves the character live.
-    let character = unsafe { &mut *(target.character.get() as *mut Character) };
+    let character = unsafe { &mut *target.character.as_ptr() };
     unsafe { engine::gunner_out(character) }
 }
 
@@ -443,17 +450,17 @@ pub(crate) unsafe fn gunner_out(target: CharacterTarget) -> GunnerOut {
 ///
 /// The main thread, outside the physics step. The body's current owner is checked first.
 pub(crate) unsafe fn move_held_ragdoll(
-    character: NonZeroUsize,
+    character: GamePtr<Character>,
     body: u32,
     grabs: &[Grab],
     dt: f32,
     time_scale: TimeScale,
 ) -> Option<Pull> {
-    if unsafe { owner_of(body) } != Some(character) {
+    if unsafe { owner_of(body) } != Some(character.physics_object()) {
         return None;
     }
     // SAFETY: the body's owner proves the character live.
-    let ragdoll = unsafe { Ragdoll::of(&*(character.get() as *const Character)) }?;
+    let ragdoll = unsafe { Ragdoll::of(&*character.as_ptr()) }?;
     let tuning = &CHARACTERS.get().characters;
     let damping = ragdoll.internal_damping(tuning.held_ragdoll_damping_per_s, dt);
     let pulled = pull::pull(&ragdoll, grabs, &tuning.pull, dt, time_scale);
@@ -479,7 +486,7 @@ pub(crate) unsafe fn move_held_ragdoll(
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct StagedGrip {
     bone: u32,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     point: Vec3,
 }
 
@@ -490,9 +497,9 @@ impl StagedGrip {
     /// # Safety
     ///
     /// The game thread, outside the physics step; `character` must be a live character.
-    pub unsafe fn take(character: NonZeroUsize) -> Option<Self> {
+    pub unsafe fn take(character: GamePtr<Character>) -> Option<Self> {
         let middle = unsafe { Self::middle(character) }?;
-        let ragdoll = unsafe { Ragdoll::of(&*(character.get() as *const Character)) }?;
+        let ragdoll = unsafe { Ragdoll::of(&*character.as_ptr()) }?;
         let bone = ragdoll.nearest(middle)?;
         Some(Self {
             bone: bone.body,
@@ -511,8 +518,8 @@ impl StagedGrip {
     /// # Safety
     ///
     /// As [`Self::take`].
-    pub unsafe fn middle(character: NonZeroUsize) -> Option<Vec3> {
-        let ragdoll = unsafe { Ragdoll::of(&*(character.get() as *const Character)) }?;
+    pub unsafe fn middle(character: GamePtr<Character>) -> Option<Vec3> {
+        let ragdoll = unsafe { Ragdoll::of(&*character.as_ptr()) }?;
         let weighted: Vec3 = ragdoll.bones().iter().map(|b| b.centre * b.mass_kg).sum();
         let middle = weighted / ragdoll.mass_kg();
         middle.is_finite().then_some(middle)
@@ -528,14 +535,14 @@ impl StagedGrip {
 ///
 /// The game thread, outside the physics step; `character` must be a live character.
 pub unsafe fn staged_drag(
-    character: NonZeroUsize,
+    character: GamePtr<Character>,
     grip: &StagedGrip,
     target: Vec3,
     velocity: Vec3,
     hands: u8,
     dt: f32,
 ) {
-    leaving::hold(character);
+    leaving::hold(character.physics_object());
     let Ok(anchor) = (unsafe { bodies::position(grip.bone, grip.owner) }) else {
         return;
     };
@@ -559,9 +566,9 @@ pub unsafe fn staged_drag(
 /// # Safety
 ///
 /// The game thread, outside the physics step and the game's update; both must be live.
-pub unsafe fn take_out(character: NonZeroUsize, vehicle: NonZeroUsize) -> SeatOut {
+pub unsafe fn take_out(character: GamePtr<Character>, vehicle: GamePtr<Vehicle>) -> SeatOut {
     // SAFETY: forwarded from the caller.
-    let out = unsafe { engine::seat_out(&mut *(character.get() as *mut Character)) };
+    let out = unsafe { engine::seat_out(&mut *character.as_ptr()) };
     if out == SeatOut::Queued {
         unsafe { leaving::begin(character, vehicle) };
     }
@@ -575,12 +582,12 @@ pub unsafe fn take_out(character: NonZeroUsize, vehicle: NonZeroUsize) -> SeatOu
 ///
 /// The game thread, outside the physics step and the game's update. The target's current owner is
 /// checked first.
-pub(crate) unsafe fn unseat(target: CharacterTarget, vehicle: NonZeroUsize) -> Option<SeatOut> {
-    if unsafe { owner_of(target.body) } != Some(target.character) {
+pub(crate) unsafe fn unseat(target: CharacterTarget, vehicle: GamePtr<Vehicle>) -> Option<SeatOut> {
+    if unsafe { owner_of(target.body) } != Some(target.character.physics_object()) {
         return None;
     }
     // SAFETY: the body's owner proves the character live.
-    let character = unsafe { &*(target.character.get() as *const Character) };
+    let character = unsafe { &*target.character.as_ptr() };
     if !unsafe { character.IsAttachedToVehicle() } {
         return None;
     }
@@ -595,11 +602,11 @@ pub(crate) unsafe fn unseat(target: CharacterTarget, vehicle: NonZeroUsize) -> O
 /// The game thread, outside the physics step and the game's update. The target's current owner is
 /// checked first.
 pub(crate) unsafe fn retry_ragdoll(target: CharacterTarget) -> bool {
-    if unsafe { owner_of(target.body) } != Some(target.character) {
+    if unsafe { owner_of(target.body) } != Some(target.character.physics_object()) {
         return false;
     }
     // SAFETY: the body's owner proves the character live.
-    let character = unsafe { &mut *(target.character.get() as *mut Character) };
+    let character = unsafe { &mut *target.character.as_ptr() };
     unsafe { engine::retry_ragdoll(character) }
 }
 
@@ -625,7 +632,7 @@ pub(crate) unsafe fn occupant_access(
 ///
 /// The game thread, outside the physics step; `vehicle` must be live.
 unsafe fn open_door_near(
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     palm: Vec3,
     world_scale: f32,
 ) -> Option<(DoorSlot, f32)> {
@@ -680,8 +687,8 @@ unsafe fn bone_frame(character: &Character, bone: SafeBoneIndex) -> Option<Mat4>
 /// # Safety
 ///
 /// `character` must be a live character.
-unsafe fn frame(character: NonZeroUsize) -> Mat4 {
-    let character = unsafe { &*(character.get() as *const Character) };
+unsafe fn frame(character: GamePtr<Character>) -> Mat4 {
+    let character = unsafe { &*character.as_ptr() };
     Mat4::from(character.m_WorldMatrixT1)
 }
 
@@ -699,7 +706,7 @@ mod tests {
 
     fn target(character: usize, ragdoll: bool) -> CharacterTarget {
         CharacterTarget {
-            character: NonZeroUsize::new(character).unwrap(),
+            character: GamePtr::new(character as *const _).unwrap(),
             body: 7,
             seated: None,
             ragdoll,

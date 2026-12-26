@@ -93,9 +93,8 @@ pub use self::{
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroUsize;
-
     use glam::{Quat, Vec3};
+    use jc3vr_core::game_ptr::GamePtr;
     use jc3vr_input::frame::Pose;
 
     use crate::controllers::physical_hands::{
@@ -121,7 +120,7 @@ mod tests {
             max_carrier_speed_mps: PHYSICS.get().rig.max_carrier_speed_mps,
         };
         let hold = HoldTarget {
-            object: NonZeroUsize::new(100).unwrap(),
+            object: GamePtr::new(100 as *const _).unwrap(),
             body: 7,
             palm: Pose {
                 position: Vec3::ZERO,

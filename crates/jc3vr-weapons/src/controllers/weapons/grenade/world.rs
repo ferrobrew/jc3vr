@@ -13,8 +13,6 @@
 //! ([`take_world_pickup`](crate::controllers::weapons::grenade::take_world_pickup)). Only under the controller scheme: gamepad
 //! play keeps the game's pickups.
 
-use std::num::NonZeroUsize;
-
 use detours_macro::detour;
 use glam::Mat4;
 use jc3gi::{character::character::Character, equipment::weapon::WeaponBase};
@@ -27,7 +25,7 @@ use jc3vr_body::controllers::{
     },
     scheme,
 };
-use jc3vr_core::{game_tick::GameTick, published::DetourQueue};
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick, published::DetourQueue};
 use re_utilities::hook_library::HookLibrary;
 
 use crate::controllers::weapons::{
@@ -117,7 +115,7 @@ unsafe fn motion(weapon: &WeaponBase) -> Option<(Mat4, Release)> {
     let pose = unsafe { gun_pose(weapon) }?;
     let world = pose.to_mat4();
     let first = unsafe { gun::guns(weapon) }.next().flatten()?;
-    let owner = NonZeroUsize::new(weapon as *const WeaponBase as usize)?;
+    let owner = GamePtr::from_ref(weapon).physics_object();
     let release = unsafe { first.m_PfxInstance.as_ref() }
         .and_then(|instance| unsafe { physics::bodies::read(instance.m_BodyId, owner) }.ok())
         .map(|state| Release {

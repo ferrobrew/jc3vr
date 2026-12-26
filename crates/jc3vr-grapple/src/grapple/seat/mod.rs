@@ -8,14 +8,13 @@ mod engine;
 #[cfg(test)]
 mod tests;
 
-use std::num::NonZeroUsize;
-
 pub use engine::{Target, WireReading};
 use glam::Vec3;
+use jc3gi::equipment::grappling_hook::GrapplingHookWire;
 use jc3vr_body::controllers::{
     facts::seat::stands_in, haptics, physics::local_player::LocalPlayer,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::{frame::Hand, haptics::cues::Event};
 use parking_lot::Mutex;
 
@@ -211,7 +210,7 @@ pub(crate) enum Phase {
     Idle,
     /// The hook flies along `wire`, for `flown_s`.
     Flying {
-        wire: NonZeroUsize,
+        wire: GamePtr<GrapplingHookWire>,
         flown_s: f32,
         held_s: f32,
         first: Vec3,
@@ -219,13 +218,13 @@ pub(crate) enum Phase {
         second: Option<Target>,
     },
     Cancelling {
-        wire: NonZeroUsize,
+        wire: GamePtr<GrapplingHookWire>,
         target: Option<Pending>,
     },
 }
 
 impl Phase {
-    fn wire(self) -> Option<NonZeroUsize> {
+    fn wire(self) -> Option<GamePtr<GrapplingHookWire>> {
         match self {
             Phase::Idle => None,
             Phase::Flying { wire, .. } | Phase::Cancelling { wire, .. } => Some(wire),
@@ -242,11 +241,11 @@ pub(crate) enum Act {
     /// The press found nothing to fire at.
     Refuse(Refusal),
     /// The hook holds: tether the wire to the vehicle.
-    Tether(NonZeroUsize, Option<Target>),
+    Tether(GamePtr<GrapplingHookWire>, Option<Target>),
     /// The wire ended before the hook held.
     Missed,
     /// Call the hook back: it flew too long, or the seat was left.
-    Cancel(NonZeroUsize),
+    Cancel(GamePtr<GrapplingHookWire>),
 }
 
 /// One tick of the seat grapple: the phase it moves to, and what it asks of the game. `reading`
@@ -368,7 +367,7 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
-    fn phase(self, wire: NonZeroUsize) -> Phase {
+    fn phase(self, wire: GamePtr<GrapplingHookWire>) -> Phase {
         Phase::Flying {
             wire,
             flown_s: 0.0,

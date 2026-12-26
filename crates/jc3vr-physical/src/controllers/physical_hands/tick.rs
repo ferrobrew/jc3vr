@@ -9,10 +9,9 @@
 //! [`thread_role`] marks it; the input tick is no proxy for it, since the game's input pre-update
 //! runs on a CPU fragment worker during the simulation (`docs/engine/gameplay/input.md`).
 
-use std::num::NonZeroUsize;
-
 use body_rig::math::constants::GRAVITY_MPS2;
 use glam::{Mat4, Quat, Vec2, Vec3};
+use jc3gi::vehicle::vehicle::Vehicle;
 use jc3vr_body::controllers::{
     aim::raycast::CastOptions,
     body, body_frame,
@@ -43,6 +42,7 @@ use jc3vr_body::controllers::{
     scheme,
 };
 use jc3vr_core::{
+    game_ptr::GamePtr,
     game_tick::GameTick,
     published::Stamp,
     thread_role::{self, ThreadRole},
@@ -115,7 +115,9 @@ unsafe fn reach_models(reach: Option<&Reach>) -> ModelSet {
     unsafe {
         match reach.kind {
             TargetKind::Door(door) => doors::engine::part_models(door.vehicle, door.part_index),
-            TargetKind::Character(character) => ModelSet::of_object(character.character),
+            TargetKind::Character(character) => {
+                ModelSet::of_object(character.character.physics_object())
+            }
             TargetKind::Prop { .. } | TargetKind::Articulated { .. } | TargetKind::Weapon => {
                 ModelSet::of_object(reach.object)
             }
@@ -139,7 +141,7 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
     };
     let seated_vehicle =
         (gate.active && gate.role == ThreadRole::Game && unsafe { rides_in_seat(owner) })
-            .then(|| NonZeroUsize::new(unsafe { owner.GetVehiclePtr() } as usize))
+            .then(|| GamePtr::new(unsafe { owner.GetVehiclePtr() }))
             .flatten();
     {
         let mut state = STATE.lock();
@@ -730,7 +732,7 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
 
 /// The vehicles the door scan looks at for one hand: those the target system keeps near the palms,
 /// and those the hand's rays hit this tick, each once.
-fn with_hit_vehicles(near: &[NonZeroUsize], hit: &[NonZeroUsize]) -> Vec<NonZeroUsize> {
+fn with_hit_vehicles(near: &[GamePtr<Vehicle>], hit: &[GamePtr<Vehicle>]) -> Vec<GamePtr<Vehicle>> {
     let mut vehicles = near.to_vec();
     for &vehicle in hit {
         if !vehicles.contains(&vehicle) {
@@ -763,8 +765,8 @@ pub(super) fn deeper(a: Vec3, b: Vec3) -> Vec3 {
 /// Log that intact glass stopped `hand`'s palm, meeting it at `impact_mps` into the pane.
 pub(super) fn note_glass_stop(hand: Hand, hit: &SurfaceHit, impact_mps: f32) {
     let object = match hit.surface {
-        Surface::Solid { object, .. } => object.map_or(0, NonZeroUsize::get),
-        Surface::Character { object, .. } => object.get(),
+        Surface::Solid { object, .. } => object.map_or(0, GamePtr::address),
+        Surface::Character { object, .. } => object.address(),
     };
     tracing::info!(
         target: "controllers",

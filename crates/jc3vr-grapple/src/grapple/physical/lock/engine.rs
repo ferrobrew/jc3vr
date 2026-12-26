@@ -3,7 +3,7 @@
 //! wrist, the boost wingsuit's thrusters, and the line let go of. The engine is described in "The
 //! reel" in `docs/engine/gameplay/grapple-pipeline.md`.
 
-use std::{num::NonZeroUsize, ptr::NonNull};
+use std::ptr::NonNull;
 
 use glam::{Mat4, Vec2, Vec3};
 use jc3gi::{
@@ -17,7 +17,7 @@ use jc3gi::{
         grappling_hook::{GrapplingHook, GrapplingHookState},
     },
     interaction::INTERACTION_USE_TAG_REEL_IN_DOOR_SIDE,
-    physics::{GameMaterialId, PfxCharacterInstance, hknpCharacterSurfaceInfo},
+    physics::{GameMaterialId, PfxCharacterInstance, PhysicsGameObject, hknpCharacterSurfaceInfo},
     profile_manager::{ProfileManager, get_hash_upgrade_wingsuit_boost_increase_power},
     state::StateBitFlag,
     types::math::{Matrix4, Vector3},
@@ -32,7 +32,7 @@ use jc3vr_body::{
         mode::{self, AirborneVariant, Detection, Mode},
         physics,
         physics::{
-            bodies::{BodyState, game_object_of},
+            bodies::BodyState,
             characters::{character_position, proxy_body},
             grapple_hook as hook, wanted,
             wanted::Contributor,
@@ -40,6 +40,7 @@ use jc3vr_body::{
     },
     hooks::character::acts::resolve_act_id,
 };
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::grapple::physical::lock::clearance::Column;
 
@@ -104,7 +105,9 @@ pub(super) unsafe fn point(proxy: &GrapplePointProxy) -> Option<(Vec3, Vec3)> {
 /// # Safety
 ///
 /// The game thread, outside the physics step; `proxy` must be live.
-pub(super) unsafe fn far_body(proxy: &GrapplePointProxy) -> Option<(u32, NonZeroUsize, BodyState)> {
+pub(super) unsafe fn far_body(
+    proxy: &GrapplePointProxy,
+) -> Option<(u32, GamePtr<PhysicsGameObject>, BodyState)> {
     let mut body = PfxCharacterInstance::INVALID_BODY_ID;
     unsafe { proxy.GetRigidBodyForConstraint(&mut body) };
     if body == PfxCharacterInstance::INVALID_BODY_ID {
@@ -129,9 +132,8 @@ pub(super) unsafe fn reeling_to_helicopter_hang(hook: &GrapplingHook) -> bool {
     if proxy.m_AttachmentObjectInfo != AttachmentObjectInfo::AOI_Vehicle {
         return false;
     }
-    let helicopter = unsafe { far_body(proxy) }.is_some_and(|(_, owner, _)| unsafe {
-        (*game_object_of(owner)).IsType(Helicopter::TYPE_ID())
-    });
+    let helicopter = unsafe { far_body(proxy) }
+        .is_some_and(|(_, owner, _)| unsafe { owner.is_type(Helicopter::TYPE_ID()) });
     // SAFETY: a vehicle attachment's proxy is a vehicle grapple point proxy.
     let vehicle = unsafe { &*std::ptr::from_ref(proxy).cast::<VehicleGrapplePointProxy>() };
     helicopter
@@ -172,7 +174,7 @@ pub(super) unsafe fn reeling_to_helicopter_door_side(hook: &GrapplingHook) -> Op
         return None;
     }
     let (body, owner, _) = unsafe { far_body(proxy) }?;
-    if !unsafe { (*game_object_of(owner)).IsType(Helicopter::TYPE_ID()) } {
+    if !unsafe { owner.is_type(Helicopter::TYPE_ID()) } {
         return None;
     }
     // SAFETY: a vehicle attachment's proxy is a vehicle grapple point proxy.
@@ -329,7 +331,7 @@ pub(super) unsafe fn ground_profile(
 ///
 /// The game thread, outside the physics step; `proxy` must be live.
 pub(super) unsafe fn far_object(proxy: &GrapplePointProxy) -> usize {
-    unsafe { far_body(proxy) }.map_or(0, |(_, owner, _)| owner.get())
+    unsafe { far_body(proxy) }.map_or(0, |(_, owner, _)| owner.address())
 }
 
 /// The character's mass: its proxy body's.

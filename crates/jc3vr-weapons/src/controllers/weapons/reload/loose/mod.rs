@@ -24,7 +24,7 @@
 //! [`WeaponData::ThrowAwayMagazineObject`]: jc3gi::equipment::weapon::WeaponData::ThrowAwayMagazineObject
 //! [`WeaponData::m_MagazineUniqueTag`]: jc3gi::equipment::weapon::WeaponData::m_MagazineUniqueTag
 
-use std::{cell::Cell, num::NonZeroUsize, time::Instant};
+use std::{cell::Cell, time::Instant};
 
 use body_rig::math::rotation::angular_velocity;
 use detours_macro::detour;
@@ -32,7 +32,7 @@ use glam::{Quat, Vec3};
 use jc3gi::{
     character::character::Character,
     equipment::weapon::WeaponData,
-    physics::{PfxRigidBody, PhysicsGameObject},
+    physics::{PfxRigidBody, PhysicsGameObject, RigidObject},
 };
 use jc3vr_body::controllers::{
     body::rig::frames::Frames,
@@ -43,7 +43,7 @@ use jc3vr_body::controllers::{
         rigid::{RigidBody, Velocities},
     },
 };
-use jc3vr_core::published::ReentryGuard;
+use jc3vr_core::{game_ptr::GamePtr, published::ReentryGuard};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -105,11 +105,10 @@ pub(super) fn hook_library() -> HookLibrary {
 pub struct Loose {
     /// The committed record generation; copied native fields do not establish ownership.
     handle: WorldHandle,
-    /// The prop's address, as a physics game object.
-    pub object: NonZeroUsize,
+    pub object: GamePtr<RigidObject>,
     pub body: u32,
     /// The body's owner when the magazine was dropped, which a live prop still is.
-    pub owner: NonZeroUsize,
+    pub owner: GamePtr<PhysicsGameObject>,
     /// The magazine spawn tag of the gun it came from.
     pub tag: i32,
     pub rounds: i32,
@@ -118,9 +117,9 @@ pub struct Loose {
 impl Loose {
     #[cfg(test)]
     pub(crate) const fn test(
-        object: NonZeroUsize,
+        object: GamePtr<RigidObject>,
         body: u32,
-        owner: NonZeroUsize,
+        owner: GamePtr<PhysicsGameObject>,
         tag: i32,
         rounds: i32,
     ) -> Self {
@@ -137,9 +136,9 @@ impl Loose {
 
 /// Native fields captured before the store assigns committed ownership.
 pub(super) struct Captured {
-    object: NonZeroUsize,
+    object: GamePtr<RigidObject>,
     body: u32,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     tag: i32,
     rounds: i32,
 }
@@ -306,7 +305,7 @@ pub(super) unsafe fn models_at(seen: &[Sighting], centre: Vec3) -> ModelSet {
         .find(|sighting| sighting.cockpit == centre)
         // SAFETY: per this function's contract, the sighting's read proved the prop live on this tick.
         .map_or(ModelSet::EMPTY, |sighting| unsafe {
-            ModelSet::of_object(sighting.magazine.object)
+            ModelSet::of_object(sighting.magazine.object.physics_object())
         })
 }
 
@@ -545,7 +544,9 @@ fn throw_away_magazine_object(
         |expected, key| STATE.lock().records.begin(expected.token, key),
         original,
         |expected, tag| {
-            let object = NonZeroUsize::new(expected.key.spare)?;
+            // The key's spare is the address `read` took from the gun's magazine object, a rigid
+            // object ([`WeaponData::m_MagazineObject`]).
+            let object = GamePtr::new(expected.key.spare as *const RigidObject)?;
             // SAFETY: the native drop just enabled this prop and put it into the update.
             let (body, owner) = unsafe { body_of(object) }?;
             let captured = Captured {
@@ -605,10 +606,10 @@ fn dispatch_drop(
 /// # Safety
 ///
 /// `object` must be a live rigid object.
-unsafe fn body_of(object: NonZeroUsize) -> Option<(u32, NonZeroUsize)> {
-    let physics = unsafe { &mut *(object.get() as *mut PhysicsGameObject) };
+unsafe fn body_of(object: GamePtr<RigidObject>) -> Option<(u32, GamePtr<PhysicsGameObject>)> {
+    let physics = unsafe { &mut *object.physics_object().as_ptr() };
     let instance = unsafe { physics.GetIPfxInstance() };
-    let owner = NonZeroUsize::new(unsafe { instance.as_ref() }?.m_GameObject as usize)?;
+    let owner = GamePtr::new(unsafe { instance.as_ref() }?.m_GameObject.cast())?;
     // A rigid object's instance is its one body's wrapper.
     let body = unsafe { (*instance.cast::<PfxRigidBody>()).m_BodyId };
     Some((body, owner))
@@ -627,9 +628,9 @@ mod tests {
     fn magazine(tag: i32) -> Loose {
         Loose {
             handle: WorldHandle::test(0),
-            object: NonZeroUsize::new(0x1000).unwrap(),
+            object: GamePtr::new(0x1000 as *const _).unwrap(),
             body: 3,
-            owner: NonZeroUsize::new(0x1000).unwrap(),
+            owner: GamePtr::new(0x1000 as *const _).unwrap(),
             tag,
             rounds: 12,
         }

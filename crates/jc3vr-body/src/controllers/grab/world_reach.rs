@@ -3,18 +3,20 @@
 //! door, or a character), and the offer of a latched door that the controls summary checks. The
 //! physical hands find and act on them (the physical crate's `controllers::physical_hands`). Pure.
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
-use jc3gi::vehicle::vehicle::DoorSlot;
-use jc3vr_core::published::Stamp;
+use jc3gi::{
+    character::character::Character,
+    physics::PhysicsGameObject,
+    vehicle::vehicle::{DoorSlot, Vehicle},
+};
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::frame::Hand;
 
 /// An object within a hand's reach.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Reach {
-    /// The object's address.
-    pub object: NonZeroUsize,
+    /// The object, as the query or the body's owner named it.
+    pub object: GamePtr<PhysicsGameObject>,
     /// The reached body's Havok id.
     pub body: u32,
     /// Where the hand reached the object, world space.
@@ -47,7 +49,7 @@ pub enum TargetKind {
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct DoorTarget {
     /// The vehicle the door belongs to.
-    pub vehicle: NonZeroUsize,
+    pub vehicle: GamePtr<Vehicle>,
     /// The vehicle's body the reach found, which proves the vehicle alive while the hand grips a
     /// latched door; `None` for a hit on an open door's own body.
     pub vehicle_body: Option<u32>,
@@ -62,7 +64,7 @@ pub struct DoorTarget {
 /// A character a hand can take hold of.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct CharacterTarget {
-    pub character: NonZeroUsize,
+    pub character: GamePtr<Character>,
     /// The body the reach found, which proves the character alive while the hand holds on.
     pub body: u32,
     /// The vehicle attachment and its access through an open door, a broken window, or an exposed
@@ -81,7 +83,7 @@ pub struct CharacterTarget {
 /// A character attached to a vehicle, and how the hand reaches them.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Seated {
-    pub vehicle: NonZeroUsize,
+    pub vehicle: GamePtr<Vehicle>,
     pub access: SeatAccess,
 }
 

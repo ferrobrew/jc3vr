@@ -9,18 +9,17 @@
 //! while the hook reels in and stops it otherwise, so a detour keeps it playing while the snatch's
 //! line pulls ([`set_reeling`]) and hands it back to the game afterwards, which stops it softly.
 
-use std::{
-    num::NonZeroUsize,
-    sync::atomic::{AtomicUsize, Ordering},
-};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use detours_macro::detour;
 use glam::Vec3;
 use jc3gi::{
     equipment::{
-        attached_effects::AttachedEffectUsage, grappling_hook::GrapplingHook, wire_end::WireEnd,
+        attached_effects::AttachedEffectUsage,
+        grappling_hook::{GrapplingHook, GrapplingHookWire},
+        wire_end::WireEnd,
     },
-    physics::{CastRayInfo, GameMaterialId, PfxLayer},
+    physics::{CastRayInfo, GameMaterialId, PfxLayer, PhysicsGameObject},
     types::math::Vector3,
 };
 use jc3vr_body::controllers::{
@@ -31,6 +30,7 @@ use jc3vr_body::controllers::{
     },
     physics::grapple_hook::local_hook,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::controllers::snatch::{config::SNATCH, engine};
@@ -62,7 +62,11 @@ pub(super) unsafe fn set_reeling(reeling: bool) {
 /// # Safety
 ///
 /// The game thread, before the world update; `object` must be held alive.
-pub(super) unsafe fn impact(wire: NonZeroUsize, object: NonZeroUsize, from: Vec3) {
+pub(super) unsafe fn impact(
+    wire: GamePtr<GrapplingHookWire>,
+    object: GamePtr<PhysicsGameObject>,
+    from: Vec3,
+) {
     let Some(end) = (unsafe { engine::hook_end(wire) }) else {
         return;
     };

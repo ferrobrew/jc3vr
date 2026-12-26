@@ -24,10 +24,11 @@
 
 pub mod entry;
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
-use jc3gi::vehicle::vehicle::{DoorInfo, DoorSlot};
+use jc3gi::{
+    physics::PhysicsGameObject,
+    vehicle::vehicle::{DoorInfo, DoorSlot, Vehicle},
+};
 use jc3vr_body::controllers::{
     physics::{
         bodies,
@@ -37,6 +38,7 @@ use jc3vr_body::controllers::{
     },
     telemetry::report,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use parking_lot::Mutex;
 
 use crate::controllers::physical_hands::doors::{
@@ -46,7 +48,12 @@ use crate::controllers::physical_hands::doors::{
 
 /// Note that a hand undid the latch of the door at part index `part_index` of `vehicle`, whose body
 /// `vehicle_body` proves it alive.
-pub(crate) fn opened(vehicle: NonZeroUsize, vehicle_body: u32, part_index: u32, slot: DoorSlot) {
+pub(crate) fn opened(
+    vehicle: GamePtr<Vehicle>,
+    vehicle_body: u32,
+    part_index: u32,
+    slot: DoorSlot,
+) {
     let mut doors = OPENED.lock();
     if doors
         .iter()
@@ -72,7 +79,7 @@ pub(crate) fn opened(vehicle: NonZeroUsize, vehicle_body: u32, part_index: u32, 
 
 /// Let the support of the canopy at part index `part_index` of `vehicle` yield to a palm pushing
 /// it, so that the push swings it.
-pub(crate) fn yield_support(vehicle: NonZeroUsize, part_index: u32) {
+pub(crate) fn yield_support(vehicle: GamePtr<Vehicle>, part_index: u32) {
     if let Some(door) = OPENED
         .lock()
         .iter_mut()
@@ -209,14 +216,14 @@ pub(crate) fn is_lid(slot: DoorSlot, part_hash: Option<u32>) -> bool {
 /// A door the hands opened.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Opened {
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     vehicle_body: u32,
     part_index: u32,
     slot: DoorSlot,
     lid: Option<bool>,
     canopy: bool,
     support: CanopySupport,
-    support_body: Option<(NonZeroUsize, u32)>,
+    support_body: Option<(GamePtr<PhysicsGameObject>, u32)>,
     /// The angle on the last tick, radians.
     angle_rad: Option<f32>,
     /// How long it has rested within the latch angle, seconds.
@@ -365,8 +372,8 @@ impl CanopySupport {
 
     fn observe_body(
         &mut self,
-        previous: &mut Option<(NonZeroUsize, u32)>,
-        current: Option<(NonZeroUsize, u32)>,
+        previous: &mut Option<(GamePtr<PhysicsGameObject>, u32)>,
+        current: Option<(GamePtr<PhysicsGameObject>, u32)>,
     ) -> bool {
         let changed = previous.is_some() && *previous != current;
         if changed {
@@ -577,7 +584,7 @@ unsafe fn keep(door: &mut Opened, dt: f32, held: &[u32], config: &HingeTuning, g
                     })
                     .ok()
             };
-            let chassis = read(door.vehicle_body, door.vehicle);
+            let chassis = read(door.vehicle_body, door.vehicle.physics_object());
             let state = read(body, owner);
             let velocities = if door.canopy && swing == Swing::Strut {
                 door.support

@@ -15,11 +15,11 @@
 //!
 //! Every function here runs on the game thread outside the physics step.
 
-use std::{ffi::CStr, fmt, mem::MaybeUninit, num::NonZeroUsize, ptr};
+use std::{ffi::CStr, fmt, mem::MaybeUninit, ptr};
 
 use glam::{Mat4, Vec3};
 use jc3gi::{
-    physics::{CustomGroupCollisionFilter, hknpBody},
+    physics::{CustomGroupCollisionFilter, PhysicsGameObject, hknpBody},
     types::math::Vector3,
     vehicle::{
         parts::{ConstraintInfo, PartEventReason, PartInstance},
@@ -33,6 +33,7 @@ use jc3vr_body::controllers::{
         vehicles,
     },
 };
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::physical_hands::{
     doors::{geometry::DoorBox, hinge},
@@ -81,7 +82,7 @@ pub struct DoorRead {
     /// The door's box, from the part's root-space transform; `None` for a part without a model.
     pub door_box: Option<DoorBox>,
     /// The door's own body and its owner, while it hangs on its hinge.
-    pub body: Option<(NonZeroUsize, u32)>,
+    pub body: Option<(GamePtr<PhysicsGameObject>, u32)>,
     /// The door part's name hash, from its entry in the vehicle's parts resource; `None` for a
     /// part without one.
     pub(crate) part_hash: Option<u32>,
@@ -97,7 +98,7 @@ pub struct DoorRead {
 /// # Safety
 ///
 /// `object` must be a live physics game object, on the game thread outside the physics step.
-pub unsafe fn broken_off(object: NonZeroUsize, body: u32) -> bool {
+pub unsafe fn broken_off(object: GamePtr<PhysicsGameObject>, body: u32) -> bool {
     matches!(unsafe { attachment(object, body) }, Attachment::Off(_))
 }
 
@@ -154,14 +155,14 @@ impl fmt::Display for OffReason {
 /// # Safety
 ///
 /// As [`broken_off`].
-pub(crate) unsafe fn attachment(object: NonZeroUsize, body: u32) -> Attachment {
+pub(crate) unsafe fn attachment(object: GamePtr<PhysicsGameObject>, body: u32) -> Attachment {
     if !unsafe { vehicles::is_vehicle_part(object) } {
         return Attachment::NotAPart;
     }
     let Some(vehicle) = (unsafe { vehicles::vehicle_of(object) }) else {
         return Attachment::Off(OffReason::NoVehicle);
     };
-    let vehicle = unsafe { &mut *(vehicle.get() as *mut Vehicle) };
+    let vehicle = unsafe { &mut *vehicle.as_ptr() };
     let Some(pfx) = (unsafe { vehicle.m_PfxVehicle.as_mut() }) else {
         return Attachment::Off(OffReason::NoVehicle);
     };
@@ -211,7 +212,7 @@ pub(crate) unsafe fn part_owns(part_body: u32, body: u32) -> bool {
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle.
-pub unsafe fn doors(vehicle: NonZeroUsize) -> Vec<DoorRead> {
+pub unsafe fn doors(vehicle: GamePtr<Vehicle>) -> Vec<DoorRead> {
     let world = unsafe { vehicles::vehicle_frame(vehicle) };
     let mut doors = Vec::new();
     unsafe {
@@ -234,7 +235,7 @@ pub unsafe fn doors(vehicle: NonZeroUsize) -> Vec<DoorRead> {
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle.
-pub(crate) unsafe fn door(vehicle: NonZeroUsize, part_index: u32) -> Option<DoorRead> {
+pub(crate) unsafe fn door(vehicle: GamePtr<Vehicle>, part_index: u32) -> Option<DoorRead> {
     unsafe { doors(vehicle) }
         .into_iter()
         .find(|d| d.part_index == part_index)
@@ -247,11 +248,11 @@ pub(crate) unsafe fn door(vehicle: NonZeroUsize, part_index: u32) -> Option<Door
 ///
 /// The game thread, outside the physics step; `vehicle` must be a live vehicle.
 pub(crate) unsafe fn unlatch(
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     part_index: u32,
-) -> Result<(NonZeroUsize, u32), DoorError> {
+) -> Result<(GamePtr<PhysicsGameObject>, u32), DoorError> {
     let read = unsafe { door(vehicle, part_index) }.ok_or(DoorError::NoDoor)?;
-    let vehicle_ref = unsafe { &mut *(vehicle.get() as *mut Vehicle) };
+    let vehicle_ref = unsafe { &mut *vehicle.as_ptr() };
     let pfx = unsafe { vehicle_ref.m_PfxVehicle.as_mut() }.ok_or(DoorError::NoPart)?;
     let part = unsafe { pfx.GetPartByIndex(part_index) };
     if part.is_null() {
@@ -302,7 +303,7 @@ pub struct HingeRead {
     /// The hinge's travel from its smallest angle to its largest, radians.
     pub range_rad: f32,
     /// The door's own body and its owner.
-    pub body: Option<(NonZeroUsize, u32)>,
+    pub body: Option<(GamePtr<PhysicsGameObject>, u32)>,
 }
 
 /// The hinge of the loose door at part index `part_index` of `vehicle`; `None` for a door that is
@@ -311,7 +312,7 @@ pub struct HingeRead {
 /// # Safety
 ///
 /// The game thread, outside the physics step; `vehicle` must be a live vehicle.
-pub unsafe fn hinge(vehicle: NonZeroUsize, part_index: u32) -> Option<HingeRead> {
+pub unsafe fn hinge(vehicle: GamePtr<Vehicle>, part_index: u32) -> Option<HingeRead> {
     let mut read = None;
     unsafe {
         each_door(vehicle, |info, _, part| {
@@ -338,7 +339,11 @@ pub unsafe fn hinge(vehicle: NonZeroUsize, part_index: u32) -> Option<HingeRead>
 /// # Safety
 ///
 /// The game thread, outside the physics step; `vehicle` must be a live vehicle.
-pub(crate) unsafe fn set_layer(vehicle: NonZeroUsize, part_index: u32, layer: u32) -> Option<u32> {
+pub(crate) unsafe fn set_layer(
+    vehicle: GamePtr<Vehicle>,
+    part_index: u32,
+    layer: u32,
+) -> Option<u32> {
     let mut before = None;
     unsafe {
         each_door(vehicle, |_, _, part| {
@@ -378,7 +383,10 @@ pub(crate) struct HingeLimits {
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle, on the game thread outside the physics step.
-pub(crate) unsafe fn hinge_limits(vehicle: NonZeroUsize, part_index: u32) -> Option<HingeLimits> {
+pub(crate) unsafe fn hinge_limits(
+    vehicle: GamePtr<Vehicle>,
+    part_index: u32,
+) -> Option<HingeLimits> {
     let mut read = None;
     unsafe {
         each_door(vehicle, |info, _, part| {
@@ -392,7 +400,7 @@ pub(crate) unsafe fn hinge_limits(vehicle: NonZeroUsize, part_index: u32) -> Opt
     };
     let (door_rad, hash) = read?;
     let prototype_rad = hash.and_then(|hash| {
-        let vehicle = unsafe { &mut *(vehicle.get() as *mut Vehicle) };
+        let vehicle = unsafe { &mut *vehicle.as_ptr() };
         let pfx = unsafe { vehicle.m_PfxVehicle.as_mut() }?;
         // SAFETY: the constraint info is plain numbers the call fills in.
         let mut info: ConstraintInfo = unsafe { MaybeUninit::zeroed().assume_init() };
@@ -420,7 +428,7 @@ impl HingeReadout {
     /// # Safety
     ///
     /// `vehicle` must be a live vehicle, on the game thread outside the physics step.
-    pub(crate) unsafe fn of(vehicle: NonZeroUsize, part_index: u32) -> Self {
+    pub(crate) unsafe fn of(vehicle: GamePtr<Vehicle>, part_index: u32) -> Self {
         Self {
             name: unsafe { part_name(vehicle, part_index) },
             limits: unsafe { hinge_limits(vehicle, part_index) },
@@ -457,7 +465,7 @@ impl fmt::Display for HingeReadout {
 /// # Safety
 ///
 /// The game thread, outside the physics step; `vehicle` must be a live vehicle.
-pub(crate) unsafe fn set_native_latch(vehicle: NonZeroUsize, part_index: u32, on: bool) {
+pub(crate) unsafe fn set_native_latch(vehicle: GamePtr<Vehicle>, part_index: u32, on: bool) {
     unsafe {
         each_door(vehicle, |info, _, part| {
             if part.m_PartInstanceIndex != part_index {
@@ -482,7 +490,7 @@ pub(crate) unsafe fn set_native_latch(vehicle: NonZeroUsize, part_index: u32, on
 /// # Safety
 ///
 /// The game thread, outside the physics step; `vehicle` must be a live vehicle.
-pub(crate) unsafe fn latch(vehicle: NonZeroUsize, part_index: u32) {
+pub(crate) unsafe fn latch(vehicle: GamePtr<Vehicle>, part_index: u32) {
     let mut found = None;
     unsafe {
         each_door(vehicle, |info, slot, part| {
@@ -497,7 +505,7 @@ pub(crate) unsafe fn latch(vehicle: NonZeroUsize, part_index: u32) {
     // Merged after the walk of the door map, whose entries the merge's notifications update.
     if let Some((part, slot)) = found {
         unsafe { (*part).MergePart() };
-        let vehicle = unsafe { &mut *(vehicle.get() as *mut Vehicle) };
+        let vehicle = unsafe { &mut *vehicle.as_ptr() };
         unsafe { vehicle.OnFinishedClosingDoor(slot) };
     }
 }
@@ -508,8 +516,8 @@ pub(crate) unsafe fn latch(vehicle: NonZeroUsize, part_index: u32) {
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle.
-pub unsafe fn open_angle(vehicle: NonZeroUsize, part_index: u32) -> f32 {
-    let vehicle = unsafe { &mut *(vehicle.get() as *mut Vehicle) };
+pub unsafe fn open_angle(vehicle: GamePtr<Vehicle>, part_index: u32) -> f32 {
+    let vehicle = unsafe { &mut *vehicle.as_ptr() };
     let Some(pfx) = (unsafe { vehicle.m_PfxVehicle.as_mut() }) else {
         return 0.0;
     };
@@ -526,8 +534,8 @@ pub unsafe fn open_angle(vehicle: NonZeroUsize, part_index: u32) -> f32 {
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle.
-pub(crate) unsafe fn part_name(vehicle: NonZeroUsize, part_index: u32) -> Option<String> {
-    let vehicle = unsafe { &mut *(vehicle.get() as *mut Vehicle) };
+pub(crate) unsafe fn part_name(vehicle: GamePtr<Vehicle>, part_index: u32) -> Option<String> {
+    let vehicle = unsafe { &mut *vehicle.as_ptr() };
     let pfx = unsafe { vehicle.m_PfxVehicle.as_mut() }?;
     let part = unsafe { pfx.GetPartByIndex(part_index).as_ref() }?;
     let properties = unsafe { part.m_PartProperties.as_ref() }?;
@@ -548,8 +556,8 @@ pub(crate) unsafe fn part_name(vehicle: NonZeroUsize, part_index: u32) -> Option
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle, on the game thread outside the physics step.
-pub unsafe fn part_models(vehicle: NonZeroUsize, part_index: u32) -> ModelSet {
-    let vehicle = unsafe { &mut *(vehicle.get() as *mut Vehicle) };
+pub unsafe fn part_models(vehicle: GamePtr<Vehicle>, part_index: u32) -> ModelSet {
+    let vehicle = unsafe { &mut *vehicle.as_ptr() };
     unsafe { vehicle.m_PfxVehicle.as_mut() }
         .and_then(|pfx| unsafe { pfx.GetPartByIndex(part_index).as_ref() })
         // SAFETY: the live vehicle's own part.
@@ -566,10 +574,10 @@ const MAX_DOORS: usize = 64;
 ///
 /// `vehicle` must be a live vehicle.
 unsafe fn each_door(
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     mut f: impl FnMut(&mut DoorInfo, DoorSlot, &mut PartInstance),
 ) {
-    let vehicle = unsafe { &mut *(vehicle.get() as *mut Vehicle) };
+    let vehicle = unsafe { &mut *vehicle.as_ptr() };
     let head = vehicle.m_VehicleDoorController.m_DoorMapHead;
     let Some(head_ref) = (unsafe { head.as_ref() }) else {
         return;
@@ -695,7 +703,7 @@ unsafe fn door_box(world: Mat4, part: &PartInstance) -> Option<DoorBox> {
 /// # Safety
 ///
 /// `part` must be a live part instance, on the game thread outside the physics step.
-unsafe fn loose_body(part: &mut PartInstance) -> Option<(NonZeroUsize, u32)> {
+unsafe fn loose_body(part: &mut PartInstance) -> Option<(GamePtr<PhysicsGameObject>, u32)> {
     let body = unsafe { part.GetPfxVehiclePartIfAny().as_ref() }?.m_BodyId;
     let owner = unsafe { owner_of(body) }?;
     Some((owner, body))

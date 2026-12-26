@@ -1,10 +1,8 @@
 //! Owned hold generations, event leases, and feedback planning without native calls.
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
-use jc3gi::physics::{hknpBody, hknpWorld};
-use jc3vr_core::published::Stamp;
+use jc3gi::physics::{PhysicsGameObject, hknpBody, hknpWorld};
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 
 use crate::controllers::physical_hands::{
     characters::tuning::{CHARACTERS, ImpactsTuning},
@@ -14,13 +12,14 @@ use crate::controllers::physical_hands::{
     },
 };
 
-pub(super) type Held = (u32, NonZeroUsize);
+pub(super) type Held = (u32, GamePtr<PhysicsGameObject>);
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(super) struct Identity {
+    // The world, the instance, and the control block are identity keys: compared, never followed.
     pub world: usize,
     pub body: u32,
-    pub owner: NonZeroUsize,
+    pub owner: GamePtr<PhysicsGameObject>,
     pub instance: usize,
     pub control: usize,
 }
@@ -386,7 +385,7 @@ impl State {
     pub fn obstruction(
         &self,
         body: u32,
-        owner: NonZeroUsize,
+        owner: GamePtr<PhysicsGameObject>,
         lag: Vec3,
         now: Stamp,
         enabled: Enabled,

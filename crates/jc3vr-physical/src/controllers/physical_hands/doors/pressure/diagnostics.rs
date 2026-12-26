@@ -1,7 +1,6 @@
-use std::num::NonZeroUsize;
-
-use jc3gi::vehicle::vehicle::DoorSlot;
+use jc3gi::vehicle::vehicle::{DoorSlot, Vehicle};
 use jc3vr_body::controllers::{grab::world_reach::DoorTarget, physics::error::PhysicsError};
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::physical_hands::doors::{engine::DoorError, slot_label, tuning::DOORS};
 
@@ -46,7 +45,7 @@ pub struct Readout {
 #[derive(Debug, Copy, Clone)]
 pub(super) struct Diagnostics {
     pub(super) readout: Readout,
-    target: Option<(NonZeroUsize, u32, DoorSlot)>,
+    target: Option<(GamePtr<Vehicle>, u32, DoorSlot)>,
     failure: Option<Failure>,
 }
 
@@ -93,7 +92,7 @@ impl Diagnostics {
         self.reason(Reason::Opened);
         self.failure = None;
         if let Some((vehicle, part, slot)) = self.target {
-            tracing::info!(target: "controllers", vehicle = vehicle.get(), part,
+            tracing::info!(target: "controllers", vehicle = vehicle.address(), part,
                 slot = slot_label(slot), displacement_m = self.readout.displacement_m,
                 required_m = DOORS.get().grip.unlatch_pull_m, "door pressure: opened");
         }
@@ -102,7 +101,7 @@ impl Diagnostics {
     pub(super) fn failed(&mut self, error: DoorError, body_error: Option<PhysicsError>) {
         if self.failure_changed(error, body_error) {
             tracing::warn!(target: "controllers",
-                vehicle = self.target.map(|(vehicle, _, _)| vehicle.get()),
+                vehicle = self.target.map(|(vehicle, _, _)| vehicle.address()),
                 part = self.target.map(|(_, part, _)| part),
                 slot = self.readout.slot.map(slot_label), %error, ?body_error,
                 displacement_m = self.readout.displacement_m,
@@ -131,7 +130,7 @@ impl Default for Diagnostics {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 struct Failure {
-    target: Option<(NonZeroUsize, u32, DoorSlot)>,
+    target: Option<(GamePtr<Vehicle>, u32, DoorSlot)>,
     error: DoorError,
     body_error: Option<PhysicsError>,
 }
@@ -144,7 +143,7 @@ mod tests {
 
     fn target() -> DoorTarget {
         DoorTarget {
-            vehicle: NonZeroUsize::new(64).unwrap(),
+            vehicle: GamePtr::new(64 as *const _).unwrap(),
             vehicle_body: Some(7),
             part_index: 2,
             slot: DoorSlot::FRONT_LEFT,

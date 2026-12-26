@@ -5,13 +5,12 @@
 //! over; the knock itself is the physics substrate's push
 //! ([`jc3vr_body::controllers::physics::bodies::push`]).
 
-use std::num::NonZeroUsize;
-
 use jc3gi::{
     character::{character::Character, player::Player},
-    physics::PfxCharacterInstance,
+    physics::{PfxCharacterInstance, PhysicsGameObject},
 };
-use jc3vr_body::controllers::{aim::raycast::RayHit, physics::bodies::is_type};
+use jc3vr_body::controllers::aim::raycast::RayHit;
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::physical_hands::contact::{Surface, SurfaceHit};
 
@@ -21,13 +20,14 @@ use crate::controllers::physical_hands::contact::{Surface, SurfaceHit};
 ///
 /// The hit must come from a cast this tick, so that its object is live.
 pub(super) unsafe fn surface(hit: &RayHit) -> SurfaceHit {
-    let surface = match hit.object {
-        Some(object) if unsafe { is_character(object) } => Surface::Character {
+    let character = hit.object.and_then(|object| unsafe { object.downcast() });
+    let surface = match character {
+        Some(object) => Surface::Character {
             object,
             body: hit.body,
         },
-        object => Surface::Solid {
-            object,
+        None => Surface::Solid {
+            object: hit.object,
             body: hit.body,
         },
     };
@@ -81,8 +81,8 @@ unsafe fn player_of(character: &Character) -> Option<&Player> {
     unsafe { player.as_ref() }
 }
 
-/// Whether the physics game object at `object` is a character.
+/// Whether the physics game object `object` is a character.
 #[inline]
-pub(super) unsafe fn is_character(object: NonZeroUsize) -> bool {
-    unsafe { is_type(object, Character::TYPE_ID()) }
+pub(super) unsafe fn is_character(object: GamePtr<PhysicsGameObject>) -> bool {
+    unsafe { object.is_type(Character::TYPE_ID()) }
 }

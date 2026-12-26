@@ -1,9 +1,9 @@
 //! The hand bodies' public readout types: the phase and the per-step status each hand's body
 //! shows, the callback's live counters, and what a hand's grip holds through a joint.
 
-use std::num::NonZeroUsize;
-
 use glam::{Vec2, Vec3};
+use jc3gi::physics::PhysicsGameObject;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Pose;
 
 use crate::controllers::physical_hands::physics::blows::BlowReport;
@@ -89,7 +89,7 @@ pub struct CallbackStatus {
 /// An object's body a hand's grip holds through a joint.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct HoldTarget {
-    pub object: NonZeroUsize,
+    pub object: GamePtr<PhysicsGameObject>,
     pub body: u32,
     /// The desired palm frame on the object, in game space, captured when the joint is created.
     pub palm: Pose,

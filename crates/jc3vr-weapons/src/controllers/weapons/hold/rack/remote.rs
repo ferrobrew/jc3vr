@@ -19,8 +19,6 @@
 //! ([`crate::controllers::weapons::hold::rack::paired`]), each placed where it hung and dropped
 //! into the world the same way.
 
-use std::num::NonZeroUsize;
-
 use glam::{Mat4, Vec3};
 use jc3gi::{
     character::inventory::WeaponSlot,
@@ -31,7 +29,7 @@ use jc3vr_body::controllers::{
     held::{native::object_of, pickup::Refusal},
     physics::{characters::character_object, local_player::LocalPlayer, refs::Weak},
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -48,7 +46,7 @@ use crate::controllers::weapons::{
 
 /// A rack or locker weapon the snatch can be offered, at one of its guns.
 pub struct RemoteRack {
-    pub weapon: NonZeroUsize,
+    pub weapon: GamePtr<WeaponBase>,
     /// Which of its guns: the first, or the second of a rack's pistol pair.
     pub gun: u8,
     /// That gun's position, world space.
@@ -65,7 +63,7 @@ pub unsafe fn observe(weapon: &WeaponBase) {
     if !unsafe { waiting(weapon) } || weapon.m_WeakThis.pn.is_null() {
         return;
     }
-    let address = weapon as *const WeaponBase as usize;
+    let address = GamePtr::from_ref(weapon);
     let mut registry = REGISTRY.lock();
     if registry.iter().any(|seen| seen.weapon == address) {
         return;
@@ -97,17 +95,14 @@ pub unsafe fn near(near: impl Fn(Vec3) -> bool) -> Vec<RemoteRack> {
             return false;
         };
         // SAFETY: the strong reference keeps the weapon alive.
-        let weapon = unsafe { &*(seen.weapon as *const WeaponBase) };
+        let weapon = unsafe { &*seen.weapon.as_ptr() };
         if alive.object() != object_of(weapon) || !unsafe { waiting(weapon) } {
             return false;
         }
-        let Some(address) = NonZeroUsize::new(seen.weapon) else {
-            return true;
-        };
         for gun in 0..unsafe { shown_guns(weapon) } {
             if let Some(point) = unsafe { shown_point(weapon, gun) }.filter(|&p| near(p)) {
                 out.push(RemoteRack {
-                    weapon: address,
+                    weapon: seen.weapon,
                     gun,
                     point,
                     weak: seen.weak.clone(),
@@ -124,10 +119,10 @@ pub unsafe fn near(near: impl Fn(Vec3) -> bool) -> Vec<RemoteRack> {
 /// # Safety
 ///
 /// The game thread, before the world update.
-pub unsafe fn current(weapon: NonZeroUsize, gun: u8, weak: &Weak) -> Option<Vec3> {
+pub unsafe fn current(weapon: GamePtr<WeaponBase>, gun: u8, weak: &Weak) -> Option<Vec3> {
     let _alive = weak.lock()?;
     // SAFETY: the strong reference keeps the weapon alive.
-    let weapon = unsafe { &*(weapon.get() as *const WeaponBase) };
+    let weapon = unsafe { &*weapon.as_ptr() };
     if !unsafe { waiting(weapon) } {
         return None;
     }
@@ -140,12 +135,12 @@ pub unsafe fn current(weapon: NonZeroUsize, gun: u8, weak: &Weak) -> Option<Vec3
 pub(crate) fn release(
     game: &GameTick<'_>,
     hand: Hand,
-    weapon: NonZeroUsize,
+    weapon: GamePtr<WeaponBase>,
     weak: &Weak,
 ) -> Result<Freed, SourceRefusal> {
     let alive = weak.lock().ok_or(SourceRefusal::Gone)?;
     // SAFETY: the strong reference keeps the weapon alive.
-    let weapon = unsafe { &mut *(weapon.get() as *mut WeaponBase) };
+    let weapon = unsafe { &mut *weapon.as_ptr() };
     if !unsafe { waiting(weapon) } {
         return Err(SourceRefusal::Gone);
     }
@@ -159,7 +154,7 @@ pub(crate) fn release(
         unsafe { weapon.PickupStart(character_object(owner)) };
     }
     unsafe { weapon.OnDrop() };
-    let address = weapon as *mut WeaponBase as usize;
+    let address = GamePtr::from_ref(weapon);
     REGISTRY.lock().retain(|seen| seen.weapon != address);
     tracing::info!(
         target: "controllers",
@@ -185,7 +180,7 @@ pub(crate) fn clear() {
 const MAX_SEEN: usize = 64;
 
 struct Seen {
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     weak: Weak,
 }
 

@@ -1,4 +1,6 @@
-use std::{cell::Cell, num::NonZeroUsize};
+use std::cell::Cell;
+
+use jc3vr_core::game_ptr::GamePtr;
 
 use super::*;
 use crate::controllers::weapons::reload::{
@@ -214,9 +216,9 @@ fn observed_pair_allocation_gives_each_single_one_chamber_and_magazine_capacity(
 
 fn magazine(rounds: i32) -> Loose {
     Loose::test(
-        NonZeroUsize::new(1).unwrap(),
+        GamePtr::new(0x10 as *const _).unwrap(),
         1,
-        NonZeroUsize::new(1).unwrap(),
+        GamePtr::new(0x10 as *const _).unwrap(),
         1,
         rounds,
     )

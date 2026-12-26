@@ -13,18 +13,18 @@
 //! vehicle near the player (a parked car can be missing from it), and a door a hand is at is on a
 //! vehicle its rays meet.
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
 use jc3gi::{
+    game::GameObject,
     physics::{GameMaterialId, PhysicsGameObject},
     vehicle::vehicle::{DoorSlot, Vehicle},
 };
 use jc3vr_body::controllers::{
     aim::{targets, targets::TargetSet},
     grab::world_reach::{DoorTarget, Reach, TargetKind},
-    physics::{bodies::is_type, vehicles},
+    physics::vehicles,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use parking_lot::Mutex;
 
 use crate::controllers::physical_hands::{
@@ -47,7 +47,7 @@ use crate::controllers::physical_hands::{
 /// # Safety
 ///
 /// The thread that runs the player's aim update, outside the physics step.
-pub(crate) unsafe fn near(palms: &[Vec3], world_scale: f32) -> Vec<NonZeroUsize> {
+pub(crate) unsafe fn near(palms: &[Vec3], world_scale: f32) -> Vec<GamePtr<Vehicle>> {
     let tuning = &DOORS.get().scan;
     let range = tuning.near_m * world_scale.max(1e-3);
     let mut out = Vec::new();
@@ -55,18 +55,19 @@ pub(crate) unsafe fn near(palms: &[Vec3], world_scale: f32) -> Vec<NonZeroUsize>
         let Some(game_object) = (unsafe { targets::game_object(target) }) else {
             continue;
         };
-        let Some(object) = (game_object as usize)
-            .checked_sub(PhysicsGameObject::GAME_OBJECT_BASE_OFFSET as usize)
-            .and_then(NonZeroUsize::new)
+        let Some(vehicle) = GamePtr::<GameObject>::new(game_object.cast())
+            .and_then(|object| unsafe { object.downcast::<Vehicle>() })
         else {
             continue;
         };
-        if !unsafe { is_type(object, Vehicle::TYPE_ID()) } || out.contains(&object) {
+        if out.contains(&vehicle) {
             continue;
         }
-        let at = unsafe { vehicles::vehicle_frame(object) }.w_axis.truncate();
+        let at = unsafe { vehicles::vehicle_frame(vehicle) }
+            .w_axis
+            .truncate();
         if palms.iter().any(|p| p.distance(at) <= range) {
-            out.push(object);
+            out.push(vehicle);
         }
         if out.len() >= tuning.max_vehicles {
             break;
@@ -94,7 +95,7 @@ pub(crate) struct HandleObservations<'a> {
 /// [`near`], or hit by the reach's rays.
 pub(crate) unsafe fn handle_reach(
     palm: Vec3,
-    vehicles: &[NonZeroUsize],
+    vehicles: &[GamePtr<Vehicle>],
     world_scale: f32,
     cast: &mut impl FnMut(Vec3, Vec3) -> Option<SurfaceHit>,
     observations: HandleObservations<'_>,
@@ -127,7 +128,7 @@ pub(crate) unsafe fn handle_reach(
         for door in doors {
             let mut entry = ScanEntry {
                 branch: Branch::DoorHandle,
-                object: Some(vehicle),
+                object: Some(vehicle.physics_object()),
                 body: door.body.map(|(_, body)| body),
                 door: Some((vehicle, door.slot, door.part_index)),
                 point: None,
@@ -137,7 +138,7 @@ pub(crate) unsafe fn handle_reach(
             };
             let what = format!(
                 "vehicle {:#x} {} door{}",
-                vehicle.get(),
+                vehicle.address(),
                 slot_label(door.slot),
                 if door.latched { " (shut)" } else { " (open)" }
             );
@@ -305,7 +306,7 @@ fn note(notes: &mut Vec<String>, note: String, tuning: &ScanTuning) {
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle.
-unsafe fn log_sources(vehicle: NonZeroUsize, doors: &[DoorRead]) {
+unsafe fn log_sources(vehicle: GamePtr<Vehicle>, doors: &[DoorRead]) {
     static LOGGED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
     let Some(key) = doors.iter().filter_map(|d| d.part_hash).min() else {
         return;
@@ -384,11 +385,11 @@ struct HandleAt {
 ///
 /// The game thread, outside the physics step; `vehicle` must be live.
 unsafe fn holdable(
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     door: &DoorRead,
     at: HandleAt,
     cast: &mut impl FnMut(Vec3, Vec3) -> Option<SurfaceHit>,
-) -> Option<(NonZeroUsize, u32, Option<u32>)> {
+) -> Option<(GamePtr<PhysicsGameObject>, u32, Option<u32>)> {
     if !door.latched {
         let (owner, body) = door.body?;
         return Some((owner, body, None));
@@ -415,7 +416,7 @@ unsafe fn holdable(
         }
     }
     let body = body.or_else(|| unsafe { vehicles::vehicle_body(vehicle) })?;
-    Some((vehicle, body, Some(body)))
+    Some((vehicle.physics_object(), body, Some(body)))
 }
 
 fn canopy_hits(
@@ -443,7 +444,7 @@ fn canopy_hits(
     })
 }
 
-fn vehicle_hit(vehicle: NonZeroUsize, hit: &SurfaceHit) -> Option<u32> {
+fn vehicle_hit(vehicle: GamePtr<Vehicle>, hit: &SurfaceHit) -> Option<u32> {
     if hit.material == Some(GameMaterialId::EGameMaterialId_Glass as u32) {
         return None;
     }
@@ -451,7 +452,7 @@ fn vehicle_hit(vehicle: NonZeroUsize, hit: &SurfaceHit) -> Option<u32> {
         Surface::Solid {
             object: Some(object),
             body,
-        } if object == vehicle => Some(body),
+        } if object == vehicle.physics_object() => Some(body),
         _ => None,
     }
 }
@@ -500,7 +501,7 @@ mod tests {
         assert!(palm.distance(handle.point) > 1.0);
         let hit = SurfaceHit {
             surface: Surface::Solid {
-                object: NonZeroUsize::new(8),
+                object: GamePtr::new(0x80 as *const _),
                 body: 5,
             },
             position: Vec3::new(-1.0, 1.5, 1.5),
@@ -561,10 +562,10 @@ mod tests {
 
     #[test]
     fn ordinary_vehicle_glass_cannot_prove_a_handle_body() {
-        let vehicle = NonZeroUsize::new(8).unwrap();
+        let vehicle = GamePtr::<Vehicle>::new(0x80 as *const _).unwrap();
         let hit = SurfaceHit {
             surface: Surface::Solid {
-                object: Some(vehicle),
+                object: Some(vehicle.physics_object()),
                 body: 5,
             },
             position: Vec3::ZERO,
@@ -576,7 +577,7 @@ mod tests {
 
     #[test]
     fn an_ordinary_glass_hit_does_not_fall_back_to_the_native_vehicle_body() {
-        let vehicle = NonZeroUsize::new(8).unwrap();
+        let vehicle = GamePtr::<Vehicle>::new(0x80 as *const _).unwrap();
         let mut door = canopy();
         door.part_hash = None;
         let result = unsafe {
@@ -592,7 +593,7 @@ mod tests {
                 &mut |_, _| {
                     Some(SurfaceHit {
                         surface: Surface::Solid {
-                            object: Some(vehicle),
+                            object: Some(vehicle.physics_object()),
                             body: 5,
                         },
                         position: Vec3::ZERO,
@@ -607,10 +608,10 @@ mod tests {
 
     #[test]
     fn a_vehicle_part_cannot_prove_ownership_of_the_vehicle_body() {
-        let vehicle = NonZeroUsize::new(8).unwrap();
+        let vehicle = GamePtr::<Vehicle>::new(0x80 as *const _).unwrap();
         let mut hit = SurfaceHit {
             surface: Surface::Solid {
-                object: NonZeroUsize::new(16),
+                object: GamePtr::new(16 as *const _),
                 body: 3,
             },
             position: Vec3::ZERO,
@@ -619,7 +620,7 @@ mod tests {
         };
         assert_eq!(vehicle_hit(vehicle, &hit), None);
         hit.surface = Surface::Solid {
-            object: Some(vehicle),
+            object: Some(vehicle.physics_object()),
             body: 5,
         };
         assert_eq!(vehicle_hit(vehicle, &hit), Some(5));

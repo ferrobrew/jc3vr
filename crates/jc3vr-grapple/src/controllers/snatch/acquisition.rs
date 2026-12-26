@@ -1,13 +1,18 @@
 //! Acquisition and lifetime of a target before its physical flight.
 
-use std::{cell::Cell, num::NonZeroUsize};
+use std::cell::Cell;
 
 use glam::Vec3;
+use jc3gi::{
+    character::character::Character,
+    equipment::{grappling_hook::GrapplingHookWire, weapon::WeaponBase},
+    physics::PhysicsGameObject,
+};
 use jc3vr_body::controllers::{
     grab::world_reach::DoorTarget,
     physics::{grapple_hook::BodyHit, refs::Strong, vehicles::vehicle_frame},
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 use jc3vr_weapons::controllers::{
     loadout::TakeSource,
@@ -32,7 +37,7 @@ use crate::controllers::snatch::{
 /// What the snatch fired at, with its lifetime checked throughout the flight.
 pub(super) struct Grabbed {
     /// The physics game object the hook goes to.
-    pub object: NonZeroUsize,
+    pub object: GamePtr<PhysicsGameObject>,
     pub kind: Pulled,
     pub(super) hit: Cell<Option<BodyHit>>,
     pub(super) object_local: Option<Vec3>,
@@ -47,6 +52,16 @@ pub(super) enum Lifetime {
 }
 
 impl Grabbed {
+    /// The weapon the hook goes to, when it goes to one.
+    pub(super) fn weapon(&self) -> Option<GamePtr<WeaponBase>> {
+        matches!(
+            self.kind,
+            Pulled::Weapon { .. } | Pulled::WorldGrenade { .. }
+        )
+        // SAFETY: a grabbed thing of either kind is made only from a weapon.
+        .then(|| unsafe { self.object.downcast_unchecked() })
+    }
+
     pub(super) fn catch_charge(&self, hand: Hand) -> bool {
         match &self.alive {
             Lifetime::Charge(charge) if charge.live() => placed::take(hand, charge.identity()),
@@ -77,7 +92,8 @@ pub(super) enum Pulled {
     /// A ragdolling character's ragdoll, pulled by its body `body` of `owner`, which drags the
     /// whole ragdoll of `mass_kg`: always swung on the held line.
     Ragdoll {
-        owner: NonZeroUsize,
+        character: GamePtr<Character>,
+        owner: GamePtr<PhysicsGameObject>,
         body: u32,
         mass_kg: f32,
     },
@@ -110,7 +126,7 @@ pub(super) enum Fired {
     /// A source gave its weapon up, or is making it; the hook fires once it lies in the world.
     Freeing(Freeing),
     /// The hook flies.
-    HookOut(Grabbed, NonZeroUsize),
+    HookOut(Grabbed, GamePtr<GrapplingHookWire>),
 }
 
 /// Fire at the armed target: free a gun from a character's hands or holster first, fire the hook at
@@ -156,8 +172,9 @@ pub(super) fn fire_at(game: &GameTick<'_>, hand: Hand, offer: Offer) -> Result<F
             weak,
         } => {
             let grabbed = Grabbed {
-                object: character,
+                object: character.physics_object(),
                 kind: Pulled::Ragdoll {
+                    character,
                     owner,
                     body,
                     mass_kg,
@@ -173,7 +190,7 @@ pub(super) fn fire_at(game: &GameTick<'_>, hand: Hand, offer: Offer) -> Result<F
         }
         OfferKind::WorldGrenade { weapon, body, weak } => {
             let grabbed = Grabbed {
-                object: weapon,
+                object: weapon.physics_object(),
                 kind: Pulled::WorldGrenade { body },
                 hit: Cell::new(hit),
                 object_local,
@@ -218,7 +235,7 @@ pub(super) fn fire_at(game: &GameTick<'_>, hand: Hand, offer: Offer) -> Result<F
                 .inverse()
                 .transform_point3(handle);
             let grabbed = Grabbed {
-                object: door.vehicle,
+                object: door.vehicle.physics_object(),
                 kind: Pulled::Door {
                     door,
                     handle: local,
@@ -288,7 +305,9 @@ fn grabbed(
     object_local: Option<Vec3>,
 ) -> Result<Grabbed, Refusal> {
     Ok(Grabbed {
-        object: NonZeroUsize::new(freed.weapon as usize).ok_or(Refusal::Gone)?,
+        object: GamePtr::new(freed.weapon)
+            .ok_or(Refusal::Gone)?
+            .physics_object(),
         kind: Pulled::Weapon {
             source: freed.source,
         },

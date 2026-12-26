@@ -6,15 +6,14 @@
 //! A walk of every slot up to the world's peak streams the whole body array, so the recorder walks
 //! a slice per step and reads only the bodies it keeps on the other steps.
 
-use std::num::NonZeroUsize;
-
 use glam::{Quat, Vec3};
-use jc3gi::physics::hknpBody;
+use jc3gi::physics::{PhysicsGameObject, hknpBody};
 use jc3vr_body::controllers::physics::{
     bodies,
     havok::affine as havok_affine,
     scan::{Aabb, MotionKind, Space, motion_kind},
 };
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::physical_hands::{
     collider_view::{
@@ -38,7 +37,7 @@ pub struct BodyState {
 /// What a body is, for its introduction.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct BodyDescription {
-    pub object: Option<NonZeroUsize>,
+    pub object: Option<GamePtr<PhysicsGameObject>>,
     pub kind: &'static str,
     pub mass_kg: Option<f32>,
     pub shape: &'static str,

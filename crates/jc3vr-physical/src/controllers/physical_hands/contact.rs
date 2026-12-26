@@ -10,10 +10,10 @@
 //! A character is passed through: it is never pressed against, so the point counts as in the open
 //! at once, and the next tick's cast starts from inside the character, which it does not hit.
 
-use std::num::NonZeroUsize;
-
 use body_rig::math::geometry::cast_segment;
 use glam::Vec3;
+use jc3gi::{character::character::Character, physics::PhysicsGameObject};
+use jc3vr_core::game_ptr::GamePtr;
 
 /// What a cast hit.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -21,12 +21,15 @@ pub enum Surface {
     /// World geometry or an object that is not a character: it holds the palm out. `object` is the
     /// hit physics game object, or `None` for world geometry; `body` is the hit Havok body.
     Solid {
-        object: Option<NonZeroUsize>,
+        object: Option<GamePtr<PhysicsGameObject>>,
         body: u32,
     },
     /// A character, which the palm passes through. `object` is the character, and `body` the hit
     /// Havok body: its proxy's capsule, or one of its ragdoll's bodies.
-    Character { object: NonZeroUsize, body: u32 },
+    Character {
+        object: GamePtr<Character>,
+        body: u32,
+    },
 }
 
 /// A cast's hit.
@@ -166,7 +169,7 @@ mod tests {
                 position,
                 normal: Vec3::NEG_X,
                 surface: Surface::Character {
-                    object: NonZeroUsize::new(64).unwrap(),
+                    object: GamePtr::new(64 as *const _).unwrap(),
                     body: 9,
                 },
                 material: None,

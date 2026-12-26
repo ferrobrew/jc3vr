@@ -3,11 +3,13 @@
 //! the hand on arrival, or swings it on the held line; and the toss a tap of the grapple gives a
 //! gun.
 
-use std::num::NonZeroUsize;
-
 use body_rig::math::constants::GRAVITY_MPS2;
 use glam::{Mat4, Vec3};
-use jc3gi::{character::inventory::WeaponSlot, equipment::weapon::WeaponBase};
+use jc3gi::{
+    character::inventory::WeaponSlot,
+    equipment::{grappling_hook::GrapplingHookWire, weapon::WeaponBase},
+    physics::PhysicsGameObject,
+};
 use jc3vr_body::controllers::{
     aim::{grapple_origin_m, ray::Ray, raycast, raycast::CastOptions},
     grab::latch::GripLatch,
@@ -20,7 +22,7 @@ use jc3vr_body::controllers::{
         vehicles::vehicle_frame,
     },
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::{frame::Hand, haptics::cues::Sustain};
 use jc3vr_physical::controllers::physical_hands::{
     grasp::GripTarget as HoldPoint,
@@ -60,15 +62,12 @@ use crate::{
 /// # Safety
 ///
 /// The game thread, before the world update.
-pub(super) unsafe fn fire_hook(grabbed: &Grabbed) -> Result<NonZeroUsize, Refusal> {
+pub(super) unsafe fn fire_hook(grabbed: &Grabbed) -> Result<GamePtr<GrapplingHookWire>, Refusal> {
     if !grabbed.live() {
         return Err(Refusal::Gone);
     }
-    if matches!(
-        grabbed.kind,
-        Pulled::Weapon { .. } | Pulled::WorldGrenade { .. }
-    ) {
-        unsafe { engine::dropped(grabbed.object) }?;
+    if let Some(weapon) = grabbed.weapon() {
+        unsafe { engine::dropped(weapon) }?;
     }
     if matches!(grabbed.kind, Pulled::Prop { .. }) {
         let (body, owner) = unsafe { target_body(grabbed) }?;
@@ -103,7 +102,7 @@ pub(super) unsafe fn fire_hook(grabbed: &Grabbed) -> Result<NonZeroUsize, Refusa
 /// # Safety
 ///
 /// The game thread, outside the physics step; `object` must be held alive.
-unsafe fn loosen(object: NonZeroUsize, body: u32) -> Result<(), PhysicsError> {
+unsafe fn loosen(object: GamePtr<PhysicsGameObject>, body: u32) -> Result<(), PhysicsError> {
     let loosened = unsafe { physics::bodies::loosen(object, body) }?;
     if loosened {
         tracing::info!(target: "controllers", body, "physical hands: a placed object was turned loose for the snatch");
@@ -204,7 +203,7 @@ pub(super) enum Step {
 pub(super) unsafe fn bite(
     hand: Hand,
     grabbed: &Grabbed,
-    wire: NonZeroUsize,
+    wire: GamePtr<GrapplingHookWire>,
 ) -> Result<Flight, Refusal> {
     let mut hit = grabbed.hit.get().ok_or(Refusal::Gone)?;
     let mut bite_world = unsafe { hit.point() }.ok_or(Refusal::Gone)?;
@@ -230,8 +229,9 @@ pub(super) unsafe fn bite(
         "snatch: the line holds the selected body"
     );
     let landing = match grabbed.kind {
-        Pulled::Weapon { .. } => unsafe { engine::dropped(grabbed.object) }
-            .ok()
+        Pulled::Weapon { .. } => grabbed
+            .weapon()
+            .and_then(|weapon| unsafe { engine::dropped(weapon) }.ok())
             .and_then(|(weapon, _)| unsafe { Landing::measure(weapon, state.pose) }),
         _ => None,
     };
@@ -263,7 +263,7 @@ pub(super) fn pull(
     game: &GameTick<'_>,
     hand: Hand,
     grabbed: &Grabbed,
-    wire: NonZeroUsize,
+    wire: GamePtr<GrapplingHookWire>,
     flight: &mut Flight,
     hands: [Option<bool>; 2],
     input: &FinishInput,
@@ -278,7 +278,7 @@ pub(super) fn pull(
             reading = ?reading,
             slack = flight.slack(),
             body = flight.hit.body,
-            owner = flight.hit.owner,
+            owner = flight.hit.owner.address(),
             "snatch: the line came away before the anchor check"
         );
         return Err(Refusal::LineLost);
@@ -537,7 +537,7 @@ pub(super) fn pull(
 /// # Safety
 ///
 /// The game thread, before the world update.
-pub(super) unsafe fn end_line(wire: NonZeroUsize) {
+pub(super) unsafe fn end_line(wire: GamePtr<GrapplingHookWire>) {
     if unsafe { engine::read_wire(wire) }.0 != engine::WireReading::Gone {
         unsafe { juice::retract() };
     }
@@ -549,7 +549,7 @@ pub(super) unsafe fn end_line(wire: NonZeroUsize) {
 /// # Safety
 ///
 /// The game thread, before the world update.
-unsafe fn target_body(grabbed: &Grabbed) -> Result<(u32, NonZeroUsize), Refusal> {
+unsafe fn target_body(grabbed: &Grabbed) -> Result<(u32, GamePtr<PhysicsGameObject>), Refusal> {
     if !grabbed.live() {
         return Err(Refusal::Gone);
     }
@@ -557,10 +557,10 @@ unsafe fn target_body(grabbed: &Grabbed) -> Result<(u32, NonZeroUsize), Refusal>
         return Ok((hit.body, hit.owner));
     }
     match grabbed.kind {
-        Pulled::Weapon { .. } => Ok((
-            unsafe { engine::dropped(grabbed.object) }?.1,
-            grabbed.object,
-        )),
+        Pulled::Weapon { .. } => {
+            let weapon = grabbed.weapon().ok_or(Refusal::Gone)?;
+            Ok((unsafe { engine::dropped(weapon) }?.1, grabbed.object))
+        }
         Pulled::Prop { body, .. }
         | Pulled::Grenade { body }
         | Pulled::WorldGrenade { body }
@@ -579,7 +579,7 @@ unsafe fn target_body(grabbed: &Grabbed) -> Result<(u32, NonZeroUsize), Refusal>
 ///
 /// The game thread, before the world update.
 unsafe fn verified_hit(
-    wire: NonZeroUsize,
+    wire: GamePtr<GrapplingHookWire>,
     hit: &mut BodyHit,
     bite_world: &mut Vec3,
 ) -> Result<Option<engine::Anchor>, Refusal> {
@@ -633,7 +633,7 @@ unsafe fn verified_hit(
 /// The game thread, before the world update.
 pub(super) unsafe fn prepare_sling(
     hand: Hand,
-    wire: NonZeroUsize,
+    wire: GamePtr<GrapplingHookWire>,
 ) -> Result<(Vec3, Vec3), Refusal> {
     let wrist = ik::tick_records().current[hand.index()]
         .ok_or(Refusal::Gone)?
@@ -645,7 +645,7 @@ pub(super) unsafe fn prepare_sling(
     }
     let proxy = unsafe { engine::device_proxy(wire) }.ok_or(Refusal::LineLost)?;
     unsafe { engine::remove_constraint(wire) };
-    sling_hooks::publish(wire.get(), proxy, transform);
+    sling_hooks::publish(wire.address(), proxy, transform);
     Ok((anchor, wrist.position))
 }
 
@@ -666,7 +666,7 @@ pub(super) struct SlingInput<'a> {
 pub(super) unsafe fn sling(
     hand: Hand,
     grabbed: &Grabbed,
-    wire: NonZeroUsize,
+    wire: GamePtr<GrapplingHookWire>,
     sling: SlingInput<'_>,
     input: &FinishInput,
 ) -> Result<SwingReadout, Refusal> {
@@ -785,8 +785,8 @@ pub(super) unsafe fn sling(
         })?;
     let impulse = out.impulse_on_b(input.dt);
     match grabbed.kind {
-        Pulled::Ragdoll { .. } => unsafe {
-            remote::pull_ragdoll(grabbed.object, body, owner, impulse, hook_point)
+        Pulled::Ragdoll { character, .. } => unsafe {
+            remote::pull_ragdoll(character, body, owner, impulse, hook_point)
         },
         _ => unsafe { physics::bodies::shove(body, owner, impulse, hook_point) },
     }
@@ -825,7 +825,8 @@ fn arrive(
 ) -> Result<Arrival, Refusal> {
     match grabbed.kind {
         Pulled::Weapon { source } => {
-            let (weapon, _) = unsafe { engine::dropped(grabbed.object) }?;
+            let weapon = grabbed.weapon().ok_or(Refusal::Gone)?;
+            let (weapon, _) = unsafe { engine::dropped(weapon) }?;
             let address = weapon as *mut WeaponBase as usize;
             unsafe { hold_source::deliver(game, hand, weapon, source, slide_s) }
                 .map(|slot| Arrival::Weapon {
@@ -881,7 +882,7 @@ fn arrive(
 /// # Safety
 ///
 /// The game thread, before the world update.
-unsafe fn surface_toward(object: NonZeroUsize, centre: Vec3, palm: Vec3) -> Vec3 {
+unsafe fn surface_toward(object: GamePtr<PhysicsGameObject>, centre: Vec3, palm: Vec3) -> Vec3 {
     let options = unsafe { CastOptions::ignoring_player(0) };
     let distance = palm.distance(centre);
     Ray::new(palm, centre - palm)
@@ -899,7 +900,7 @@ unsafe fn surface_toward(object: NonZeroUsize, centre: Vec3, palm: Vec3) -> Vec3
 /// # Safety
 ///
 /// The game thread, before the world update.
-unsafe fn body_centre(body: u32, object: NonZeroUsize) -> Result<Vec3, Refusal> {
+unsafe fn body_centre(body: u32, object: GamePtr<PhysicsGameObject>) -> Result<Vec3, Refusal> {
     unsafe { physics::bodies::read(body, object) }
         .map(|state| state.pose.centre)
         .map_err(Refusal::Body)
@@ -908,9 +909,9 @@ unsafe fn body_centre(body: u32, object: NonZeroUsize) -> Result<Vec3, Refusal> 
 /// Toss the weapon a tap of the grapple reeled in to land in front of the player.
 pub(super) fn toss(game: &GameTick<'_>, weak: &Weak) -> Result<(), Refusal> {
     let alive = weak.lock().ok_or(Refusal::Gone)?;
-    let weapon = NonZeroUsize::new(weapon_of(&alive) as usize).ok_or(Refusal::Gone)?;
+    let weapon = GamePtr::new(weapon_of(&alive)).ok_or(Refusal::Gone)?;
     let (_, body) = unsafe { engine::dropped(weapon) }?;
-    let from = unsafe { body_centre(body, weapon) }?;
+    let from = unsafe { body_centre(body, weapon.physics_object()) }?;
     let player = engine::player_position(game).ok_or(Refusal::NoPlayer)?;
     let toward = Vec3::new(from.x - player.x, 0.0, from.z - player.z)
         .try_normalize()
@@ -924,6 +925,6 @@ pub(super) fn toss(game: &GameTick<'_>, weak: &Weak) -> Result<(), Refusal> {
         toss.max_flight_s,
     );
     let velocity = rules::toss_velocity(from, land, flight, Vec3::new(0.0, -GRAVITY_MPS2, 0.0));
-    unsafe { physics::set_body_velocities(body, weapon, velocity, Vec3::ZERO) }
+    unsafe { physics::set_body_velocities(body, weapon.physics_object(), velocity, Vec3::ZERO) }
         .map_err(Refusal::Body)
 }

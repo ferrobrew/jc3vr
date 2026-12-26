@@ -3,14 +3,17 @@
 //! before the character or its vehicle is read: its body's owner first, then where it sits and the
 //! way in.
 
-use std::num::NonZeroUsize;
-
 use glam::{Mat4, Vec3};
-use jc3gi::character::character::{Character, SafeBoneIndex};
+use jc3gi::{
+    character::character::{Character, SafeBoneIndex},
+    physics::PhysicsGameObject,
+    vehicle::vehicle::Vehicle,
+};
 use jc3vr_body::controllers::{
     grab::world_reach::{CharacterTarget, SeatAccess, Seated},
     physics::{bodies::owner_of, characters as engine},
 };
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::physical_hands::characters::{Seize, bone_frame, frame, open_door_near};
 
@@ -78,7 +81,7 @@ fn refresh(
     conditions: Conditions,
     engine: &mut impl AcquisitionEngine,
 ) -> Option<CharacterTarget> {
-    if engine.owner(target.body) != Some(target.character) {
+    if engine.owner(target.body) != Some(target.character.physics_object()) {
         return None;
     }
     // A ragdolling character lies free of any seat, and the body the reach took is one of its
@@ -124,16 +127,20 @@ struct Conditions {
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Attachment {
     OnFoot,
-    Vehicle(NonZeroUsize),
-    Exposed(NonZeroUsize),
+    Vehicle(GamePtr<Vehicle>),
+    Exposed(GamePtr<Vehicle>),
 }
 
 trait AcquisitionEngine {
-    fn owner(&mut self, body: u32) -> Option<NonZeroUsize>;
-    fn attachment(&mut self, character: NonZeroUsize) -> Option<Attachment>;
-    fn open_door(&mut self, vehicle: NonZeroUsize, conditions: Conditions) -> Option<Seated>;
-    fn frame(&mut self, character: NonZeroUsize) -> Mat4;
-    fn anchor(&mut self, character: NonZeroUsize, _point: Vec3) -> (Option<SafeBoneIndex>, Mat4) {
+    fn owner(&mut self, body: u32) -> Option<GamePtr<PhysicsGameObject>>;
+    fn attachment(&mut self, character: GamePtr<Character>) -> Option<Attachment>;
+    fn open_door(&mut self, vehicle: GamePtr<Vehicle>, conditions: Conditions) -> Option<Seated>;
+    fn frame(&mut self, character: GamePtr<Character>) -> Mat4;
+    fn anchor(
+        &mut self,
+        character: GamePtr<Character>,
+        _point: Vec3,
+    ) -> (Option<SafeBoneIndex>, Mat4) {
         (None, self.frame(character))
     }
 }
@@ -141,8 +148,12 @@ trait AcquisitionEngine {
 struct NativeAcquisition;
 
 impl AcquisitionEngine for NativeAcquisition {
-    fn anchor(&mut self, character: NonZeroUsize, point: Vec3) -> (Option<SafeBoneIndex>, Mat4) {
-        let live = unsafe { &*(character.get() as *const Character) };
+    fn anchor(
+        &mut self,
+        character: GamePtr<Character>,
+        point: Vec3,
+    ) -> (Option<SafeBoneIndex>, Mat4) {
+        let live = unsafe { &*character.as_ptr() };
         [
             SafeBoneIndex::HIPS,
             SafeBoneIndex::SPINE,
@@ -177,13 +188,13 @@ impl AcquisitionEngine for NativeAcquisition {
         )
     }
 
-    fn owner(&mut self, body: u32) -> Option<NonZeroUsize> {
+    fn owner(&mut self, body: u32) -> Option<GamePtr<PhysicsGameObject>> {
         unsafe { owner_of(body) }
     }
 
-    fn attachment(&mut self, character: NonZeroUsize) -> Option<Attachment> {
+    fn attachment(&mut self, character: GamePtr<Character>) -> Option<Attachment> {
         // SAFETY: refresh checks the body's owner before calling this method.
-        let character = unsafe { &*(character.get() as *const Character) };
+        let character = unsafe { &*character.as_ptr() };
         if unsafe { engine::protection(character) }.is_some()
             || unsafe { engine::dead(character) }
             || unsafe { character.IsRagdolling() }
@@ -193,7 +204,7 @@ impl AcquisitionEngine for NativeAcquisition {
         if !unsafe { character.IsAttachedToVehicle() } {
             return Some(Attachment::OnFoot);
         }
-        let vehicle = NonZeroUsize::new(unsafe { character.GetVehiclePtr() } as usize)?;
+        let vehicle = GamePtr::new(unsafe { character.GetVehiclePtr() })?;
         Some(if unsafe { character.IsRidingMC() } {
             Attachment::Exposed(vehicle)
         } else {
@@ -201,7 +212,7 @@ impl AcquisitionEngine for NativeAcquisition {
         })
     }
 
-    fn open_door(&mut self, vehicle: NonZeroUsize, conditions: Conditions) -> Option<Seated> {
+    fn open_door(&mut self, vehicle: GamePtr<Vehicle>, conditions: Conditions) -> Option<Seated> {
         // SAFETY: refresh obtains the vehicle from the owner-checked live character this call.
         let (slot, open_deg) =
             unsafe { open_door_near(vehicle, conditions.palm, conditions.world_scale) }?;
@@ -211,7 +222,7 @@ impl AcquisitionEngine for NativeAcquisition {
         })
     }
 
-    fn frame(&mut self, character: NonZeroUsize) -> Mat4 {
+    fn frame(&mut self, character: GamePtr<Character>) -> Mat4 {
         // SAFETY: refresh checks body ownership and current acquisition eligibility first.
         unsafe { frame(character) }
     }

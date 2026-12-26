@@ -198,7 +198,7 @@ pub(crate) unsafe fn after_step() {
         };
         events::note(EventKind::BodyIntro(Box::new(BodyIntro {
             id,
-            object: description.object.map(|object| object.get() as u64),
+            object: description.object.map(|object| object.address() as u64),
             kind: Label::Borrowed(description.kind),
             mass_kg: description.mass_kg,
             shape: Label::Borrowed(description.shape),
@@ -342,7 +342,7 @@ fn note_held(hand: Hand, held: HeldBody, read: &[Reading]) {
     events::note(EventKind::Held(Box::new(HeldSample {
         hand: hand_to_file(hand),
         kind: Label::Owned(format!("{:?}", held.kind)),
-        object: held.object.get() as u64,
+        object: held.object.address() as u64,
         body: held.body,
         motion,
         report: held.report.map(|r| HoldReport {

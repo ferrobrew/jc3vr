@@ -2,10 +2,12 @@
 //! presses into, or a vehicle's door, or a dropped weapon or a character the floor scan finds near
 //! the hand.
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
-use jc3gi::{equipment::weapon::WeaponBase, physics::PfxLayer, vehicle::vehicle::Vehicle};
+use jc3gi::{
+    equipment::weapon::WeaponBase,
+    physics::{PfxLayer, PhysicsGameObject},
+    vehicle::vehicle::Vehicle,
+};
 use jc3vr_body::controllers::{
     aim::{ray::Ray, raycast, raycast::CastOptions},
     grab::world_reach::{Reach, TargetKind},
@@ -15,6 +17,7 @@ use jc3vr_body::controllers::{
         vehicles,
     },
 };
+use jc3vr_core::game_ptr::GamePtr;
 use parking_lot::Mutex;
 
 use crate::controllers::physical_hands::{
@@ -47,7 +50,7 @@ pub(crate) struct ReachObservations<'a> {
     /// offered.
     ///
     /// [`ReachLimits::max_hit_vehicles`]: crate::controllers::physical_hands::pickup::tuning::ReachLimits::max_hit_vehicles
-    pub vehicles: &'a mut Vec<NonZeroUsize>,
+    pub vehicles: &'a mut Vec<GamePtr<Vehicle>>,
 }
 
 /// What a hand's reach takes, and how far it reaches.
@@ -66,7 +69,7 @@ pub(crate) struct ReachTuning<'a> {
 /// A dynamic body of a dropped weapon or a character near the hands, and its broad-phase bounds.
 #[derive(Debug, Copy, Clone)]
 pub(crate) struct FloorWeapon {
-    pub object: NonZeroUsize,
+    pub object: GamePtr<PhysicsGameObject>,
     pub body: u32,
     pub bounds: Aabb,
 }
@@ -315,24 +318,18 @@ pub(crate) unsafe fn reach_with(
             }
             continue;
         };
-        if unsafe { hand_engine::is_character(reach.object) } {
+        if let Some(character) = unsafe { reach.object.downcast() } {
             let hit = SurfaceHit {
                 position: reach.point,
                 normal: reach.normal,
                 surface: Surface::Character {
-                    object: reach.object,
+                    object: character,
                     body: reach.body,
                 },
                 material: None,
             };
             let Ok(character) = (unsafe {
-                characters::reach(
-                    reach.object,
-                    reach.body,
-                    &hit,
-                    palm.centre,
-                    tuning.world_scale,
-                )
+                characters::reach(character, reach.body, &hit, palm.centre, tuning.world_scale)
             }) else {
                 continue;
             };
@@ -370,7 +367,7 @@ pub(crate) unsafe fn reach_with(
 fn surface_visible(from: Vec3, hit: &SurfaceHit, blocker: Option<&SurfaceHit>) -> bool {
     blocker.is_none_or(|blocker| {
         let owner = |surface| match surface {
-            Surface::Character { object, .. } => Some(object),
+            Surface::Character { object, .. } => Some(object.physics_object()),
             Surface::Solid { object, .. } => object,
         };
         (owner(hit.surface).is_some() && owner(hit.surface) == owner(blocker.surface))
@@ -445,12 +442,10 @@ fn floor_reach(
             continue;
         };
         let matches_body = match hit.surface {
-            Surface::Solid {
-                object: Some(object),
-                body,
+            Surface::Solid { object, body } => object == Some(weapon.object) && body == weapon.body,
+            Surface::Character { object, body } => {
+                object.physics_object() == weapon.object && body == weapon.body
             }
-            | Surface::Character { object, body } => object == weapon.object && body == weapon.body,
-            _ => false,
         };
         if !matches_body
             || !hit.position.is_finite()
@@ -478,12 +473,12 @@ fn floor_reach(
 /// What the reach's hits have come to so far.
 struct Judged<'a> {
     /// The bodies already noted: the rays fan out from one palm, so most hit the same body.
-    seen: Vec<(Option<NonZeroUsize>, u32)>,
+    seen: Vec<(Option<GamePtr<PhysicsGameObject>>, u32)>,
     /// The hits a hand takes.
     reaches: Vec<Reach>,
     notes: &'a mut Vec<String>,
     scan: &'a mut Scan,
-    vehicles: &'a mut Vec<NonZeroUsize>,
+    vehicles: &'a mut Vec<GamePtr<Vehicle>>,
     branch: Branch,
 }
 
@@ -505,7 +500,7 @@ unsafe fn judge(
         object: Some(object),
         body,
     } = hit.surface
-        && unsafe { hand_engine::is_character(object) }
+        && let Some(object) = unsafe { object.downcast() }
     {
         hit.surface = Surface::Character { object, body };
     }
@@ -516,7 +511,7 @@ unsafe fn judge(
         ..
     } = *tuning;
     let (object, body) = match hit.surface {
-        Surface::Character { object, body } => (Some(object), body),
+        Surface::Character { object, body } => (Some(object.physics_object()), body),
         Surface::Solid { object, body } => (object, body),
     };
     let first = !judged.seen.contains(&(object, body));
@@ -575,11 +570,11 @@ unsafe fn judge(
         return;
     };
     // SAFETY: forwarded from the caller; the hit was found this tick.
-    if unsafe { bodies::is_type(object, Vehicle::TYPE_ID()) }
-        && !judged.vehicles.contains(&object)
+    if let Some(vehicle) = unsafe { object.downcast::<Vehicle>() }
+        && !judged.vehicles.contains(&vehicle)
         && judged.vehicles.len() < config.reach.max_hit_vehicles
     {
-        judged.vehicles.push(object);
+        judged.vehicles.push(vehicle);
     }
     // SAFETY: forwarded from the caller; the hit was found this tick.
     let what = unsafe { describe(object) };
@@ -623,7 +618,7 @@ unsafe fn judge(
     let articulated = match classified {
         Ok(TargetKind::Weapon) => None,
         Err(_) => None,
-        _ if unsafe { bodies::is_type(object, WeaponBase::TYPE_ID()) } => None,
+        _ if unsafe { object.is_type(WeaponBase::TYPE_ID()) } => None,
         _ => unsafe { articulated_kind(object, body, tuning) },
     };
     let kind = match (articulated, classified) {
@@ -687,7 +682,7 @@ unsafe fn judge(
 ///
 /// The main thread, outside the physics step; `object` and `body` must come from a cast this tick.
 unsafe fn articulated_kind(
-    object: NonZeroUsize,
+    object: GamePtr<PhysicsGameObject>,
     body: u32,
     tuning: &ReachTuning,
 ) -> Option<TargetKind> {
@@ -707,6 +702,7 @@ unsafe fn articulated_kind(
 #[cfg(test)]
 mod tests {
     use glam::Quat;
+    use jc3gi::character::character::Character;
     use jc3vr_body::controllers::grab::{
         GrabVolume, GripTarget, Mark, MarkAt, PickupKind, RemoteKind, resolve,
     };
@@ -717,7 +713,7 @@ mod tests {
 
     fn weapon() -> FloorWeapon {
         FloorWeapon {
-            object: NonZeroUsize::new(1).unwrap(),
+            object: GamePtr::new(0x10 as *const _).unwrap(),
             body: 7,
             bounds: Aabb {
                 min: Vec3::new(-0.3, -0.03, -0.03),
@@ -796,10 +792,12 @@ mod tests {
             orientation: Quat::IDENTITY,
             half_extents: Vec3::splat(0.02),
         };
+        // The character at the wanted object's address.
+        let character = GamePtr::<Character>::new(weapon().object.as_ptr().cast()).unwrap();
         for (owner, body) in [
-            (weapon().object, weapon().body),
-            (weapon().object, 8),
-            (NonZeroUsize::new(2).unwrap(), weapon().body),
+            (character, weapon().body),
+            (character, 8),
+            (GamePtr::new(0x20 as *const _).unwrap(), weapon().body),
         ] {
             let reached = floor_reach(&weapon(), &palm, &tuning, &mut |_, _| {
                 Some(SurfaceHit {
@@ -812,7 +810,7 @@ mod tests {
             });
             assert_eq!(
                 reached.is_some(),
-                owner == weapon().object && body == weapon().body
+                owner.physics_object() == weapon().object && body == weapon().body
             );
         }
     }
@@ -944,7 +942,7 @@ mod tests {
                 ..weapon()
             },
             FloorWeapon {
-                object: NonZeroUsize::new(2).unwrap(),
+                object: GamePtr::new(0x20 as *const _).unwrap(),
                 ..weapon()
             },
         ] {

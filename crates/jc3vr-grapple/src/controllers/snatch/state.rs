@@ -1,13 +1,12 @@
 //! The snatch's state machine: the phase it is in, its readout, and the step that advances them
 //! on each input tick.
 
-use std::num::NonZeroUsize;
-
+use jc3gi::equipment::grappling_hook::GrapplingHookWire;
 use jc3vr_body::controllers::{
     grab::{GrabVolume, latch::GripLatch},
     haptics,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::{frame::Hand, haptics::cues::Event};
 use jc3vr_physical::controllers::physical_hands;
 use jc3vr_weapons::controllers::{loadout::slot_label, weapons::hold::source::SourceRefusal};
@@ -83,7 +82,7 @@ pub(super) enum Phase {
     HookOut {
         hand: Hand,
         target: Grabbed,
-        wire: NonZeroUsize,
+        wire: GamePtr<GrapplingHookWire>,
         waited_s: f32,
     },
     /// The hook holds the target, and the line yanks it toward the hand, then goes slack for the
@@ -91,7 +90,7 @@ pub(super) enum Phase {
     Pulling {
         hand: Hand,
         target: Grabbed,
-        wire: NonZeroUsize,
+        wire: GamePtr<GrapplingHookWire>,
         flight: Flight,
         rope: Option<sling::Sling>,
         brace: Brace,

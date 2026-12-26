@@ -1,5 +1,6 @@
-use std::{num::NonZeroUsize, time::Instant};
+use std::time::Instant;
 
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 use super::*;
@@ -44,9 +45,9 @@ fn state() -> (State, Loose) {
         .commit(
             token,
             Captured {
-                object: NonZeroUsize::new(100).unwrap(),
+                object: GamePtr::new(100 as *const _).unwrap(),
                 body: 1,
-                owner: NonZeroUsize::new(1000).unwrap(),
+                owner: GamePtr::new(1000 as *const _).unwrap(),
                 tag: 1,
                 rounds: 17,
             },

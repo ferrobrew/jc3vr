@@ -14,23 +14,21 @@
 //! so that they do not sink through the floor, and passes through once more when a hand takes them
 //! again.
 
-use std::{
-    num::NonZeroUsize,
-    sync::atomic::{AtomicBool, Ordering},
-};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use glam::{Affine3A, Mat3A, Vec3, Vec3A};
 use jc3gi::{
     character::character::Character,
     havok::{hkAabb, hkTransformf},
-    physics::{PhysicsSystem, hknpPairCollisionFilter, hknpWorld},
+    physics::{PhysicsGameObject, PhysicsSystem, hknpPairCollisionFilter, hknpWorld},
+    vehicle::vehicle::Vehicle,
 };
 use jc3vr_body::controllers::physics::{
     bodies,
     havok::{affine, vector},
     refs::Weak,
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use parking_lot::Mutex;
 use serde::Serialize;
 
@@ -80,7 +78,7 @@ impl Phase {
 
 /// How far `character` has got out of the vehicle a hand took them out of; `None` once they have
 /// left it, and for any other character.
-pub fn phase(character: NonZeroUsize) -> Option<Phase> {
+pub fn phase(character: GamePtr<Character>) -> Option<Phase> {
     LEAVING
         .lock()
         .iter()
@@ -93,9 +91,9 @@ pub fn phase(character: NonZeroUsize) -> Option<Phase> {
 /// # Safety
 ///
 /// The game thread; `character` must be a live character.
-pub(crate) unsafe fn begin(character: NonZeroUsize, vehicle: NonZeroUsize) {
+pub(crate) unsafe fn begin(character: GamePtr<Character>, vehicle: GamePtr<Vehicle>) {
     // SAFETY: forwarded from the caller.
-    let character_life = unsafe { Weak::of(&(*bodies::game_object_of(character)).m_WeakThis) };
+    let character_life = unsafe { Weak::of(&(*character.game_object().as_ptr()).m_WeakThis) };
     let leaving = Leaving {
         character,
         character_life,
@@ -110,16 +108,20 @@ pub(crate) unsafe fn begin(character: NonZeroUsize, vehicle: NonZeroUsize) {
     LEAVING.lock().push(leaving);
     tracing::info!(
         target: "controllers",
-        character = character.get(),
-        vehicle = vehicle.get(),
+        character = character.address(),
+        vehicle = vehicle.address(),
         "physical hands: characters: a pulled occupant is to leave the vehicle"
     );
 }
 
-/// Note that a hand holds `character` on this tick.
-pub(crate) fn hold(character: NonZeroUsize) {
+/// Note that a hand holds a body of `owner` on this tick. It counts for a leaving character only when
+/// `owner` is that character.
+pub(crate) fn hold(owner: GamePtr<PhysicsGameObject>) {
     let mut leaving = LEAVING.lock();
-    for leaving in leaving.iter_mut().filter(|l| l.character == character) {
+    for leaving in leaving
+        .iter_mut()
+        .filter(|l| l.character.physics_object() == owner)
+    {
         leaving.held = Some(Stamp::now());
     }
 }
@@ -160,7 +162,7 @@ pub(crate) unsafe fn step() {
         if leaving.context.is_some_and(|known| known != context) {
             tracing::warn!(
                 target: "controllers",
-                character = leaving.character.get(),
+                character = leaving.character.address(),
                 "physical hands: characters: the physics world changed under a pulled occupant"
             );
             return false;
@@ -225,10 +227,10 @@ pub(crate) unsafe fn destroying(world: *mut hknpWorld, ids: *const u32, count: i
 
 /// A character a hand took out of a seat, until they are clear of the vehicle.
 struct Leaving {
-    character: NonZeroUsize,
+    character: GamePtr<Character>,
     character_life: Weak,
     /// The vehicle, only ever compared with the owners of live bodies.
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     began: Stamp,
     /// When a hand last held them.
     held: Option<Stamp>,
@@ -254,7 +256,7 @@ impl Leaving {
         if phase != self.phase {
             tracing::info!(
                 target: "controllers",
-                character = self.character.get(),
+                character = self.character.address(),
                 from = ?self.phase,
                 to = ?phase,
                 after_s = now.saturating_duration_since(self.began).as_secs_f32(),
@@ -273,7 +275,7 @@ impl Leaving {
             return Phase::Gone;
         };
         // SAFETY: the strong reference keeps the character alive.
-        let ragdolling = unsafe { (*(self.character.get() as *const Character)).IsRagdolling() };
+        let ragdolling = unsafe { (*self.character.as_ptr()).IsRagdolling() };
         if self.ragdolled && !ragdolling {
             return Phase::Up;
         }
@@ -298,25 +300,28 @@ impl Leaving {
     /// The character's bodies and the vehicle's, with those of the doors hanging from it. The owners
     /// of the world's other bodies are only compared, never read.
     unsafe fn bodies(&self, world: &hknpWorld) -> Bodies {
-        let owned: Vec<(u32, NonZeroUsize)> = (0..=world.m_peakBodyIndex)
+        let owned: Vec<(u32, GamePtr<PhysicsGameObject>)> = (0..=world.m_peakBodyIndex)
             .filter(|&body| unsafe { live_body(world, body) }.is_some())
             .filter_map(|body| Some((body, unsafe { bodies::body_owner(world, body) }?)))
             .collect();
-        let of = |owners: &[NonZeroUsize]| -> Vec<Identity> {
+        let of = |owners: &[GamePtr<PhysicsGameObject>]| -> Vec<Identity> {
             owned
                 .iter()
                 .filter(|(_, owner)| owners.contains(owner))
                 .filter_map(|&(body, _)| unsafe { Identity::observe(world, body) })
                 .collect()
         };
-        let mut hull = vec![self.vehicle];
-        if owned.iter().any(|&(_, owner)| owner == self.vehicle) {
+        let mut hull = vec![self.vehicle.physics_object()];
+        if owned
+            .iter()
+            .any(|&(_, owner)| owner == self.vehicle.physics_object())
+        {
             // SAFETY: the vehicle owns a body in the world, which proves it live.
             let doors = unsafe { door_engine::doors(self.vehicle) };
             hull.extend(doors.iter().filter_map(|d| d.body.map(|(owner, _)| owner)));
         }
         Bodies {
-            character: of(&[self.character]),
+            character: of(&[self.character.physics_object()]),
             vehicle: of(&hull),
         }
     }

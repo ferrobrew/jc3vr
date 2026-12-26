@@ -19,11 +19,15 @@
 //! [`GrabVolume::LiveGrenade`]: jc3vr_body::controllers::grab::GrabVolume::LiveGrenade
 //! [`CatchTuning::range_m`]: crate::controllers::weapons::grenade::tuning::CatchTuning::range_m
 
-use std::{num::NonZeroUsize, time::Instant};
+use std::time::Instant;
 
 use glam::Vec3;
-use jc3gi::{equipment::explosive::Explosive, physics::PfxInstance};
+use jc3gi::{
+    equipment::explosive::Explosive,
+    physics::{PfxInstance, PhysicsGameObject},
+};
 use jc3vr_body::controllers::grab::{Candidate, GrabVolume, models::ModelSet};
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -35,7 +39,7 @@ pub struct Sighting {
     /// The grenade's address.
     pub explosive: usize,
     pub body: u32,
-    pub owner: NonZeroUsize,
+    pub owner: GamePtr<PhysicsGameObject>,
     /// The body's centre, cockpit frame.
     pub cockpit: Vec3,
     /// The grenade's model.
@@ -48,7 +52,7 @@ pub struct Caught {
     pub hand: Hand,
     pub explosive: usize,
     pub body: u32,
-    pub owner: NonZeroUsize,
+    pub owner: GamePtr<PhysicsGameObject>,
     /// When the hand caught it, display time: the throw reads the hand's motion from here.
     pub since_s: f64,
 }
@@ -101,11 +105,12 @@ pub(crate) unsafe fn register(explosive: *const Explosive, own: bool) {
 /// # Safety
 ///
 /// `explosive` must be live.
-pub unsafe fn body_of(explosive: &Explosive) -> Option<(u32, NonZeroUsize)> {
+pub unsafe fn body_of(explosive: &Explosive) -> Option<(u32, GamePtr<PhysicsGameObject>)> {
     let body = unsafe { explosive.m_PfxInstance.as_ref() }?;
-    // The rigid body wrapper is an engine physics instance, whose owner a query reports.
+    // The rigid body wrapper is an engine physics instance, whose owner a query reports: the physics
+    // game object inside the explosive, which is not the explosive's own address.
     let owner = unsafe { (*(explosive.m_PfxInstance as *const PfxInstance)).m_GameObject };
-    Some((body.m_BodyId, NonZeroUsize::new(owner as usize)?))
+    Some((body.m_BodyId, GamePtr::new(owner.cast())?))
 }
 
 /// Read every noted grenade's body, forget the ones gone, and return the live ones within
@@ -234,7 +239,7 @@ const MAX_AGE_S: f32 = 30.0;
 struct Tracked {
     explosive: usize,
     body: u32,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     launched: Instant,
     own: bool,
 }
@@ -269,7 +274,7 @@ mod tests {
             models: ModelSet::EMPTY,
             explosive: 0x1000 + x.to_bits() as usize,
             body: 1,
-            owner: NonZeroUsize::new(0x2000).unwrap(),
+            owner: GamePtr::new(0x2000 as *const _).unwrap(),
             cockpit: Vec3::new(x, 0.0, 0.0),
         }
     }

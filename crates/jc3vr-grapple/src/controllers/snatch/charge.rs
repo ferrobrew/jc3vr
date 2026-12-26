@@ -5,8 +5,6 @@
 //! Only the catch requests the ordinary placed-charge swap. Pooled ammunition uses a weak handle:
 //! a strong reference must not outlive the ammunition manager's forced removal.
 
-use std::num::NonZeroUsize;
-
 use jc3gi::{
     character::{character::Character, inventory::WeaponSlot},
     equipment::{
@@ -19,6 +17,7 @@ use jc3gi::{
 use jc3vr_body::controllers::{
     aim::targets::weak_target, held::native::object_of, physics::refs::Weak,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_weapons::controllers::weapons::{
     c4::placed::ChargeIdentity as Identity, grenade::catch::body_of,
 };
@@ -48,11 +47,11 @@ impl FlightCharge {
     /// # Safety
     ///
     /// The game thread, before the world update and the physics step.
-    pub(super) unsafe fn detach(&mut self) -> Option<(u32, NonZeroUsize)> {
+    pub(super) unsafe fn detach(&mut self) -> Option<(u32, GamePtr<PhysicsGameObject>)> {
         let placed = unsafe { self.placed() }?;
         let explosive = unsafe { &*placed.cast::<Explosive>() };
         let (body, owner) = unsafe { body_of(explosive) }?;
-        if !owner_matches(self.identity.charge, owner.get()) {
+        if !owner_matches(self.identity.charge, owner) {
             return None;
         }
         // DropExplosive restores the native body to the simulation. The charge remains live, so
@@ -112,10 +111,8 @@ fn game_object_address(charge: usize) -> Option<usize> {
     charge.checked_add(Explosive::GAME_OBJECT_BASE_OFFSET as usize)
 }
 
-fn owner_matches(charge: usize, owner: usize) -> bool {
-    game_object_address(charge)
-        .zip(owner.checked_add(PhysicsGameObject::GAME_OBJECT_BASE_OFFSET as usize))
-        .is_some_and(|(charge_object, owner_object)| charge_object == owner_object)
+fn owner_matches(charge: usize, owner: GamePtr<PhysicsGameObject>) -> bool {
+    game_object_address(charge) == Some(owner.game_object().address())
 }
 
 unsafe fn active(charge: usize) -> Option<*mut PlantedExplosive> {
@@ -197,9 +194,9 @@ mod tests {
         let charge = 0x1000;
         let object = game_object_address(charge).unwrap();
         let owner = object - PhysicsGameObject::GAME_OBJECT_BASE_OFFSET as usize;
-        assert!(owner_matches(charge, owner));
-        assert!(!owner_matches(charge, charge));
-        assert!(!owner_matches(charge, owner + 1));
+        assert!(owner_matches(charge, at(owner)));
+        assert!(!owner_matches(charge, at(charge)));
+        assert!(!owner_matches(charge, at(owner + 1)));
     }
 
     #[test]
@@ -296,8 +293,13 @@ mod tests {
     #[test]
     fn invalid_object_address_arithmetic_is_rejected() {
         assert_eq!(game_object_address(usize::MAX), None);
-        assert!(!owner_matches(usize::MAX, 1));
-        assert!(!owner_matches(1, usize::MAX));
-        assert!(!owner_matches(usize::MAX, usize::MAX));
+        assert!(!owner_matches(usize::MAX, at(1)));
+        assert!(!owner_matches(1, at(usize::MAX)));
+        assert!(!owner_matches(usize::MAX, at(usize::MAX)));
+    }
+
+    /// A pointer to no object, which nothing here dereferences.
+    fn at(owner: usize) -> GamePtr<PhysicsGameObject> {
+        GamePtr::new(owner as *const _).unwrap()
     }
 }

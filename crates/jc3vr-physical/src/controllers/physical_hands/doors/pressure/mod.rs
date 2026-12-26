@@ -3,12 +3,10 @@
 //! open, and a palm pushing an open door shoves it along its hinge. A probe that meets a hidden
 //! glass pane refuses the press, and each refusal's reason is kept for the readouts.
 
-use std::num::NonZeroUsize;
-
 use glam::{Mat4, Vec3};
 use jc3gi::{
-    physics::{GameMaterialId, PhysicsSystem},
-    vehicle::vehicle::DoorSlot,
+    physics::{GameMaterialId, PhysicsGameObject, PhysicsSystem},
+    vehicle::vehicle::{DoorSlot, Vehicle},
 };
 use jc3vr_body::controllers::{
     aim::{
@@ -18,6 +16,7 @@ use jc3vr_body::controllers::{
     },
     physics::{bodies, error::PhysicsError, vehicles},
 };
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::glass::bullets::names_hidden_pane;
 
@@ -303,7 +302,7 @@ impl Press {
             return false;
         };
         let reach = Reach {
-            object: target.vehicle,
+            object: target.vehicle.physics_object(),
             body: target.body,
             point: hit.position,
             distance: hit.position.distance(palm),
@@ -437,7 +436,7 @@ impl Press {
         if depth < -tuning.push_depth_m * scale {
             return Ok(None);
         }
-        let chassis = unsafe { bodies::read(vehicle_body, target.vehicle) }
+        let chassis = unsafe { bodies::read(vehicle_body, target.vehicle.physics_object()) }
             .map_err(|error| self.body_failure(error, DoorError::VehicleGone))?;
         let door_velocity = state.velocities.linear
             + state
@@ -565,9 +564,9 @@ struct OpenInput {
 
 #[derive(Debug, Copy, Clone)]
 struct OpenPress {
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     part: u32,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     body: u32,
     palm: Vec3,
     scale: f32,
@@ -598,7 +597,7 @@ fn push_speed(
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 struct Target {
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     body: u32,
     part: u32,
     slot: DoorSlot,
@@ -701,24 +700,24 @@ fn candidate(
     };
     let vehicle_body = target.vehicle_body?;
     (target.latched
-        && reach.object == target.vehicle
+        && reach.object == target.vehicle.physics_object()
         && reach.body == vehicle_body
         && hit.surface
             == (Surface::Solid {
-                object: Some(target.vehicle),
+                object: Some(target.vehicle.physics_object()),
                 body: vehicle_body,
             }))
     .then_some((reach, hit, target, vehicle_body))
 }
 
 fn door_body(
-    current: Option<(NonZeroUsize, u32)>,
-    owner: NonZeroUsize,
+    current: Option<(GamePtr<PhysicsGameObject>, u32)>,
+    owner: GamePtr<PhysicsGameObject>,
     body: u32,
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     vehicle_body: u32,
 ) -> bool {
-    body != vehicle_body && owner != vehicle && current == Some((owner, body))
+    body != vehicle_body && owner != vehicle.physics_object() && current == Some((owner, body))
 }
 
 fn opening_impulse(outward: Vec3, mass: Option<f32>, speed: f32, tuning: &PressureTuning) -> Vec3 {

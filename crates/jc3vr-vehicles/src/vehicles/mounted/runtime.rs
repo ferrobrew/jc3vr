@@ -5,7 +5,7 @@
 //! on its handles leaves the seat and tears it off; the player steps into an empty gunner seat by
 //! standing behind its gun ([`gunner_seat`]).
 
-use std::{ffi::c_void, num::NonZeroUsize, time::Instant};
+use std::{ffi::c_void, time::Instant};
 
 use glam::Vec3;
 use jc3gi::{
@@ -21,12 +21,12 @@ use jc3vr_body::controllers::{
         hold::{Desired, MapKind, Target, Want},
     },
     physics::{
-        bodies::physics_object_of, characters::character_object, local_player::LocalPlayer,
-        refs::Weak, vehicles::vehicle_of as resolve_vehicle,
+        characters::character_object, local_player::LocalPlayer, refs::Weak,
+        vehicles::vehicle_of as resolve_vehicle,
     },
     scheme,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 use jc3vr_physical::controllers::physical_hands;
 use jc3vr_view::controllers::cockpit::CockpitTransform;
@@ -105,11 +105,7 @@ pub unsafe fn tick(game: &GameTick<'_>, inputs: &FinishInputs, desired: &mut Vec
     let xf = active
         .as_ref()
         .map(|active| CockpitTransform::current(active.head.position, active.world_scale));
-    let resolve = |object: usize| unsafe {
-        NonZeroUsize::new(object)
-            .and_then(|object| resolve_vehicle(object))
-            .map(NonZeroUsize::get)
-    };
+    let resolve = |object| unsafe { resolve_vehicle(object) };
     let seen: Vec<(usize, usize, Weak)> = SEEN
         .lock()
         .iter()
@@ -153,12 +149,12 @@ pub unsafe fn tick(game: &GameTick<'_>, inputs: &FinishInputs, desired: &mut Vec
         } else {
             unsafe { Weak::of(&weapon.m_Holder) }.lock()
         };
-        let holder = holder_ref.as_ref().and_then(|alive| unsafe {
-            physics_object_of(NonZeroUsize::new(alive.object() as usize)?)
-        });
+        let holder = holder_ref
+            .as_ref()
+            .and_then(|alive| unsafe { GamePtr::new(alive.object())?.owning_physics_object() });
         let mount = Mount {
-            object: weapon_ptr as usize,
-            holder: holder.map(NonZeroUsize::get),
+            object: GamePtr::from_ref(weapon).physics_object(),
+            holder,
             centre: pivot,
         };
         let physical = held.map(|held| {
@@ -166,7 +162,7 @@ pub unsafe fn tick(game: &GameTick<'_>, inputs: &FinishInputs, desired: &mut Vec
                 mount_matches(
                     mount,
                     Held {
-                        object: held.object.get(),
+                        object: held.object,
                         centre: held.report.map(|report| report.centre),
                     },
                     resolve,
@@ -187,7 +183,7 @@ pub unsafe fn tick(game: &GameTick<'_>, inputs: &FinishInputs, desired: &mut Vec
             Some(body) => Identity {
                 weapon: weapon_ptr as usize,
                 control,
-                object: body.object.get(),
+                object: body.object.address(),
                 body: body.body,
             },
             None => Identity {

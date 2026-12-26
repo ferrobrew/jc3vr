@@ -1,12 +1,10 @@
-use std::num::NonZeroUsize;
-
 use body_rig::math::constants::GRAVITY_MPS2;
 use glam::{Quat, Vec3};
 use jc3vr_body::controllers::{
     grab::{GripTarget, Mark, MarkAt, PickupKind, target::Tier, world_reach::TargetKind},
     physics::rigid::BodyPose,
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::frame::Pose;
 
 use super::*;
@@ -28,7 +26,7 @@ use crate::controllers::physical_hands::{
 
 fn target() -> Reach {
     Reach {
-        object: NonZeroUsize::new(8).unwrap(),
+        object: GamePtr::new(0x80 as *const _).unwrap(),
         body: 3,
         point: Vec3::ZERO,
         distance: 0.05,

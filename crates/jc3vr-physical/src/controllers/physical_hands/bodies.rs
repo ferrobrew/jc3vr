@@ -2,7 +2,7 @@
 //! hand does not carry, and why. The body accessors this reads are
 //! [`jc3vr_body::controllers::physics::bodies`]'s.
 
-use std::{fmt, num::NonZeroUsize};
+use std::fmt;
 
 use jc3gi::{
     character::character::Character,
@@ -10,7 +10,7 @@ use jc3gi::{
         explosive::Grenade,
         weapon::{WeaponBase, WeaponState},
     },
-    physics::RigidObject,
+    physics::{PhysicsGameObject, RigidObject},
     vehicle::{parts::VehiclePartGameObject, vehicle::Vehicle},
 };
 use jc3vr_body::controllers::{
@@ -18,6 +18,7 @@ use jc3vr_body::controllers::{
     grab::world_reach::TargetKind,
     physics::{bodies::*, error::PhysicsError, vehicles},
 };
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::physical_hands::doors::engine as door_engine;
 
@@ -28,13 +29,17 @@ use crate::controllers::physical_hands::doors::engine as door_engine;
 /// # Safety
 ///
 /// Main thread, outside the physics step; `object` and `body` must come from a cast this tick.
-pub(super) unsafe fn classify(object: NonZeroUsize, body: u32) -> Result<TargetKind, Unclassified> {
-    let game_object = game_object_of(object);
+pub(super) unsafe fn classify(
+    object: GamePtr<PhysicsGameObject>,
+    body: u32,
+) -> Result<TargetKind, Unclassified> {
+    let game_object = object.game_object().as_ptr();
     if unsafe { fixed_fixture(object) } {
         return Err(Unclassified::Fixture);
     }
     if unsafe { (*game_object).IsType(WeaponBase::TYPE_ID()) } {
-        let weapon = object.get() as *const WeaponBase;
+        // SAFETY: tested to be a weapon just above.
+        let weapon = unsafe { object.downcast_unchecked::<WeaponBase>() }.as_ptr();
         // Read as the raw value, so that a state the enum does not name is still reported.
         let state = unsafe { (&raw const (*weapon).m_State).cast::<i32>().read() };
         if state != WeaponState::E_WS_DROPPED as i32 {
@@ -49,7 +54,9 @@ pub(super) unsafe fn classify(object: NonZeroUsize, body: u32) -> Result<TargetK
     if unsafe { (*game_object).IsType(Vehicle::TYPE_ID()) } {
         let occupied =
             unsafe { Character::GetLocalPlayerCharacter().as_ref() }.is_some_and(|player| unsafe {
-                player.IsAttachedToVehicle() && player.GetVehiclePtr() as usize == object.get()
+                player.IsAttachedToVehicle()
+                    && GamePtr::new(player.GetVehiclePtr()).map(GamePtr::physics_object)
+                        == Some(object)
             });
         return vehicle_kind(unsafe { read(body, object) }, occupied);
     }
@@ -138,8 +145,8 @@ impl fmt::Display for Unclassified {
 /// # Safety
 ///
 /// `object` must be a live physics game object.
-pub(super) unsafe fn describe(object: NonZeroUsize) -> String {
-    let game_object = game_object_of(object);
+pub(super) unsafe fn describe(object: GamePtr<PhysicsGameObject>) -> String {
+    let game_object = object.game_object().as_ptr();
     let is = |type_id: *const u32| unsafe { (*game_object).IsType(type_id) };
     let kind = if is(unsafe { WeaponBase::TYPE_ID() }) {
         "weapon"

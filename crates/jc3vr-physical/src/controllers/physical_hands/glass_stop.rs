@@ -279,8 +279,7 @@ fn is_glass(hit: &SurfaceHit) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroUsize;
-
+    use jc3vr_core::game_ptr::GamePtr;
     use pretty_assertions::assert_eq;
 
     use super::*;
@@ -290,7 +289,7 @@ mod tests {
 
     fn pane() -> Surface {
         Surface::Solid {
-            object: NonZeroUsize::new(0x1000),
+            object: GamePtr::new(0x1000 as *const _),
             body: 7,
         }
     }

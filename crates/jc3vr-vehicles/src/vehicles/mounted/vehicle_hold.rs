@@ -10,21 +10,19 @@
 //! [`WeaponBase::OnDrop`]: jc3gi::equipment::weapon::WeaponBase::OnDrop
 //! [`WeaponBase::DetachMountedGun`]: jc3gi::equipment::weapon::WeaponBase::DetachMountedGun
 
-use std::num::NonZeroUsize;
-
 use jc3gi::{
     equipment::weapon::WeaponBase, types::shared_ptr::SharedPtr, vehicle::vehicle::Vehicle,
 };
 use jc3vr_body::controllers::physics::{
-    bodies::physics_object_of,
     refs::{Strong, Weak},
     vehicles::vehicle_of,
 };
+use jc3vr_core::game_ptr::GamePtr;
 
 /// The vehicle that carries a mounted gun.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(super) struct VehicleHold {
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
 }
 
 /// Why a vehicle's hold could not be released.
@@ -56,7 +54,7 @@ impl VehicleHold {
             return None;
         }
         let holder = unsafe { Weak::of(&weapon.m_Holder) }.lock()?;
-        let object = unsafe { physics_object_of(NonZeroUsize::new(holder.object() as usize)?) }?;
+        let object = unsafe { GamePtr::new(holder.object())?.owning_physics_object() }?;
         let vehicle = unsafe { vehicle_of(object) }?;
         let hold = Self { vehicle };
         unsafe { hold.entry(weapon) }.is_some().then_some(hold)
@@ -97,7 +95,7 @@ impl VehicleHold {
     }
 
     fn vehicle(self) -> *const Vehicle {
-        self.vehicle.get() as *const Vehicle
+        self.vehicle.as_ptr()
     }
 
     /// The vehicle's mounted-weapon entry for `weapon`.

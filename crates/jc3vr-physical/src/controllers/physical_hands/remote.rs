@@ -3,11 +3,9 @@
 //! hand-over of a snatched prop to the hand's ordinary hold, which the snatch reaches through the
 //! body's [`handover`](jc3vr_body::controllers::held::handover) seam.
 
-use std::num::NonZeroUsize;
-
 use body_rig::math::constants::GRAVITY_MPS2;
 use glam::Vec3;
-use jc3gi::character::character::Character;
+use jc3gi::{character::character::Character, physics::PhysicsGameObject};
 use jc3vr_body::controllers::{
     grab::world_reach::{DoorTarget, Reach, TargetKind},
     held::handover::HandedProp,
@@ -17,6 +15,7 @@ use jc3vr_body::controllers::{
         scan::{self, Aabb},
     },
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::physical_hands::{
@@ -41,7 +40,7 @@ use crate::controllers::physical_hands::{
 /// The main thread, outside the physics step; `object` and `body` must be held alive or come from
 /// a cast this tick.
 #[inline]
-pub unsafe fn loose_mass(object: NonZeroUsize, body: u32) -> Option<f32> {
+pub unsafe fn loose_mass(object: GamePtr<PhysicsGameObject>, body: u32) -> Option<f32> {
     if unsafe { engine::is_character(object) } {
         return None;
     }
@@ -69,15 +68,12 @@ pub struct RagdollTarget {
 /// The main thread, outside the physics step; `object` must be held alive or come from a cast
 /// this tick.
 pub unsafe fn ragdoll_target(
-    object: NonZeroUsize,
+    object: GamePtr<PhysicsGameObject>,
     body: u32,
     point: Vec3,
 ) -> Option<RagdollTarget> {
-    if !unsafe { engine::is_character(object) } {
-        return None;
-    }
-    let character = unsafe { &*(object.get() as *const Character) };
-    let ragdoll = unsafe { Ragdoll::of(character) }?;
+    let character = unsafe { object.downcast::<Character>() }?;
+    let ragdoll = unsafe { Ragdoll::of(&*character.as_ptr()) }?;
     Some(RagdollTarget {
         bone: ragdoll.bone_at(body, point)?,
         mass_kg: ragdoll.mass_kg(),
@@ -100,14 +96,14 @@ pub unsafe fn ragdoll_target(
 /// The main thread, outside the physics step; `character` must be held alive.
 #[track_caller]
 pub unsafe fn pull_ragdoll(
-    character: NonZeroUsize,
+    character: GamePtr<Character>,
     body: u32,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     impulse: Vec3,
     at: Vec3,
 ) -> Result<(), PhysicsError> {
-    let ragdoll = unsafe { engine::is_character(character) }
-        .then(|| unsafe { Ragdoll::of(&*(character.get() as *const Character)) })
+    let ragdoll = unsafe { engine::is_character(character.physics_object()) }
+        .then(|| unsafe { Ragdoll::of(&*character.as_ptr()) })
         .flatten();
     let Some(ragdoll) = ragdoll.filter(|r| r.bone(body).is_some()) else {
         return unsafe { bodies::shove(body, owner, impulse, at) };
@@ -128,7 +124,7 @@ pub unsafe fn pull_ragdoll(
 /// One body's share of a pull spread over a ragdoll.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct BonePush {
-    pub owner: NonZeroUsize,
+    pub owner: GamePtr<PhysicsGameObject>,
     pub body: u32,
     pub impulse: Vec3,
     pub at: Vec3,
@@ -199,7 +195,7 @@ pub fn carry_max_kg() -> f32 {
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct NearBody {
     /// The object (its physics game object: a `CWeaponBase` for a weapon).
-    pub object: NonZeroUsize,
+    pub object: GamePtr<PhysicsGameObject>,
     pub body: u32,
     /// The body's centre, world space.
     pub centre: Vec3,
@@ -261,7 +257,7 @@ pub unsafe fn dynamic_near(keep: impl FnMut(&Aabb) -> bool) -> Vec<NearBody> {
 ///
 /// The main thread, outside the physics step; `object` and `body` must come from a cast this tick.
 pub unsafe fn closed_door(
-    object: NonZeroUsize,
+    object: GamePtr<PhysicsGameObject>,
     body: u32,
     point: Vec3,
     normal: Vec3,
@@ -312,7 +308,7 @@ pub unsafe fn door_moving(door: &DoorTarget, max_speed_mps: f32) -> bool {
     let Some(body) = door.vehicle_body else {
         return true;
     };
-    unsafe { bodies::read(body, door.vehicle) }.map_or(true, |state| {
+    unsafe { bodies::read(body, door.vehicle.physics_object()) }.map_or(true, |state| {
         state.velocities.linear.length() > max_speed_mps
     })
 }
@@ -347,7 +343,7 @@ mod tests {
 
     fn bone(body: u32, centre: Vec3, mass_kg: f32) -> Bone {
         Bone {
-            owner: NonZeroUsize::new(64).unwrap(),
+            owner: GamePtr::new(64 as *const _).unwrap(),
             body,
             centre,
             mass_kg,

@@ -54,12 +54,12 @@ mod tick;
 mod transport;
 pub mod tuning;
 
-use std::num::NonZeroUsize;
-
 use diagnostics::InputContext;
 use glam::Vec3;
 use jc3gi::{
-    equipment::weapon::WeaponBase, input::input_action_map::Action, vehicle::vehicle::DoorSlot,
+    equipment::weapon::WeaponBase,
+    input::input_action_map::Action,
+    vehicle::vehicle::{DoorSlot, Vehicle},
 };
 use jc3vr_body::controllers::{
     grab::world_reach::Reach,
@@ -71,7 +71,7 @@ use jc3vr_body::controllers::{
     },
     physics::{bodies, vehicles},
 };
-use jc3vr_core::{game_tick::GameTick, published::Stamp};
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick, published::Stamp};
 use jc3vr_input::{frame::Hand, haptics::cues::Event};
 pub(super) use reach::{REACH_DIRECTIONS, ReachObservations, ReachTuning, floor_weapons, reach};
 pub(super) use state::{Held, HeldKind, PickupState, Request};
@@ -192,7 +192,8 @@ fn take_weapon(game: &GameTick<'_>, hand: Hand, reach: Reach) -> Result<(), Refu
     if unsafe { bodies::read(reach.body, reach.object) }.is_err() {
         return Err(Refusal::NotDropped);
     }
-    let weapon = unsafe { &*(reach.object.get() as *const WeaponBase) };
+    // SAFETY: the reach's kind is a weapon's, which `classify` gave it by the type test.
+    let weapon = unsafe { &*reach.object.downcast_unchecked::<WeaponBase>().as_ptr() };
     unsafe { held::pickup::take_ground(game, hand, weapon) }
 }
 
@@ -201,7 +202,7 @@ fn take_weapon(game: &GameTick<'_>, hand: Hand, reach: Reach) -> Result<(), Refu
 /// # Safety
 ///
 /// The game thread, outside the physics step.
-pub unsafe fn holds_door_of(vehicle: NonZeroUsize) -> bool {
+pub unsafe fn holds_door_of(vehicle: GamePtr<Vehicle>) -> bool {
     let state = STATE.lock();
     let latched = state
         .pickup

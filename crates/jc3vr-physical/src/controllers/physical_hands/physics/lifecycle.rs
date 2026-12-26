@@ -4,10 +4,9 @@
 //! body never stops, parks, or goes while a gun body hangs from it: the gun's joints, and with a
 //! holding hand the gun body, go first ([`drop_hand`]).
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
-use jc3vr_core::published::Stamp;
+use jc3gi::physics::PhysicsGameObject;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 
@@ -517,7 +516,7 @@ impl Hands {
 /// # Safety
 ///
 /// The game thread, outside the physics step.
-pub(crate) unsafe fn release_body_joints(object: NonZeroUsize, body: u32) {
+pub(crate) unsafe fn release_body_joints(object: GamePtr<PhysicsGameObject>, body: u32) {
     let mut hands = HANDS.lock();
     for hand in Hand::BOTH {
         if hands.joints[hand.index()]

@@ -273,7 +273,7 @@ pub unsafe fn step() {
                     },
                     None => goal,
                 };
-                let held = holds[i].map_or(0, |h| h.object.get());
+                let held = holds[i].map_or(0, |h| h.object.address());
                 let mut clear = |from: Vec3, to: Vec3| unsafe { path_clear(from, to, held) };
                 let joined_hold = holding.filter(|_| !on_gun[i]);
                 let slack_m = b.constrained_slack_m * scale;

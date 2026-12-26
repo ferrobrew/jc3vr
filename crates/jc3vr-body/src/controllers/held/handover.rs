@@ -6,9 +6,9 @@
 //! ([`crate::contributions::BodyContributions::prop_handover`]); calling through it before then is
 //! a programming error and panics, and the install refuses to finish without it.
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
+use jc3gi::physics::PhysicsGameObject;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 use crate::contributions;
@@ -16,7 +16,7 @@ use crate::contributions;
 /// A loose object arrived at a hand, to be held as a grab in reach takes it.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct HandedProp {
-    pub object: NonZeroUsize,
+    pub object: GamePtr<PhysicsGameObject>,
     pub body: u32,
     /// Where the hand takes it, world space.
     pub point: Vec3,

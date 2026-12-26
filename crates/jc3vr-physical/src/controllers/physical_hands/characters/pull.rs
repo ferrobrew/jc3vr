@@ -220,7 +220,7 @@ fn share(amount: f32, limit: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroUsize;
+    use jc3vr_core::game_ptr::GamePtr;
 
     use super::*;
     use crate::controllers::physical_hands::{characters::tuning::CHARACTERS, pickup::PICKUP};
@@ -236,7 +236,7 @@ mod tests {
         Ragdoll::from_bones(
             (0..10)
                 .map(|i| Bone {
-                    owner: NonZeroUsize::new(64).unwrap(),
+                    owner: GamePtr::new(64 as *const _).unwrap(),
                     body: i,
                     centre: Vec3::new(i as f32 * 0.18, 0.1, 0.0),
                     mass_kg: 10.0,
@@ -452,7 +452,7 @@ mod tests {
             .map(|step| {
                 let t = step as f32 * TICK;
                 let bone = Bone {
-                    owner: NonZeroUsize::new(64).unwrap(),
+                    owner: GamePtr::new(64 as *const _).unwrap(),
                     body: 1,
                     centre: position + Vec3::new(0.81, 0.1, 0.0),
                     mass_kg,

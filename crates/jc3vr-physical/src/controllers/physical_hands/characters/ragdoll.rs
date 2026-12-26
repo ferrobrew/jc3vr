@@ -9,11 +9,13 @@
 //!
 //! Every function here runs on the game thread outside the physics step.
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
-use jc3gi::{character::character::Character, physics::hknpRagdoll};
+use jc3gi::{
+    character::character::Character,
+    physics::{PhysicsGameObject, hknpRagdoll},
+};
 use jc3vr_body::controllers::physics::{characters as engine, rigid};
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::physical_hands;
 
@@ -21,7 +23,7 @@ use crate::controllers::physical_hands;
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Bone {
     /// The object that owns the body, as a physics query reports it.
-    pub owner: NonZeroUsize,
+    pub owner: GamePtr<PhysicsGameObject>,
     pub body: u32,
     /// The body's centre of mass, world space.
     pub centre: Vec3,
@@ -150,7 +152,7 @@ mod tests {
 
     fn bone(body: u32, centre: Vec3, mass_kg: f32) -> Bone {
         Bone {
-            owner: NonZeroUsize::new(64).unwrap(),
+            owner: GamePtr::new(64 as *const _).unwrap(),
             body,
             centre,
             mass_kg,

@@ -1,5 +1,7 @@
 use std::{cell::Cell, rc::Rc};
 
+use jc3vr_core::game_ptr::GamePtr;
+
 use super::*;
 
 struct Lease(Rc<Cell<usize>>);
@@ -36,9 +38,9 @@ fn queue(released: &Rc<Cell<usize>>) -> Mailbox<Lease> {
 
 fn retained() -> DetachOutcome {
     DetachOutcome::Retained(crate::controllers::weapons::reload::loose::Loose::test(
-        std::num::NonZeroUsize::new(1).unwrap(),
+        GamePtr::new(0x10 as *const _).unwrap(),
         1,
-        std::num::NonZeroUsize::new(2).unwrap(),
+        GamePtr::new(0x20 as *const _).unwrap(),
         1,
         17,
     ))

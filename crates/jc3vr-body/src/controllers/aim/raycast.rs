@@ -9,17 +9,19 @@
 //! Call it only from the simulation phase outside the physics step: the query reads the live Havok
 //! world. The player's post-camera aim update ([`crate::controllers::aim`]) qualifies.
 
-use std::{fmt, mem::MaybeUninit, num::NonZeroUsize, ptr};
+use std::{fmt, mem::MaybeUninit, ptr};
 
 use glam::Vec3;
 use jc3gi::{
     aim::aim::PlayerAimRaycastFilter,
     character::character::Character,
     physics::{
-        CastRayInfo, CastRayInfoBase, MaterialPassFlags, PhysicsSystem, Ray3, RaycastFilter,
+        CastRayInfo, CastRayInfoBase, MaterialPassFlags, PhysicsGameObject, PhysicsSystem, Ray3,
+        RaycastFilter,
     },
     types::math::Vector3,
 };
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::{aim::ray::Ray, physics::local_player::LocalPlayer};
 
@@ -100,8 +102,8 @@ pub struct RayHit {
     pub normal: Vec3,
     /// The distance from the ray's origin, metres.
     pub distance: f32,
-    /// The hit game object's address, or `None` for world geometry.
-    pub object: Option<NonZeroUsize>,
+    /// The hit physics game object, or `None` for world geometry.
+    pub object: Option<GamePtr<PhysicsGameObject>>,
     /// The Havok body id of the hit body.
     pub body: u32,
     /// The hit shape's game material (an `EGameMaterialId`, [`CastRayInfo::GetHitMaterial`]), when
@@ -229,7 +231,9 @@ pub unsafe fn cast_on_with<R>(
         position: ray.at(distance),
         normal: Vec3::from_array(info.base.m_Normal.data),
         distance,
-        object: NonZeroUsize::new(info.m_GameObject as usize),
+        // The engine declares the hit object untyped; it is a physics game object
+        // ([`CastRayInfo::m_GameObject`]).
+        object: GamePtr::new(info.m_GameObject.cast()),
         body: info.base.m_BodyId,
         // SAFETY: a hit of this cast, whose body the query just found.
         material: options

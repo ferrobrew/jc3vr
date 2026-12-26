@@ -27,7 +27,7 @@
 //! [`contact`]: crate::controllers::physical_hands::physics::contact
 //! [`hit`]: crate::controllers::physical_hands::physics::hit
 
-use std::{mem::MaybeUninit, num::NonZeroUsize};
+use std::mem::MaybeUninit;
 
 use glam::Vec3;
 use jc3gi::{
@@ -36,7 +36,7 @@ use jc3gi::{
     character::character::{Character, DamageStateFlags},
     damage::{DamageFlags, DamageMsg},
     faction::GetRelation,
-    physics::{PfxInstance, PhysicsGameObject},
+    physics::PhysicsGameObject,
     state::StateBitFlag,
     types::{math::Vector3, shared_ptr::WeakPtrGameObject},
 };
@@ -56,7 +56,7 @@ use jc3vr_body::{
     },
     hooks::character::resolve_act_id,
 };
-use jc3vr_core::{game_tick::GameTick, published::Stamp};
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick, published::Stamp};
 use jc3vr_input::{frame::Hand, haptics::cues::Event};
 use parking_lot::Mutex;
 
@@ -382,7 +382,7 @@ pub(super) fn discard() {
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Shove {
     pub hand: Hand,
-    pub character: NonZeroUsize,
+    pub character: GamePtr<Character>,
     /// The character's body the hand held, which must still belong to it.
     pub body: u32,
     /// Where the hand pushes, world space.
@@ -433,13 +433,13 @@ pub(super) fn deliver_shoves(game: &GameTick<'_>) -> ShovesDelivered {
     for shove in shoves {
         // SAFETY: the game tick holds the game thread, outside the game's update; the body's owner
         // proves the character alive.
-        let alive = unsafe { owner_of(shove.body) } == Some(shove.character)
-            && unsafe { engine::is_character(shove.character) };
-        if !alive || shove.character.get() == attacker as *const Character as usize {
+        let alive = unsafe { owner_of(shove.body) } == Some(shove.character.physics_object())
+            && unsafe { engine::is_character(shove.character.physics_object()) };
+        if !alive || shove.character == GamePtr::from_ref(attacker) {
             continue;
         }
         // SAFETY: a live character, checked above.
-        let victim = unsafe { &mut *(shove.character.get() as *mut Character) };
+        let victim = unsafe { &mut *shove.character.as_ptr() };
         let impulse_ns = match shove.force {
             ShoveForce::Yank { strength } => strength.max(0.0) * hits.knockdown_impulse_ns,
             ShoveForce::Push { speed_mps } => hits.blow_mass_kg.max(0.0) * speed_mps.max(0.0),
@@ -515,21 +515,23 @@ static GATE: Mutex<Gates> = Mutex::new(Gates {
 ///
 /// The game thread, outside the game's update.
 unsafe fn contact_victim(contact: &Contact, attacker: &Character) -> Option<*mut Character> {
-    let object = NonZeroUsize::new(contact.other_object)?;
-    let world = unsafe { World::get() }?;
-    let instance = unsafe { instance_of(world.world(), contact.other_body) }?;
-    if instance != contact.other_instance {
+    if contact.other_object == 0 {
         return None;
     }
-    let owner = unsafe { (*(instance as *const PfxInstance)).m_GameObject } as usize;
-    if owner != object.get() || object.get() == attacker as *const Character as usize {
+    let world = unsafe { World::get() }?;
+    let instance = unsafe { instance_of(world.world(), contact.other_body) }?;
+    if instance.address() != contact.other_instance {
+        return None;
+    }
+    let owner = unsafe { (*instance.as_ptr()).m_GameObject };
+    let object = GamePtr::<PhysicsGameObject>::new(owner.cast())?;
+    if object.address() != contact.other_object
+        || object == GamePtr::from_ref(attacker).physics_object()
+    {
         return None;
     }
     // SAFETY: the owner of a live instance is a live physics game object.
-    if !unsafe { engine::is_character(object) } {
-        return None;
-    }
-    Some(object.get() as *mut Character)
+    unsafe { object.downcast() }.map(GamePtr::as_ptr)
 }
 
 /// What `hand` means by meeting the character at `character`: its grip as the last input tick
@@ -711,7 +713,7 @@ unsafe fn exposed_seat(victim: &Character, hand_at: Vec3) -> Option<ExposedSeat>
     if unsafe { victim.IsRidingMC() } {
         return Some(ExposedSeat::Motorcycle);
     }
-    let vehicle = NonZeroUsize::new(unsafe { victim.GetVehiclePtr() } as usize)?;
+    let vehicle = GamePtr::new(unsafe { victim.GetVehiclePtr() })?;
     // The hand is in the cabin at the contact, so its way in is the leg from the eyes.
     unsafe { pane::reached_through(vehicle, pane::eyes(), hand_at, hand_at) }
         .then_some(ExposedSeat::BehindPane)

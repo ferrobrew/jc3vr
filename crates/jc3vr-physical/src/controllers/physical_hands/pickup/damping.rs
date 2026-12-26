@@ -4,9 +4,9 @@
 //! bodies hung off it on constraints of their own would otherwise keep their momentum and ring
 //! against the hand.
 
-use std::num::NonZeroUsize;
-
+use jc3gi::character::character::Character;
 use jc3vr_body::controllers::clock::TimeScale;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -35,7 +35,7 @@ pub(super) unsafe fn move_held(
     dt: f32,
     time_scale: f32,
 ) {
-    let mut ragdolls: [Option<NonZeroUsize>; 2] = [None; 2];
+    let mut ragdolls: [Option<GamePtr<Character>>; 2] = [None; 2];
     let mut assemblies: [Option<u32>; 2] = [None; 2];
     let hand_bodies = physics::status().hands.map(|h| h.body_id);
     let per_s = PICKUP.get().assembly_damping_per_s;

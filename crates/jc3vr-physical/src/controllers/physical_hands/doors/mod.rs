@@ -37,16 +37,17 @@ pub mod table;
 pub(crate) mod tearing;
 pub mod tuning;
 
-use std::num::NonZeroUsize;
-
 use glam::{Mat4, Vec3};
 pub use hinge::entry::{expect as hold_for_entry, hook_library};
-use jc3gi::{physics::GameMaterialId, vehicle::vehicle::DoorSlot};
+use jc3gi::{
+    physics::{GameMaterialId, PhysicsGameObject},
+    vehicle::vehicle::DoorSlot,
+};
 use jc3vr_body::controllers::{
     grab::world_reach::{DoorTarget, Reach, TargetKind},
     physics::vehicles,
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::frame::Pose;
 
 use crate::controllers::physical_hands::{
@@ -70,7 +71,7 @@ use crate::controllers::physical_hands::{
 ///
 /// The game thread, outside the physics step; `object` and `body` must come from a cast this tick.
 pub(crate) unsafe fn reach(
-    object: NonZeroUsize,
+    object: GamePtr<PhysicsGameObject>,
     body: u32,
     hit: &SurfaceHit,
     palm: Vec3,
@@ -86,7 +87,7 @@ pub(crate) unsafe fn reach(
 ///
 /// The game thread, outside the physics step; the hit identifies a live body this tick.
 pub(crate) unsafe fn observed_reach(
-    object: NonZeroUsize,
+    object: GamePtr<PhysicsGameObject>,
     body: u32,
     hit: &SurfaceHit,
     palm: Vec3,
@@ -160,7 +161,7 @@ pub(crate) unsafe fn observed_reach(
                 origin,
                 ScanEntry {
                     branch: Branch::DoorPanel,
-                    object: Some(vehicle),
+                    object: Some(vehicle.physics_object()),
                     body: Some(body),
                     door: Some((vehicle, d.slot, d.part_index)),
                     point: None,
@@ -184,7 +185,7 @@ pub(crate) unsafe fn observed_reach(
                 outward: acquired.outward,
             };
             let (object, body) = match acquired.body {
-                PanelBody::LatchedHandle => (vehicle, body),
+                PanelBody::LatchedHandle => (vehicle.physics_object(), body),
                 PanelBody::OpenPanel { object, body } => (object, body),
             };
             Some(Reach {
@@ -375,7 +376,7 @@ pub enum LatchStep {
     /// The latch gave, or the door was opened another way: the hand now holds the door's own body
     /// `body`, owned by `object`, at the world point `grab`.
     Opened {
-        object: NonZeroUsize,
+        object: GamePtr<PhysicsGameObject>,
         body: u32,
         grab: Vec3,
     },
@@ -389,7 +390,7 @@ pub enum LatchStep {
 /// What a latch that gave with `result` does, `elapsed_s` after the first attempt, waiting up to
 /// `body_wait_s` for the door's loose body.
 fn opened_step(
-    result: Result<(NonZeroUsize, u32), DoorError>,
+    result: Result<(GamePtr<PhysicsGameObject>, u32), DoorError>,
     grab: Vec3,
     elapsed_s: f32,
     body_wait_s: f32,
@@ -460,7 +461,7 @@ mod tests {
             position: Vec3::splat(0.5),
             normal: Vec3::X,
             surface: crate::controllers::physical_hands::contact::Surface::Solid {
-                object: NonZeroUsize::new(8),
+                object: GamePtr::new(0x80 as *const _),
                 body: 3,
             },
             material: None,
@@ -494,7 +495,7 @@ mod tests {
             position: Vec3::splat(3.0),
             normal: Vec3::Y,
             surface: crate::controllers::physical_hands::contact::Surface::Solid {
-                object: NonZeroUsize::new(8),
+                object: GamePtr::new(0x80 as *const _),
                 body: 1672,
             },
             material: None,
@@ -516,7 +517,7 @@ mod tests {
     fn latch() -> Latch {
         Latch {
             door: DoorTarget {
-                vehicle: NonZeroUsize::new(8).unwrap(),
+                vehicle: GamePtr::new(0x80 as *const _).unwrap(),
                 vehicle_body: Some(3),
                 part_index: 4,
                 slot: DoorSlot::FRONT_LEFT,
@@ -593,9 +594,14 @@ mod tests {
             LatchStep::Lost(DoorError::StayedLatched)
         );
         assert_eq!(
-            opened_step(Ok((NonZeroUsize::new(16).unwrap(), 7)), grab, 0.1, wait_s),
+            opened_step(
+                Ok((GamePtr::new(16 as *const _).unwrap(), 7)),
+                grab,
+                0.1,
+                wait_s
+            ),
             LatchStep::Opened {
-                object: NonZeroUsize::new(16).unwrap(),
+                object: GamePtr::new(16 as *const _).unwrap(),
                 body: 7,
                 grab
             }

@@ -12,7 +12,7 @@
 //! Every function here runs on the game thread before the world update (the game stage): the
 //! predicates walk the character's rule system and interaction graph, and the entry changes them.
 
-use std::{fmt, num::NonZeroUsize, ptr};
+use std::{fmt, ptr};
 
 use glam::{Mat4, Vec3};
 use jc3gi::{
@@ -23,8 +23,8 @@ use jc3gi::{
         vehicle::{Helicopter, Vehicle},
     },
 };
-use jc3vr_body::controllers::physics::{bodies::is_type, local_player::LocalPlayer};
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_body::controllers::physics::local_player::LocalPlayer;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 
 use crate::controllers::physical_hands::{physics, stunt::solve::StuntKind};
 
@@ -109,8 +109,8 @@ unsafe fn position_ready(character: &Character) -> PositionRead {
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle.
-pub(super) unsafe fn is_helicopter(vehicle: NonZeroUsize) -> bool {
-    unsafe { is_type(vehicle, Helicopter::TYPE_ID()) }
+pub(super) unsafe fn is_helicopter(vehicle: GamePtr<Vehicle>) -> bool {
+    unsafe { vehicle.is_type(Helicopter::TYPE_ID()) }
 }
 
 /// The point on `vehicle`'s nearest stunt area and its distance from the point searched, metres.
@@ -128,8 +128,8 @@ pub(super) struct AreaPoint {
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle, on the game thread before the world update.
-pub(super) unsafe fn nearest_stunt_area(vehicle: NonZeroUsize, at: Vec3) -> Option<AreaPoint> {
-    let vehicle = vehicle.get() as *const Vehicle;
+pub(super) unsafe fn nearest_stunt_area(vehicle: GamePtr<Vehicle>, at: Vec3) -> Option<AreaPoint> {
+    let vehicle = vehicle.as_ptr();
     let position = Vector3::from(at);
     let mut closest = Vector3::from(Vec3::ZERO);
     let mut distance_squared = f32::MAX;
@@ -159,7 +159,7 @@ pub(super) unsafe fn nearest_stunt_area(vehicle: NonZeroUsize, at: Vec3) -> Opti
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle, on the game thread before the world update.
-pub(super) unsafe fn stunt_area_distance(vehicle: NonZeroUsize, at: Vec3) -> Option<f32> {
+pub(super) unsafe fn stunt_area_distance(vehicle: GamePtr<Vehicle>, at: Vec3) -> Option<f32> {
     unsafe { nearest_stunt_area(vehicle, at) }.map(|area| area.distance)
 }
 
@@ -213,12 +213,12 @@ impl Entry {
 /// `vehicle` must be a live vehicle.
 pub(super) unsafe fn enter(
     game: &GameTick<'_>,
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     from: Vec3,
 ) -> Result<Entry, StuntError> {
     let mut local_player = LocalPlayer::get(game).ok_or(StuntError::NoPlayer)?;
     let character = local_player.character_mut();
-    if !unsafe { character.IsThisVehicleBelow(vehicle.get() as *const Vehicle) } {
+    if !unsafe { character.IsThisVehicleBelow(vehicle.as_ptr()) } {
         return Err(StuntError::Refused);
     }
     // The automatic entry below passes through the climb's attachment gate, which `deliberate`
@@ -230,9 +230,7 @@ pub(super) unsafe fn enter(
     }
     let position =
         Vector3::from(unsafe { nearest_stunt_area(vehicle, from) }.map_or(from, |area| area.point));
-    if unsafe {
-        character.AutoAttachToClosestStuntAreaOnVehicle(vehicle.get() as *mut Vehicle, &position)
-    } {
+    if unsafe { character.AutoAttachToClosestStuntAreaOnVehicle(vehicle.as_ptr(), &position) } {
         Ok(Entry::Nearest)
     } else {
         Err(StuntError::Refused)

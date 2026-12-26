@@ -32,8 +32,6 @@
 
 mod geometry;
 
-use std::num::NonZeroUsize;
-
 use glam::{Mat4, Vec3};
 use jc3gi::{
     character::character::Character,
@@ -49,7 +47,7 @@ use jc3vr_body::controllers::{
     mode::{Mode, OnFootVariant},
     physics::{local_player::LocalPlayer, scan, vehicles, world::World},
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_physical::controllers::physical_hands::{
     climb, doors,
     doors::{engine, slot_label},
@@ -160,7 +158,7 @@ pub(crate) fn tick(
 /// The open doorway Rico stands in, the nearest to its face when he stands in more than one.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Found {
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     slot: DoorSlot,
     part_index: u32,
     seat: DoorwaySeat,
@@ -175,7 +173,7 @@ impl Found {
     ///
     /// The game thread, outside the physics step; the vehicle must be live.
     unsafe fn gates(&self) -> Gates {
-        let vehicle = unsafe { &*(self.vehicle.get() as *const Vehicle) };
+        let vehicle = unsafe { &*self.vehicle.as_ptr() };
         let hinge = unsafe { engine::hinge(self.vehicle, self.part_index) };
         let occupied = |seat| !unsafe { vehicle.GetOccupant(seat) }.is_null();
         Gates {
@@ -218,7 +216,7 @@ struct Tracked {
 /// A front door's box as it sat latched, in its vehicle's space.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Closed {
-    vehicle: usize,
+    vehicle: GamePtr<Vehicle>,
     body: u32,
     part_index: u32,
     slot: DoorSlot,
@@ -231,7 +229,7 @@ struct Closed {
 /// One stay in a doorway, for its log line.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Visit {
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     slot: DoorSlot,
     type_hash: u32,
     /// The last reason Rico did not walk in.
@@ -254,7 +252,7 @@ struct State {
 impl State {
     /// Note the vehicle Rico is on or getting into, `in_vehicle`: a visit that asked for that one is
     /// over, and the walk got him in.
-    fn note_entry(&mut self, in_vehicle: Option<NonZeroUsize>) {
+    fn note_entry(&mut self, in_vehicle: Option<GamePtr<Vehicle>>) {
         let Some(visit) = self
             .visit
             .filter(|visit| visit.asks > 0 && in_vehicle == Some(visit.vehicle))
@@ -356,7 +354,7 @@ impl State {
         });
         self.closed.retain(|c| {
             live.iter()
-                .any(|&(vehicle, body, _)| c.vehicle == vehicle.get() && c.body == body)
+                .any(|&(vehicle, body, _)| c.vehicle == vehicle && c.body == body)
         });
         let mut found: Option<Found> = None;
         for (vehicle, body, frame) in live {
@@ -364,7 +362,7 @@ impl State {
             let doors = unsafe { engine::doors(vehicle) };
             let key = |part_index: u32| {
                 move |c: &Closed| {
-                    c.vehicle == vehicle.get() && c.body == body && c.part_index == part_index
+                    c.vehicle == vehicle && c.body == body && c.part_index == part_index
                 }
             };
             for (door, seat) in doors.iter().filter_map(|d| Some((d, seat_of(d.slot)?))) {
@@ -372,7 +370,7 @@ impl State {
                 match (door.latched, door.door_box) {
                     (true, Some(latched)) => {
                         let closed = Closed {
-                            vehicle: vehicle.get(),
+                            vehicle,
                             body,
                             part_index: door.part_index,
                             slot: door.slot,
@@ -396,7 +394,7 @@ impl State {
             }
             // A recorded door that hangs open, or has broken off and is no longer listed.
             let open = self.closed.iter().filter(|c| {
-                c.vehicle == vehicle.get()
+                c.vehicle == vehicle
                     && c.body == body
                     && !doors
                         .iter()
@@ -448,11 +446,11 @@ const fn seat_of(slot: DoorSlot) -> Option<DoorwaySeat> {
 /// # Safety
 ///
 /// `character` must be a live character, on the game thread.
-unsafe fn vehicle_of(character: &Character) -> Option<NonZeroUsize> {
+unsafe fn vehicle_of(character: &Character) -> Option<GamePtr<Vehicle>> {
     if !unsafe { character.IsAttachedToVehicle() } {
         return None;
     }
-    NonZeroUsize::new(unsafe { character.GetVehiclePtr() } as usize)
+    GamePtr::new(unsafe { character.GetVehiclePtr() })
 }
 
 /// The hash of the vehicle's type name ([`Vehicle::m_VehicleTypeNameHash`]), for the log.
@@ -460,8 +458,8 @@ unsafe fn vehicle_of(character: &Character) -> Option<NonZeroUsize> {
 /// # Safety
 ///
 /// `vehicle` must be a live vehicle.
-unsafe fn type_hash(vehicle: NonZeroUsize) -> u32 {
-    unsafe { (*(vehicle.get() as *const Vehicle)).m_VehicleTypeNameHash }
+unsafe fn type_hash(vehicle: GamePtr<Vehicle>) -> u32 {
+    unsafe { (*vehicle.as_ptr()).m_VehicleTypeNameHash }
 }
 
 static STATE: Mutex<State> = Mutex::new(State {

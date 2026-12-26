@@ -15,16 +15,15 @@
 //!
 //! A door the game closes, which the clip asks once Rico is in, is the game's again at once.
 
-use std::num::NonZeroUsize;
-
 use detours_macro::detour;
 use jc3gi::{
     character::character::Character,
     interaction::{GRAPH_USER_ENTERING, GRAPH_USER_IN_TRANSITION},
-    physics::PfxLayer,
+    physics::{PfxLayer, PhysicsGameObject},
     vehicle::vehicle::{DoorSlot, Vehicle},
 };
 use jc3vr_body::controllers::physics::{bodies, vehicles};
+use jc3vr_core::game_ptr::GamePtr;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
@@ -47,7 +46,7 @@ pub fn hook_library() -> HookLibrary {
 /// # Safety
 ///
 /// The game thread, outside the physics step; `vehicle` must be a live vehicle.
-pub unsafe fn expect(vehicle: NonZeroUsize) {
+pub unsafe fn expect(vehicle: GamePtr<Vehicle>) {
     let tuning = &DOORS.get().hinge.entry;
     let asked = Phase::Asked {
         left_s: tuning.start_s,
@@ -106,7 +105,7 @@ pub(super) unsafe fn tick(dt: f32, active: bool, config: &HingeTuning, gravity_m
 
 /// Whether the door at part index `part_index` of `vehicle` is held for an entry, and so not the
 /// hinge's to swing or latch.
-pub(super) fn holds(vehicle: NonZeroUsize, part_index: u32) -> bool {
+pub(super) fn holds(vehicle: GamePtr<Vehicle>, part_index: u32) -> bool {
     HOLD.lock().as_ref().is_some_and(|hold| {
         hold.vehicle == vehicle && hold.doors.iter().any(|d| d.part_index == part_index)
     })
@@ -116,17 +115,17 @@ pub(super) fn holds(vehicle: NonZeroUsize, part_index: u32) -> bool {
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum User {
     /// He climbs into this vehicle.
-    Entering(NonZeroUsize),
+    Entering(GamePtr<Vehicle>),
     /// He moves from one place in or on this vehicle to another, as an entry in several parts has
     /// him do.
-    Moving(NonZeroUsize),
+    Moving(GamePtr<Vehicle>),
     /// Neither.
     Elsewhere,
 }
 
 impl User {
     /// What he does to `vehicle`.
-    fn on(self, vehicle: NonZeroUsize) -> On {
+    fn on(self, vehicle: GamePtr<Vehicle>) -> On {
         match self {
             User::Entering(v) if v == vehicle => On::Entering,
             User::Moving(v) if v == vehicle => On::Moving,
@@ -179,7 +178,7 @@ impl Phase {
 
 /// A vehicle's open doors, held for an entry.
 struct Hold {
-    vehicle: NonZeroUsize,
+    vehicle: GamePtr<Vehicle>,
     /// The vehicle's body, which proves it alive.
     vehicle_body: u32,
     phase: Phase,
@@ -191,7 +190,7 @@ struct HeldDoor {
     part_index: u32,
     slot: DoorSlot,
     /// The door's own body and its owner.
-    body: (NonZeroUsize, u32),
+    body: (GamePtr<PhysicsGameObject>, u32),
     /// The collision layer to give the body back.
     layer: u32,
     /// The pose the door is kept at.
@@ -205,7 +204,11 @@ impl Hold {
     /// # Safety
     ///
     /// The game thread, outside the physics step; `vehicle` must be a live vehicle.
-    unsafe fn take(vehicle: NonZeroUsize, phase: Phase, tuning: &EntryHoldTuning) -> Option<Self> {
+    unsafe fn take(
+        vehicle: GamePtr<Vehicle>,
+        phase: Phase,
+        tuning: &EntryHoldTuning,
+    ) -> Option<Self> {
         let vehicle_body = unsafe { vehicles::vehicle_body(vehicle) }?;
         let doors: Vec<HeldDoor> = unsafe { engine::doors(vehicle) }
             .into_iter()
@@ -255,7 +258,7 @@ impl Hold {
             self.doors.clear();
             return;
         }
-        let chassis = unsafe { bodies::read(self.vehicle_body, vehicle) }.ok();
+        let chassis = unsafe { bodies::read(self.vehicle_body, vehicle.physics_object()) }.ok();
         self.doors.retain_mut(|door| {
             let resting = unsafe { engine::hinge(vehicle, door.part_index) }
                 .is_some_and(|hinge| hinge.resting_open && hinge.body == Some(door.body));
@@ -307,7 +310,7 @@ impl HeldDoor {
     /// # Safety
     ///
     /// The game thread, outside the physics step; `vehicle` must be a live vehicle.
-    unsafe fn release(&self, vehicle: NonZeroUsize, why: &'static str) {
+    unsafe fn release(&self, vehicle: GamePtr<Vehicle>, why: &'static str) {
         let open_deg = unsafe { engine::open_angle(vehicle, self.part_index) }.to_degrees();
         let (owner, body) = self.body;
         if unsafe { bodies::owner_of(body) } == Some(owner) {
@@ -341,8 +344,7 @@ unsafe fn local_user() -> User {
         GRAPH_USER_IN_TRANSITION => User::Moving,
         _ => return User::Elsewhere,
     };
-    NonZeroUsize::new(unsafe { character.GetVehiclePtr() } as usize)
-        .map_or(User::Elsewhere, as_user)
+    GamePtr::new(unsafe { character.GetVehiclePtr() }).map_or(User::Elsewhere, as_user)
 }
 
 /// Whether the game's request to open the doors of `slot` of `vehicle` is dropped: Rico is climbing
@@ -352,7 +354,7 @@ unsafe fn local_user() -> User {
 ///
 /// `vehicle` is the live vehicle of the request, on the thread making it.
 unsafe fn drops_opening(vehicle: *mut Vehicle, slot: i32) -> bool {
-    let Some(vehicle) = NonZeroUsize::new(vehicle as usize) else {
+    let Some(vehicle) = GamePtr::new(vehicle) else {
         return false;
     };
     if unsafe { local_user() }.on(vehicle) == On::Neither {
@@ -447,8 +449,8 @@ mod tests {
 
     #[test]
     fn an_entry_into_another_vehicle_is_not_this_ones() {
-        let this = NonZeroUsize::new(64).unwrap();
-        let other = NonZeroUsize::new(128).unwrap();
+        let this = GamePtr::new(64 as *const _).unwrap();
+        let other = GamePtr::new(128 as *const _).unwrap();
         assert_eq!(User::Entering(this).on(this), On::Entering);
         assert_eq!(User::Entering(other).on(this), On::Neither);
         assert_eq!(User::Moving(other).on(this), On::Neither);

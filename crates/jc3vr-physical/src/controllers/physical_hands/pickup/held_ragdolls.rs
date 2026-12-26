@@ -2,8 +2,8 @@
 //! holds a character ([`get_up`]), putting a held character found getting up back into its ragdoll,
 //! and logging how each hold began, how hard the hands pulled it, and how it ended.
 
-use std::num::NonZeroUsize;
-
+use jc3gi::character::character::Character;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -28,7 +28,7 @@ use crate::controllers::physical_hands::{
 /// The game thread, outside the physics step and the game's update, after the pickup tick.
 pub(super) unsafe fn follow(state: &PickupState, outcome: &TickOutcome, dt: f32) {
     let mut holds = HOLDS.lock();
-    let mut held: [Option<NonZeroUsize>; 2] = [None; 2];
+    let mut held: [Option<GamePtr<Character>>; 2] = [None; 2];
     for hand in Hand::BOTH {
         let i = hand.index();
         let now = state.held[i].and_then(|held| held.ragdoll.map(|c| (c, held.body)));
@@ -115,7 +115,7 @@ pub(super) unsafe fn follow(state: &PickupState, outcome: &TickOutcome, dt: f32)
 /// One hand's hold of a character's ragdoll.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Hold {
-    character: NonZeroUsize,
+    character: GamePtr<Character>,
     /// The body the hand holds, which proves the character alive.
     body: u32,
     /// The game time the hold has lasted, seconds.
@@ -134,7 +134,7 @@ struct Hold {
 }
 
 impl Hold {
-    const fn new(character: NonZeroUsize, body: u32) -> Self {
+    const fn new(character: GamePtr<Character>, body: u32) -> Self {
         Self {
             character,
             body,

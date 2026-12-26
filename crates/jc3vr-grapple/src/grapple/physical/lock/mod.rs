@@ -65,7 +65,6 @@ mod tether;
 mod thrusters;
 
 use std::{
-    num::NonZeroUsize,
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
@@ -73,7 +72,11 @@ use std::{
 use glam::{Vec2, Vec3};
 use jc3gi::{
     character::character::Character,
-    equipment::{grapple_point_proxy::AttachmentObjectInfo, grappling_hook::GrapplingHook},
+    equipment::{
+        grapple_point_proxy::{AttachmentObjectInfo, GrapplePointProxy},
+        grappling_hook::GrapplingHook,
+    },
+    physics::PhysicsGameObject,
     types::{math::Vector3, shared_ptr::SharedPtr},
 };
 use jc3vr_body::{
@@ -84,6 +87,7 @@ use jc3vr_body::{
     hooks::input::air,
 };
 use jc3vr_core::{
+    game_ptr::GamePtr,
     game_tick::GameTick,
     published::{Stamp, Window},
 };
@@ -556,7 +560,7 @@ pub(crate) unsafe fn drive(
         return false;
     };
     let proxy = unsafe { engine::reeling_far_end(hook) }
-        .filter(|proxy| std::ptr::from_ref(*proxy) as usize == active.proxy.get());
+        .filter(|proxy| GamePtr::from_ref(*proxy) == active.proxy);
     let Some((hook_point, hook_velocity)) = proxy.and_then(|p| unsafe { engine::point(p) }) else {
         SHARED.lock().fault = Some(BreakCause::TargetGone);
         return false;
@@ -771,7 +775,7 @@ unsafe fn ending(
     let Some(proxy) = (unsafe { engine::attached_far_end(hook) }) else {
         return Some(LockEnd::ReelEnded);
     };
-    if std::ptr::from_ref(proxy) as usize != active.proxy.get() || !unsafe { proxy.IsOk() } {
+    if GamePtr::from_ref(proxy) != active.proxy || !unsafe { proxy.IsOk() } {
         return Some(LockEnd::Broke(BreakCause::TargetGone));
     }
     if let Some(fault) = fault {
@@ -935,7 +939,7 @@ const fn kind_label(kind: AttachmentObjectInfo) -> &'static str {
 struct Active {
     held: Held,
     /// The far end's proxy the lock took hold through: another proxy is another line.
-    proxy: NonZeroUsize,
+    proxy: GamePtr<GrapplePointProxy>,
     rider_mass_kg: f32,
     /// The dynamic body behind the hook's point, or `None` for one the line does not move.
     target: Option<TargetBody>,
@@ -963,7 +967,7 @@ struct Active {
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct TargetBody {
     body: u32,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     inverse_mass: f32,
 }
 
@@ -971,7 +975,7 @@ struct TargetBody {
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Reaction {
     body: u32,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     impulse: Vec3,
     at: Vec3,
 }

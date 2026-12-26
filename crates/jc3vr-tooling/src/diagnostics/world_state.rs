@@ -2,8 +2,6 @@
 //! grapple's line, the vehicle, and the frame's place in the engine's sequence. Each is read on the
 //! game thread after the render update, beside the rest of the controller state.
 
-use std::num::NonZeroUsize;
-
 use glam::{Mat4, Quat, Vec3};
 use jc3gi::{
     camera::camera_manager::CameraManager, character::character::Character,
@@ -14,7 +12,7 @@ use jc3vr_body::controllers::{
     haptics,
     physics::{grapple_hook as hook, vehicles as body_vehicles, world::World},
 };
-use jc3vr_core::frame_timing;
+use jc3vr_core::{frame_timing, game_ptr::GamePtr};
 use jc3vr_grapple::{controllers::snatch, grapple::physical::lock};
 use jc3vr_input::frame::Hand;
 use jc3vr_vehicles::vehicles;
@@ -159,10 +157,9 @@ pub(super) fn vehicle_state(character: &Character) -> Option<VehicleState> {
 
 /// The vehicle body's linear velocity, world metres per second.
 fn vehicle_velocity(vehicle: &Vehicle) -> Option<Vec3> {
-    let handle = NonZeroUsize::new(std::ptr::from_ref(vehicle) as usize)?;
     // SAFETY: the game thread after the render update; the vehicle is alive, and the body owner
     // check proves its physics body is still the vehicle's.
-    let body = unsafe { body_vehicles::vehicle_body(handle) }?;
+    let body = unsafe { body_vehicles::vehicle_body(GamePtr::from_ref(vehicle)) }?;
     let world = unsafe { World::get() }?;
     let slot = world.slot(body)?;
     let motion = world.motion(slot)?;

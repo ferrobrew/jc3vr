@@ -3,11 +3,11 @@
 //! was already off when a hand took it, turns every hold of it into a hold of a loose prop
 //! ([`apply`], [`acquired`]).
 
-use std::num::NonZeroUsize;
-
 use body_rig::math::geometry::point_velocity;
 use glam::{Mat4, Vec3};
+use jc3gi::physics::PhysicsGameObject;
 use jc3vr_body::controllers::physics::{bodies, vehicles};
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::physical_hands::{
     doors::{
@@ -24,7 +24,7 @@ use crate::controllers::physical_hands::{
 /// Body motion measured before the carry command, shared by both hands on the same body.
 #[derive(Debug, Copy, Clone)]
 pub(super) struct Observation {
-    object: NonZeroUsize,
+    object: GamePtr<PhysicsGameObject>,
     body: u32,
     state: bodies::BodyState,
 }
@@ -312,8 +312,6 @@ pub(super) fn apply(
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroUsize;
-
     use glam::{Mat4, Vec3};
     use jc3vr_body::controllers::{
         grab::world_reach::DoorTarget,
@@ -332,7 +330,7 @@ mod tests {
 
     fn held() -> Held {
         Held {
-            object: NonZeroUsize::new(8).unwrap(),
+            object: GamePtr::new(0x80 as *const _).unwrap(),
             body: 7,
             grip: Grip::of(
                 Pose::default(),
@@ -352,7 +350,7 @@ mod tests {
     fn grip() -> TearGrip {
         TearGrip::fixture(
             DoorTarget {
-                vehicle: NonZeroUsize::new(16).unwrap(),
+                vehicle: GamePtr::new(16 as *const _).unwrap(),
                 vehicle_body: Some(3),
                 part_index: 2,
                 slot: jc3gi::vehicle::vehicle::DoorSlot::FRONT_LEFT,

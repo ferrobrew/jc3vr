@@ -1,11 +1,13 @@
 //! The palms' state across ticks: each hand's probes, its pressed and held state, and its motion,
 //! with the stand-down that forgets it all when the palms stop acting.
 
-use std::num::NonZeroUsize;
-
 use glam::{Vec2, Vec3};
+use jc3gi::vehicle::vehicle::Vehicle;
 use jc3vr_body::controllers::{grab::models::ModelSet, haptics};
-use jc3vr_core::published::{Stamp, Window};
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{Stamp, Window},
+};
 use jc3vr_input::{frame::Hand, haptics::cues::Event, motion};
 use parking_lot::Mutex;
 
@@ -69,7 +71,7 @@ pub(super) struct State {
     /// When the last tick ran.
     pub(super) at: Option<Stamp>,
     pub(super) epoch: u64,
-    pub(super) seated_vehicle: Option<NonZeroUsize>,
+    pub(super) seated_vehicle: Option<GamePtr<Vehicle>>,
     pub(super) door_press: [Press; 2],
     pub(super) pickup: PickupState,
     /// What each hand's reach found on the last tick, for the grip press's log.

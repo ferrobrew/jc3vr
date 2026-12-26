@@ -1,4 +1,9 @@
-use jc3gi::vehicle::vehicle::DoorSlot;
+use jc3gi::{
+    character::character::Character,
+    physics::PhysicsGameObject,
+    vehicle::vehicle::{DoorSlot, Vehicle},
+};
+use jc3vr_core::game_ptr::GamePtr;
 
 use super::*;
 
@@ -206,8 +211,8 @@ fn conditions() -> Conditions {
     }
 }
 
-fn address(value: usize) -> NonZeroUsize {
-    NonZeroUsize::new(value).unwrap()
+fn address<T>(value: usize) -> GamePtr<T> {
+    GamePtr::new(value as *const _).unwrap()
 }
 
 fn target(seated: Option<Seated>) -> CharacterTarget {
@@ -245,12 +250,12 @@ fn engine(attachment: Attachment) -> Engine {
 enum Call {
     Owner,
     Attachment,
-    Door(NonZeroUsize),
+    Door(GamePtr<Vehicle>),
     Frame,
 }
 
 struct Engine {
-    owner: Option<NonZeroUsize>,
+    owner: Option<GamePtr<PhysicsGameObject>>,
     attachment: Option<Attachment>,
     door: Option<Seated>,
     frame: Mat4,
@@ -258,20 +263,20 @@ struct Engine {
 }
 
 impl AcquisitionEngine for Engine {
-    fn owner(&mut self, body: u32) -> Option<NonZeroUsize> {
+    fn owner(&mut self, body: u32) -> Option<GamePtr<PhysicsGameObject>> {
         assert_eq!(body, 7);
         self.calls.push(Call::Owner);
         self.owner
     }
 
-    fn attachment(&mut self, character: NonZeroUsize) -> Option<Attachment> {
-        assert_eq!(self.owner, Some(character));
+    fn attachment(&mut self, character: GamePtr<Character>) -> Option<Attachment> {
+        assert_eq!(self.owner, Some(character.physics_object()));
         assert_eq!(self.calls.last(), Some(&Call::Owner));
         self.calls.push(Call::Attachment);
         self.attachment
     }
 
-    fn open_door(&mut self, vehicle: NonZeroUsize, conditions: Conditions) -> Option<Seated> {
+    fn open_door(&mut self, vehicle: GamePtr<Vehicle>, conditions: Conditions) -> Option<Seated> {
         assert_eq!(self.attachment, Some(Attachment::Vehicle(vehicle)));
         assert_eq!(self.calls.last(), Some(&Call::Attachment));
         assert_eq!(conditions.palm, Vec3::Y);
@@ -280,8 +285,8 @@ impl AcquisitionEngine for Engine {
         self.door
     }
 
-    fn frame(&mut self, character: NonZeroUsize) -> Mat4 {
-        assert_eq!(self.owner, Some(character));
+    fn frame(&mut self, character: GamePtr<Character>) -> Mat4 {
+        assert_eq!(self.owner, Some(character.physics_object()));
         // A ragdoll target reaches its frame after ownership alone; every other target after its
         // attachment or door.
         assert!(matches!(

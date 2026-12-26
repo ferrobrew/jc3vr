@@ -1,8 +1,9 @@
-use std::num::NonZeroUsize;
-
 use body_rig::math::constants::GRAVITY_MPS2;
 use glam::Quat;
-use jc3gi::vehicle::vehicle::DoorSlot;
+use jc3gi::{
+    physics::PhysicsGameObject,
+    vehicle::vehicle::{DoorSlot, Vehicle},
+};
 use jc3vr_body::controllers::{
     clock::TimeScale,
     grab::world_reach::{CharacterTarget, DoorTarget, Reach},
@@ -12,7 +13,7 @@ use jc3vr_body::controllers::{
         tuning::PHYSICS,
     },
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::frame::Pose;
 use tracking_format::event::WorldMotion;
 
@@ -39,7 +40,11 @@ struct FakeBodies {
 }
 
 impl BodyEngine for FakeBodies {
-    fn read(&mut self, _: u32, _: NonZeroUsize) -> Result<bodies::BodyState, PhysicsError> {
+    fn read(
+        &mut self,
+        _: u32,
+        _: GamePtr<PhysicsGameObject>,
+    ) -> Result<bodies::BodyState, PhysicsError> {
         self.calls.push("read");
         Ok(self.body)
     }
@@ -86,11 +91,11 @@ fn palm() -> PalmMotion {
 
 fn held(joined: bool, kind: HeldKind) -> Held {
     Held {
-        object: NonZeroUsize::new(100).unwrap(),
+        object: GamePtr::new(100 as *const _).unwrap(),
         body: 7,
         grip: Grip::of(palm().pose, body().pose, Vec3::ZERO),
         mass_kg: 5.0,
-        ragdoll: (kind == HeldKind::Ragdoll).then(|| NonZeroUsize::new(100).unwrap()),
+        ragdoll: (kind == HeldKind::Ragdoll).then(|| GamePtr::new(100 as *const _).unwrap()),
         joined,
         kind,
     }
@@ -127,7 +132,7 @@ fn the_player_coming_down_on_a_held_object_lets_go_of_it_in_both_hands() {
     let mut state = PickupState::new();
     state.held = [Some(door), Some(door)];
     let other = Held {
-        object: NonZeroUsize::new(door.object.get() + 1).unwrap(),
+        object: GamePtr::new(door.object.as_ptr().wrapping_byte_add(1)).unwrap(),
         ..door
     };
     // Another object a hand holds is left alone.
@@ -225,10 +230,14 @@ fn each_hand_draws_its_rest_offset_from_its_own_grip() {
 fn a_fixture_activation_refusal_stops_before_reading_or_taking_the_body() {
     struct Fixture;
     impl BodyEngine for Fixture {
-        fn loosen(&mut self, _: u32, _: NonZeroUsize) -> Result<(), PhysicsError> {
+        fn loosen(&mut self, _: u32, _: GamePtr<PhysicsGameObject>) -> Result<(), PhysicsError> {
             Err(PhysicsError::Fixture)
         }
-        fn read(&mut self, _: u32, _: NonZeroUsize) -> Result<bodies::BodyState, PhysicsError> {
+        fn read(
+            &mut self,
+            _: u32,
+            _: GamePtr<PhysicsGameObject>,
+        ) -> Result<bodies::BodyState, PhysicsError> {
             panic!("a refused fixture must not be read for acquisition");
         }
         fn release_joints(&mut self, _: &Held) {
@@ -384,7 +393,7 @@ fn collision_publication_keeps_character_assembly_after_a_seize() {
     state.held[0] = None;
     state.seizes[0] = Some(Seize {
         target: CharacterTarget {
-            character: held.object,
+            character: GamePtr::new(held.object.as_ptr().cast()).unwrap(),
             body: held.body,
             seated: None,
             ragdoll: false,
@@ -405,10 +414,10 @@ fn collision_publication_keeps_character_assembly_after_a_seize() {
 #[test]
 fn collision_publication_covers_a_latched_door_without_carrying_the_vehicle() {
     let mut state = PickupState::new();
-    let owner = NonZeroUsize::new(100).unwrap();
+    let vehicle = GamePtr::<Vehicle>::new(100 as *const _).unwrap();
     state.latches[0] = Some(Latch {
         door: DoorTarget {
-            vehicle: owner,
+            vehicle,
             vehicle_body: Some(7),
             part_index: 2,
             slot: DoorSlot::FRONT_LEFT,
@@ -423,7 +432,7 @@ fn collision_publication_covers_a_latched_door_without_carrying_the_vehicle() {
     });
     let subject = state.collision_subjects()[0].unwrap();
     assert_eq!(subject.body, 7);
-    assert_eq!(subject.owner, owner);
+    assert_eq!(subject.owner, vehicle.physics_object());
     assert_eq!(subject.assembly, Assembly::Body);
     assert_eq!(state.props(), [None; 2]);
 }
@@ -484,7 +493,7 @@ fn a_carried_object_the_hands_can_lift_takes_on_the_characters_jump() {
 fn a_ragdolls_body_is_held_as_the_whole_ragdolls_weight() {
     let target = |ragdoll: bool, mass_kg: f32| {
         TargetKind::Character(CharacterTarget {
-            character: NonZeroUsize::new(32).unwrap(),
+            character: GamePtr::new(32 as *const _).unwrap(),
             body: 7,
             seated: None,
             ragdoll,
@@ -868,8 +877,8 @@ fn different_characters_never_share_a_ragdoll_mass_budget() {
         ..held(false, HeldKind::Ragdoll)
     };
     let other = Held {
-        ragdoll: NonZeroUsize::new(200),
-        object: NonZeroUsize::new(201).unwrap(),
+        ragdoll: GamePtr::new(200 as *const _),
+        object: GamePtr::new(201 as *const _).unwrap(),
         body: 8,
         ..first
     };

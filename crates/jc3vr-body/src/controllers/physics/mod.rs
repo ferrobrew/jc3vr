@@ -48,10 +48,10 @@ pub mod vehicles;
 pub mod wanted;
 pub mod world;
 
-use std::num::NonZeroUsize;
-
 pub use body_rig::math::constants::GRAVITY_MPS2;
 use glam::{Quat, Vec3};
+use jc3gi::physics::PhysicsGameObject;
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::physics::{bodies::BodyState, error::PhysicsError};
 
@@ -65,7 +65,7 @@ use crate::controllers::physics::{bodies::BodyState, error::PhysicsError};
 #[inline]
 pub unsafe fn set_body_velocities(
     body: u32,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     linear: Vec3,
     angular: Vec3,
 ) -> Result<(), PhysicsError> {
@@ -80,7 +80,10 @@ pub unsafe fn set_body_velocities(
 ///
 /// The main thread, outside the physics step.
 #[inline]
-pub unsafe fn body_pose(body: u32, owner: NonZeroUsize) -> Result<(Vec3, Quat), PhysicsError> {
+pub unsafe fn body_pose(
+    body: u32,
+    owner: GamePtr<PhysicsGameObject>,
+) -> Result<(Vec3, Quat), PhysicsError> {
     let state = unsafe { bodies::read(body, owner) }?;
     Ok((state.pose.centre, state.pose.orientation))
 }
@@ -92,7 +95,7 @@ pub unsafe fn body_pose(body: u32, owner: NonZeroUsize) -> Result<(Vec3, Quat), 
 /// # Safety
 ///
 /// The main thread, outside the physics step.
-pub unsafe fn line_body(body: u32) -> Option<(NonZeroUsize, BodyState)> {
+pub unsafe fn line_body(body: u32) -> Option<(GamePtr<PhysicsGameObject>, BodyState)> {
     let owner = unsafe { bodies::owner_of(body) }?;
     let state = unsafe { bodies::read(body, owner) }.ok()?;
     Some((owner, state))

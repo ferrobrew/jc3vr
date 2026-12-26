@@ -14,7 +14,7 @@ mod script;
 use std::time::Duration;
 
 use glam::Vec3;
-use jc3gi::{character::character::Character, vehicle::vehicle::Vehicle};
+use jc3gi::character::character::Character;
 use jc3vr_body::controllers::{
     grab::{GripTarget, MarkAt, target::TargetReach, tick as grab_tick},
     hands,
@@ -221,7 +221,7 @@ unsafe fn perform(act: &Act) -> Result<(), String> {
                     .ok_or("there is no player character")?;
                 let at = Vec3::from_slice(&player.m_WorldMatrixT1.data[12..15]);
                 let vehicle = occupant::nearest_vehicle(at, SEAT_WITHIN_M)?;
-                if !player.EnterVehicleInstantly(vehicle.get() as *mut Vehicle, seat.seat()) {
+                if !player.EnterVehicleInstantly(vehicle.as_ptr(), seat.seat()) {
                     return Err("the vehicle has no such seat".to_owned());
                 }
             }

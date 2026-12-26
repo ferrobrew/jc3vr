@@ -12,7 +12,7 @@
 //! and once let go it is a live grenade the loadout no longer owns ([`native`]).
 
 use std::{
-    num::{NonZeroU64, NonZeroUsize},
+    num::NonZeroU64,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
@@ -20,12 +20,13 @@ use glam::{Mat4, Vec3};
 use jc3gi::{
     character::{character::Character, inventory::WeaponSlot},
     equipment::{explosive::Explosive, weapon::ThrownGrenadeWeapon},
+    physics::PhysicsGameObject,
 };
 use jc3vr_body::controllers::{
     body::rig::frames::Frames, grab::models::ModelSet, hands::late,
     physics::local_player::LocalPlayer,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::{
     frame::{Hand, Pose},
     motion,
@@ -359,7 +360,7 @@ pub(crate) fn take_item(
 
 /// The inert item lying in the world whose actor's physics body is `body`, owned by the physics
 /// game object `owner`: what the grapple's aim found.
-pub(crate) fn inert_in_world(owner: NonZeroUsize, body: u32) -> Option<SafeItemView> {
+pub(crate) fn inert_in_world(owner: GamePtr<PhysicsGameObject>, body: u32) -> Option<SafeItemView> {
     let items = live::safe_items();
     let state = STATE.lock();
     items
@@ -404,7 +405,7 @@ pub(crate) fn loose() -> Vec<(Vec3, ModelSet)> {
 
 /// The inert loose items lying in the world, each with its physics game object, its actor's
 /// physics body, and its grab point in the world: what the snatch offers near its aim.
-pub(crate) fn loose_bodies() -> Vec<(NonZeroUsize, u32, Vec3)> {
+pub(crate) fn loose_bodies() -> Vec<(GamePtr<PhysicsGameObject>, u32, Vec3)> {
     let items = live::safe_items();
     let state = STATE.lock();
     state

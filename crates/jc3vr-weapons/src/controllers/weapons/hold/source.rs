@@ -16,7 +16,7 @@
 //!
 //! [`take`]: fn@take
 
-use std::{fmt, num::NonZeroUsize};
+use std::fmt;
 
 use jc3gi::{
     character::inventory::WeaponSlot,
@@ -30,7 +30,7 @@ use jc3vr_body::controllers::{
         refs::{Strong, Weak},
     },
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::{
@@ -61,7 +61,7 @@ pub enum WeaponSource {
     /// gun aimed at, the first or the second of a rack's pistol pair, for the snatch, which takes a
     /// pair's pistols by their rack's weapon.
     Rack {
-        weapon: NonZeroUsize,
+        weapon: GamePtr<WeaponBase>,
         weak: Weak,
         gun: u8,
     },
@@ -86,9 +86,10 @@ impl WeaponSource {
             }
             TargetKind::Rack { weapon } => {
                 let alive = rack::find(game, weapon).ok_or(SourceRefusal::Gone)?;
-                let weapon = NonZeroUsize::new(weapon).ok_or(SourceRefusal::Gone)?;
+                // The live weapon itself, which `rack::find` found at the target's address.
+                let weapon = GamePtr::new(weapon_of(&alive)).ok_or(SourceRefusal::Gone)?;
                 // SAFETY: the strong reference keeps the weapon alive.
-                let weak = unsafe { weak_to(&*weapon_of(&alive)) };
+                let weak = unsafe { weak_to(&*weapon.as_ptr()) };
                 Ok(WeaponSource::Rack {
                     weapon,
                     weak,
@@ -188,7 +189,9 @@ pub(crate) fn take(
             let weapon = weapon_of(&alive);
             if !unsafe {
                 grapple_weapons::is_dropped_weapon(
-                    NonZeroUsize::new(weapon as usize).ok_or(SourceRefusal::Gone)?,
+                    GamePtr::new(weapon)
+                        .ok_or(SourceRefusal::Gone)?
+                        .physics_object(),
                 )
             } {
                 return Err(SourceRefusal::Gone);
@@ -309,7 +312,9 @@ pub fn free(
             // SAFETY: the strong reference keeps the weapon alive.
             if !unsafe {
                 grapple_weapons::is_dropped_weapon(
-                    NonZeroUsize::new(weapon as usize).ok_or(SourceRefusal::Gone)?,
+                    GamePtr::new(weapon)
+                        .ok_or(SourceRefusal::Gone)?
+                        .physics_object(),
                 )
             } {
                 return Err(SourceRefusal::Gone);
@@ -334,7 +339,7 @@ pub fn free(
             if pistols && unsafe { rack::paired::prepare(player, display, alive) } {
                 admit(display, true)?;
                 let member =
-                    rack::paired::member_for(weapon.get(), *gun).ok_or(SourceRefusal::Gone)?;
+                    rack::paired::member_for(weapon.address(), *gun).ok_or(SourceRefusal::Gone)?;
                 tracing::info!(target: "controllers", hand = hand.label(), member = member.index,
                     "snatch: claiming a pistol of a rack's pair for the {} hand", hand.label());
                 return Ok(Yield::Pending(Ticket::Member {

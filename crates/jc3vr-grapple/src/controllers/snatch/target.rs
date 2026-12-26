@@ -1,26 +1,24 @@
 //! What the grapple's aim offers the snatch: when the grapple hand may snatch at all, and the one
 //! target under the aim or near its line.
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
 use jc3gi::{
+    character::character::Character,
     equipment::weapon::WeaponBase,
-    physics::{PfxLayer, PhysicsSystem},
+    physics::{PfxLayer, PhysicsGameObject, PhysicsSystem},
 };
 use jc3vr_body::controllers::{
     aim::{grapple_weapons, ray::Ray, raycast, raycast::CastOptions},
     grab::{RemoteKind, models::ModelSet, world_reach::DoorTarget},
     physics,
     physics::{
-        bodies::game_object_of,
         grapple_hook::{BodyHit, local_hook},
         refs::Weak,
         scan::Aabb,
         vehicles::is_vehicle_part,
     },
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_physical::controllers::{
     physical_hands,
     physical_hands::{
@@ -60,12 +58,13 @@ pub(super) unsafe fn refresh(offer: &mut Offer, ray: &Ray) -> bool {
             let Some(_alive) = weak.lock() else {
                 return false;
             };
-            if !unsafe { grapple_weapons::is_dropped_weapon(*weapon) }
+            if !unsafe { grapple_weapons::is_dropped_weapon(weapon.physics_object()) }
                 || unsafe { engine::hand_grenade(*weapon) } != Some(true)
             {
                 return false;
             }
-            let Ok((point, _)) = (unsafe { physics::body_pose(*body, *weapon) }) else {
+            let Ok((point, _)) = (unsafe { physics::body_pose(*body, weapon.physics_object()) })
+            else {
                 return false;
             };
             point
@@ -79,10 +78,12 @@ pub(super) unsafe fn refresh(offer: &mut Offer, ray: &Ray) -> bool {
             let Some(_alive) = weak.lock() else {
                 return false;
             };
-            if !unsafe { grapple_weapons::is_dropped_weapon(*weapon) } {
+            if !unsafe { grapple_weapons::is_dropped_weapon(weapon.physics_object()) } {
                 return false;
             }
-            let Ok((centre, orientation)) = (unsafe { physics::body_pose(*body, *weapon) }) else {
+            let Ok((centre, orientation)) =
+                (unsafe { physics::body_pose(*body, weapon.physics_object()) })
+            else {
                 return false;
             };
             centre + orientation * *local_point
@@ -119,7 +120,7 @@ pub(super) unsafe fn refresh(offer: &mut Offer, ray: &Ray) -> bool {
             let Some(point) = (unsafe { rack::remote::current(*weapon, *gun, weak) }) else {
                 return false;
             };
-            if !unsafe { in_sight(ray, point, weapon.get()) } {
+            if !unsafe { in_sight(ray, point, weapon.address()) } {
                 return false;
             }
             point
@@ -152,7 +153,9 @@ pub(super) unsafe fn refresh(offer: &mut Offer, ray: &Ray) -> bool {
             let Some(_alive) = weak.lock() else {
                 return false;
             };
-            let Some(current) = (unsafe { ragdoll_offer(*character, *body, offer.point) }) else {
+            let Some(current) =
+                (unsafe { ragdoll_offer(character.physics_object(), *body, offer.point) })
+            else {
                 return false;
             };
             if current.bone.body != *body || current.bone.owner != *owner {
@@ -197,7 +200,7 @@ pub(super) unsafe fn refresh(offer: &mut Offer, ray: &Ray) -> bool {
             };
             let Some((current, point)) = (unsafe {
                 remote::closed_door(
-                    door.vehicle,
+                    door.vehicle.physics_object(),
                     body,
                     *handle,
                     door.outward,
@@ -273,7 +276,7 @@ pub(super) struct Offer {
 pub(super) enum OfferKind {
     /// A weapon lying in the world.
     Ground {
-        weapon: NonZeroUsize,
+        weapon: GamePtr<WeaponBase>,
         body: u32,
         local_point: Vec3,
         weak: Weak,
@@ -285,14 +288,14 @@ pub(super) enum OfferKind {
     /// A gun on a rack (`gun`, the first, or the second of a pistol pair), or lying where a
     /// locker's placement rule set it down.
     Rack {
-        weapon: NonZeroUsize,
+        weapon: GamePtr<WeaponBase>,
         weak: Weak,
         gun: u8,
     },
     /// A loose object: one a hand can carry, or one heavier, up to the swing's ceiling, which the
     /// line swings.
     Prop {
-        object: NonZeroUsize,
+        object: GamePtr<PhysicsGameObject>,
         body: u32,
         mass_kg: f32,
         handling: PropHandling,
@@ -302,8 +305,8 @@ pub(super) enum OfferKind {
     /// the aim hit, `body` of `owner`, which drags the whole ragdoll of `mass_kg`. Always swung,
     /// within the swing's ceiling.
     Ragdoll {
-        character: NonZeroUsize,
-        owner: NonZeroUsize,
+        character: GamePtr<Character>,
+        owner: GamePtr<PhysicsGameObject>,
         body: u32,
         mass_kg: f32,
         weak: Weak,
@@ -311,14 +314,14 @@ pub(super) enum OfferKind {
     /// A grenade lying inert in the world, its pin in: the loadout's still, and taken into the
     /// hand through it.
     Grenade {
-        object: NonZeroUsize,
+        object: GamePtr<PhysicsGameObject>,
         body: u32,
         weak: Weak,
     },
     /// A finite native hand grenade lying in the world, which the game would collect by proximity:
     /// the hand takes it on the catch.
     WorldGrenade {
-        weapon: NonZeroUsize,
+        weapon: GamePtr<WeaponBase>,
         body: u32,
         weak: Weak,
     },
@@ -334,16 +337,17 @@ pub(super) enum OfferKind {
 }
 
 impl OfferKind {
-    fn object(&self) -> Option<NonZeroUsize> {
+    /// The physics game object the hook goes to, or `None` for a charge, whose own address is not one.
+    fn object(&self) -> Option<GamePtr<PhysicsGameObject>> {
         match self {
             Self::Ground { weapon, .. }
             | Self::Rack { weapon, .. }
-            | Self::WorldGrenade { weapon, .. } => Some(*weapon),
-            Self::Held(target) => NonZeroUsize::new(target.weapon),
-            Self::Holstered(target) => NonZeroUsize::new(target.weapon),
+            | Self::WorldGrenade { weapon, .. } => Some(weapon.physics_object()),
+            Self::Held(target) => weapon_object(target.weapon),
+            Self::Holstered(target) => weapon_object(target.weapon),
             Self::Prop { object, .. } | Self::Grenade { object, .. } => Some(*object),
-            Self::Ragdoll { character, .. } => Some(*character),
-            Self::Door { door, .. } => Some(door.vehicle),
+            Self::Ragdoll { character, .. } => Some(character.physics_object()),
+            Self::Door { door, .. } => Some(door.vehicle.physics_object()),
             Self::PlacedCharge { .. } => None,
         }
     }
@@ -374,15 +378,15 @@ impl OfferKind {
                 Self::Held(target) => target.models,
                 Self::Holstered(target) => target.models,
                 Self::Ground { weapon, .. } | Self::WorldGrenade { weapon, .. } => {
-                    ModelSet::of_weapon(weapon.get() as *const WeaponBase)
+                    ModelSet::of_weapon(weapon.as_ptr())
                 }
                 Self::Rack { weapon, gun, .. } => {
-                    ModelSet::of_gun(weapon.get() as *const WeaponBase, usize::from(*gun))
+                    ModelSet::of_gun(weapon.as_ptr(), usize::from(*gun))
                 }
                 Self::Prop { object, .. } | Self::Grenade { object, .. } => {
                     ModelSet::of_object(*object)
                 }
-                Self::Ragdoll { character, .. } => ModelSet::of_object(*character),
+                Self::Ragdoll { character, .. } => ModelSet::of_object(character.physics_object()),
                 Self::Door { door, .. } => part_models(door.vehicle, door.part_index),
                 Self::PlacedCharge { identity } => placed_charges::charges()
                     .iter()
@@ -400,7 +404,7 @@ impl OfferKind {
             },
             Self::Holstered(target) => Some(target.character),
             Self::PlacedCharge { identity } => Some(identity.charge),
-            _ => self.object().map(NonZeroUsize::get),
+            _ => self.object().map(GamePtr::address),
         }
     }
 
@@ -511,7 +515,7 @@ pub(super) unsafe fn choose(ray: &Ray) -> Option<Offer> {
         .collect();
     // An inert grenade lying in the world is small, so it is offered within the floor's cone as a
     // weapon lying there is, not only under a direct hit of the aim.
-    let loose: Vec<(NonZeroUsize, u32, Vec3)> = grenade::inert_lying()
+    let loose: Vec<(GamePtr<PhysicsGameObject>, u32, Vec3)> = grenade::inert_lying()
         .into_iter()
         .filter(|(object, _, _)| Some(*object) != aimed_object)
         .collect();
@@ -524,7 +528,8 @@ pub(super) unsafe fn choose(ray: &Ray) -> Option<Offer> {
     let mut racks: Vec<RemoteRack> = unsafe { rack::remote::near(|point| near_point(ray, point)) }
         .into_iter()
         .filter(|rack| {
-            Some(rack.weapon) != aimed_weapon && !floor.iter().any(|w| w.object == rack.weapon)
+            let weapon = rack.weapon.physics_object();
+            Some(weapon) != aimed_weapon && !floor.iter().any(|w| w.object == weapon)
         })
         .collect();
     let in_hands: Vec<WorldTarget> = steal::targets(|p| p)
@@ -598,22 +603,24 @@ pub(super) unsafe fn choose(ray: &Ray) -> Option<Offer> {
         Kind::Aimed => aimed.map(|(_, kind, _alive)| kind)?,
         Kind::Floor(i) => {
             let weapon = floor[i];
-            if !unsafe { in_sight(ray, point, weapon.object.get()) }
-                || unsafe { engine::on_mount(weapon.object) }
+            // SAFETY: the near bodies' weapons were classified as weapons by the type test.
+            let gun = unsafe { weapon.object.downcast_unchecked::<WeaponBase>() };
+            if !unsafe { in_sight(ray, point, weapon.object.address()) }
+                || unsafe { engine::on_mount(gun) }
             {
                 return None;
             }
             // SAFETY: its body was read as its own on this thread this tick.
             let weak = unsafe { weak_of(weapon.object) };
-            match unsafe { engine::hand_grenade(weapon.object) } {
+            match unsafe { engine::hand_grenade(gun) } {
                 None => OfferKind::Ground {
-                    weapon: weapon.object,
+                    weapon: gun,
                     body: weapon.body,
                     local_point: Vec3::ZERO,
                     weak,
                 },
                 Some(true) => OfferKind::WorldGrenade {
-                    weapon: weapon.object,
+                    weapon: gun,
                     body: weapon.body,
                     weak,
                 },
@@ -622,7 +629,7 @@ pub(super) unsafe fn choose(ray: &Ray) -> Option<Offer> {
         }
         Kind::Prop(i) => {
             let (near, mass_kg, handling) = props[i];
-            if !unsafe { in_sight(ray, point, near.object.get()) } {
+            if !unsafe { in_sight(ray, point, near.object.address()) } {
                 return None;
             }
             OfferKind::Prop {
@@ -643,7 +650,7 @@ pub(super) unsafe fn choose(ray: &Ray) -> Option<Offer> {
         }
         Kind::Loose(i) => {
             let (object, body, _) = loose[i];
-            if !unsafe { in_sight(ray, point, object.get()) } {
+            if !unsafe { in_sight(ray, point, object.address()) } {
                 return None;
             }
             OfferKind::Grenade {
@@ -667,7 +674,7 @@ pub(super) unsafe fn choose(ray: &Ray) -> Option<Offer> {
         }
         Kind::Rack(i) => {
             let rack = racks.swap_remove(i);
-            if !unsafe { in_sight(ray, point, rack.weapon.get()) } {
+            if !unsafe { in_sight(ray, point, rack.weapon.address()) } {
                 return None;
             }
             OfferKind::Rack {
@@ -679,7 +686,7 @@ pub(super) unsafe fn choose(ray: &Ray) -> Option<Offer> {
     };
     let body = match &kind {
         OfferKind::Ground { weapon, body, .. } | OfferKind::WorldGrenade { weapon, body, .. } => {
-            Some((*body, *weapon))
+            Some((*body, weapon.physics_object()))
         }
         OfferKind::Prop { object, body, .. } | OfferKind::Grenade { object, body, .. } => {
             Some((*body, *object))
@@ -812,17 +819,20 @@ unsafe fn aimed_offer(aimed: &grapple_weapons::Aimed) -> Option<OfferKind> {
     // SAFETY: the caller's strong reference keeps the object, and its weak reference, alive.
     let weak = || unsafe { weak_of(aimed.object) };
     if aimed.weapon {
-        if !unsafe { grapple_weapons::is_dropped_weapon(aimed.object) }
-            || unsafe { engine::on_mount(aimed.object) }
-        {
+        if !unsafe { grapple_weapons::is_dropped_weapon(aimed.object) } {
+            return None;
+        }
+        // SAFETY: a weapon lying in the world, by the test just above.
+        let weapon = unsafe { aimed.object.downcast_unchecked::<WeaponBase>() };
+        if unsafe { engine::on_mount(weapon) } {
             return None;
         }
         let (centre, orientation) = unsafe { physics::body_pose(aimed.body, aimed.object) }.ok()?;
-        match unsafe { engine::hand_grenade(aimed.object) } {
+        match unsafe { engine::hand_grenade(weapon) } {
             None => {}
             Some(true) => {
                 return Some(OfferKind::WorldGrenade {
-                    weapon: aimed.object,
+                    weapon,
                     body: aimed.body,
                     weak: weak(),
                 });
@@ -830,7 +840,7 @@ unsafe fn aimed_offer(aimed: &grapple_weapons::Aimed) -> Option<OfferKind> {
             Some(false) => return None,
         }
         return Some(OfferKind::Ground {
-            weapon: aimed.object,
+            weapon,
             body: aimed.body,
             local_point: orientation.inverse() * (aimed.point - centre),
             weak: weak(),
@@ -845,7 +855,8 @@ unsafe fn aimed_offer(aimed: &grapple_weapons::Aimed) -> Option<OfferKind> {
     }
     if let Some(ragdoll) = unsafe { ragdoll_offer(aimed.object, aimed.body, aimed.point) } {
         return Some(OfferKind::Ragdoll {
-            character: aimed.object,
+            // SAFETY: only a character has a ragdoll to offer, by the type test.
+            character: unsafe { aimed.object.downcast_unchecked() },
             owner: ragdoll.bone.owner,
             body: ragdoll.bone.body,
             mass_kg: ragdoll.mass_kg,
@@ -884,7 +895,7 @@ unsafe fn aimed_offer(aimed: &grapple_weapons::Aimed) -> Option<OfferKind> {
     }
     // SAFETY: the door's vehicle is the object under the aim, or the vehicle of a part of it,
     // live for this tick.
-    let weak = unsafe { weak_of(door.vehicle) };
+    let weak = unsafe { weak_of(door.vehicle.physics_object()) };
     Some(OfferKind::Door { door, handle, weak })
 }
 
@@ -910,7 +921,11 @@ pub(super) unsafe fn aimed_mass() -> Option<f32> {
 /// # Safety
 ///
 /// The game thread, before the world update; the object must be held alive.
-unsafe fn ragdoll_offer(object: NonZeroUsize, body: u32, point: Vec3) -> Option<RagdollTarget> {
+unsafe fn ragdoll_offer(
+    object: GamePtr<PhysicsGameObject>,
+    body: u32,
+    point: Vec3,
+) -> Option<RagdollTarget> {
     let ragdoll = unsafe { remote::ragdoll_target(object, body, point) }?;
     (ragdoll.mass_kg <= SNATCH.get().swing.ceiling_kg).then_some(ragdoll)
 }
@@ -921,7 +936,10 @@ unsafe fn ragdoll_offer(object: NonZeroUsize, body: u32, point: Vec3) -> Option<
 /// # Safety
 ///
 /// The game thread, before the world update; the object must be held alive.
-unsafe fn prop_handling(object: NonZeroUsize, body: u32) -> Option<(f32, PropHandling)> {
+unsafe fn prop_handling(
+    object: GamePtr<PhysicsGameObject>,
+    body: u32,
+) -> Option<(f32, PropHandling)> {
     let mass_kg = unsafe { remote::loose_mass(object, body) }?;
     handling(mass_kg).map(|h| (mass_kg, h))
 }
@@ -941,8 +959,13 @@ fn handling(mass_kg: f32) -> Option<PropHandling> {
 /// # Safety
 ///
 /// `object` must be a live physics game object.
-pub(super) unsafe fn weak_of(object: NonZeroUsize) -> Weak {
-    unsafe { Weak::of(&(*game_object_of(object)).m_WeakThis) }
+pub(super) unsafe fn weak_of(object: GamePtr<PhysicsGameObject>) -> Weak {
+    unsafe { Weak::of(&(*object.game_object().as_ptr()).m_WeakThis) }
+}
+
+/// A weapon the weapon handling noted by its address, as the object the hook goes to.
+fn weapon_object(weapon: usize) -> Option<GamePtr<PhysicsGameObject>> {
+    GamePtr::new(weapon as *const WeaponBase).map(GamePtr::<WeaponBase>::physics_object)
 }
 
 /// Whether `point` on `object` (the gun's holder, or the dropped gun itself) is in sight from

@@ -1,4 +1,5 @@
 use glam::Quat;
+use jc3vr_core::game_ptr::GamePtr;
 
 use super::*;
 
@@ -626,11 +627,11 @@ fn invalid_or_replaced_bodies_discard_the_cached_support_target() {
         );
         assert_eq!(support, CanopySupport::Free);
     }
-    let original = (NonZeroUsize::new(1).unwrap(), 10);
+    let original = (GamePtr::new(0x10 as *const _).unwrap(), 10);
     for replacement in [
         None,
         Some((original.0, 11)),
-        Some((NonZeroUsize::new(2).unwrap(), 10)),
+        Some((GamePtr::new(0x20 as *const _).unwrap(), 10)),
     ] {
         let mut support = CanopySupport::Supported {
             pose: Some(body.pose),

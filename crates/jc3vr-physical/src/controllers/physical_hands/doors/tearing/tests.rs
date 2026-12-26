@@ -1,3 +1,6 @@
+use jc3gi::{physics::PhysicsGameObject, vehicle::vehicle::Vehicle};
+use jc3vr_core::game_ptr::GamePtr;
+
 use super::*;
 use crate::controllers::physical_hands::doors::tuning::DOORS;
 
@@ -7,7 +10,7 @@ fn config() -> &'static TearTuning {
 
 fn target(vehicle_body: Option<u32>) -> DoorTarget {
     DoorTarget {
-        vehicle: NonZeroUsize::new(16).unwrap(),
+        vehicle: GamePtr::new(16 as *const _).unwrap(),
         vehicle_body,
         part_index: 2,
         slot: jc3gi::vehicle::vehicle::DoorSlot::FRONT_LEFT,
@@ -17,9 +20,9 @@ fn target(vehicle_body: Option<u32>) -> DoorTarget {
 }
 
 struct QueuedPart {
-    owner: Option<NonZeroUsize>,
+    owner: Option<GamePtr<PhysicsGameObject>>,
     captured_alive: bool,
-    weak_vehicle: Option<NonZeroUsize>,
+    weak_vehicle: Option<GamePtr<Vehicle>>,
     current_body: Option<u32>,
     result: TearResult,
     proof: bool,
@@ -29,7 +32,7 @@ struct QueuedPart {
 impl QueuedPart {
     fn live() -> Self {
         Self {
-            owner: NonZeroUsize::new(8),
+            owner: GamePtr::new(0x80 as *const _),
             captured_alive: true,
             weak_vehicle: Some(target(None).vehicle),
             current_body: Some(3),
@@ -41,19 +44,19 @@ impl QueuedPart {
 }
 
 impl AcquisitionEngine for QueuedPart {
-    fn owner(&mut self, _: u32) -> Option<NonZeroUsize> {
+    fn owner(&mut self, _: u32) -> Option<GamePtr<PhysicsGameObject>> {
         self.owner
     }
-    fn alive(&mut self, _: NonZeroUsize, _: u32) -> bool {
+    fn alive(&mut self, _: GamePtr<Vehicle>, _: u32) -> bool {
         self.proof = self.captured_alive;
         self.captured_alive
     }
-    fn vehicle_of(&mut self, object: NonZeroUsize) -> Option<NonZeroUsize> {
+    fn vehicle_of(&mut self, object: GamePtr<PhysicsGameObject>) -> Option<GamePtr<Vehicle>> {
         assert_eq!(self.owner, Some(object));
         self.proof = self.weak_vehicle == Some(target(None).vehicle);
         self.weak_vehicle
     }
-    fn vehicle_body(&mut self, _: NonZeroUsize) -> Option<u32> {
+    fn vehicle_body(&mut self, _: GamePtr<Vehicle>) -> Option<u32> {
         assert!(
             self.proof,
             "vehicle dereferenced before current liveness proof"
@@ -61,7 +64,7 @@ impl AcquisitionEngine for QueuedPart {
         self.reads += 1;
         self.current_body
     }
-    fn continuity(&mut self, _: &TearGrip, _: NonZeroUsize, _: u32) -> TearResult {
+    fn continuity(&mut self, _: &TearGrip, _: GamePtr<PhysicsGameObject>, _: u32) -> TearResult {
         assert!(self.proof);
         self.result
     }
@@ -69,7 +72,7 @@ impl AcquisitionEngine for QueuedPart {
 
 #[test]
 fn queued_surviving_part_never_dereferences_a_destroyed_or_different_vehicle() {
-    let object = NonZeroUsize::new(8).unwrap();
+    let object = GamePtr::new(0x80 as *const _).unwrap();
     for capture in [Some(3), None] {
         let mut engine = QueuedPart {
             captured_alive: false,
@@ -84,7 +87,7 @@ fn queued_surviving_part_never_dereferences_a_destroyed_or_different_vehicle() {
     }
     let mut engine = QueuedPart {
         captured_alive: false,
-        weak_vehicle: NonZeroUsize::new(32),
+        weak_vehicle: GamePtr::new(32 as *const _),
         ..QueuedPart::live()
     };
     assert_eq!(
@@ -93,7 +96,7 @@ fn queued_surviving_part_never_dereferences_a_destroyed_or_different_vehicle() {
     );
     assert_eq!(engine.reads, 0);
     let mut engine = QueuedPart {
-        weak_vehicle: NonZeroUsize::new(32),
+        weak_vehicle: GamePtr::new(32 as *const _),
         ..QueuedPart::live()
     };
     assert_eq!(
@@ -114,7 +117,7 @@ fn queued_surviving_part_never_dereferences_a_destroyed_or_different_vehicle() {
 
 #[test]
 fn an_unlatched_door_keeps_its_grip_when_the_captured_vehicle_body_changes() {
-    let object = NonZeroUsize::new(8).unwrap();
+    let object = GamePtr::new(0x80 as *const _).unwrap();
     let door = target(Some(3));
     // The captured body still names the vehicle, but the vehicle's own body is another.
     let mut engine = QueuedPart {
@@ -139,7 +142,7 @@ fn an_unlatched_door_keeps_its_grip_when_the_captured_vehicle_body_changes() {
 
 #[test]
 fn queued_acquisition_classifies_external_detachment_and_lost_continuity() {
-    let object = NonZeroUsize::new(8).unwrap();
+    let object = GamePtr::new(0x80 as *const _).unwrap();
     for capture in [Some(3), None] {
         let door = target(capture);
         let mut engine = QueuedPart::live();

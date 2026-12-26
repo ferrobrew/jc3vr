@@ -1,9 +1,8 @@
 //! The pickups' state across ticks: each hand's hold, the grip it keeps on what it cannot simply
 //! carry, and what the input tick last asked of it.
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
+use jc3gi::{character::character::Character, physics::PhysicsGameObject};
 use jc3vr_body::controllers::{
     fingers::grip::GripSource,
     grab::{
@@ -11,7 +10,7 @@ use jc3vr_body::controllers::{
         world_reach::{Reach, TargetKind},
     },
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::{
     frame::{Hand, Pose},
     motion,
@@ -141,7 +140,7 @@ impl PickupState {
     /// joined as [`HeldKind::joined`] allows `joined`.
     pub(crate) fn body_mode(
         &self,
-        object: NonZeroUsize,
+        object: GamePtr<PhysicsGameObject>,
         body: u32,
         kind: HeldKind,
         joined: bool,
@@ -155,7 +154,7 @@ impl PickupState {
 
     /// Turn every hold of `body` of `object` into a carried door hold, so that the pull a latch
     /// hands over as it gives goes on through the carry rather than a joint.
-    pub(crate) fn carry_body(&mut self, object: NonZeroUsize, body: u32) {
+    pub(crate) fn carry_body(&mut self, object: GamePtr<PhysicsGameObject>, body: u32) {
         for holder in self
             .held
             .iter_mut()
@@ -174,7 +173,7 @@ impl PickupState {
         if let Some(held) = self.held[i] {
             return Some(GripSubject {
                 held: held.kind.label(),
-                object: Some(held.object.get()),
+                object: Some(held.object.address()),
                 body: Some(held.body),
             });
         }
@@ -268,7 +267,7 @@ impl PickupState {
 
     /// The loose object each hand carries, by [`Hand::index`]: a hold of a prop, not a grip on
     /// something hinged, a door, or a character.
-    pub(crate) fn props(&self) -> [Option<NonZeroUsize>; 2] {
+    pub(crate) fn props(&self) -> [Option<GamePtr<PhysicsGameObject>>; 2] {
         self.held
             .map(|h| h.filter(|h| h.kind == HeldKind::Prop).map(|h| h.object))
     }
@@ -290,14 +289,14 @@ impl PickupState {
             if let Some(latch) = self.latches[i] {
                 return Some(Subject {
                     body: latch.vehicle_body,
-                    owner: latch.door.vehicle,
+                    owner: latch.door.vehicle.physics_object(),
                     assembly: Assembly::Body,
                 });
             }
             let seize = self.seizes[i].or(self.regrips[i].map(|regrip| regrip.seize))?;
             Some(Subject {
                 body: seize.target.body,
-                owner: seize.target.character,
+                owner: seize.target.character.physics_object(),
                 assembly: Assembly::Character,
             })
         })
@@ -305,7 +304,7 @@ impl PickupState {
 
     /// The objects the hands hold, as addresses, zero for none.
     pub(crate) fn held_objects(&self) -> [usize; 2] {
-        self.held.map(|h| h.map_or(0, |h| h.object.get()))
+        self.held.map(|h| h.map_or(0, |h| h.object.address()))
     }
 
     /// Let go of everything without throwing, and forget the requests.
@@ -348,12 +347,12 @@ impl PickupState {
 /// One hand's hold.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct Held {
-    pub(crate) object: NonZeroUsize,
+    pub(crate) object: GamePtr<PhysicsGameObject>,
     pub(crate) body: u32,
     pub(crate) grip: Grip,
     pub(crate) mass_kg: f32,
     /// The character whose ragdoll the held body belongs to.
-    pub(crate) ragdoll: Option<NonZeroUsize>,
+    pub(crate) ragdoll: Option<GamePtr<Character>>,
     /// Whether the hand holds the object through a joint rather than carrying it.
     pub(crate) joined: bool,
     pub(crate) kind: HeldKind,
@@ -379,7 +378,7 @@ impl Held {
 /// A hold's [`Strain`], with the body it was measured on.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct HeldStrain {
-    object: NonZeroUsize,
+    object: GamePtr<PhysicsGameObject>,
     body: u32,
     strain: Strain,
 }
@@ -387,7 +386,7 @@ pub(crate) struct HeldStrain {
 /// How hard a hand pulled what it holds, with the body it was measured on.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct HeldPull {
-    object: NonZeroUsize,
+    object: GamePtr<PhysicsGameObject>,
     body: u32,
     /// The share of the hand's strength the pull used, `0..=1`.
     share: f32,

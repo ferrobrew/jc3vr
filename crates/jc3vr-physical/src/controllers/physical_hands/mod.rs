@@ -102,12 +102,11 @@ pub mod views;
 
 mod status;
 
-use std::num::NonZeroUsize;
-
 pub use config::PhysicalHandsConfig;
 use glam::Vec3;
+use jc3gi::physics::PhysicsGameObject;
 use jc3vr_body::controllers::physics::{line_body, world};
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use state::{State, stale_after};
 pub use status::{HandStatus, Idle, PhysicalHandsStatus, ShoveReport, status};
 pub(crate) use status::{PalmReadout, palm_readout, press_summary};
@@ -129,7 +128,7 @@ use crate::controllers::physical_hands::{glass_stop::GlassPane, state::STATE};
 /// for the loadout table: a prop, not a grip on something hinged, a door, or a character, which are
 /// the world's.
 #[inline]
-pub fn held_props() -> [Option<NonZeroUsize>; 2] {
+pub fn held_props() -> [Option<GamePtr<PhysicsGameObject>>; 2] {
     STATE.lock().pickup.props()
 }
 
@@ -147,7 +146,7 @@ pub(crate) fn panes_at_palms(frame: &CockpitTransform) -> [Option<GlassPane>; 2]
 /// report, for the tracking recorder.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct HeldBody {
-    pub object: NonZeroUsize,
+    pub object: GamePtr<PhysicsGameObject>,
     pub body: u32,
     pub kind: PickupKind,
     pub report: Option<pickup::HeldReport>,
@@ -156,12 +155,11 @@ pub struct HeldBody {
 /// What each hand holds through its grip, by [`Hand::index`].
 pub fn held_bodies() -> [Option<HeldBody>; 2] {
     let state = STATE.lock();
-    let objects = state.pickup.held_objects();
     Hand::BOTH.map(|hand| {
         let i = hand.index();
         let (_, body) = state.pickup.grip(hand)?;
         Some(HeldBody {
-            object: NonZeroUsize::new(objects[i])?,
+            object: state.pickup.held[i]?.object,
             body: body?,
             kind: state.pickup.held_kind(hand)?,
             report: state.status.hands[i].held,

@@ -6,26 +6,28 @@
 //! of the holder's vehicle at the gun.
 
 use glam::Vec3;
+use jc3gi::{physics::PhysicsGameObject, vehicle::vehicle::Vehicle};
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::vehicles::tuning::MOUNTED;
 
 /// A mounted weapon a hand can take: its own game object, the object holding it, and a point on
 /// the gun the hand's body must be near when it holds a part of the holder's vehicle.
 ///
-/// Every address here is a physics game object, as a cast names one: the weapon's own body, its
-/// holder, and the held body are all compared in that space.
+/// Everything here is a physics game object, as a cast names one: the weapon's own body, its holder,
+/// and the held body are all compared as such.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct Mount {
-    pub object: usize,
-    pub holder: Option<usize>,
+    pub object: GamePtr<PhysicsGameObject>,
+    pub holder: Option<GamePtr<PhysicsGameObject>>,
     pub centre: Vec3,
 }
 
 /// The body a hand holds, and its centre of mass when the hold reports one. `object` is the held
-/// body's physics game object, in the same space as [`Mount`]'s addresses.
+/// body's physics game object.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct Held {
-    pub object: usize,
+    pub object: GamePtr<PhysicsGameObject>,
     pub centre: Option<Vec3>,
 }
 
@@ -34,7 +36,7 @@ pub(crate) struct Held {
 pub(crate) fn matches(
     mount: Mount,
     held: Held,
-    vehicle_of: impl Fn(usize) -> Option<usize>,
+    vehicle_of: impl Fn(GamePtr<PhysicsGameObject>) -> Option<GamePtr<Vehicle>>,
 ) -> bool {
     if held.object == mount.object {
         return true;
@@ -45,7 +47,7 @@ pub(crate) fn matches(
     let holder_vehicle = vehicle_of(holder);
     // A holder that is a vehicle is taken by a part at the gun, not by the vehicle body held
     // anywhere on it; a holder that is a mount or a part is taken directly.
-    if held.object == holder && holder_vehicle != Some(holder) {
+    if held.object == holder && holder_vehicle.map(GamePtr::physics_object) != Some(holder) {
         return true;
     }
     let Some(holder_vehicle) = holder_vehicle else {
@@ -67,27 +69,32 @@ pub(crate) fn matches(
 mod tests {
     use super::*;
 
+    /// A pointer that stands for the numbered object, which nothing here dereferences.
+    fn at<T>(object: usize) -> GamePtr<T> {
+        GamePtr::new((object * 0x100) as *const T).unwrap()
+    }
+
     fn mount() -> Mount {
         Mount {
-            object: 1,
-            holder: Some(2),
+            object: at(1),
+            holder: Some(at(2)),
             centre: Vec3::ZERO,
         }
     }
 
     /// Vehicle 2 holds the gun; objects 20 and 21 are its parts, object 3 belongs to another
     /// vehicle, and object 30 is loose.
-    fn vehicle_of(object: usize) -> Option<usize> {
-        match object {
-            2 | 20 | 21 => Some(2),
-            3 => Some(3),
+    fn vehicle_of(object: GamePtr<PhysicsGameObject>) -> Option<GamePtr<Vehicle>> {
+        match object.address() / 0x100 {
+            2 | 20 | 21 => Some(at(2)),
+            3 => Some(at(3)),
             _ => None,
         }
     }
 
     fn held(object: usize, centre: Vec3) -> Held {
         Held {
-            object,
+            object: at(object),
             centre: Some(centre),
         }
     }
@@ -97,7 +104,7 @@ mod tests {
         assert!(matches(
             mount(),
             Held {
-                object: 1,
+                object: at(1),
                 centre: None
             },
             vehicle_of
@@ -107,14 +114,14 @@ mod tests {
     #[test]
     fn a_held_mount_that_is_not_a_vehicle_matches_without_a_reported_centre() {
         let part_mount = Mount {
-            object: 1,
-            holder: Some(20),
+            object: at(1),
+            holder: Some(at(20)),
             centre: Vec3::ZERO,
         };
         assert!(matches(
             part_mount,
             Held {
-                object: 20,
+                object: at(20),
                 centre: None
             },
             vehicle_of
@@ -151,7 +158,7 @@ mod tests {
         assert!(!matches(
             mount(),
             Held {
-                object: 20,
+                object: at(20),
                 centre: None
             },
             vehicle_of
@@ -167,8 +174,8 @@ mod tests {
     #[test]
     fn a_holder_that_is_itself_a_part_resolves_through_its_vehicle() {
         let part_mount = Mount {
-            object: 1,
-            holder: Some(20),
+            object: at(1),
+            holder: Some(at(20)),
             centre: Vec3::ZERO,
         };
         assert!(matches(part_mount, held(21, Vec3::ZERO), vehicle_of));
@@ -178,7 +185,7 @@ mod tests {
     #[test]
     fn a_mount_without_a_holder_matches_only_its_gun() {
         let loose = Mount {
-            object: 1,
+            object: at(1),
             holder: None,
             centre: Vec3::ZERO,
         };

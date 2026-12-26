@@ -11,18 +11,17 @@
 //! Havok world holds are about its moving origin; they are moved to game space here with
 //! [`PhysicsSystem::m_AccumulatedShift`](jc3gi::physics::PhysicsSystem::m_AccumulatedShift).
 
-use std::{num::NonZeroUsize, ptr};
+use std::ptr;
 
 use glam::{Quat, Vec3};
 use jc3gi::{
-    game::GameObject,
     havok::hkAabb,
     physics::{
         PfxCharacterInstance, PfxInstance, PhysicsGameObject, RigidObject, RigidObjectType,
         hknpBody, hknpMotion, hknpWorld,
     },
 };
-use jc3vr_core::hash::hashlittle;
+use jc3vr_core::{game_ptr::GamePtr, hash::hashlittle};
 
 use crate::controllers::{
     physics::{
@@ -73,7 +72,7 @@ pub(crate) fn mass_of(inverse_mass: f32) -> Option<f32> {
 ///
 /// Main thread, outside the physics step; `object` and `body` must come from a cast this tick or be
 /// held alive.
-pub unsafe fn placed_mass(object: NonZeroUsize, body: u32) -> Option<f32> {
+pub unsafe fn placed_mass(object: GamePtr<PhysicsGameObject>, body: u32) -> Option<f32> {
     let saved = unsafe { placed_motion(object, body) }?;
     let world = unsafe { World::get() }?;
     let world = world.world();
@@ -96,7 +95,7 @@ pub unsafe fn placed_mass(object: NonZeroUsize, body: u32) -> Option<f32> {
 ///
 /// Main thread, outside the physics step; `object` and `body` must come from a cast this tick or be
 /// held alive.
-pub unsafe fn loosen(object: NonZeroUsize, body: u32) -> Result<bool, PhysicsError> {
+pub unsafe fn loosen(object: GamePtr<PhysicsGameObject>, body: u32) -> Result<bool, PhysicsError> {
     if unsafe { owner_of(body) } != Some(object) {
         return Err(PhysicsError::Reowned);
     }
@@ -113,7 +112,8 @@ pub unsafe fn loosen(object: NonZeroUsize, body: u32) -> Result<bool, PhysicsErr
     if unsafe { placed_mass(object, body) }.is_none() {
         return Err(PhysicsError::NotDynamic);
     }
-    let rigid = object.get() as *mut RigidObject;
+    // SAFETY: `placed_mass` answers only for a rigid object.
+    let rigid = unsafe { object.downcast_unchecked::<RigidObject>() }.as_ptr();
     // SAFETY: checked a live rigid object above. Every call the game makes passes false, which
     // keeps the body in its collision system group.
     unsafe { (*rigid).MakeDynamic(false) };
@@ -127,7 +127,7 @@ pub unsafe fn loosen(object: NonZeroUsize, body: u32) -> Result<bool, PhysicsErr
 /// # Safety
 ///
 /// Main thread, outside the physics step.
-pub unsafe fn position(body: u32, owner: NonZeroUsize) -> Result<Vec3, PhysicsError> {
+pub unsafe fn position(body: u32, owner: GamePtr<PhysicsGameObject>) -> Result<Vec3, PhysicsError> {
     match unsafe { read(body, owner) } {
         Ok(state) => Ok(state.pose.centre),
         Err(PhysicsError::NotDynamic) if unsafe { placed_motion(owner, body) }.is_some() => {
@@ -149,7 +149,10 @@ pub unsafe fn position(body: u32, owner: NonZeroUsize) -> Result<Vec3, PhysicsEr
 /// # Safety
 ///
 /// Main thread, outside the physics step.
-pub unsafe fn read(body: u32, owner: NonZeroUsize) -> Result<BodyState, PhysicsError> {
+pub unsafe fn read(
+    body: u32,
+    owner: GamePtr<PhysicsGameObject>,
+) -> Result<BodyState, PhysicsError> {
     let world = unsafe { World::require() }?;
     let motion = unsafe { owned_motion(world.world(), body, owner) }?;
     let centre = Vec3::from_array(motion.m_centerOfMass.data) + world.shift;
@@ -191,7 +194,7 @@ pub unsafe fn read(body: u32, owner: NonZeroUsize) -> Result<BodyState, PhysicsE
 #[track_caller]
 pub unsafe fn drive(
     body: u32,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     velocities: Velocities,
 ) -> Result<(), PhysicsError> {
     if !(velocities.linear.is_finite() && velocities.angular.is_finite()) {
@@ -220,7 +223,7 @@ pub unsafe fn drive(
 #[track_caller]
 pub unsafe fn shove(
     body: u32,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     impulse: Vec3,
     at: Vec3,
 ) -> Result<(), PhysicsError> {
@@ -266,7 +269,7 @@ pub unsafe fn push(body: u32, impulse: Vec3, at: Vec3) -> Result<(), PhysicsErro
 /// # Safety
 ///
 /// Main thread, outside the physics step.
-pub unsafe fn owner_of(body: u32) -> Option<NonZeroUsize> {
+pub unsafe fn owner_of(body: u32) -> Option<GamePtr<PhysicsGameObject>> {
     let world = unsafe { World::get() }?;
     let world = world.world();
     unsafe { slot(world, body) }?;
@@ -298,18 +301,18 @@ pub unsafe fn slot(world: &hknpWorld, body: u32) -> Option<&hknpBody> {
 /// # Safety
 ///
 /// As [`slot`].
-pub unsafe fn body_owner(world: &hknpWorld, body: u32) -> Option<NonZeroUsize> {
-    let instance = unsafe { (instance_of(world, body)? as *const PfxInstance).as_ref() }?;
-    NonZeroUsize::new(instance.m_GameObject as usize)
+pub unsafe fn body_owner(world: &hknpWorld, body: u32) -> Option<GamePtr<PhysicsGameObject>> {
+    let instance = unsafe { &*instance_of(world, body)?.as_ptr() };
+    // The instance's owner is a physics game object ([`PfxInstance::m_GameObject`]).
+    GamePtr::new(instance.m_GameObject.cast())
 }
 
-/// The engine instance of the body `body` ([`hknpWorld::BODY_PROPERTY_PFX_INSTANCE`]), as an
-/// address.
+/// The engine instance of the body `body` ([`hknpWorld::BODY_PROPERTY_PFX_INSTANCE`]).
 ///
 /// # Safety
 ///
 /// As [`slot`].
-pub unsafe fn instance_of(world: &hknpWorld, body: u32) -> Option<usize> {
+pub unsafe fn instance_of(world: &hknpWorld, body: u32) -> Option<GamePtr<PfxInstance>> {
     let buffer = unsafe {
         world
             .m_bodyProperties
@@ -329,7 +332,7 @@ pub unsafe fn instance_of(world: &hknpWorld, body: u32) -> Option<usize> {
             .cast::<*const PfxInstance>()
             .add(body as usize)
     };
-    (!instance.is_null()).then_some(instance as usize)
+    GamePtr::new(instance)
 }
 
 /// The box of the body `body` as the broad phase holds it, game space: its least and greatest
@@ -365,41 +368,12 @@ pub unsafe fn mass_kg(body: u32) -> Option<f32> {
     mass_of(half_to_f32(motion.m_inverseInertia[3])).filter(|m| m.is_finite())
 }
 
-/// Whether the physics game object at `object` is of the run-time type `type_id`.
-///
-/// # Safety
-///
-/// `object` must be a live physics game object.
-#[inline]
-pub unsafe fn is_type(object: NonZeroUsize, type_id: *const u32) -> bool {
-    unsafe { (*game_object_of(object)).IsType(type_id) }
-}
-
-/// The `CGameObject` subobject of the physics game object at `object`, as a physics query reports
-/// it.
-pub fn game_object_of(object: NonZeroUsize) -> *mut GameObject {
-    (object.get() + PhysicsGameObject::GAME_OBJECT_BASE_OFFSET as usize) as *mut GameObject
-}
-
-/// The physics game object a `CGameObject` subobject belongs to, when the object has one.
-///
-/// # Safety
-///
-/// `object` must be a live game object.
-pub unsafe fn physics_object_of(object: NonZeroUsize) -> Option<NonZeroUsize> {
-    let game_object = object.get() as *const GameObject;
-    if !unsafe { (*game_object).IsType(PhysicsGameObject::TYPE_ID()) } {
-        return None;
-    }
-    NonZeroUsize::new(object.get() - PhysicsGameObject::GAME_OBJECT_BASE_OFFSET as usize)
-}
-
 /// A body's owner, mass, and velocities before a force, for the recording.
-fn before(motion: &hknpMotion, owner: NonZeroUsize) -> BodyBefore {
+fn before(motion: &hknpMotion, owner: GamePtr<PhysicsGameObject>) -> BodyBefore {
     let frame = Quat::from_array(motion.m_orientation.data);
     let local_angular = Vec3::from_array(motion.m_angularVelocity.data);
     BodyBefore {
-        object: Some(owner.get()),
+        object: Some(owner.address()),
         mass_kg: mass_of(f32::from_bits(u32::from(motion.m_inverseInertia[3]) << 16)),
         linear: Vec3::from_array(motion.m_linearVelocity.data),
         angular: if frame.is_finite() {
@@ -414,7 +388,7 @@ fn before(motion: &hknpMotion, owner: NonZeroUsize) -> BodyBefore {
 unsafe fn owned_motion(
     world: &hknpWorld,
     body: u32,
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
 ) -> Result<&hknpMotion, PhysicsError> {
     let slot = unsafe { slot(world, body) }.ok_or(PhysicsError::NoBody)?;
     if world.m_motions.is_null() {
@@ -431,11 +405,11 @@ unsafe fn owned_motion(
 
 /// The saved motion of the placed rigid object `object`, when its body `body` is still at rest
 /// where it was placed ([`placed_mass`]).
-unsafe fn placed_motion(object: NonZeroUsize, body: u32) -> Option<u32> {
-    if unsafe { fixed_fixture(object) } || !unsafe { is_type(object, RigidObject::TYPE_ID()) } {
+unsafe fn placed_motion(object: GamePtr<PhysicsGameObject>, body: u32) -> Option<u32> {
+    if unsafe { fixed_fixture(object) } {
         return None;
     }
-    let rigid = unsafe { &*(object.get() as *const RigidObject) };
+    let rigid = unsafe { &*object.downcast::<RigidObject>()?.as_ptr() };
     let kind = rigid.m_Flags & RigidObject::TYPE_MASK;
     if kind != RigidObjectType::FIXED_RIGIDOBJECT as u16
         && kind != RigidObjectType::KEYFRAMED_RIGIDOBJECT as u16
@@ -459,11 +433,11 @@ unsafe fn placed_motion(object: NonZeroUsize, body: u32) -> Option<u32> {
 /// # Safety
 ///
 /// `object` must be a live game object.
-pub unsafe fn fixed_fixture(object: NonZeroUsize) -> bool {
-    if !unsafe { is_type(object, RigidObject::TYPE_ID()) } {
+pub unsafe fn fixed_fixture(object: GamePtr<PhysicsGameObject>) -> bool {
+    let Some(rigid) = (unsafe { object.downcast::<RigidObject>() }) else {
         return false;
-    }
-    let rigid = unsafe { &*(object.get() as *const RigidObject) };
+    };
+    let rigid = unsafe { &*rigid.as_ptr() };
     let model = unsafe { rigid.m_Model.px.as_ref() };
     model.is_some_and(|model| fixture_model(model.m_Id.m_Hash))
 }

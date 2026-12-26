@@ -291,7 +291,7 @@ fn event(
                 .flatten()
                 .map(|entry| GripScanEntry {
                     branch: debug_label(&entry.branch),
-                    object: entry.object.map(|object| object.get() as u64),
+                    object: entry.object.map(|object| object.address() as u64),
                     body: entry.body,
                     door: entry.door.map(|door| debug_label(&door)),
                     point: entry.point,

@@ -19,7 +19,7 @@
 //! outside the step: from the pre-simulation callback, or from the shutdown cleanup on the game
 //! thread. Both have a Havok memory router.
 
-use std::{ffi::c_void, fmt, mem::MaybeUninit, num::NonZeroUsize};
+use std::{ffi::c_void, fmt, mem::MaybeUninit};
 
 use glam::{Affine3A, Vec3};
 use jc3gi::{
@@ -27,13 +27,14 @@ use jc3gi::{
         hkMemoryRouter, hkReferencedObject, hknpConstraintCinfo, hkpBallAndSocketConstraintData,
         hkpFixedConstraintData,
     },
-    physics::{hknpConstraint, hknpConstraintManager, hknpWorld},
+    physics::{PhysicsGameObject, hknpConstraint, hknpConstraintManager, hknpWorld},
 };
 use jc3vr_body::controllers::physics::{
     bodies,
     error::PhysicsError,
     havok::{affine, transform},
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Pose;
 use windows::Win32::System::Threading::TlsGetValue;
 
@@ -92,7 +93,7 @@ pub struct Joint {
     object_body: u32,
     /// The object that owns the other body, which must still own it; `None` for a body of the
     /// mod's own, a held gun's.
-    object: Option<NonZeroUsize>,
+    object: Option<GamePtr<PhysicsGameObject>>,
     /// The constraint's data, as an address, which the world's slot must still hold.
     data: usize,
     kind: JointKind,
@@ -113,7 +114,7 @@ impl Joint {
     pub(crate) unsafe fn create_at(
         hand: u32,
         object_body: u32,
-        object: NonZeroUsize,
+        object: GamePtr<PhysicsGameObject>,
         palm: Pose,
         kind: JointKind,
     ) -> Result<Self, JointError> {
@@ -134,7 +135,7 @@ impl Joint {
     unsafe fn join(
         hand: u32,
         object_body: u32,
-        object: Option<NonZeroUsize>,
+        object: Option<GamePtr<PhysicsGameObject>>,
         palm: Option<Pose>,
         kind: JointKind,
     ) -> Result<Self, JointError> {
@@ -232,7 +233,7 @@ impl Joint {
     }
 
     /// The object and the body the joint holds; no object for a body of the mod's own.
-    pub fn target(&self) -> (Option<NonZeroUsize>, u32) {
+    pub fn target(&self) -> (Option<GamePtr<PhysicsGameObject>>, u32) {
         (self.object, self.object_body)
     }
 

@@ -5,16 +5,10 @@
 //! countdowns before the native update subtracts it, so the object stays until the hands let go.
 //! Destruction, streaming, and explicit world removal are not affected.
 
-use std::num::NonZeroUsize;
-
 use detours_macro::detour;
-use jc3gi::game_world_object_manager::GameWorldObjectManager;
-use jc3vr_body::controllers::{
-    facts::climb::BodyIdentity,
-    physics::{bodies, refs::Weak},
-    scheme,
-};
-use jc3vr_core::published::Stamp;
+use jc3gi::{game_world_object_manager::GameWorldObjectManager, physics::PhysicsGameObject};
+use jc3vr_body::controllers::{facts::climb::BodyIdentity, physics::refs::Weak, scheme};
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 use windows::Win32::System::Threading::{
@@ -32,7 +26,7 @@ pub fn hook_library() -> HookLibrary {
 /// # Safety
 ///
 /// The game thread, outside the world update.
-pub unsafe fn publish(held: [Option<(NonZeroUsize, u32)>; 2]) {
+pub unsafe fn publish(held: [Option<(GamePtr<PhysicsGameObject>, u32)>; 2]) {
     let now = Stamp::now();
     let mut state = STATE.lock();
     state.published = Some(now);
@@ -49,10 +43,10 @@ pub unsafe fn publish(held: [Option<(NonZeroUsize, u32)>; 2]) {
                 return Some(previous.swap_remove(index));
             }
             let identity = unsafe { body_identity(body) }?;
-            if identity.owner != owner.get() {
+            if identity.owner != owner.address() {
                 return None;
             }
-            let weak = unsafe { Weak::of(&(*bodies::game_object_of(owner)).m_WeakThis) };
+            let weak = unsafe { Weak::of(&(*owner.game_object().as_ptr()).m_WeakThis) };
             Some(Proof {
                 owner,
                 body,
@@ -110,7 +104,7 @@ fn held_proofs(now: Stamp) -> Vec<(usize, usize)> {
                 return None;
             }
             let strong = proof.weak.lock()?;
-            if strong.object() != bodies::game_object_of(proof.owner) {
+            if strong.object() != proof.owner.game_object().as_ptr() {
                 return None;
             }
             Some((strong.object() as usize, proof.weak.raw().pn as usize))
@@ -128,14 +122,14 @@ fn active(state: &State, now: Stamp) -> bool {
 
 /// A physical hold whose object may be waiting in the remove queue.
 struct Proof {
-    owner: NonZeroUsize,
+    owner: GamePtr<PhysicsGameObject>,
     body: u32,
     identity: BodyIdentity,
     weak: Weak,
 }
 
 struct State {
-    wanted: [Option<(NonZeroUsize, u32)>; 2],
+    wanted: [Option<(GamePtr<PhysicsGameObject>, u32)>; 2],
     published: Option<Stamp>,
     proofs: Vec<Proof>,
 }

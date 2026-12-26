@@ -39,6 +39,7 @@ use jc3gi::{
 use jc3vr_body::controllers::physics::{
     bodies, characters::proxy_body, error::PhysicsError, havok::vector as havok_vector,
 };
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::physical_hands::{
     physics::{
@@ -468,7 +469,11 @@ impl HandBody {
     /// The body's slot, checked to still hold this wrapper's body: the id has a slot with a
     /// motion, and the slot's engine instance is this wrapper.
     unsafe fn slot<'w>(&self, world: &'w hknpWorld) -> Result<&'w hknpBody, BodyError> {
-        unsafe { self.slot_with(world, |world, body| bodies::instance_of(world, body)) }
+        unsafe {
+            self.slot_with(world, |world, body| {
+                bodies::instance_of(world, body).map(GamePtr::address)
+            })
+        }
     }
 
     unsafe fn slot_with<'w>(

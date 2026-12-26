@@ -1,11 +1,12 @@
 use glam::Quat;
 use jc3gi::physics::GameMaterialId;
+use jc3vr_core::game_ptr::GamePtr;
 
 use super::*;
 use crate::controllers::physical_hands::doors::{geometry::DoorBox, table, tuning::DOORS};
 
 fn fixture() -> (Reach, SurfaceHit, DoorRead) {
-    let vehicle = NonZeroUsize::new(64).unwrap();
+    let vehicle = GamePtr::<Vehicle>::new(64 as *const _).unwrap();
     let target = DoorTarget {
         vehicle,
         vehicle_body: Some(7),
@@ -18,13 +19,13 @@ fn fixture() -> (Reach, SurfaceHit, DoorRead) {
         position: Vec3::X,
         normal: Vec3::NEG_X,
         surface: Surface::Solid {
-            object: Some(vehicle),
+            object: Some(vehicle.physics_object()),
             body: 7,
         },
         material: Some(0),
     };
     let reach = Reach {
-        object: vehicle,
+        object: vehicle.physics_object(),
         body: 7,
         point: Vec3::new(1.0, 0.5, 0.5),
         distance: 0.0,
@@ -176,7 +177,7 @@ fn contact_loss_and_each_target_identity_change_rebase_the_pull() {
         tick(&mut press, Vec3::X);
         let mut swapped = sample(Vec3::X * 1.2).unwrap();
         match change {
-            0 => swapped.target.vehicle = NonZeroUsize::new(128).unwrap(),
+            0 => swapped.target.vehicle = GamePtr::new(128 as *const _).unwrap(),
             1 => swapped.target.body += 1,
             2 => swapped.target.part += 1,
             _ => swapped.target.slot = DoorSlot::FRONT_RIGHT,
@@ -248,7 +249,7 @@ fn only_real_owned_panel_contacts_are_candidates() {
             body: 8,
         },
         Surface::Character {
-            object: reach.object,
+            object: GamePtr::new(64 as *const _).unwrap(),
             body: 7,
         },
     ] {
@@ -336,11 +337,17 @@ fn impulses_are_finite_bounded_and_never_target_the_chassis() {
             Vec3::ZERO
         );
     }
-    let vehicle = NonZeroUsize::new(64).unwrap();
-    let owner = NonZeroUsize::new(128).unwrap();
+    let vehicle = GamePtr::<Vehicle>::new(64 as *const _).unwrap();
+    let owner = GamePtr::new(128 as *const _).unwrap();
     assert!(door_body(Some((owner, 8)), owner, 8, vehicle, 7));
     assert!(!door_body(Some((owner, 7)), owner, 7, vehicle, 7));
-    assert!(!door_body(Some((vehicle, 8)), vehicle, 8, vehicle, 7));
+    assert!(!door_body(
+        Some((vehicle.physics_object(), 8)),
+        vehicle.physics_object(),
+        8,
+        vehicle,
+        7
+    ));
     assert!(!door_body(Some((owner, 9)), owner, 8, vehicle, 7));
     assert!(!door_body(None, owner, 8, vehicle, 7));
 }
@@ -414,7 +421,7 @@ fn grace_rejects_missing_proof_glass_obstructions_and_changed_identity() {
                 Some(proof)
             }
             3 => {
-                proof.target.vehicle = NonZeroUsize::new(128).unwrap();
+                proof.target.vehicle = GamePtr::new(128 as *const _).unwrap();
                 Some(proof)
             }
             4 => {
@@ -502,7 +509,7 @@ fn grace_revalidates_timing_scale_frame_and_closed_panel() {
     }
     let mut reowned = hit;
     reowned.surface = Surface::Solid {
-        object: Some(NonZeroUsize::new(128).unwrap()),
+        object: Some(GamePtr::new(128 as *const _).unwrap()),
         body: reach.body,
     };
     assert!(Sample::new(reach, reowned, door, Mat4::IDENTITY, Vec3::X).is_none());

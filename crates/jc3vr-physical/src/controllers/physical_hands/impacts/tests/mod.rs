@@ -2,11 +2,11 @@
 
 mod feedback;
 
-use std::{num::NonZeroUsize, time::Duration};
+use std::time::Duration;
 
 use glam::Vec3;
 use jc3gi::physics::{hknpBody, hknpWorld};
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 
 use crate::controllers::physical_hands::impacts::{
     policy::Motion,
@@ -27,7 +27,7 @@ fn observed(native: bool) -> Observation {
         identity: Identity {
             world: 1,
             body: 2,
-            owner: NonZeroUsize::new(3).unwrap(),
+            owner: GamePtr::new(0x30 as *const _).unwrap(),
             instance: 4,
             control: 5,
         },
@@ -81,7 +81,7 @@ fn target() -> Identity {
     Identity {
         world: 1,
         body: 20,
-        owner: NonZeroUsize::new(21).unwrap(),
+        owner: GamePtr::new(21 as *const _).unwrap(),
         instance: 22,
         control: 23,
     }
@@ -369,7 +369,7 @@ fn identity_mismatch_never_restores_or_delivers_to_a_reused_body() {
             ..observed(false).identity
         },
         Identity {
-            owner: NonZeroUsize::new(12).unwrap(),
+            owner: GamePtr::new(12 as *const _).unwrap(),
             ..observed(false).identity
         },
     ] {
@@ -525,7 +525,7 @@ fn delivery_rejects_changed_world_owner_and_wrapper_even_with_a_current_hold() {
             ..observed(false).identity
         },
         Identity {
-            owner: NonZeroUsize::new(12).unwrap(),
+            owner: GamePtr::new(12 as *const _).unwrap(),
             ..observed(false).identity
         },
     ] {
@@ -728,7 +728,7 @@ fn damage_cooldown_is_per_body_pair_not_per_hand_or_feedback_pulse() {
     let mut other_target = other.target.unwrap();
     other_target.body += 1;
     other_target.instance += 1;
-    other_target.owner = NonZeroUsize::new(31).unwrap();
+    other_target.owner = GamePtr::new(31 as *const _).unwrap();
     other_target.control += 1;
     other.target = Some(other_target);
     state.queue(other, now);
@@ -761,7 +761,7 @@ fn queued_damage_rejects_target_reownership_instance_world_and_control_reuse() {
             ..target()
         },
         Identity {
-            owner: NonZeroUsize::new(9).unwrap(),
+            owner: GamePtr::new(9 as *const _).unwrap(),
             ..target()
         },
         Identity {
@@ -851,7 +851,13 @@ fn obstruction_projects_only_recent_contact_normal_span() {
         Vec3::ZERO
     );
     assert_eq!(
-        state.obstruction(body, NonZeroUsize::new(9).unwrap(), lag, now, active()),
+        state.obstruction(
+            body,
+            GamePtr::new(9 as *const _).unwrap(),
+            lag,
+            now,
+            active()
+        ),
         Vec3::ZERO
     );
     assert_eq!(

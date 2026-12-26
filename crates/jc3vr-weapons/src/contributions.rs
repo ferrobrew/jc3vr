@@ -6,8 +6,10 @@
 //! reports a missing registration ([`registered`]); the readers below find every field filled once
 //! the install has run, and the crate's own tests, which register nothing, read none.
 
-use std::{num::NonZeroUsize, sync::OnceLock};
+use std::sync::OnceLock;
 
+use jc3gi::physics::PhysicsGameObject;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 /// The functions the weapon handling calls in the crates above it.
@@ -21,7 +23,7 @@ pub struct WeaponsContributions {
     pub take_refused: fn(Hand, &str),
     /// The loose object each hand carries, by [`Hand::index`]: a prop the physical hands hold,
     /// which the loadout table records as the hand's.
-    pub held_props: fn() -> [Option<NonZeroUsize>; 2],
+    pub held_props: fn() -> [Option<GamePtr<PhysicsGameObject>>; 2],
 }
 
 /// Register the contributions. One registration: a second one is refused and logged.

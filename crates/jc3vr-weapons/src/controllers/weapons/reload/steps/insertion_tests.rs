@@ -1,6 +1,5 @@
-use std::num::NonZeroUsize;
-
 use jc3vr_body::controllers::intent::controls::ButtonControl;
+use jc3vr_core::game_ptr::GamePtr;
 
 use super::*;
 use crate::controllers::weapons::reload::{
@@ -108,9 +107,9 @@ fn adapter() -> FakeMagazine {
 fn world_pickup() -> (State, FakeMagazine, FinishInputs) {
     let sighting = loose::Sighting {
         magazine: loose::Loose::test(
-            NonZeroUsize::new(1).unwrap(),
+            GamePtr::new(0x10 as *const _).unwrap(),
             3,
-            NonZeroUsize::new(1).unwrap(),
+            GamePtr::new(0x10 as *const _).unwrap(),
             1,
             17,
         ),
