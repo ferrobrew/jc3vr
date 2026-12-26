@@ -17,6 +17,7 @@ use jc3gi::{
     blackboard::{ObjectBlackboard, PersistenceType},
     camera::game_camera_manager::GameCameraManager,
     character::character::{AimState, Character},
+    game::GameObject,
     input::{
         input_action_map::{Action, LocalPlayerActionMap},
         locomotion::{CharacterMovementSettings, get_NCharacter_ActMoveNoAim},
@@ -24,6 +25,7 @@ use jc3gi::{
     state::StateContext,
     types::math::{Matrix4, Vector3},
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_view::headpose::{HeadMode, LatchState};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -246,11 +248,10 @@ fn update_fall_steering(
 /// `ctx` must be a live state-task context of a character's state machine.
 pub unsafe fn character_from_context(ctx: *mut StateContext) -> Option<&'static mut Character> {
     unsafe {
-        let game_object = (*ctx).m_User;
-        if game_object.is_null() {
-            return None;
-        }
-        (game_object.byte_sub(Character::GAME_OBJECT_BASE_OFFSET as usize) as *mut Character)
+        let game_object = GamePtr::<GameObject>::new((*ctx).m_User.cast())?;
+        game_object
+            .downcast_unchecked::<Character>()
+            .as_ptr()
             .as_mut()
     }
 }

@@ -166,6 +166,7 @@ struct Snapshot {
 struct Tracked {
     id: SupportId,
     body: u32,
+    /// The body's owner, by address, which only tells it from another.
     owner: usize,
     lifetime: u64,
     /// When the gate last asked for its frame, or the probe found it.

@@ -149,7 +149,7 @@ pub(crate) unsafe fn queue_model_wrists(
     }
     MODEL_TARGETS.set(records);
     let address = character as *mut Character as usize;
-    LOCAL_CHARACTER.store(address, Ordering::Relaxed);
+    LOCAL_CHARACTER.store(character, Ordering::Relaxed);
     let mut secondary = SECONDARY_PLAN
         .get()
         .filter(|plan| plan.character == address)

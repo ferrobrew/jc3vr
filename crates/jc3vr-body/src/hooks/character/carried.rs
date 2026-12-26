@@ -22,9 +22,10 @@ use jc3gi::{
         weapon::{ModelAttachementWeaponComponent, WeaponBase},
     },
     graphics_engine::model_instance::{ModelInstance, ModelInstanceFlags},
-    physics::{PhysicsGameObject, RigidObject},
+    physics::RigidObject,
     skeletal_animated_object::SkeletalAnimatedObject,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_view::hooks::graphics_engine::player_draw::{self, CarriedModel, CarriedSource};
 use parking_lot::Mutex;
 
@@ -71,9 +72,12 @@ pub(crate) unsafe fn publish(character: &Character) {
             models.hook(hook);
         }
     }
-    let models = models.0;
+    let Models {
+        carried: models,
+        instances,
+    } = models;
     // SAFETY: the instances were read from the live objects above.
-    unsafe { report_blocks(&models) };
+    unsafe { report_blocks(&models, &instances) };
     report_counts(Counts::of(&models));
     let kept = player_draw::publish_player_carried(&models);
     if kept < models.len() && !TRUNCATION_WARNED.swap(true, Ordering::Relaxed) {
@@ -143,16 +147,16 @@ fn report_counts(counts: Counts) {
 ///
 /// # Safety
 ///
-/// Each model's instance must be live.
-unsafe fn report_blocks(models: &[CarriedModel]) {
-    for model in models {
+/// `instances` must be the models' own, in their order, each live.
+unsafe fn report_blocks(models: &[CarriedModel], instances: &[GamePtr<ModelInstance>]) {
+    for (model, instance) in models.iter().zip(instances) {
         if !REPORTED_BLOCKS
             .lock()
             .insert((model.source.label(), model.model))
         {
             continue;
         }
-        let blocks = unsafe { block_types(instance_of(model.info)) };
+        let blocks = unsafe { block_types(instance.as_ptr()) };
         tracing::info!(
             source = model.source.label(),
             model = format_args!("{:#010x}", model.model),
@@ -204,19 +208,19 @@ unsafe fn block_types(instance: *const ModelInstance) -> BTreeSet<String> {
     names
 }
 
-/// The render info the draws of the model instance at `instance` receive.
+/// The render info the draws of the model instance at `instance` receive, as an address the draws
+/// are told apart by.
 fn info_of(instance: *const ModelInstance) -> usize {
     instance as usize + AnimatedModel::MODEL_INSTANCE_RBI_INFO_OFFSET as usize
 }
 
-/// The model instance whose draws receive `info`.
-fn instance_of(info: usize) -> *const ModelInstance {
-    (info - AnimatedModel::MODEL_INSTANCE_RBI_INFO_OFFSET as usize) as *const ModelInstance
-}
-
 /// The models gathered so far, each instance once.
 #[derive(Default)]
-struct Models(Vec<CarriedModel>);
+struct Models {
+    carried: Vec<CarriedModel>,
+    /// Each carried model's instance, in the same order.
+    instances: Vec<GamePtr<ModelInstance>>,
+}
 
 impl Models {
     /// Add the model instance at `instance`, if there is one.
@@ -235,10 +239,11 @@ impl Models {
             return;
         };
         let info = info_of(instance);
-        if self.0.iter().any(|model| model.info == info) {
+        if self.carried.iter().any(|model| model.info == info) {
             return;
         }
-        self.0.push(CarriedModel {
+        self.instances.push(GamePtr::from_ref(live));
+        self.carried.push(CarriedModel {
             info,
             source,
             model: unsafe { live.m_spModel.px.as_ref() }.map_or(0, |model| model.m_Id.m_Hash),
@@ -264,7 +269,7 @@ impl Models {
     ///
     /// `weapon` must be live.
     unsafe fn weapon(&mut self, source: CarriedSource, weapon: &WeaponBase) {
-        let solid = held::aimed_solidity(ptr::from_ref(weapon) as usize);
+        let solid = held::aimed_solidity(GamePtr::from_ref(weapon));
         for index in 0..unsafe { native::gun_count(weapon) } {
             if let Some(gun) = unsafe { native::gun_ptr(weapon, index) } {
                 // SAFETY: each gun is its own object, live with the weapon.
@@ -296,16 +301,12 @@ impl Models {
             let Some(child) = (unsafe { child.px.as_ref() }) else {
                 continue;
             };
-            // SAFETY: a child is a live game object's `CGameObject` subobject, which a rigid object
-            // carries at the physics game object's base offset.
-            if !unsafe { child.IsType(RigidObject::TYPE_ID()) } {
+            // SAFETY: a child is a live game object's `CGameObject` subobject.
+            let Some(rigid) = (unsafe { GamePtr::from_ref(child).downcast::<RigidObject>() })
+            else {
                 continue;
-            }
-            let rigid = unsafe {
-                &*ptr::from_ref(child)
-                    .byte_sub(PhysicsGameObject::GAME_OBJECT_BASE_OFFSET as usize)
-                    .cast::<RigidObject>()
             };
+            let rigid = unsafe { &*rigid.as_ptr() };
             unsafe { self.instance(CarriedSource::GrappleDevice, rigid.m_ModelInstance, 0.0) };
         }
     }

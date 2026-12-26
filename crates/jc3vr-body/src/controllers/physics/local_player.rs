@@ -19,8 +19,9 @@ use std::{marker::PhantomData, ptr::NonNull};
 use glam::{Mat4, Vec3};
 use jc3gi::{
     character::character::Character, equipment::grappling_hook::GrapplingHook, game::GameObject,
+    physics::PhysicsGameObject,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 
 use crate::controllers::physics::characters::{character_frame, character_object};
 
@@ -65,10 +66,16 @@ impl<'t> LocalPlayer<'t> {
         self.character.as_ptr()
     }
 
-    /// The character's address as an integer, for identity comparisons and the raycast filters.
+    /// The character's address as an integer, for identity comparisons.
     #[inline]
     pub fn address(&self) -> usize {
         self.character.as_ptr() as usize
+    }
+
+    /// The character as its physics game object, as the raycast filters compare it.
+    #[inline]
+    pub fn physics_object(&self) -> GamePtr<PhysicsGameObject> {
+        GamePtr::from_ref(self.character()).physics_object()
     }
 
     /// The character's `CGameObject` subobject ([`character_object`]).

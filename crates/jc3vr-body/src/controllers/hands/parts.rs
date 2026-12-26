@@ -27,7 +27,7 @@ use jc3gi::{
     game::GameObjectRenderContext,
     types::math::Matrix4,
 };
-use jc3vr_core::published::Counter;
+use jc3vr_core::{game_ptr::GamePtr, published::Counter};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -67,8 +67,8 @@ pub(crate) fn part_hand(placed_on: u32, gun_bone: Option<u32>) -> Option<Hand> {
     })
 }
 
-/// The bone each of the local player's parts was last placed on, by the part's address. A part
-/// that has not been placed since the payload loaded counts as riding its gun.
+/// The bone each of the local player's parts was last placed on, by the part's address, an identity
+/// only. A part that has not been placed since the payload loaded counts as riding its gun.
 static PLACED_ON: Mutex<Option<HashMap<usize, u32>>> = Mutex::new(None);
 /// More entries than the local player's weapons carry parts; past it the record is rebuilt, which
 /// drops the parts of weapons since freed.
@@ -97,10 +97,10 @@ fn part_update_attachment_transforms(
         return;
     };
     if !unsafe { part.m_Owner.as_ref() }.is_some_and(|w| {
-        let address = w as *const WeaponBase as usize;
+        let weapon = GamePtr::from_ref(w);
         w.m_IsUserLocalPlayer
-            || held::owned_holder(address).is_some()
-            || held::armed_hand_of(address).is_some()
+            || held::owned_holder(weapon).is_some()
+            || held::armed_hand_of(weapon).is_some()
     }) {
         return;
     }
@@ -135,10 +135,10 @@ unsafe fn late_update_part(
     let Some(weapon) = (unsafe { part.m_Owner.as_ref() }) else {
         return;
     };
-    let address = weapon as *const WeaponBase as usize;
+    let native = GamePtr::from_ref(weapon);
     // A finite rack pair's second pistol is drawn apart from the first, its parts with it.
     if part.m_WeaponDataIndex == 1
-        && let Some(offset) = held::rack_stack_offset(address)
+        && let Some(offset) = held::rack_stack_offset(native)
     {
         let mut rendered = late::lerp_transform(
             Mat4::from(part.m_WorldMatrixSaved),
@@ -152,9 +152,9 @@ unsafe fn late_update_part(
         return;
     }
     let local = ik::local_character();
-    let owned = held::holder(address).is_some();
+    let owned = held::holder(native).is_some();
     // `m_User` is a `weak_ptr<CCharacter>`; its first word is the character.
-    if local == 0 || (weapon.m_User[0] as usize != local && !owned) {
+    if local.is_none() || (GamePtr::new(weapon.m_User[0].cast()) != local && !owned) {
         return;
     }
     let state = weapon.m_State;
@@ -171,7 +171,7 @@ unsafe fn late_update_part(
         .get(state as usize)
         .copied();
     let Some(holder) = late::gun_hand(
-        weapon as *const WeaponBase as usize,
+        native,
         state,
         gun_bone,
         part.m_WeaponDataIndex as usize,
@@ -211,7 +211,7 @@ unsafe fn late_update_part(
         late::lerp_transform(matrices[0], matrices[1], dtf)
     };
     let corrected = correction.map_or(interpolated, |d| d * interpolated);
-    let adjusted = held::adjust_part(part, weapon as *const WeaponBase as usize, corrected, dtf);
+    let adjusted = held::adjust_part(part, native, corrected, dtf);
     if !on_gun && correction.is_none() && adjusted.is_none() {
         return;
     }

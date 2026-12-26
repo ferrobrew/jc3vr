@@ -6,13 +6,14 @@
 use std::cell::Cell;
 
 use jc3gi::equipment::weapon::WeaponBase;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 /// A shot in progress on this thread.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Shot {
-    /// The firing weapon's address, live for the length of its fire call.
-    pub weapon: usize,
+    /// The firing weapon, live for the length of its fire call.
+    pub weapon: GamePtr<WeaponBase>,
     /// The hand the firing gun rides, when it rides one.
     pub hand: Option<Hand>,
     /// The weapon's recoil pitch when the shot began, radians.
@@ -58,7 +59,7 @@ pub(crate) fn rumble_in_shot() -> Option<(Hand, f32)> {
         ..shot
     }));
     // SAFETY: the shot's weapon is live for the length of its fire call, on this thread.
-    let weapon = unsafe { (shot.weapon as *const WeaponBase).as_ref() }?;
+    let weapon = unsafe { &*shot.weapon.as_ptr() };
     let (pitch, yaw) = shot.kick(weapon);
     Some((hand, pitch.hypot(yaw)))
 }

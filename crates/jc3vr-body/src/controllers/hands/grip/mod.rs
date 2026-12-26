@@ -50,7 +50,10 @@ use jc3gi::{
     equipment::weapon::{WeaponBase, WeaponData, WeaponState},
     types::math::Matrix4,
 };
-use jc3vr_core::published::{Counter, Stamp};
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{Counter, Stamp},
+};
 use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 
@@ -69,8 +72,8 @@ use crate::controllers::{
 pub struct HandGrip {
     /// When the placement ran.
     pub at: Stamp,
-    /// The weapon's address and the gun's index in it.
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
+    /// The gun's index in the weapon.
     pub gun: usize,
     /// The attach bone the gun rides (an `NBone::ESafeBoneIndex`).
     pub bone: u32,
@@ -224,8 +227,8 @@ pub unsafe fn before_placement(
     inventory: *mut Inventory,
     character: *const Character,
 ) -> Option<Placement> {
-    let local = ik::local_character();
-    if local == 0 || character as usize != local {
+    let local = ik::local_character()?;
+    if GamePtr::new(character) != Some(local) {
         return None;
     }
     let generation = held::placement::begin_handle_placement();
@@ -236,7 +239,10 @@ pub unsafe fn before_placement(
     }
     let controller = unsafe { character.m_AnimatedModel.m_AnimationController.as_mut() }?;
     let targets = ik::tick_records().current;
-    let weights = ik::placement_weights(local, controller as *mut AnimationController as usize);
+    let weights = ik::placement_weights(
+        local.address(),
+        controller as *mut AnimationController as usize,
+    );
     let mut placement = Placement {
         generation,
         guns: [None; 2],
@@ -260,26 +266,26 @@ pub unsafe fn before_placement(
             // The effective plan weight preserves the yield blend without granting a pin to an
             // inactive hand or requiring its IK target to have queued successfully.
             let weight = weights[hand.index()];
-            let address = weapon as *const WeaponBase as usize;
-            let snap = held::placement::snap(address, hand);
+            let native = GamePtr::from_ref(weapon);
+            let snap = held::placement::snap(native, hand);
             // A sliding gun is not in the hand yet, so it has no body to follow.
             let deviation = snap
                 .is_none()
-                .then(|| held::placement::body_deviation(hand, address))
+                .then(|| held::placement::body_deviation(hand, native))
                 .flatten();
             let grip = PinGrip {
                 weight,
                 snap,
                 deviation,
-                slide: held::placement::slide(address, hand),
+                slide: held::placement::slide(native, hand),
             };
             let read = unsafe { pin(character, controller, hand, attach, grip) };
             let Some(read) = read else {
                 continue;
             };
             placement.guns[hand.index()] = Some(PlacedGun {
-                weapon: weapon as *const WeaponBase as usize,
-                data: data as *const WeaponData,
+                weapon: native,
+                data: GamePtr::from_ref(data),
                 gun: index,
                 bone,
                 state,
@@ -314,7 +320,7 @@ pub unsafe fn after_placement(character: *const Character, placement: Placement)
         let Some(placed) = placement.guns[hand.index()] else {
             continue;
         };
-        let data = unsafe { &*placed.data };
+        let data = unsafe { &*placed.data.as_ptr() };
         let (_, gun, _) = Mat4::from(data.m_WorldMatrixT1).to_scale_rotation_translation();
         let wrist = unsafe { joint_pose(controller, placed.read.wrist_index) };
         let wrist_world_rotation = (body * wrist.orientation).normalize();
@@ -326,7 +332,7 @@ pub unsafe fn after_placement(character: *const Character, placement: Placement)
                 held::placement::record_handle_placement(HandlePlacement {
                     generation: placement.generation,
                     weapon: placed.weapon,
-                    primary_gun: placed.data as usize,
+                    primary_gun: placed.data,
                     holder: hand,
                     wrist_world: Pose {
                         position: wrist_world_position,
@@ -475,8 +481,9 @@ pub unsafe fn bone_model_pose(character: &Character, bone: SafeBoneIndex) -> Opt
 /// One gun a placement covers.
 #[derive(Debug, Copy, Clone)]
 struct PlacedGun {
-    weapon: usize,
-    data: *const WeaponData,
+    weapon: GamePtr<WeaponBase>,
+    data: GamePtr<WeaponData>,
+    /// The gun's index in the weapon.
     gun: usize,
     bone: u32,
     state: WeaponState,
@@ -504,7 +511,7 @@ fn held_weapons<'a>(
         let held = matches!(
             weapon.m_State,
             WeaponState::E_WS_WIELDING | WeaponState::E_WS_DUAL_WIELDING
-        ) || held::armed_hand_of(weapon as *const WeaponBase as usize).is_some();
+        ) || held::armed_hand_of(GamePtr::from_ref(weapon)).is_some();
         held.then_some(weapon)
     });
     // A weapon armed in a hand that the VR inventory carries is in no slot.
@@ -814,6 +821,7 @@ unsafe fn joint_pose(controller: &AnimationController, index: u32) -> Pose {
 /// What a cached canonical grip was read for.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 struct GripKey {
+    /// The animation controller's address, an identity only.
     controller: usize,
     wrist_index: u32,
     primary_index: u32,
@@ -823,6 +831,7 @@ static GRIPS: Mutex<[Option<(GripKey, Pose)>; 2]> = Mutex::new([None; 2]);
 /// What a cached wrist frame on the wrist bone was read for.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 struct FrameKey {
+    /// The animation controller's address, an identity only.
     controller: usize,
     wrist_index: u32,
 }

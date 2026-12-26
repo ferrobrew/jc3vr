@@ -222,7 +222,8 @@ unsafe fn grapple_candidate(
     // The game's own grapple scoring: the object kinds the grapple attaches to, in range, and not
     // the object the wire already holds. The fitness it writes on the target is reset by the
     // game's own target pass in the update that follows.
-    unsafe { aim.SetTargetGrappleFitness(object, target) }.then_some((angle, position))
+    unsafe { aim.SetTargetGrappleFitness(object.as_ptr().cast(), target) }
+        .then_some((angle, position))
 }
 
 /// The body position of the best-scored hostile candidate in the ray's cone with a clear line from

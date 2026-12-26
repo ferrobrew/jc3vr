@@ -41,11 +41,13 @@
 
 use std::{
     cell::{Cell, RefCell},
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    ptr,
+    sync::atomic::{AtomicBool, AtomicPtr, Ordering},
 };
 
 use glam::{Mat4, Vec3};
 use jc3gi::character::character::Character;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 use jc3vr_view::{headpose, headpose::skeleton::SkeletonKey};
 use parking_lot::Mutex;
@@ -80,7 +82,8 @@ pub use hand::bone_index;
 pub(crate) use hand::knuckle_names;
 pub(crate) use model::queue_model_wrists;
 
-/// The effective controller weights for a placement in this pose-finalization pass.
+/// The effective controller weights for a placement in this pose-finalization pass, of the
+/// character and the animation controller at these addresses, which are identities only.
 pub(crate) fn placement_weights(character: usize, controller: usize) -> [f32; 2] {
     ownership::weights(character, controller)
 }
@@ -232,11 +235,18 @@ pub fn tick_records() -> TickRecords {
     *TICKS.lock()
 }
 
-/// The local player character's address, published every tick for the render-phase weapon hook's
-/// ownership test (which must not call into the engine from a render job).
+/// The local player character, published every tick for the render-phase weapon hook's ownership
+/// test (which must not call into the engine from a render job). `None` before the first tick.
 #[inline]
-pub fn local_character() -> usize {
-    LOCAL_CHARACTER.load(Ordering::Relaxed)
+pub fn local_character() -> Option<GamePtr<Character>> {
+    GamePtr::new(LOCAL_CHARACTER.load(Ordering::Relaxed))
+}
+
+/// Whether `character` is the local player's ([`local_character`]), by its address alone: false for
+/// null and before the first tick.
+#[inline]
+pub fn is_local_character(character: *const Character) -> bool {
+    !character.is_null() && LOCAL_CHARACTER.load(Ordering::Relaxed).cast_const() == character
 }
 
 /// Queue the wrist targets for the hands `plan` drives at the entry of the pose-finalization pass,
@@ -265,7 +275,7 @@ pub(crate) unsafe fn queue_or_defer(character: *mut Character, plan: HandPlan) {
         return;
     }
     if let Some(owner) = unsafe { character.as_ref() }.filter(|c| c.m_IsLocalCharacter) {
-        LOCAL_CHARACTER.store(character as usize, Ordering::Relaxed);
+        LOCAL_CHARACTER.store(character, Ordering::Relaxed);
         ownership::publish(
             character as usize,
             owner.m_AnimatedModel.m_AnimationController as usize,
@@ -346,7 +356,7 @@ unsafe fn queue(character: *mut Character, plan: &HandPlan, arms: Option<&ArmCon
     if !unsafe { plan.current_for(character) } {
         return;
     }
-    LOCAL_CHARACTER.store(character as *mut Character as usize, Ordering::Relaxed);
+    LOCAL_CHARACTER.store(character, Ordering::Relaxed);
 
     let measured = match unsafe { character.m_AnimatedModel.m_AnimationController.as_mut() } {
         Some(controller) => unsafe { rig::measure(character, controller) },
@@ -556,13 +566,13 @@ static TICKS: Mutex<TickRecords> = Mutex::new(TickRecords {
     previous: [None; 2],
     current: [None; 2],
 });
-static LOCAL_CHARACTER: AtomicUsize = AtomicUsize::new(0);
+static LOCAL_CHARACTER: AtomicPtr<Character> = AtomicPtr::new(ptr::null_mut());
 
 /// The hands whose `SECONDARY` targets [`before_secondary`] switches off, recorded by [`queue`] for
 /// the same pose-finalization pass, which runs on one thread.
 #[derive(Copy, Clone)]
 struct SecondaryPlan {
-    /// The character the plan was made for.
+    /// The address of the character the plan was made for, an identity only.
     character: usize,
     driven: [bool; 2],
 }

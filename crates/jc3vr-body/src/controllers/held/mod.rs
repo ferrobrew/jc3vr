@@ -43,7 +43,7 @@ use jc3gi::{
     character::{character::Character, inventory::Inventory},
     equipment::weapon::{ModelAttachementWeaponComponent, WeaponBase},
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::contributions;
@@ -79,25 +79,25 @@ pub struct HeldContents {
     /// Whether the hand holds a gun of the wielded weapon, as of the weapon handling's last tick
     /// and kept while it is stood down. The C4 the game's planting mode wields is not a gun.
     pub wielded: bool,
-    /// The weapon armed in the hand, by its address.
-    pub armed: Option<usize>,
+    /// The weapon armed in the hand.
+    pub armed: Option<GamePtr<WeaponBase>>,
     /// Whether the hand holds a grenade: a safe one, the beacon, or one it caught.
     pub grenade: bool,
     /// Whether the hand holds the C4 throw, from the grab at the pouch until the charge leaves it.
     pub charge: bool,
     /// Whether the hand holds the C4 detonator.
     pub detonator: bool,
-    /// The weapon whose foregrip the hand braces in the engaged two-hand grip, by its address,
-    /// held by the other hand.
-    pub braces: Option<usize>,
+    /// The weapon whose foregrip the hand braces in the engaged two-hand grip, held by the other
+    /// hand.
+    pub braces: Option<GamePtr<WeaponBase>>,
 }
 
-/// The weapon handling's query functions behind every read of this module. Weapons are named by
-/// the address of their native object, as the weapon handling names them.
+/// The weapon handling's query functions behind every read of this module. A weapon passed here is
+/// compared with the ones the weapon handling holds and is not read through.
 #[derive(Clone, Copy)]
 pub struct HeldSource {
     /// The hand a weapon is armed in.
-    pub armed_hand_of: fn(usize) -> Option<Hand>,
+    pub armed_hand_of: fn(GamePtr<WeaponBase>) -> Option<Hand>,
     /// The weapon armed in a hand, when the character's inventory or the carry set holds it.
     ///
     /// # Safety
@@ -105,7 +105,7 @@ pub struct HeldSource {
     /// As [`armed_weapon`].
     pub armed_weapon: for<'a> unsafe fn(&'a Character, Hand) -> Option<&'a WeaponBase>,
     /// The hand holding a weapon, while the mod owns its attach bones.
-    pub owned_holder: fn(usize) -> Option<Hand>,
+    pub owned_holder: fn(GamePtr<WeaponBase>) -> Option<Hand>,
     /// What each hand holds now, by [`Hand::index`].
     pub contents: fn() -> [HeldContents; 2],
     /// Which hands hold a gun of the wielded weapon, as of the weapon handling's last tick, by
@@ -114,19 +114,20 @@ pub struct HeldSource {
     /// The muzzle of the long gun in a hand, in the holding wrist's frame, cockpit metres, as the
     /// input tick measured it.
     pub long_gun_muzzle: fn(Hand) -> Option<Vec3>,
-    /// The character whose gun the last input tick offered a hand, as an address.
-    pub steal_offer: fn(Hand) -> Option<usize>,
+    /// The character whose gun the last input tick offered a hand.
+    pub steal_offer: fn(Hand) -> Option<GamePtr<Character>>,
     /// The reload's zones on the held guns, with a knock's flash judged at the given instant.
     pub reload_views: fn(Stamp) -> ReloadViews,
     /// Whether a weapon is a single pistol: one pistol of the dual-wield pair split off to be held
     /// on its own, which shows and fires only its first gun.
-    pub is_single_pistol: fn(usize) -> bool,
+    pub is_single_pistol: fn(GamePtr<WeaponBase>) -> bool,
     /// The world-space offset a finite rack source's second pistol is drawn at while neither of
     /// the pair is claimed.
-    pub rack_stack_offset: fn(usize) -> Option<Vec3>,
+    pub rack_stack_offset: fn(GamePtr<WeaponBase>) -> Option<Vec3>,
     /// The matrix to push for a part of a weapon in place of the corrected one, at a render
     /// fraction: a slide held back or worked, or a magazine part in the hand. `None` leaves it.
-    pub adjust_part: fn(&ModelAttachementWeaponComponent, usize, Mat4, f32) -> Option<Mat4>,
+    pub adjust_part:
+        fn(&ModelAttachementWeaponComponent, GamePtr<WeaponBase>, Mat4, f32) -> Option<Mat4>,
     /// Call a visitor with each weapon the player carries that no slot of the inventory holds, docked
     /// on the body or in a hand.
     ///
@@ -135,7 +136,7 @@ pub struct HeldSource {
     /// As [`each_kept_weapon`].
     pub each_kept_weapon: unsafe fn(&mut WeaponVisitor<'_>),
     /// How far the near-eye stipple is held back on a weapon while it is aimed, in `[0, 1]`.
-    pub aimed_solidity: fn(usize) -> f32,
+    pub aimed_solidity: fn(GamePtr<WeaponBase>) -> f32,
     /// The placement pass's reads ([`placement`]).
     pub placement: PlacementSource,
 }
@@ -155,12 +156,12 @@ pub struct PlacementSource {
     /// As [`placement::record_handle_placement`].
     pub record: unsafe fn(HandlePlacement),
     /// The snap of a weapon's gun in a hand.
-    pub snap: fn(usize, Hand) -> Option<SnapView>,
+    pub snap: fn(GamePtr<WeaponBase>, Hand) -> Option<SnapView>,
     /// Where a weapon is on its way onto a hand's grip, sampled now.
-    pub slide: fn(usize, Hand) -> Option<GripSlide>,
+    pub slide: fn(GamePtr<WeaponBase>, Hand) -> Option<GripSlide>,
     /// How far the gun body of a weapon in a hand strays from its seat on the hand's body, in the
     /// gun's own frame; `None` without a joined gun body.
-    pub body_deviation: fn(Hand, usize) -> Option<Pose>,
+    pub body_deviation: fn(Hand, GamePtr<WeaponBase>) -> Option<Pose>,
     /// The weapons armed in the hands that the carry set keeps rather than an inventory.
     ///
     /// # Safety
@@ -169,10 +170,10 @@ pub struct PlacementSource {
     pub carried_for: for<'a> unsafe fn(&'a Inventory) -> Vec<&'a WeaponBase>,
 }
 
-/// The hand the weapon at `address` is armed in.
+/// The hand `weapon` is armed in.
 #[inline]
-pub fn armed_hand_of(address: usize) -> Option<Hand> {
-    (source().armed_hand_of)(address)
+pub fn armed_hand_of(weapon: GamePtr<WeaponBase>) -> Option<Hand> {
+    (source().armed_hand_of)(weapon)
 }
 
 /// The weapon armed in `hand`, when `owner`'s inventory or the carry set holds it.
@@ -187,16 +188,16 @@ pub unsafe fn armed_weapon(owner: &Character, hand: Hand) -> Option<&WeaponBase>
     unsafe { (source().armed_weapon)(owner, hand) }
 }
 
-/// The hand holding the weapon at `address`, while the mod owns its attach bones.
+/// The hand holding `weapon`, while the mod owns its attach bones.
 #[inline]
-pub fn owned_holder(address: usize) -> Option<Hand> {
-    (source().owned_holder)(address)
+pub fn owned_holder(weapon: GamePtr<WeaponBase>) -> Option<Hand> {
+    (source().owned_holder)(weapon)
 }
 
-/// The hand the weapon at `address` is in: the hand holding it while the mod owns its attach
-/// bones, else the hand it is armed in.
-pub fn holder(address: usize) -> Option<Hand> {
-    owned_holder(address).or_else(|| armed_hand_of(address))
+/// The hand `weapon` is in: the hand holding it while the mod owns its attach bones, else the hand
+/// it is armed in.
+pub fn holder(weapon: GamePtr<WeaponBase>) -> Option<Hand> {
+    owned_holder(weapon).or_else(|| armed_hand_of(weapon))
 }
 
 /// What each hand holds now, by [`Hand::index`]: each part read from its source at the call, the
@@ -220,11 +221,11 @@ pub fn long_gun_muzzle(hand: Hand) -> Option<Vec3> {
     (source().long_gun_muzzle)(hand)
 }
 
-/// The character whose gun the last input tick offered `hand`, as an address: the hand is within
-/// its steal reach of a gun in its hands or holstered on its body. `None` when no gun on a
-/// character was offered to it, or once a grab consumed the offer.
+/// The character whose gun the last input tick offered `hand`: the hand is within its steal reach
+/// of a gun in its hands or holstered on its body. `None` when no gun on a character was offered to
+/// it, or once a grab consumed the offer.
 #[inline]
-pub fn steal_offer(hand: Hand) -> Option<usize> {
+pub fn steal_offer(hand: Hand) -> Option<GamePtr<Character>> {
     (source().steal_offer)(hand)
 }
 
@@ -234,26 +235,25 @@ pub fn reload_views(now: Stamp) -> ReloadViews {
     (source().reload_views)(now)
 }
 
-/// Whether the weapon at `address` is a single pistol, split off the dual-wield pair.
+/// Whether `weapon` is a single pistol, split off the dual-wield pair.
 #[inline]
-pub fn is_single_pistol(address: usize) -> bool {
-    (source().is_single_pistol)(address)
+pub fn is_single_pistol(weapon: GamePtr<WeaponBase>) -> bool {
+    (source().is_single_pistol)(weapon)
 }
 
-/// The world-space offset the second pistol of the finite rack source at `address` is drawn at
-/// while neither of the pair is claimed.
+/// The world-space offset the second pistol of the finite rack source `weapon` is drawn at while
+/// neither of the pair is claimed.
 #[inline]
-pub fn rack_stack_offset(address: usize) -> Option<Vec3> {
-    (source().rack_stack_offset)(address)
+pub fn rack_stack_offset(weapon: GamePtr<WeaponBase>) -> Option<Vec3> {
+    (source().rack_stack_offset)(weapon)
 }
 
-/// The matrix to push for `part` of the weapon at `weapon` in place of `matrix`, at the render
-/// fraction `dtf`: a slide held back or worked, or a magazine part in the hand. `None` leaves the
-/// part as it is.
+/// The matrix to push for `part` of `weapon` in place of `matrix`, at the render fraction `dtf`: a
+/// slide held back or worked, or a magazine part in the hand. `None` leaves the part as it is.
 #[inline]
 pub fn adjust_part(
     part: &ModelAttachementWeaponComponent,
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     matrix: Mat4,
     dtf: f32,
 ) -> Option<Mat4> {
@@ -271,10 +271,10 @@ pub(crate) unsafe fn each_kept_weapon(visit: &mut WeaponVisitor<'_>) {
     unsafe { (source().each_kept_weapon)(visit) }
 }
 
-/// How far the near-eye stipple is held back on the weapon at `address`: one for an aimed gun, zero
-/// for any other, eased between.
-pub(crate) fn aimed_solidity(address: usize) -> f32 {
-    (source().aimed_solidity)(address)
+/// How far the near-eye stipple is held back on `weapon`: one for an aimed gun, zero for any other,
+/// eased between.
+pub(crate) fn aimed_solidity(weapon: GamePtr<WeaponBase>) -> f32 {
+    (source().aimed_solidity)(weapon)
 }
 
 fn source() -> &'static HeldSource {

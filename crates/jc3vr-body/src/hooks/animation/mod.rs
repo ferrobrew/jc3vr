@@ -11,7 +11,7 @@ use jc3gi::{
     character::character::{AnimationController, Character},
     hash::HashString,
 };
-use jc3vr_core::hash::hashlittle;
+use jc3vr_core::{game_ptr::GamePtr, hash::hashlittle};
 use re_utilities::hook_library::HookLibrary;
 
 use crate::hooks::input::locomotion::head_decoupled;
@@ -115,10 +115,8 @@ pub unsafe fn ready_body_machine(character: &Character) -> Option<&StateMachineI
     }
     let machine = unsafe { body_rule_system(character)?.m_StateMachineInstance.as_ref() }?;
     unsafe { machine.m_CurrentState.as_ref() }?;
-    let expected_user = std::ptr::from_ref(character)
-        .cast::<u8>()
-        .wrapping_add(Character::GAME_OBJECT_BASE_OFFSET as usize);
-    if !std::ptr::eq(machine.m_UserData.cast::<u8>(), expected_user) {
+    let expected_user = GamePtr::from_ref(character).game_object();
+    if GamePtr::new(machine.m_UserData.cast()) != Some(expected_user) {
         return None;
     }
     let handle = unsafe { machine.m_StateMachine.as_ref() }?;

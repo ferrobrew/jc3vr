@@ -30,6 +30,8 @@ pub(super) fn clear() {
     PLAN.set(None);
 }
 
+/// The character and the animation controller are held as addresses, identities only, which a
+/// placement compares with its own.
 #[derive(Copy, Clone)]
 struct PlacementPlan {
     character: usize,

@@ -31,7 +31,7 @@ use jc3gi::{
     state::StateContext,
     types::math::Matrix4,
 };
-use jc3vr_core::{hash::hashlittle, published::Counter};
+use jc3vr_core::{game_ptr::GamePtr, hash::hashlittle, published::Counter};
 use jc3vr_view::headpose;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -116,7 +116,7 @@ fn update_getup(
 /// A blend-in the recovery ran to its end, for the pose evaluation that leaves it.
 #[derive(Debug, Copy, Clone)]
 struct Completed {
-    /// The character whose blend it was.
+    /// The address of the character whose blend it was, an identity only.
     owner: usize,
     /// How far the destination was turned from the facing the ragdoll's pose matched, radians, or
     /// `None` when the body has no steered heading and it kept that facing.
@@ -145,10 +145,8 @@ unsafe fn complete_blend_in(
         return None;
     }
     let character = unsafe { Character::GetLocalPlayerCharacter().as_ref() }?;
-    let user = std::ptr::from_ref(character)
-        .cast::<u8>()
-        .wrapping_add(Character::GAME_OBJECT_BASE_OFFSET as usize);
-    if !std::ptr::eq(context.m_User.cast::<u8>(), user)
+    let user = GamePtr::from_ref(character).game_object();
+    if GamePtr::new(context.m_User.cast()) != Some(user)
         || !LOCOMOTION_CONFIG.query(|config| config.skips.getup)
         || !head_decoupled(character)
     {

@@ -17,6 +17,7 @@ use tracking_format::event::{
 /// A body's state before a force, as the writer read it.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct BodyBefore {
+    /// The address of the body's owner, for the recording.
     pub object: Option<usize>,
     pub mass_kg: Option<f32>,
     pub linear: Vec3,

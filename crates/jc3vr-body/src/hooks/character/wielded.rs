@@ -12,8 +12,9 @@ use std::ptr;
 use detours_macro::detour;
 use jc3gi::{
     animation::rule_system::StateMachineInstance, character::character::Character,
-    equipment::weapon_animation::WeaponWieldedCondition,
+    equipment::weapon_animation::WeaponWieldedCondition, game::GameObject,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::controllers::body::unarmed;
@@ -66,7 +67,7 @@ unsafe fn relaxes(
         return false;
     };
     // SAFETY: the instance's own character is live while its graph evaluates.
-    let character = unsafe { &*character };
+    let character = unsafe { &*character.as_ptr() };
     if !character.m_IsLocalCharacter {
         return false;
     }
@@ -79,11 +80,8 @@ unsafe fn relaxes(
 }
 
 /// The character `instance` animates: its user data is the character's game-object subobject.
-fn owner(instance: &StateMachineInstance) -> Option<*const Character> {
-    let game_object = instance.m_UserData as usize;
-    if game_object == 0 {
-        return None;
-    }
-    let character = game_object.checked_sub(Character::GAME_OBJECT_BASE_OFFSET as usize)?;
-    Some(character as *const Character)
+fn owner(instance: &StateMachineInstance) -> Option<GamePtr<Character>> {
+    let game_object = GamePtr::<GameObject>::new(instance.m_UserData.cast())?;
+    // SAFETY: the condition is a character's, so its machine animates one.
+    Some(unsafe { game_object.downcast_unchecked() })
 }

@@ -444,7 +444,7 @@ unsafe fn finish(
         owner as *const Character as usize,
         Hand::BOTH.map(|hand| {
             Some((
-                armed_weapons[hand.index()]?.address,
+                armed_weapons[hand.index()]?.native,
                 gun_targets[hand.index()]?,
             ))
         }),

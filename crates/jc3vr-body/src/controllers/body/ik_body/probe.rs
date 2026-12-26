@@ -17,7 +17,7 @@ use body_rig::{
 };
 use glam::{Vec2, Vec3};
 use jc3gi::character::character::Character;
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use parking_lot::Mutex;
 
 use crate::{
@@ -135,7 +135,7 @@ unsafe fn cast(character: &Character, requests: [Option<Request>; 2], now: Stamp
 
 fn cast_options(character: *const Character) -> CastOptions {
     CastOptions {
-        ignore: [character as usize, 0],
+        ignore: [GamePtr::new(character).map(GamePtr::physics_object), None],
         ..CastOptions::default()
     }
 }
@@ -178,7 +178,8 @@ mod tests {
         let character = std::ptr::dangling::<Character>();
         let options = cast_options(character);
 
-        assert_eq!(options.ignore, [character as usize, 0]);
+        let ignored = GamePtr::new(character).unwrap().physics_object();
+        assert_eq!(options.ignore, [Some(ignored), None]);
         assert!(!options.see_through);
         assert!(!options.material);
     }

@@ -3,7 +3,7 @@
 
 use glam::{Mat4, Vec3};
 use jc3gi::character::character::Character;
-use jc3vr_core::{published::Counter, render_frame::RenderFrameSlot};
+use jc3vr_core::{game_ptr::GamePtr, published::Counter, render_frame::RenderFrameSlot};
 use jc3vr_input::frame::{self, Hand, Pose};
 use jc3vr_view::{
     controllers::cockpit::{CockpitTransform, body_of_head},
@@ -520,10 +520,10 @@ impl LateFrame {
 
 fn character_transport() -> Option<[Mat4; 2]> {
     let current = unsafe { Character::GetLocalPlayerCharacter() };
-    if !matches_local_character(current as usize, ik::local_character()) {
+    if !matches_local_character(GamePtr::new(current), ik::local_character()) {
         return None;
     }
-    // The game-thread lookup owns the lifetime check; the IK address is only an identity.
+    // The game-thread lookup owns the lifetime check; the IK's pointer is only an identity.
     let character = unsafe { current.as_ref() }?;
     let pair = [
         Mat4::from(character.m_WorldMatrixT0),
@@ -534,8 +534,11 @@ fn character_transport() -> Option<[Mat4; 2]> {
         .then_some(pair)
 }
 
-fn matches_local_character(current: usize, recorded: usize) -> bool {
-    current != 0 && current == recorded
+fn matches_local_character(
+    current: Option<GamePtr<Character>>,
+    recorded: Option<GamePtr<Character>>,
+) -> bool {
+    current.is_some() && current == recorded
 }
 
 fn compose_render_shoulders(active: &ActiveHands) -> [Option<PosePair>; 2] {

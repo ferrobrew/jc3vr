@@ -29,10 +29,10 @@ use jc3gi::{
         },
         weapon::{WeaponBase, WeaponData, WeaponState},
     },
-    game::GameObjectRenderContext,
+    game::{GameObject, GameObjectRenderContext},
     types::math::Matrix4,
 };
-use jc3vr_core::{published::Stamp, render_frame::RenderFrameSlot};
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp, render_frame::RenderFrameSlot};
 use jc3vr_input::frame::Hand;
 use parking_lot::RwLock;
 use re_utilities::hook_library::HookLibrary;
@@ -48,10 +48,7 @@ use crate::{
                 math::{lerp_transform, pose_matrix},
             },
         },
-        held::{
-            self,
-            native::{self, weapon_at},
-        },
+        held::{self, native},
     },
 };
 
@@ -72,7 +69,7 @@ pub type ObserveWeapon = unsafe fn(&WeaponBase);
 /// One gun mesh's submitted pose, for comparison with its identified current collision body.
 #[derive(Debug, Copy, Clone)]
 pub struct RenderedGun {
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     pub matrix: Mat4,
     pub fraction: f32,
     pub at: Stamp,
@@ -90,7 +87,7 @@ pub(super) fn begin_frame() {
 
 /// The hand that owns this gun, retaining paired-gun placement through native state changes.
 pub fn gun_hand(
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     state: WeaponState,
     bone: Option<u32>,
     index: usize,
@@ -155,10 +152,15 @@ fn weapon_update_render(game_object: *mut c_void, context: *const GameObjectRend
 /// Re-push the model matrix of each gun of `game_object`'s weapon that the local player wields in
 /// a hand attach bone, with that hand's correction.
 unsafe fn late_update_weapon(game_object: *mut c_void, context: *const GameObjectRenderContext) {
-    let (Some(context), false) = (unsafe { context.as_ref() }, game_object.is_null()) else {
+    let (Some(context), Some(game_object)) = (
+        unsafe { context.as_ref() },
+        GamePtr::<GameObject>::new(game_object.cast()),
+    ) else {
         return;
     };
-    let weapon = unsafe { &*weapon_at(game_object.cast()) };
+    // SAFETY: the hooked update runs on a weapon's own `CGameObject` subobject.
+    let native = unsafe { game_object.downcast_unchecked::<WeaponBase>() };
+    let weapon = unsafe { &*native.as_ptr() };
     for observe in
         contributions::get().map_or(&[][..], |contributions| contributions.weapon_observers)
     {
@@ -167,7 +169,7 @@ unsafe fn late_update_weapon(game_object: *mut c_void, context: *const GameObjec
         unsafe { observe(weapon) };
     }
     // A finite rack pair's second pistol is drawn apart from the first while neither is claimed.
-    if let Some(offset) = held::rack_stack_offset(weapon as *const WeaponBase as usize)
+    if let Some(offset) = held::rack_stack_offset(native)
         && let Some(mut gun) = unsafe { native::gun_ptr(weapon, 1) }
     {
         // SAFETY: the gun is its own object, live with the weapon.
@@ -186,9 +188,8 @@ unsafe fn late_update_weapon(game_object: *mut c_void, context: *const GameObjec
     let local = ik::local_character();
     // `m_User` is a `weak_ptr<CCharacter>`; its first word is the character. Checked before the
     // frame lock, since this runs for every weapon in the world.
-    let address = weapon as *const WeaponBase as usize;
-    let owned = held::holder(address).is_some();
-    if local == 0 || (weapon.m_User[0] as usize != local && !owned) {
+    let owned = held::holder(native).is_some();
+    if local.is_none() || (GamePtr::new(weapon.m_User[0].cast()) != local && !owned) {
         return;
     }
     let Some(frame) = frame::current() else {
@@ -207,13 +208,7 @@ unsafe fn late_update_weapon(game_object: *mut c_void, context: *const GameObjec
             .m_lBoneAttachementPerWeaponState
             .get(state as usize)
             .copied();
-        let Some(hand) = gun_hand(
-            weapon as *const WeaponBase as usize,
-            state,
-            bone,
-            gun_index,
-            count,
-        ) else {
+        let Some(hand) = gun_hand(native, state, bone, gun_index, count) else {
             continue;
         };
         let Some(instance) = (unsafe { gun.m_BaseModelInstance.as_mut() }) else {
@@ -235,7 +230,7 @@ unsafe fn late_update_weapon(game_object: *mut c_void, context: *const GameObjec
             unsafe { record_effect_corrections(gun, rendered, context.m_Dt, dtf) };
         }
         let gun = RenderedGun {
-            weapon: weapon as *const WeaponBase as usize,
+            weapon: native,
             matrix: rendered,
             fraction: dtf,
             at: Stamp::now(),
@@ -405,6 +400,7 @@ const MAX_ATTACHED_INSTANCES: usize = 64;
 /// One playing attached effect placed on the drawn gun for the frame's effect render job.
 #[derive(Debug, Copy, Clone)]
 struct EffectCorrection {
+    /// The address of the effect's instance data, an identity only: the job compares its own.
     instance: usize,
     correction: Mat4,
     dt: f32,

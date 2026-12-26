@@ -52,6 +52,7 @@ pub(super) fn replaces_ring(target: &GripTarget) -> bool {
 /// One model's glow.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Glow {
+    /// The model instance's address, as the outline registry keys it.
     model: usize,
     reach: Reach,
     colour: [f32; 3],

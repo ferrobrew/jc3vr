@@ -18,10 +18,15 @@
 
 mod class;
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
-use jc3vr_core::published::{Stamp, Step};
+use jc3gi::{
+    equipment::weapon::{WeaponBase, WeaponData},
+    physics::PfxRigidBody,
+};
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{Stamp, Step},
+};
 use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 
@@ -35,13 +40,11 @@ use crate::{
 /// A gun in a hand, as the weapon handling's input tick read it.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct HeldGun {
-    /// The weapon's address.
-    pub weapon: NonZeroUsize,
-    /// The gun's address (its `WeaponData`).
-    pub gun: NonZeroUsize,
-    /// The gun's own body's engine wrapper, as an address, which the body's instance must still
-    /// be: it proves the gun alive when its body is made.
-    pub wrapper: NonZeroUsize,
+    pub weapon: GamePtr<WeaponBase>,
+    pub gun: GamePtr<WeaponData>,
+    /// The gun's own body's engine wrapper, which the body's instance must still be: it proves the
+    /// gun alive when its body is made.
+    pub wrapper: GamePtr<PfxRigidBody>,
     /// The gun's own body's id.
     pub body: u32,
     pub class: HeftClass,
@@ -102,8 +105,7 @@ impl MassSource {
 /// One hand's gun body on the last step, for the readout.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct GunBodyStatus {
-    /// The weapon's address.
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     pub body_id: u32,
     /// Whether the body is in the simulation.
     pub in_world: bool,
@@ -155,7 +157,7 @@ pub struct StepRecord {
     /// Each holding hand's gun body, by the holding hand.
     pub statuses: [Option<GunBodyStatus>; 2],
     /// Each holding hand's weapon and its gun body's deviation, held to the drawn gun's limits.
-    pub deviations: [Option<(usize, Pose)>; 2],
+    pub deviations: [Option<(GamePtr<WeaponBase>, Pose)>; 2],
     /// Each bracing hand whose brace broke on this step, by the bracing hand.
     pub support_broke: [bool; 2],
     pub made: u64,
@@ -203,7 +205,7 @@ pub fn physical_hands() -> [bool; 2] {
 /// gun's own frame, held to the drawn gun's limits: the rigid grip's pin carries the drawn gun by
 /// it, so the gun is drawn where its body is, within a couple of degrees of the hand's grip.
 /// `None` without a joined gun body for that weapon in that hand.
-pub fn deviation(hand: Hand, weapon: usize) -> Option<Pose> {
+pub fn deviation(hand: Hand, weapon: GamePtr<WeaponBase>) -> Option<Pose> {
     let shared = SHARED.lock();
     if !shared.stepped_lately(Stamp::now()) {
         return None;
@@ -215,7 +217,7 @@ pub fn deviation(hand: Hand, weapon: usize) -> Option<Pose> {
 
 /// Queue a shot of `weapon`'s gun in `hand` for the next step, which kicks the gun body. Called
 /// from the per-shot seam, on the thread that updates the weapon.
-pub fn queue_shot(hand: Hand, weapon: usize) {
+pub fn queue_shot(hand: Hand, weapon: GamePtr<WeaponBase>) {
     let mut shared = SHARED.lock();
     let queued = &mut shared.shots[hand.index()];
     *queued = match *queued {
@@ -225,7 +227,7 @@ pub fn queue_shot(hand: Hand, weapon: usize) {
 }
 
 /// Take the shots queued since the last step: each hand's weapon and the count.
-pub fn take_shots() -> [Option<(usize, u32)>; 2] {
+pub fn take_shots() -> [Option<(GamePtr<WeaponBase>, u32)>; 2] {
     std::mem::take(&mut SHARED.lock().shots)
 }
 
@@ -304,9 +306,9 @@ struct Shared {
     /// The step the holds were published at.
     published: Option<Step>,
     /// Shots queued since the last step: each hand's weapon and the count.
-    shots: [Option<(usize, u32)>; 2],
+    shots: [Option<(GamePtr<WeaponBase>, u32)>; 2],
     /// Each holding hand's weapon and its gun body's deviation, from the last step.
-    deviations: [Option<(usize, Pose)>; 2],
+    deviations: [Option<(GamePtr<WeaponBase>, Pose)>; 2],
     /// Each bracing hand whose brace broke since the foregrip last looked, by the bracing hand.
     support_broke: [bool; 2],
     stepped: Option<Stamp>,
@@ -357,11 +359,16 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
 mod tests {
     use super::*;
 
-    fn gun(at: usize) -> HeldGun {
+    /// A pointer to no object, which nothing here dereferences.
+    fn at<T>(address: usize) -> GamePtr<T> {
+        GamePtr::new(address as *const T).unwrap()
+    }
+
+    fn gun(address: usize) -> HeldGun {
         HeldGun {
-            weapon: NonZeroUsize::new(at).unwrap(),
-            gun: NonZeroUsize::new(at + 8).unwrap(),
-            wrapper: NonZeroUsize::new(at + 16).unwrap(),
+            weapon: at(address),
+            gun: at(address + 8),
+            wrapper: at(address + 16),
             body: 7,
             class: HeftClass::Rifle,
             guns: 1,
@@ -372,7 +379,7 @@ mod tests {
     #[test]
     fn the_holding_hand_carries_a_bracing_hand_with_its_gun() {
         let held = GunBodyStatus {
-            weapon: 0x1000,
+            weapon: at(0x1000),
             body_id: 7,
             in_world: true,
             mass_kg: 4.0,

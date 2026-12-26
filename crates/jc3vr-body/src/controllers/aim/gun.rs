@@ -25,7 +25,10 @@ use jc3gi::{
     },
     types::math::Vector3,
 };
-use jc3vr_core::published::{Counter, Stamp};
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{Counter, Stamp},
+};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -51,8 +54,8 @@ pub(super) fn hook_library() -> HookLibrary {
 /// The player's wielded weapon, as the gun aim sees it.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct HeldWeapon {
-    /// The weapon's address.
-    pub address: usize,
+    /// The native weapon object.
+    pub native: GamePtr<WeaponBase>,
     /// The weapon type's name hash, the key of the sight table.
     pub hash: u32,
     /// The hand each gun rides, indexed by gun; `None` for a gun off the hands.
@@ -116,7 +119,7 @@ pub(super) unsafe fn sight_rays(
 ) -> (HeldWeapon, [Option<(usize, Ray)>; 2]) {
     let sight = sights::resolve(weapon.m_WeaponNameHash);
     let mut held = HeldWeapon {
-        address: weapon as *const WeaponBase as usize,
+        native: GamePtr::from_ref(weapon),
         hash: weapon.m_WeaponNameHash,
         gun_hands: [None; MAX_GUNS],
         sight,
@@ -194,7 +197,7 @@ fn update_from_user_post_sim(
     (hooks.pin_single)(w);
     // Every character's weapons pass through here on the worker threads, so anything that is
     // neither the local player's nor the mounted gun the hands aim is ruled out before any lock.
-    if !(w.m_IsUserLocalPlayer || mounted::is_mounted_weapon(weapon as usize)) {
+    if !(w.m_IsUserLocalPlayer || mounted::is_mounted_weapon(GamePtr::from_ref(w))) {
         return original(aim_position, input);
     }
     // The shot's hand and the gun aim read the attach bones, which a state task may have moved
@@ -217,13 +220,12 @@ fn update_from_user_post_sim(
 /// The aim point for the gun `weapon` will update next, when `weapon` is the aimed weapon: a
 /// wielded gun's hand, or a mounted gun's handles ([`mounted::target`]).
 fn hand_target(weapon: &WeaponBase) -> Option<Vec3> {
-    let address = weapon as *const WeaponBase as usize;
-    if let Some(target) = mounted::target(address) {
+    if let Some(target) = mounted::target(GamePtr::from_ref(weapon)) {
         AIMED.bump();
         return Some(target);
     }
     let snapshot = SNAPSHOT.lock().filter(Snapshot::fresh)?;
-    if snapshot.weapon.address != weapon as *const WeaponBase as usize {
+    if snapshot.weapon.native != GamePtr::from_ref(weapon) {
         return None;
     }
     let target = snapshot
@@ -271,7 +273,7 @@ static KEPT: Counter = Counter::new();
 /// `weapon` must be live.
 pub unsafe fn guns(weapon: &WeaponBase) -> impl Iterator<Item = Option<&WeaponData>> {
     let count = unsafe { gun_count(weapon) };
-    let count = if is_single_pistol(weapon as *const WeaponBase as usize) {
+    let count = if is_single_pistol(GamePtr::from_ref(weapon)) {
         count.min(1)
     } else {
         count

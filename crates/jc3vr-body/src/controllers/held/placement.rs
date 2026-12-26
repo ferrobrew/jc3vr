@@ -9,8 +9,9 @@
 use glam::{Quat, Vec3};
 use jc3gi::{
     character::{character::SafeBoneIndex, inventory::Inventory},
-    equipment::weapon::WeaponBase,
+    equipment::weapon::{WeaponBase, WeaponData},
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::held::source;
@@ -74,8 +75,9 @@ pub fn slide_offset(slide: &GripSlide, grip: Pose) -> Pose {
 /// The primary gun and its solved wrist immediately after native attachment placement.
 pub struct HandlePlacement {
     pub generation: u64,
-    pub weapon: usize,
-    pub primary_gun: usize,
+    pub weapon: GamePtr<WeaponBase>,
+    /// The weapon's first gun.
+    pub primary_gun: GamePtr<WeaponData>,
     pub holder: Hand,
     pub wrist_world: Pose,
     pub weight: f32,
@@ -101,20 +103,20 @@ pub unsafe fn record_handle_placement(input: HandlePlacement) {
 
 /// The snap of `weapon`'s gun in `hand`.
 #[inline]
-pub fn snap(weapon: usize, hand: Hand) -> Option<SnapView> {
+pub fn snap(weapon: GamePtr<WeaponBase>, hand: Hand) -> Option<SnapView> {
     (source().placement.snap)(weapon, hand)
 }
 
 /// Where `weapon` is on its way onto `hand`'s grip, sampled now.
 #[inline]
-pub fn slide(weapon: usize, hand: Hand) -> Option<GripSlide> {
+pub fn slide(weapon: GamePtr<WeaponBase>, hand: Hand) -> Option<GripSlide> {
     (source().placement.slide)(weapon, hand)
 }
 
 /// How far the gun body of `weapon` in `hand` strays from its seat on the hand's body, in the
 /// gun's own frame; `None` without a joined gun body for that weapon in that hand.
 #[inline]
-pub fn body_deviation(hand: Hand, weapon: usize) -> Option<Pose> {
+pub fn body_deviation(hand: Hand, weapon: GamePtr<WeaponBase>) -> Option<Pose> {
     (source().placement.body_deviation)(hand, weapon)
 }
 

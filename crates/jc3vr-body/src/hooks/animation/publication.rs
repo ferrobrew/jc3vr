@@ -17,6 +17,7 @@ use crate::hooks::character::pose;
 pub(crate) struct Receipt {
     pub serial: u64,
     pub skeleton: SkeletonKey,
+    /// The pose producer's address, which only tells it from another.
     pub producer: usize,
     pub bones: u32,
 }
@@ -24,6 +25,7 @@ pub(crate) struct Receipt {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Evaluation {
     skeleton: SkeletonKey,
+    /// As [`Receipt::producer`].
     producer: usize,
     bones: u32,
 }

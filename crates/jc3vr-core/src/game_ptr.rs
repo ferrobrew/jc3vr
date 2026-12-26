@@ -8,9 +8,15 @@
 //!
 //! - `GamePtr::physics_object` and `GamePtr::game_object` go from a class that starts with its
 //!   physics game object ([`PhysicsClass`]) to its bases, which every such object has;
-//! - `GamePtr::downcast` goes back from either address, through the engine's run-time type test.
+//! - `GamePtr::downcast` goes back from either address, through the engine's run-time type test,
+//!   and `GamePtr::downcast_unchecked` without it, where the caller already knows the class.
 //!
-//! These are the only places the subobject's offset is applied to a typed pointer.
+//! An explosive circulates under three. Its start is what the engine's class pointers name, its
+//! physics game object lies further in and is what its body's owner names, and its `CGameObject`
+//! subobject is a little past that. It has its own conversions: `GamePtr::<Explosive>::body_owner`,
+//! `GamePtr::<Explosive>::game_object`, and back from its game object, `GamePtr::explosive`.
+//!
+//! These are the only places a subobject's offset is applied to a typed pointer.
 
 use std::{
     fmt,
@@ -20,7 +26,7 @@ use std::{
 
 use jc3gi::{
     character::character::Character,
-    equipment::weapon::WeaponBase,
+    equipment::{explosive::Explosive, weapon::WeaponBase},
     game::GameObject,
     physics::{PhysicsGameObject, RigidObject},
     vehicle::{parts::VehiclePartGameObject, vehicle::Vehicle},
@@ -73,6 +79,26 @@ use jc3gi::{
 ///     wants_game_object(weapon);
 /// }
 /// ```
+///
+/// An explosive's start is not its body's owner, so it has no `physics_object`:
+///
+/// ```
+/// # use jc3gi::{equipment::explosive::Explosive, physics::PhysicsGameObject};
+/// # use jc3vr_core::game_ptr::GamePtr;
+/// fn wants_physics_object(_: GamePtr<PhysicsGameObject>) {}
+/// fn pass(charge: GamePtr<Explosive>) {
+///     wants_physics_object(charge.body_owner());
+/// }
+/// ```
+///
+/// ```compile_fail,E0599
+/// # use jc3gi::{equipment::explosive::Explosive, physics::PhysicsGameObject};
+/// # use jc3vr_core::game_ptr::GamePtr;
+/// fn wants_physics_object(_: GamePtr<PhysicsGameObject>) {}
+/// fn pass(charge: GamePtr<Explosive>) {
+///     wants_physics_object(charge.physics_object());
+/// }
+/// ```
 #[repr(transparent)]
 pub struct GamePtr<T>(NonNull<T>);
 
@@ -115,6 +141,14 @@ impl<T> GamePtr<T> {
     }
 }
 
+/// A handle a caller already checked for null.
+impl<T> From<NonNull<T>> for GamePtr<T> {
+    #[inline]
+    fn from(ptr: NonNull<T>) -> Self {
+        Self(ptr)
+    }
+}
+
 impl<T: PhysicsClass> GamePtr<T> {
     /// The object as its `CPhysicsGameObject` base, as a physics query and a body's owner name it.
     #[inline]
@@ -125,10 +159,7 @@ impl<T: PhysicsClass> GamePtr<T> {
     /// The object's `CGameObject` subobject, as references, holders, and the type tests name it.
     #[inline]
     pub fn game_object(self) -> GamePtr<GameObject> {
-        // Wrapping, as the address is not checked to be a live allocation here; a live object's
-        // subobject lies inside it, so the result is never null.
-        let object = self.0.as_ptr().wrapping_byte_add(GAME_OBJECT_OFFSET);
-        GamePtr::new(object.cast()).expect("game pointer: a subobject's address wrapped to null")
+        offset(self, GAME_OBJECT_OFFSET)
     }
 
     /// Whether the object is of the class `type_id` names, or derives from it
@@ -181,6 +212,28 @@ impl GamePtr<GameObject> {
         GamePtr::new(self.as_ptr().wrapping_byte_sub(GAME_OBJECT_OFFSET).cast())
     }
 
+    /// The object this `CGameObject` subobject belongs to as a `T`, where the caller already knows
+    /// it is one and a type test would be another read of the object.
+    ///
+    /// # Safety
+    ///
+    /// The object must have been tested to be a `T`, or read from where only a `T` is stored.
+    #[inline]
+    pub unsafe fn downcast_unchecked<T: PhysicsClass>(self) -> GamePtr<T> {
+        offset_back(self, GAME_OBJECT_OFFSET)
+    }
+
+    /// The explosive this `CGameObject` subobject belongs to. There is no tested form: every
+    /// reference the mod follows here is one that only an explosive is stored in.
+    ///
+    /// # Safety
+    ///
+    /// The object must be an explosive's, read from where only an explosive is stored.
+    #[inline]
+    pub unsafe fn explosive(self) -> GamePtr<Explosive> {
+        offset_back(self, EXPLOSIVE_GAME_OBJECT_OFFSET)
+    }
+
     /// The physics game object this `CGameObject` subobject belongs to, or `None` for an object
     /// without one.
     ///
@@ -193,9 +246,26 @@ impl GamePtr<GameObject> {
     }
 }
 
+/// An explosive's addresses. A grenade and a planted charge start with their explosive, so either
+/// is cast to one where it is read.
+impl GamePtr<Explosive> {
+    /// The explosive's `CGameObject` subobject, as weak references and its render update name it.
+    #[inline]
+    pub fn game_object(self) -> GamePtr<GameObject> {
+        offset(self, EXPLOSIVE_GAME_OBJECT_OFFSET)
+    }
+
+    /// The physics game object inside the explosive, as its body's owner and a physics query name
+    /// it.
+    #[inline]
+    pub fn body_owner(self) -> GamePtr<PhysicsGameObject> {
+        offset(self, EXPLOSIVE_GAME_OBJECT_OFFSET - GAME_OBJECT_OFFSET)
+    }
+}
+
 /// A class whose `CPhysicsGameObject` base lies at its start, so that a pointer to the object is a
 /// pointer to its physics game object. An explosive is not one: its physics game object lies inside
-/// it ([`Explosive::GAME_OBJECT_BASE_OFFSET`](jc3gi::equipment::explosive::Explosive::GAME_OBJECT_BASE_OFFSET)).
+/// it ([`Explosive::GAME_OBJECT_BASE_OFFSET`]), and it has conversions of its own.
 ///
 /// # Safety
 ///
@@ -289,8 +359,29 @@ impl<T> fmt::Debug for GamePtr<T> {
     }
 }
 
+/// The subobject `bytes` into the object at `object`.
+#[inline]
+fn offset<T, U>(object: GamePtr<T>, bytes: usize) -> GamePtr<U> {
+    // Wrapping, as the address is not checked to be a live allocation here; a live object's
+    // subobject lies inside it, so the result is never null.
+    GamePtr::new(object.as_ptr().wrapping_byte_add(bytes).cast())
+        .expect("game pointer: a subobject's address wrapped to null")
+}
+
+/// The object whose subobject `bytes` into it is at `subobject`.
+#[inline]
+fn offset_back<T, U>(subobject: GamePtr<T>, bytes: usize) -> GamePtr<U> {
+    // Wrapping, as in `offset`; the object holding a live subobject starts past null.
+    GamePtr::new(subobject.as_ptr().wrapping_byte_sub(bytes).cast())
+        .expect("game pointer: an object's address wrapped to null")
+}
+
 /// How far into a physics game object its `CGameObject` subobject lies.
 const GAME_OBJECT_OFFSET: usize = PhysicsGameObject::GAME_OBJECT_BASE_OFFSET as usize;
+
+/// How far into an explosive its `CGameObject` subobject lies, past its physics game object's
+/// start.
+const EXPLOSIVE_GAME_OBJECT_OFFSET: usize = Explosive::GAME_OBJECT_BASE_OFFSET as usize;
 
 // The classes whose own offset the bindings name must agree with the base's, or `game_object`
 // would be wrong for them.
@@ -330,6 +421,26 @@ mod tests {
             0x1000 + WeaponBase::GAME_OBJECT_BASE_OFFSET as usize
         );
         assert_eq!(weapon.game_object(), weapon.physics_object().game_object());
+    }
+
+    #[test]
+    fn a_known_class_goes_back_from_its_game_object_to_its_start() {
+        let weapon = at::<WeaponBase>(0x1000);
+        // SAFETY: the conversion reads nothing, and the subobject is the weapon's own.
+        let back = unsafe { weapon.game_object().downcast_unchecked::<WeaponBase>() };
+        assert_eq!(back, weapon);
+    }
+
+    #[test]
+    fn an_explosives_three_addresses_differ_and_lead_to_each_other() {
+        let explosive = at::<Explosive>(0x1000);
+        let owner = explosive.body_owner();
+        let object = explosive.game_object();
+        assert_ne!(owner.address(), explosive.address());
+        assert_ne!(object.address(), owner.address());
+        assert_eq!(owner.game_object(), object);
+        // SAFETY: the conversion reads nothing, and the subobject is the explosive's own.
+        assert_eq!(unsafe { object.explosive() }, explosive);
     }
 
     #[test]

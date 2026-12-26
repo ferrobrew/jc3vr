@@ -83,11 +83,13 @@ fn with_miss(mut f: LateFrame, miss: Vec3) -> LateFrame {
 
 #[test]
 fn character_transport_requires_the_current_local_ik_identity() {
-    assert!(!matches_local_character(0, 0));
-    assert!(!matches_local_character(0, 17));
-    assert!(!matches_local_character(17, 0));
-    assert!(!matches_local_character(17, 23));
-    assert!(matches_local_character(17, 17));
+    // Pointers to no object, which nothing here dereferences.
+    let at = |address: usize| GamePtr::new(address as *const Character);
+    assert!(!matches_local_character(None, None));
+    assert!(!matches_local_character(None, at(17)));
+    assert!(!matches_local_character(at(17), None));
+    assert!(!matches_local_character(at(17), at(23)));
+    assert!(matches_local_character(at(17), at(17)));
 }
 
 #[test]

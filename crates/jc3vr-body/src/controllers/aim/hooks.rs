@@ -10,6 +10,7 @@
 
 use glam::Vec3;
 use jc3gi::equipment::weapon::{WeaponBase, WeaponInputs};
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Pose;
 
 use crate::contributions;
@@ -35,7 +36,8 @@ pub struct AimHooks {
     /// As [`probe_c4_stick`](Self::probe_c4_stick).
     pub probe_collide: unsafe fn(),
     /// The aim points of the weapons armed in the hands beside the wielded one, by the owner's
-    /// address, each the armed weapon's address and its hand's point.
+    /// address (zero while the aim is idle), an identity the reader compares, each the armed weapon
+    /// and its hand's point.
     pub publish_armed_targets: fn(usize, ArmedTargets),
     /// The hand bodies' step after the aim update, with the tick's length in seconds.
     pub after_aim: fn(f32),
@@ -58,8 +60,8 @@ pub struct AimHooks {
 }
 
 /// The weapon armed in each hand beside the wielded one and its hand's aim point, by
-/// [`Hand::index`](jc3vr_input::frame::Hand::index): the weapon's address and the point.
-pub(crate) type ArmedTargets = [Option<(usize, Vec3)>; 2];
+/// [`Hand::index`](jc3vr_input::frame::Hand::index).
+pub(crate) type ArmedTargets = [Option<(GamePtr<WeaponBase>, Vec3)>; 2];
 
 /// The registered table.
 #[inline]

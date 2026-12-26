@@ -28,10 +28,10 @@ use crate::controllers::{aim::ray::Ray, physics::local_player::LocalPlayer};
 /// What a cast should pass through.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
 pub struct CastOptions {
-    /// Game objects never hit (primary object pointers, such as a `CCharacter`), or zero. A vehicle
-    /// must be the first: the engine's filter accepts any vehicle it hits before it compares the
-    /// second ([`PlayerAimRaycastFilter::m_IgnoreObject`]).
-    pub ignore: [usize; 2],
+    /// Objects never hit, as a body's owner names them. A vehicle must be the first: the engine's
+    /// filter accepts any vehicle it hits before it compares the second
+    /// ([`PlayerAimRaycastFilter::m_IgnoreObject`]).
+    pub ignore: [Option<GamePtr<PhysicsGameObject>>; 2],
     /// Pass through the materials bullets and rays pass through (foliage, fences, glass), as the
     /// game's aim ray does.
     pub see_through: bool,
@@ -40,27 +40,30 @@ pub struct CastOptions {
 }
 
 impl CastOptions {
-    /// Pass through the local player character and `other` (a game object, or zero), and nothing
-    /// else.
+    /// Pass through the local player character and `other`, if any, and nothing else.
     ///
     /// # Safety
     ///
     /// The game thread.
     #[inline]
-    pub unsafe fn ignoring_player(other: usize) -> CastOptions {
-        let player = unsafe { Character::GetLocalPlayerCharacter() } as usize;
+    pub unsafe fn ignoring_player(other: Option<GamePtr<PhysicsGameObject>>) -> CastOptions {
+        let player = GamePtr::new(unsafe { Character::GetLocalPlayerCharacter() })
+            .map(GamePtr::physics_object);
         CastOptions {
             ignore: [other, player],
             ..CastOptions::default()
         }
     }
 
-    /// Pass through the local player `player` and `other` (a game object, or zero), and nothing
-    /// else: [`Self::ignoring_player`] for code that holds the player for the tick.
+    /// Pass through the local player `player` and `other`, if any, and nothing else:
+    /// [`Self::ignoring_player`] for code that holds the player for the tick.
     #[inline]
-    pub fn ignoring(player: &LocalPlayer<'_>, other: usize) -> CastOptions {
+    pub fn ignoring(
+        player: &LocalPlayer<'_>,
+        other: Option<GamePtr<PhysicsGameObject>>,
+    ) -> CastOptions {
         CastOptions {
-            ignore: [other, player.address()],
+            ignore: [other, Some(player.physics_object())],
             ..CastOptions::default()
         }
     }
@@ -75,12 +78,12 @@ impl CastOptions {
     #[inline]
     pub unsafe fn ignoring_rider(rider: &Character) -> CastOptions {
         let vehicle = if unsafe { rider.IsInStuntPosition() } {
-            0
+            None
         } else {
-            unsafe { rider.GetVehiclePtr() as usize }
+            GamePtr::new(unsafe { rider.GetVehiclePtr() }).map(GamePtr::physics_object)
         };
         CastOptions {
-            ignore: [vehicle, rider as *const Character as usize],
+            ignore: [vehicle, Some(GamePtr::from_ref(rider).physics_object())],
             ..CastOptions::default()
         }
     }
@@ -140,8 +143,8 @@ impl std::error::Error for RaycastError {}
 ///
 /// # Safety
 ///
-/// Must run on the simulation thread outside the physics step, and every object in
-/// `options.ignore` must be zero or a live game object.
+/// Must run on the simulation thread outside the physics step, and each object in `options.ignore`,
+/// if any, must be live.
 pub unsafe fn cast(
     ray: &Ray,
     max_distance: f32,
@@ -196,7 +199,9 @@ pub unsafe fn cast_on_with<R>(
             ptr::null_mut(),
         );
     }
-    filter.m_IgnoreObject = options.ignore.map(|object| object as *mut _);
+    filter.m_IgnoreObject = options
+        .ignore
+        .map(|object| object.map_or(ptr::null_mut(), GamePtr::as_ptr).cast());
     if options.see_through {
         unsafe {
             filter.base.SetIgnoreBulletPass(true);

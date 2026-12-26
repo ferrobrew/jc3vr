@@ -13,19 +13,23 @@
 //! ([`holds`]), written as the vehicle handling's tick finishes and as it stands down.
 
 use glam::Vec3;
-use jc3vr_core::published::{Published, Stage};
+use jc3gi::equipment::weapon::WeaponBase;
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{Published, Stage},
+};
 
 use crate::{contributions, controllers::mode::VehicleSeat};
 
-/// The vehicle handling's query functions behind every read of this module. Weapons are named by
-/// the address of their native object.
+/// The vehicle handling's query functions behind every read of this module. A weapon passed here is
+/// compared with the mounted gun and is not read through.
 #[derive(Clone, Copy)]
 pub struct MountedSource {
     /// Whether a weapon is the mounted gun the hands last aimed. Lock-free.
-    pub is_mounted_weapon: fn(usize) -> bool,
+    pub is_mounted_weapon: fn(GamePtr<WeaponBase>) -> bool,
     /// The mounted gun's aim point for the per-weapon update, when the weapon is the gun the hands
     /// aim.
-    pub target: fn(usize) -> Option<Vec3>,
+    pub target: fn(GamePtr<WeaponBase>) -> Option<Vec3>,
     /// The mounted gun's aim point for the character-level aim point.
     pub aim_point: fn() -> Option<Vec3>,
     /// The point the seated body aims at this update, from the player's seat (`None` out of a
@@ -37,16 +41,16 @@ pub struct MountedSource {
 /// The vehicle handling's seated body aim ([`seated_body_aim`]).
 pub(crate) type SeatedBodyAimFn = fn(Option<VehicleSeat>, bool, [Option<Vec3>; 2]) -> Option<Vec3>;
 
-/// Whether the weapon at `weapon` is the mounted gun the hands last aimed. Lock-free, for the
-/// per-weapon update of every character's weapons to rule a weapon out before taking any lock.
+/// Whether `weapon` is the mounted gun the hands last aimed. Lock-free, for the per-weapon update
+/// of every character's weapons to rule a weapon out before taking any lock.
 #[inline]
-pub fn is_mounted_weapon(weapon: usize) -> bool {
+pub fn is_mounted_weapon(weapon: GamePtr<WeaponBase>) -> bool {
     (source().is_mounted_weapon)(weapon)
 }
 
 /// The mounted gun's aim point for the per-weapon update, when `weapon` is the gun the hands aim.
 #[inline]
-pub fn target(weapon: usize) -> Option<Vec3> {
+pub fn target(weapon: GamePtr<WeaponBase>) -> Option<Vec3> {
     (source().target)(weapon)
 }
 

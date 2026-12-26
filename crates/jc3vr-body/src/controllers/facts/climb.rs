@@ -52,6 +52,9 @@ pub unsafe fn body_identity(body: u32) -> Option<BodyIdentity> {
 }
 
 /// The live metadata of a reached body. Static world geometry may have no engine owner.
+///
+/// The world, its body array, and the body's instance, owner, and shape are held as addresses, zero
+/// for none: together they tell the body from another given its number, and nothing follows them.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
 pub struct BodyIdentity {
     pub world: usize,

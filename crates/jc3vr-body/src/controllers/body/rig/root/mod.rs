@@ -914,7 +914,7 @@ unsafe fn headroom_blocked(feet: Vec3) -> bool {
     let from = feet + Vec3::Y * RIG.get().root.headroom_ray_start_m;
     let to = feet + Vec3::Y * BodyDimensions::CHARACTER_ESTIMATE.height;
     // SAFETY: the game thread.
-    let options = unsafe { CastOptions::ignoring_player(0) };
+    let options = unsafe { CastOptions::ignoring_player(None) };
     // SAFETY: the simulation phase; the ignored object is the live local character.
     matches!(
         unsafe { probe::scene_cast(from, to, &options) },

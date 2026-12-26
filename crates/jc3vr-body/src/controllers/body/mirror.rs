@@ -58,6 +58,7 @@ pub struct MirrorStatus {
 /// A producer-local identity, not an engine frame number or a host-time join.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct SampleId {
+    /// The address of the character the sample is of.
     pub owner: usize,
     pub epoch: u64,
     pub sequence: u64,
@@ -67,6 +68,7 @@ pub struct SampleId {
 /// moment of the pass, the mirror's plane, and the head the primitives are anchored to.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct AttachmentPass {
+    /// The address of the character the attachments are on, compared with a sample's.
     pub owner: usize,
     pub character: Mat4,
     pub now: Instant,

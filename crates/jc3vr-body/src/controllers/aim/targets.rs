@@ -6,16 +6,16 @@
 //!
 //! Read them only on the thread that runs the player's aim update, where the game walks them too.
 
-use std::ffi::c_void;
-
 use glam::Vec3;
 use jc3gi::{
     aim::{
         aim::PlayerAimControl,
         target::{Target, TargetSetNode, TargetSystem},
     },
+    game::GameObject,
     types::{math::Vector3, shared_ptr::WeakPtrGameObject},
 };
+use jc3vr_core::game_ptr::GamePtr;
 
 /// One of the target system's sets.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -73,7 +73,7 @@ pub(crate) unsafe fn included_sets() -> [bool; 3] {
 /// # Safety
 ///
 /// `target` must be a live target, read as [`targets`] is.
-pub unsafe fn game_object(target: *mut Target) -> Option<*mut c_void> {
+pub unsafe fn game_object(target: *mut Target) -> Option<GamePtr<GameObject>> {
     let target = unsafe { target.as_ref() }?;
     unsafe { weak_target(&target.m_GameObject) }
 }
@@ -95,7 +95,7 @@ pub(crate) unsafe fn body_position(target: *mut Target) -> Option<Vec3> {
 /// # Safety
 ///
 /// The reference's control block, when present, must be live (the weak reference keeps it so).
-pub unsafe fn weak_target(weak: &WeakPtrGameObject) -> Option<*mut c_void> {
+pub unsafe fn weak_target(weak: &WeakPtrGameObject) -> Option<GamePtr<GameObject>> {
     /// The strong count's offset in a `boost::detail::sp_counted_base`, after its vtable.
     const USE_COUNT_OFFSET: usize = 8;
     if weak.px.is_null() || weak.pn.is_null() {
@@ -108,7 +108,7 @@ pub unsafe fn weak_target(weak: &WeakPtrGameObject) -> Option<*mut c_void> {
             .cast::<i32>()
             .read_volatile()
     };
-    (uses > 0).then_some(weak.px)
+    (uses > 0).then(|| GamePtr::new(weak.px.cast())).flatten()
 }
 
 /// The most elements a walk visits, a bound against a corrupt tree.

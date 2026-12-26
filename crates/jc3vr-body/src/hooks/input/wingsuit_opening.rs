@@ -25,7 +25,7 @@ use std::ffi::c_void;
 use detours_macro::detour;
 use glam::Vec3;
 use jc3gi::{character::character::Character, state::StateContext, types::math::Vector3};
-use jc3vr_core::published::Counter;
+use jc3vr_core::{game_ptr::GamePtr, published::Counter};
 use re_utilities::hook_library::HookLibrary;
 
 use crate::{
@@ -89,10 +89,8 @@ unsafe fn keep_opening_from_diving(context: *mut StateContext) {
     let Some(character) = (unsafe { Character::GetLocalPlayerCharacter().as_mut() }) else {
         return;
     };
-    let user = std::ptr::from_ref(character)
-        .cast::<u8>()
-        .wrapping_add(Character::GAME_OBJECT_BASE_OFFSET as usize);
-    if !std::ptr::eq(context.m_User.cast::<u8>(), user)
+    let user = GamePtr::from_ref(character).game_object();
+    if GamePtr::new(context.m_User.cast()) != Some(user)
         || !LOCOMOTION_CONFIG.query(|config| config.skips.wingsuit_opening_dive)
         || !head_decoupled(character)
     {

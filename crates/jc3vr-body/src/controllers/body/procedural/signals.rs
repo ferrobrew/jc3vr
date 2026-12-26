@@ -144,6 +144,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     hit_reaction_at: None,
 });
 
+/// The address of the local player's animated model, or zero: only compared with an act's.
 static LOCAL_MODEL: AtomicUsize = AtomicUsize::new(0);
 
 /// Whether `model` is at the published local model's address, however old the publish.

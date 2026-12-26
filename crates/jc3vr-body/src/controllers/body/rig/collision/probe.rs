@@ -175,7 +175,7 @@ pub struct TimedProbe {
 ///
 /// # Safety
 ///
-/// As [`raycast::cast`]: the simulation phase, and live or zero ignored objects.
+/// As [`raycast::cast`]: the simulation phase, and each ignored object, if any, live.
 pub(crate) unsafe fn scene_cast(
     from: Vec3,
     to: Vec3,
