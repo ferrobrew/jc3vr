@@ -17,6 +17,7 @@
 //! reflection lookup. `ambient` runs the ambient-occlusion generation pass over each eye's half of a
 //! double-wide target, and `seam` keeps the post chain's screen-mapped filters and the composite's
 //! bloom lookups inside each eye's half, along with the screen-space reflection blur's taps.
+//! `water` keeps the scene and the reflections the WaveWorks water bends inside each eye's half.
 //! `reflection` traces the screen-space reflections over each eye's half of a double-wide target.
 //! `camera` gives every pixel shader that reads the camera position the position of the eye whose
 //! half of a double-wide target the pixel lies in, and `lights` measures the clustered local lights
@@ -101,6 +102,7 @@ mod terrain;
 mod velocity;
 pub use velocity::localize_velocity;
 mod volume;
+mod water;
 pub use common::{
     CLIP_ORIGIN_CB0_ROW, CLIP_ORIGIN_ROW_BASE, EYE_ROWS_SELECT_ROW, FULL_VIEW_PROJECTION_ROW_BASE,
     MEYE_ROW_BASE, STEREO_CB_REGISTER, STEREO_CB_ROWS, STEREO_FULL_CB_ROWS, STEREO_ORIGIN_CB_ROWS,
@@ -122,3 +124,4 @@ pub use volume::{
     AMBIENT_OCCLUSION_VOLUME_CB_ROWS, AMBIENT_OCCLUSION_VOLUME_DEPTH_UV_ROW,
     AMBIENT_OCCLUSION_VOLUME_ROWS_PER_EYE, localize_ambient_occlusion_volume,
 };
+pub use water::localize_water_lookups;

@@ -41,11 +41,11 @@ pub use rewrite::{
     localize_distortion, localize_eye_camera, localize_impostor_depth, localize_planar_reflection,
     localize_post_filter, localize_projected_screen_door, localize_reflection_blur,
     localize_screen_door, localize_screen_overlays, localize_screen_space_reflection,
-    localize_ssdecal, localize_velocity, patch_vertex_shader, patch_vertex_shader_with,
-    rebase_domain_shader, rebase_pinned_domain_shader, remap_full_view_projection,
-    remap_pinned_full_view_projection, reproject_instanced_vertex_shader, reproject_pinned_eye,
-    reproject_vertex_shader, scale_lake_refraction, snap_ambient_occlusion_uv, stipple_near_eye,
-    stipple_threshold,
+    localize_ssdecal, localize_velocity, localize_water_lookups, patch_vertex_shader,
+    patch_vertex_shader_with, rebase_domain_shader, rebase_pinned_domain_shader,
+    remap_full_view_projection, remap_pinned_full_view_projection,
+    reproject_instanced_vertex_shader, reproject_pinned_eye, reproject_vertex_shader,
+    scale_lake_refraction, snap_ambient_occlusion_uv, stipple_near_eye, stipple_threshold,
 };
 #[cfg(feature = "capture-rewrites")]
 pub use rewrite::{

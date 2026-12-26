@@ -153,6 +153,9 @@ pub enum DxbcError {
     /// The pixel shader binds no planar water reflection, or forms its coordinate in a shape the
     /// planar-reflection rewrite does not recognise; the caller should leave it untouched.
     NoPlanarReflection,
+    /// The pixel shader binds no scene for the water to bend, or looks it up in a shape the water-lookup
+    /// rewrite does not recognise; the caller should leave it untouched.
+    NoWaterLookups,
     /// The pixel shader is not the ambient-occlusion generation pass (it binds no packed linear depth
     /// and normal buffer), or reconstructs and samples in a shape the ambient-occlusion rewrite does
     /// not recognise; the caller should leave it untouched.
@@ -256,6 +259,7 @@ impl DxbcError {
             | DxbcError::NoLakeRefraction
             | DxbcError::NoScreenOverlay
             | DxbcError::NoPlanarReflection
+            | DxbcError::NoWaterLookups
             | DxbcError::NoAmbientOcclusion
             | DxbcError::NoAmbientOcclusionVolume
             | DxbcError::NoScreenSpaceReflection
@@ -341,6 +345,7 @@ impl fmt::Display for DxbcError {
             DxbcError::NoResolveInputs => "dxbc: unsupported deferred input sequence",
             DxbcError::NoScreenOverlay => "dxbc: no recognised screen-space overlay lookup",
             DxbcError::NoPlanarReflection => "dxbc: no recognised planar reflection coordinate",
+            DxbcError::NoWaterLookups => "dxbc: no recognised lookups behind the water's surface",
             DxbcError::NoAmbientOcclusion => {
                 "dxbc: no recognised ambient-occlusion generation pass"
             }

@@ -12,9 +12,13 @@
 //!   stretched over its own half; the per-eye variants look it up by an eye-local coordinate
 //!   (`dxbc_stereo::localize_planar_reflection`).
 //!
+//! The waves also bend every lookup by a share of the picture's width, twice as far across an eye as on a
+//! target of its own, and past the middle into the other eye's scene. The per-eye variants halve the bend and
+//! mirror it at the middle (`dxbc_stereo::localize_water_lookups`), which covers what the packed variant does
+//! for the lake.
+//!
 //! The variants are built once, when the engine creates the original shader, and hang off it as
-//! private data, so binding one during the re-issue is a lookup. The per-eye reflection variants are
-//! built on top of the packed one, since only one shader can be bound.
+//! private data, so binding one during the re-issue is a lookup.
 
 use std::mem::size_of;
 
@@ -28,8 +32,8 @@ use windows::{
 
 use crate::stereo::single_pass::{per_eye_reissue_eye, shader_identity, shader_identity::LAKE_PS};
 
-/// Build and attach the variants of a newly created pixel shader. A shader with neither the lake's
-/// refraction displacement nor a planar reflection gets none.
+/// Build and attach the variants of a newly created pixel shader. One that neither bends the scene behind
+/// the water nor reads a planar reflection gets none.
 pub(crate) fn register(original: &ID3D11PixelShader, code: &[u8]) -> anyhow::Result<()> {
     let packed =
         if code.len() == LAKE_BYTECODE_SIZE && format!("{:x}", Sha256::digest(code)) == LAKE_PS {
@@ -37,17 +41,9 @@ pub(crate) fn register(original: &ID3D11PixelShader, code: &[u8]) -> anyhow::Res
         } else {
             None
         };
-    let base = packed.as_deref().unwrap_or(code);
-    let eyes = match [false, true].map(|right| dxbc_stereo::localize_planar_reflection(base, right))
-    {
-        [Ok(left), Ok(right)] => Some([left, right]),
-        [
-            Err(DxbcError::NoPlanarReflection),
-            Err(DxbcError::NoPlanarReflection),
-        ] => None,
-        [Err(error), _] | [_, Err(error)] => {
-            return Err(error).context("water pixel variants: planar reflection");
-        }
+    let eyes = match (eye_variant(code, false)?, eye_variant(code, true)?) {
+        (Some(left), Some(right)) => Some([left, right]),
+        _ => None,
     };
     if packed.is_none() && eyes.is_none() {
         return Ok(());
@@ -74,6 +70,20 @@ pub(crate) fn register(original: &ID3D11PixelShader, code: &[u8]) -> anyhow::Res
     Ok(())
 }
 
+/// The water shader `code` for one eye's half of a double-wide target, or `None` for a shader that needs none.
+fn eye_variant(code: &[u8], right: bool) -> anyhow::Result<Option<Vec<u8>>> {
+    let planar = match dxbc_stereo::localize_planar_reflection(code, right) {
+        Ok(planar) => Some(planar),
+        Err(DxbcError::NoPlanarReflection) => None,
+        Err(error) => return Err(error).context("water pixel variants: planar reflection"),
+    };
+    match dxbc_stereo::localize_water_lookups(planar.as_deref().unwrap_or(code), right) {
+        Ok(lookups) => Ok(Some(lookups)),
+        Err(DxbcError::NoWaterLookups) => Ok(planar),
+        Err(error) => Err(error).context("water pixel variants: lookups behind the surface"),
+    }
+}
+
 /// Puts the engine's shader back when the variant's draw is done.
 pub(super) struct Restore<'a> {
     ctx: &'a ID3D11DeviceContext,
@@ -86,8 +96,8 @@ impl Drop for Restore<'_> {
     }
 }
 
-/// Bind the bound pixel shader's variant for the eye being re-issued: the eye's reflection variant
-/// inside a per-eye re-issue, otherwise the packed refraction variant.
+/// Bind the bound pixel shader's variant for the eye being re-issued: the eye's own inside a per-eye re-issue,
+/// otherwise the packed refraction variant.
 /// `None`, binding nothing, when the bound shader has no applicable variant.
 pub(super) fn bind(ctx: &ID3D11DeviceContext) -> Option<Restore<'_>> {
     let mut shader = None;
