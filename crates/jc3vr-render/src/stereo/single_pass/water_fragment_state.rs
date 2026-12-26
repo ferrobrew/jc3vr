@@ -15,6 +15,7 @@
 
 use std::{cell::RefCell, ffi::c_void, marker::PhantomData, rc::Rc};
 
+use dxbc_stereo::EYE_CAMERA_CB_REGISTER;
 use windows::{
     Win32::Graphics::Direct3D11::{
         D3D11_BUFFER_DESC, ID3D11Buffer, ID3D11DeviceContext, ID3D11DeviceContext1,
@@ -90,8 +91,12 @@ const PROGRAM_SAMPLER_SLOTS: [u32; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 
 /// The pixel resource slots the second eye's run can find unbound: the shadow maps, and the three
 /// sky-lighting textures the water shaders light the surface from.
 const RESOURCE_SLOTS: [u32; 7] = [13, 14, 22, 23, 24, 44, 45];
-/// The pixel constant slot of the frame's lighting constants, which the sky lighting reads.
-const LIGHTING_CONSTANT_SLOT: u32 = 3;
+/// The pixel constant slots bound for the whole pass, which the engine empties when it resets the context
+/// after the first eye's draws: the frame's lighting constants, which the sky lighting reads, and the
+/// mod's own buffer of the eyes' cameras. The shader of the surface seen from below reads its camera there
+/// alone, and with the buffer gone it fogs the surface from the origin of the world, which is solid. The
+/// shaders of the surface seen from above have variants for each eye that do not read it.
+const PASS_CONSTANT_SLOTS: [u32; 2] = [3, EYE_CAMERA_CB_REGISTER];
 const SAMPLER_SLOTS: [u32; 2] = [13, 15];
 
 #[derive(Default)]
@@ -171,7 +176,7 @@ impl ProgramState {
 struct Shadows {
     resources: [Option<ID3D11ShaderResourceView>; RESOURCE_SLOTS.len()],
     samplers: [Option<ID3D11SamplerState>; SAMPLER_SLOTS.len()],
-    lighting: Option<ID3D11Buffer>,
+    constants: [Option<ID3D11Buffer>; PASS_CONSTANT_SLOTS.len()],
 }
 
 impl Default for Shadows {
@@ -179,7 +184,7 @@ impl Default for Shadows {
         Self {
             resources: std::array::from_fn(|_| None),
             samplers: std::array::from_fn(|_| None),
-            lighting: None,
+            constants: std::array::from_fn(|_| None),
         }
     }
 }
@@ -278,7 +283,9 @@ unsafe fn capture_shadows(ctx: &ID3D11DeviceContext) -> Shadows {
         samplers: std::array::from_fn(|index| unsafe {
             captured_sampler(ctx, SAMPLER_SLOTS[index])
         }),
-        lighting: unsafe { lighting_constants(ctx) },
+        constants: std::array::from_fn(|index| unsafe {
+            pass_constants(ctx, PASS_CONSTANT_SLOTS[index])
+        }),
     }
 }
 
@@ -299,22 +306,20 @@ unsafe fn restore_shadows(ctx: &ID3D11DeviceContext, shadows: &Shadows) {
             unsafe { ctx.PSSetSamplers(slot, Some(&[saved.cloned()])) };
         }
     }
-    let current = unsafe { lighting_constants(ctx) };
-    if fills_missing(current.is_some(), shadows.lighting.is_some()) {
-        unsafe {
-            ctx.PSSetConstantBuffers(
-                LIGHTING_CONSTANT_SLOT,
-                Some(std::slice::from_ref(&shadows.lighting)),
-            )
-        };
+    for (index, slot) in PASS_CONSTANT_SLOTS.into_iter().enumerate() {
+        let current = unsafe { pass_constants(ctx, slot) };
+        let saved = &shadows.constants[index];
+        if fills_missing(current.is_some(), saved.is_some()) {
+            unsafe { ctx.PSSetConstantBuffers(slot, Some(std::slice::from_ref(saved))) };
+        }
     }
 }
 
-unsafe fn lighting_constants(ctx: &ID3D11DeviceContext) -> Option<ID3D11Buffer> {
+unsafe fn pass_constants(ctx: &ID3D11DeviceContext, slot: u32) -> Option<ID3D11Buffer> {
     // SAFETY: `ctx` is the live immediate context the draw detour was called with (see the module
     // docs), which every call below needs.
     let mut buffers = [None];
-    unsafe { ctx.PSGetConstantBuffers(LIGHTING_CONSTANT_SLOT, Some(&mut buffers)) };
+    unsafe { ctx.PSGetConstantBuffers(slot, Some(&mut buffers)) };
     buffers[0].take()
 }
 
