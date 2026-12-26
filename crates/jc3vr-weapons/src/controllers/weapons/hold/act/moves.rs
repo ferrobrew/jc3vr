@@ -18,11 +18,11 @@ use jc3vr_body::{
     },
     hooks::animation::active_state_type_id,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::{
-    loadout::{ObjectAddress, Socket, grab, live},
+    loadout::{Socket, grab, live},
     weapons::{
         docks,
         dual_wield::single,
@@ -98,7 +98,7 @@ pub(super) fn draw_off(
         .find(|(s, _)| *s == socket)
         .map(|(_, weapon)| weapon)
         .ok_or(DockRefusal::NothingThere)?;
-    let object = weapon as *const WeaponBase as usize;
+    let object = GamePtr::from_ref(weapon);
     if draw_blocked(false, STATE.lock().docked_this_tick.contains(&object)) {
         return Err(DockRefusal::NotDone);
     }
@@ -144,14 +144,14 @@ impl DrawGate {
 /// `weapon` must be a weapon a slot or the carry set keeps alive.
 pub(super) unsafe fn provisional_offset(
     game: &GameTick<'_>,
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     socket: Socket,
     toward: Vec3,
 ) -> Option<Pose> {
     let mut local_player = LocalPlayer::get(game)?;
     let owner = local_player.character_mut();
     // SAFETY: forwarded from the caller.
-    let weapon = unsafe { (weapon as *const WeaponBase).as_ref() }?;
+    let weapon = unsafe { &*weapon.as_ptr() };
     let bone = sockets::bone(socket);
     let on_bone = unsafe { equip::pose_on_bone(owner, weapon, bone) }?;
     let bone_pose = unsafe { grip::bone_model_pose(owner, bone) }?;
@@ -183,7 +183,7 @@ pub(super) fn start_dock(
     game: &GameTick<'_>,
     hand: Hand,
     socket: Socket,
-) -> Result<usize, DockRefusal> {
+) -> Result<GamePtr<WeaponBase>, DockRefusal> {
     LocalPlayer::get(game).ok_or(DockRefusal::NoCharacter)?;
     let snapshot = live::snapshot_now().ok_or(DockRefusal::NoTable)?;
     if !grab::fits(&snapshot, hand, socket) {
@@ -202,7 +202,7 @@ pub(super) fn start_dock(
 /// [`Inventory::GetAnimationAllowsHolstering`](jc3gi::character::inventory::Inventory::GetAnimationAllowsHolstering)
 /// is false, as it is while Rico starts or stops a run. Without a local player nothing holds it
 /// back, and the dock's own checks refuse it.
-pub(super) fn holster_gate(game: &GameTick<'_>, weapon: usize) -> HolsterGate {
+pub(super) fn holster_gate(game: &GameTick<'_>, weapon: GamePtr<WeaponBase>) -> HolsterGate {
     let Some(local_player) = LocalPlayer::get(game) else {
         return HolsterGate::Open { rule_state: None };
     };
@@ -225,7 +225,7 @@ pub(super) fn holster_gate(game: &GameTick<'_>, weapon: usize) -> HolsterGate {
 /// As [`provisional_offset`].
 pub(super) unsafe fn waiting_offset(
     game: &GameTick<'_>,
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     socket: Socket,
 ) -> Option<Pose> {
     let toward = docks::socket_world_pose(socket)?.w_axis.truncate();
@@ -240,7 +240,7 @@ pub(super) fn finish_dock(
     game: &GameTick<'_>,
     hand: Hand,
     socket: Socket,
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
 ) -> Result<(), DockRefusal> {
     let refused = |refusal: DockRefusal| {
         hold::refused(refusal);
@@ -250,16 +250,13 @@ pub(super) fn finish_dock(
         return refused(DockRefusal::NoCharacter);
     };
     let owner = local_player.character_mut();
-    let Some(object) = ObjectAddress::from_address(weapon) else {
-        return refused(DockRefusal::NothingHeld);
-    };
     if live::in_hand(hand) != Some(weapon) {
         return refused(DockRefusal::NothingHeld);
     }
     if is_wielded(owner, weapon) && !unsafe { owner.m_Inventory.GetAnimationAllowsHolstering() } {
         return refused(DockRefusal::AnimationForbids);
     }
-    if !live::dock(hand, object, socket) {
+    if !live::dock(hand, weapon.into(), socket) {
         return refused(DockRefusal::DoesNotFit);
     }
     // Unequipped here rather than by the reconcile, which waits for the animation to allow it: a
@@ -289,19 +286,16 @@ pub(super) fn finish_dock(
     Ok(())
 }
 
-/// Play `sound` at the first gun of the weapon at `weapon`: the draw's and the holster's sounds,
-/// which the game's draw and holster clips play and the hands' draws and docks, playing no clip,
-/// otherwise lack.
+/// Play `sound` at the first gun of `weapon`: the draw's and the holster's sounds, which the game's
+/// draw and holster clips play and the hands' draws and docks, playing no clip, otherwise lack.
 ///
 /// # Safety
 ///
 /// `weapon` must be a weapon a slot or the carry set keeps alive, on the game thread before the
 /// world update.
-pub(super) unsafe fn gun_sound(weapon: usize, sound: GunSound) {
+pub(super) unsafe fn gun_sound(weapon: GamePtr<WeaponBase>, sound: GunSound) {
     // SAFETY: forwarded from the caller.
-    let Some(base) = (unsafe { (weapon as *const WeaponBase).as_ref() }) else {
-        return;
-    };
+    let base = unsafe { &*weapon.as_ptr() };
     let usage = unsafe { sounds::play(base, 0, sound) };
     tracing::debug!(
         target: "controllers",
@@ -346,8 +340,7 @@ pub(super) fn drop_from(
         thrown.diagnostic.sample_stage = SampleStage::AfterDisarm;
         thrown
     } else {
-        let weapon =
-            unsafe { (object as *mut WeaponBase).as_mut() }.ok_or(DockRefusal::NothingHeld)?;
+        let weapon = unsafe { &mut *object.as_ptr() };
         if weapon.m_State != WeaponState::E_WS_HOLSTERED
             || unsafe { inventory::held_of(object) }.is_none()
         {
@@ -361,18 +354,16 @@ pub(super) fn drop_from(
     };
     diagnostic.stages.slot_clear_returned = thrown.diagnostic.slot_clear_returned;
     diagnostic.drop = Some(thrown.diagnostic);
-    if let Some(address) = ObjectAddress::from_address(object) {
-        live::depart(hand, address, live::Whereabouts::Away);
-    }
+    live::depart(hand, object.into(), live::Whereabouts::Away);
     unsafe { reconcile::apply(owner) };
     diagnostic.stages.reconcile_returned = true;
     Ok(thrown)
 }
 
 /// Whether `owner` wields the weapon at `object`.
-fn is_wielded(owner: &Character, object: usize) -> bool {
+fn is_wielded(owner: &Character, object: GamePtr<WeaponBase>) -> bool {
     // SAFETY: the caller holds the live local player on the game thread before the world update.
-    unsafe { gun::held_weapon(owner) }.is_some_and(|w| w as *const WeaponBase as usize == object)
+    unsafe { gun::held_weapon(owner) }.is_some_and(|w| GamePtr::from_ref(w) == object)
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@
 
 use jc3gi::{character::character::Character, equipment::weapon::WeaponBase};
 use jc3vr_body::controllers::physics::refs::Strong;
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::{
     loadout::{
@@ -58,7 +59,7 @@ pub(crate) fn transfer(adapter: &mut impl Adapter, restored: Restored) -> Outcom
 struct Native<'a> {
     owner: &'a mut Character,
     strong: Option<Strong>,
-    carried: Option<usize>,
+    carried: Option<GamePtr<WeaponBase>>,
 }
 
 impl Adapter for Native<'_> {
@@ -92,13 +93,12 @@ impl Adapter for Native<'_> {
 }
 
 /// Carry `strong` onto `restored`'s socket, or the table's next free socket that fits it, through
-/// the table's restore admission. Returns the outcome and, when it was carried, the weapon's
-/// address.
+/// the table's restore admission. Returns the outcome and, when it was carried, the weapon.
 pub(super) fn carry_onto(
     owner: &mut Character,
     strong: Strong,
     restored: Restored,
-) -> (Outcome, Option<usize>) {
+) -> (Outcome, Option<GamePtr<WeaponBase>>) {
     let mut native = Native {
         owner,
         strong: Some(strong),
@@ -122,7 +122,7 @@ pub(super) unsafe fn adopt(owner: &mut Character) {
             continue;
         }
         // SAFETY: the callback's strong reference keeps the weapon alive.
-        let weapon = unsafe { &mut *weapon_of(&strong) };
+        let weapon = unsafe { &mut *weapon_of(&strong).as_ptr() };
         let Some(kind) = (unsafe { kind_of(weapon) }) else {
             continue;
         };
@@ -172,8 +172,8 @@ pub(super) unsafe fn adopt(owner: &mut Character) {
     }
 }
 
-unsafe fn restore_rounds(object: usize, record: Record) {
-    let weapon = unsafe { &mut *(object as *mut WeaponBase) };
+unsafe fn restore_rounds(object: GamePtr<WeaponBase>, record: Record) {
+    let weapon = unsafe { &mut *object.as_ptr() };
     if record.single {
         unsafe { single::designate(weapon, "a carried pistol restored") };
     }

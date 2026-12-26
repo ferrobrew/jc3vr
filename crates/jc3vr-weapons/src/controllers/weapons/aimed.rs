@@ -18,7 +18,9 @@
 use std::time::Instant;
 
 use glam::{Quat, Vec3};
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::hands::{ActiveHands, late};
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 use jc3vr_view::{
     hooks::graphics_engine::player_draw::{self, SolidHand},
@@ -86,7 +88,7 @@ fn from_camera((position, orientation): (Vec3, Quat), at: Vec3) -> Vec3 {
 /// Note the gun in each hand, by [`Hand::index`], and ease the solidity of each and of the hands on
 /// it toward whether it is aimed. Called each input tick of the weapon handling, after the sights
 /// have observed the guns.
-pub(crate) fn observe(guns: [Option<usize>; 2], active: &ActiveHands) {
+pub(crate) fn observe(guns: [Option<GamePtr<WeaponBase>>; 2], active: &ActiveHands) {
     let raised = ads::status().raised;
     let gaze = active.head.orientation * Vec3::NEG_Z;
     let aimed = Hand::BOTH.map(|hand| {
@@ -113,7 +115,10 @@ pub(crate) fn observe(guns: [Option<usize>; 2], active: &ActiveHands) {
 
 /// Whether each hand is on an aimed gun, by [`Hand::index`]: the hands the `aimed` guns are in, and
 /// the one that `brace` has at a gun's foregrip.
-fn hands_on(aimed: [Option<usize>; 2], brace: Option<(Hand, usize)>) -> [bool; 2] {
+fn hands_on(
+    aimed: [Option<GamePtr<WeaponBase>>; 2],
+    brace: Option<(Hand, GamePtr<WeaponBase>)>,
+) -> [bool; 2] {
     Hand::BOTH.map(|hand| {
         aimed[hand.index()].is_some()
             || brace.is_some_and(|(at, gun)| at == hand && aimed.contains(&Some(gun)))
@@ -125,20 +130,20 @@ pub(crate) fn clear() {
     *STATE.lock() = State::new();
 }
 
-/// How far the near-eye stipple is held back on the weapon at `address`, in `[0, 1]`.
-pub(crate) fn solidity(address: usize) -> f32 {
+/// How far the near-eye stipple is held back on `weapon`, in `[0, 1]`.
+pub(crate) fn solidity(weapon: GamePtr<WeaponBase>) -> f32 {
     STATE
         .lock()
         .guns
         .iter()
-        .find(|gun| gun.weapon == address)
+        .find(|gun| gun.weapon == weapon)
         .map_or(0.0, |gun| gun.solid)
 }
 
 /// A gun that is aimed, or that was and is easing back.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Gun {
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     solid: f32,
 }
 
@@ -161,7 +166,13 @@ impl State {
 
     /// Ease each gun toward solid while it is one of `aimed` and back while it is not, and each hand
     /// likewise while it is `on` one, the whole way in `ease_s`.
-    fn step(&mut self, aimed: [Option<usize>; 2], on: [bool; 2], now: Instant, ease_s: f32) {
+    fn step(
+        &mut self,
+        aimed: [Option<GamePtr<WeaponBase>>; 2],
+        on: [bool; 2],
+        now: Instant,
+        ease_s: f32,
+    ) {
         let dt = self.last_step.replace(now).map_or(0.0, |last| {
             now.saturating_duration_since(last).as_secs_f32()
         });
@@ -192,6 +203,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::test_support::ptr_at;
 
     #[test]
     fn a_gun_raised_along_the_gaze_is_sighted() {
@@ -224,17 +236,22 @@ mod tests {
         };
         let mut last = 0.0;
         for i in 0..20 {
-            state.step([Some(7), None], [true, false], start + tick * i, ease_s);
-            let now = solid(&state, 7);
+            state.step(
+                [Some(ptr_at(7)), None],
+                [true, false],
+                start + tick * i,
+                ease_s,
+            );
+            let now = solid(&state, ptr_at(7));
             assert!((0.0..=0.1 + 1e-4).contains(&(now - last)), "{last} {now}");
             last = now;
-            assert_eq!(solid(&state, 9), 0.0);
+            assert_eq!(solid(&state, ptr_at(9)), 0.0);
             assert_eq!(state.hands, [now, 0.0]);
         }
         assert_eq!(last, 1.0);
         for i in 20..40 {
             state.step([None, None], [false, false], start + tick * i, ease_s);
-            let now = solid(&state, 7);
+            let now = solid(&state, ptr_at(7));
             assert!((0.0..=0.1 + 1e-4).contains(&(last - now)), "{last} {now}");
             last = now;
         }
@@ -247,12 +264,12 @@ mod tests {
     /// not aimed.
     #[test]
     fn both_hands_on_an_aimed_gun_are_on_it() {
-        let gun = [None, Some(7)];
-        let brace = Some((Hand::Left, 7));
+        let gun = [None, Some(ptr_at(7))];
+        let brace = Some((Hand::Left, ptr_at(7)));
         assert_eq!(hands_on(gun, None), [false, true]);
         assert_eq!(hands_on(gun, brace), [true, true]);
         assert_eq!(hands_on([None; 2], brace), [false, false]);
-        assert_eq!(hands_on(gun, Some((Hand::Left, 9))), [false, true]);
+        assert_eq!(hands_on(gun, Some((Hand::Left, ptr_at(9)))), [false, true]);
     }
 
     #[test]

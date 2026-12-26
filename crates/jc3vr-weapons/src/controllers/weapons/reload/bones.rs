@@ -23,6 +23,7 @@ use jc3gi::{
     equipment::weapon::WeaponData,
 };
 use jc3vr_body::controllers::hands::late;
+use jc3vr_core::game_ptr::GamePtr;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::controllers::weapons::reload::{chamber::ActionKind, render};
@@ -52,12 +53,16 @@ unsafe fn drive(gun: *mut WeaponData) {
     let Some(gun_ref) = (unsafe { gun.as_ref() }) else {
         return;
     };
-    if let Some(cylinder) = render::cylinder_part(gun_ref.m_Owner as usize, gun as usize) {
+    let Some(weapon) = GamePtr::new(gun_ref.m_Owner) else {
+        return;
+    };
+    let native = GamePtr::from_ref(gun_ref);
+    if let Some(cylinder) = render::cylinder_part(weapon, native) {
         // SAFETY: as this function's.
         unsafe { drive_cylinder(gun_ref, cylinder) };
         return;
     }
-    let Some(part) = render::bone_part(gun_ref.m_Owner as usize, gun as usize) else {
+    let Some(part) = render::bone_part(weapon, native) else {
         return;
     };
     let hash = match part.kind {

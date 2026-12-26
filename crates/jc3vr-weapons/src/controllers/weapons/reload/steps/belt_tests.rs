@@ -1,14 +1,17 @@
 use jc3vr_body::controllers::intent::rows::{Control, Effect, Gesture, ModAction, Row};
 
 use super::*;
-use crate::controllers::weapons::{
-    capabilities::{GunHand, GunOwner, NativePair},
-    reload::{
-        belt::PushStage,
-        cylinders,
-        steps::test_support::{self, SEQUENCE, fixture, offer},
-        tuning::{RELOAD, Reload},
+use crate::{
+    controllers::weapons::{
+        capabilities::{GunHand, GunOwner, NativePair},
+        reload::{
+            belt::PushStage,
+            cylinders,
+            steps::test_support::{self, SEQUENCE, fixture, offer},
+            tuning::{RELOAD, Reload},
+        },
     },
+    test_support::ptr_at,
 };
 
 #[test]
@@ -118,7 +121,7 @@ fn shell_pouch_and_belt_gates_count_magazine_rounds_without_the_chamber() {
 fn post_finish_evidence_uses_final_ammo_not_the_tick_or_debug_status() {
     let (config, state, tick, guns) = fixture();
     let finish = state.belt_finish(&tick);
-    let mut reading = tick.weapon(1).unwrap().reading;
+    let mut reading = tick.weapon(ptr_at(1)).unwrap().reading;
     let allowed = |reading, reserve| {
         finish
             .eligibility_with(SEQUENCE, &config, guns, guns, |_| Some((reading, reserve)))
@@ -154,7 +157,7 @@ fn absent_stale_or_noncurrent_guns_never_authorize_an_engine_read() {
         );
     }
     let mut changed = guns;
-    changed[tick.dominant.index()].as_mut().unwrap().weapon = 2;
+    changed[tick.dominant.index()].as_mut().unwrap().weapon = ptr_at(2);
     for (source, current) in [(changed, changed), (guns, changed), (guns, [None; 2])] {
         assert!(
             finish
@@ -210,7 +213,7 @@ fn final_claims_readiness_and_sequence_revoke_the_exact_physical_row() {
     assert!(lease.row(SEQUENCE, hand, changed, [true; 2]).is_none());
     let mut other_changed = guns;
     other_changed[hand.other().index()] = Some(GunOwner {
-        weapon: 2,
+        weapon: ptr_at(2),
         role: GunHand::Grip,
     });
     assert!(

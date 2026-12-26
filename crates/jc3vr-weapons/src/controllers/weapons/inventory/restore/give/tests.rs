@@ -1,5 +1,8 @@
 use super::*;
-use crate::controllers::weapons::dual_wield::single::grant::{Grant, GrantTick, Grants};
+use crate::{
+    controllers::weapons::dual_wield::single::grant::{Grant, GrantTick, Grants},
+    test_support::ptr_at,
+};
 
 fn pending_request(request: u64, generation: u64, socket: Socket, hand: Option<Hand>) -> Pending {
     Pending {
@@ -78,7 +81,7 @@ fn a_given_single_pistol_asks_for_no_twin() {
         for object in [11, 12, 11] {
             assert_eq!(
                 grants.observe(GrantTick {
-                    slot: Some(object),
+                    slot: Some(ptr_at(object)),
                     single: true,
                     guns: true,
                     stashed: false,

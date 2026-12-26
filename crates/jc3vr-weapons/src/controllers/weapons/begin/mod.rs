@@ -250,7 +250,7 @@ pub(super) fn weighted_hands(active: &ActiveHands) -> [Option<CockpitHand>; 2] {
 /// The wielded weapon as the hold has it: every gun in the holding hand, which holds the weapon.
 /// The table follows on the next placement; this is the hold's current layout.
 pub(super) fn with_holder(mut weapon: HeldWeapon, holder: Option<Hand>) -> HeldWeapon {
-    if let Some(holder) = holder.filter(|_| hold::owned_holder(weapon.address).is_some())
+    if let Some(holder) = holder.filter(|_| hold::owned_holder(weapon.native).is_some())
         && weapon.wielded.hands.contains(&true)
     {
         // A weapon with a gun in each hand keeps both; the layout only mirrors it.

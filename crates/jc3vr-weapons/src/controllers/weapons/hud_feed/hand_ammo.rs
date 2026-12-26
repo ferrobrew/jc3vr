@@ -8,6 +8,7 @@
 
 use glam::Vec3;
 use jc3gi::equipment::weapon::WeaponBase;
+use jc3vr_core::game_ptr::GamePtr;
 use parking_lot::Mutex;
 
 use crate::controllers::weapons::{engine::reserve, regions::engine::model_box};
@@ -23,8 +24,8 @@ pub struct ModelBox {
 /// One hand's gun as the input tick read it.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct HandAmmo {
-    /// The gun's address.
-    pub weapon: usize,
+    /// The gun.
+    pub weapon: GamePtr<WeaponBase>,
     /// The rounds in its magazine.
     pub magazine: i32,
     /// The magazine is out of the gun ([`WeaponBase::m_WeaponIsWithoutMagazine`]).
@@ -46,16 +47,14 @@ pub struct HandsAmmo {
 ///
 /// # Safety
 ///
-/// Each address must be a live weapon of the local player, read on the game thread before the
-/// world update.
-pub(crate) unsafe fn observe(guns: [Option<usize>; 2]) {
+/// Each gun must be a live weapon of the local player, read on the game thread before the world
+/// update.
+pub(crate) unsafe fn observe(guns: [Option<GamePtr<WeaponBase>>; 2]) {
     let previous = *SAMPLE.lock();
     let mut hands = [None; 2];
     for (index, gun) in guns.into_iter().enumerate() {
         let Some(address) = gun else { continue };
-        let Some(weapon) = (unsafe { (address as *const WeaponBase).as_ref() }) else {
-            continue;
-        };
+        let weapon = unsafe { &*address.as_ptr() };
         // A gun's model does not change while it is held, so its box is read once per gun.
         let known = previous
             .and_then(|p| p.hands[index])

@@ -91,7 +91,7 @@ use jc3vr_body::controllers::{
     grab::{GrabVolume, GripTarget},
     hands::pose::CockpitHand,
 };
-use jc3vr_core::published::EventLog;
+use jc3vr_core::{game_ptr::GamePtr, published::EventLog};
 use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -151,8 +151,9 @@ pub struct ReloadStatus {
 /// A hand's gun and its weapon as the last input tick saw them.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct WeaponReadout {
-    /// The weapon's address, which tells the game's dual-wield pair's two readouts for one weapon.
-    pub address: usize,
+    /// The native weapon object, which tells the game's dual-wield pair's two readouts for one
+    /// weapon.
+    pub native: GamePtr<WeaponBase>,
     pub name_hash: u32,
     pub plan: ReloadPlan,
     /// Whether the plan's well came from the wells table.
@@ -300,7 +301,7 @@ pub(super) fn prioritize_extraction(targets: &mut Vec<GripTarget>, grips: [Optio
 /// # Safety
 ///
 /// The game thread before the world update; the weapon is the local player's.
-pub(crate) unsafe fn refusal_click(address: usize) -> bool {
+pub(crate) unsafe fn refusal_click(address: GamePtr<WeaponBase>) -> bool {
     unsafe { engine::play_refuse_sound(address, 0) }.is_some()
 }
 
@@ -354,7 +355,7 @@ pub(super) fn holding_hand() -> Option<Hand> {
 /// part in the hand. `None` leaves the part as it is.
 pub(crate) fn adjust_part(
     part: &jc3gi::equipment::weapon::ModelAttachementWeaponComponent,
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     matrix: glam::Mat4,
     dtf: f32,
 ) -> Option<glam::Mat4> {
@@ -374,13 +375,13 @@ pub unsafe fn render_frame() {
 /// The world matrix of the pouch magazine in the hand for the weapon at `weapon`, drawn with an
 /// instance of its spare magazine model, at the render interpolation fraction `dtf`: the same
 /// place the gun's own round part would be drawn in the hand.
-pub(crate) fn held_round_matrix(weapon: usize, dtf: f32) -> Option<glam::Mat4> {
+pub(crate) fn held_round_matrix(weapon: GamePtr<WeaponBase>, dtf: f32) -> Option<glam::Mat4> {
     render::held_round_matrix(weapon, dtf)
 }
 
 /// A shot of `weapon` from `hand` that left `magazine` rounds, from the per-shot seam on the
 /// weapon's thread.
-pub(super) fn on_shot(weapon: usize, hand: Hand, magazine: i32) {
+pub(super) fn on_shot(weapon: GamePtr<WeaponBase>, hand: Hand, magazine: i32) {
     let total = if gate::tracks(weapon, hand) {
         let total = ammo::on_shot(weapon, hand.index(), magazine).unwrap_or(magazine);
         // SAFETY: the per-shot caller keeps this weapon live on its native update thread.
@@ -397,7 +398,7 @@ pub(super) fn on_shot(weapon: usize, hand: Hand, magazine: i32) {
 
 /// Whether the gun of `weapon` in `hand` is held from firing, from the ammunition check on the
 /// weapon's thread.
-pub(super) fn holds_fire(weapon: usize, hand: Hand) -> bool {
+pub(super) fn holds_fire(weapon: GamePtr<WeaponBase>, hand: Hand) -> bool {
     gate::holds_fire(weapon, hand)
         || (gate::tracks(weapon, hand) && ammo::holds_fire(weapon, hand.index()))
 }
@@ -410,8 +411,8 @@ pub(super) fn holds_fire(weapon: usize, hand: Hand) -> bool {
 pub(crate) unsafe fn split_pair(pair: &WeaponBase, twin: &WeaponBase, tuned: i32) -> Option<Dealt> {
     let owner = unsafe { strong_to(twin) }?;
     ammo::split_pair(
-        pair as *const _ as usize,
-        twin as *const _ as usize,
+        GamePtr::from_ref(pair),
+        GamePtr::from_ref(twin),
         owner,
         twin.m_User[1] as usize,
         ammo::NativeAmmo {
@@ -430,7 +431,7 @@ pub(crate) fn on_pre_reset() {
 }
 
 /// The native ammo check may see a magazine-less weapon as loaded only for a live owned chamber.
-pub(super) fn chamber_without_magazine(weapon: usize, hand: Hand) -> bool {
+pub(super) fn chamber_without_magazine(weapon: GamePtr<WeaponBase>, hand: Hand) -> bool {
     gate::tracks(weapon, hand)
         && !holds_fire(weapon, hand)
         && ammo::active_snapshot(weapon).is_some_and(|ammo| ammo.out && ammo.chamber_rounds() > 0)
@@ -459,9 +460,9 @@ impl Tick {
         Some((self.weapons.get(gun.weapon)?.as_ref()?, gun))
     }
 
-    /// The tick's weapon at `address`.
-    fn weapon(&self, address: usize) -> Option<&WeaponTick> {
-        self.weapons.iter().flatten().find(|w| w.address == address)
+    /// The tick's weapon whose native object is `native`.
+    fn weapon(&self, native: GamePtr<WeaponBase>) -> Option<&WeaponTick> {
+        self.weapons.iter().flatten().find(|w| w.native == native)
     }
 
     /// The hands holding a gun of the tick's weapons, by [`Hand::index`].
@@ -473,7 +474,8 @@ impl Tick {
 /// One weapon of the tick.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct WeaponTick {
-    address: usize,
+    /// The native weapon object.
+    native: GamePtr<WeaponBase>,
     /// Whether this tick's observation adopted the active ammo partition.
     ammo_owned: bool,
     /// The weapon's record.
@@ -574,7 +576,7 @@ struct State {
     /// The remembered weapons.
     records: Records,
     /// Each gun hand's measured gun relative to its wrist, and the weapon it belongs to.
-    measured: [Option<(usize, Pose)>; 2],
+    measured: [Option<(GamePtr<WeaponBase>, Pose)>; 2],
     extraction: Pull,
     pending_detach: Option<PendingDetach>,
     pending_ejects: [Option<DetachRequest>; 2],
@@ -591,7 +593,7 @@ struct State {
     last_grips: [Option<Vec3>; 2],
     /// The weapon of each hand's gun as of the last tick, by [`Hand::index`], and the seconds since
     /// either changed.
-    drawn: Option<[Option<usize>; 2]>,
+    drawn: Option<[Option<GamePtr<WeaponBase>>; 2]>,
     since_draw_s: f32,
     /// The tactical knock's tip, strikes, and pending impulse.
     knocks: Knocks,

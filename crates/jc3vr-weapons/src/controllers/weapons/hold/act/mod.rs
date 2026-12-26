@@ -38,7 +38,7 @@ use jc3vr_body::controllers::{
     physics::tuning::PHYSICS,
     telemetry,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::{
     frame::{Hand, Pose},
     motion,
@@ -158,7 +158,7 @@ fn dock_started(
     game: &GameTick<'_>,
     hand: Hand,
     socket: Socket,
-    object: usize,
+    object: GamePtr<WeaponBase>,
     snap_s: f32,
 ) -> Result<(), DockRefusal> {
     let mut state = STATE.lock();
@@ -265,16 +265,14 @@ pub(crate) fn let_go(
 /// # Safety
 ///
 /// `object` must be a live weapon, on the game thread before the world update.
-pub(crate) unsafe fn dockable(object: usize) -> bool {
+pub(crate) unsafe fn dockable(object: GamePtr<WeaponBase>) -> bool {
     // SAFETY: forwarded from the caller.
-    unsafe { (object as *const WeaponBase).as_ref() }
-        .and_then(|weapon| unsafe { slot_of(weapon) })
-        .is_some()
+    unsafe { slot_of(&*object.as_ptr()) }.is_some()
 }
 
 /// Slide the gun of `weapon` in `hand` into the hand from `from`, its pose in the world before the
 /// hand took it, over `snap_s` seconds. Nothing slides for a zero or bad time.
-pub(crate) fn slide_in(weapon: usize, hand: Hand, from: Pose, snap_s: f32) {
+pub(crate) fn slide_in(weapon: GamePtr<WeaponBase>, hand: Hand, from: Pose, snap_s: f32) {
     if !(snap_s.is_finite() && snap_s > 0.0) {
         return;
     }
@@ -297,7 +295,7 @@ pub(crate) fn pending_release(hand: Hand) -> Option<ReleaseIntent> {
     STATE.lock().intents[hand.index()]
 }
 
-pub(crate) fn intend_release(hand: Hand, weapon: usize, socket: Option<Socket>) {
+pub(crate) fn intend_release(hand: Hand, weapon: GamePtr<WeaponBase>, socket: Option<Socket>) {
     let mut state = STATE.lock();
     if state.intents[hand.index()].is_none_or(|intent| intent.weapon != weapon) {
         state.intents[hand.index()] = Some(ReleaseIntent::new(weapon, socket));
@@ -513,7 +511,7 @@ pub fn docking() -> [bool; 2] {
 }
 
 /// The snap of `weapon`'s gun in `hand`, for the rigid grip.
-pub fn snap_view(weapon: usize, hand: Hand) -> Option<SnapView> {
+pub fn snap_view(weapon: GamePtr<WeaponBase>, hand: Hand) -> Option<SnapView> {
     let (snap, _) = STATE.lock().snaps[hand.index()]?;
     if snap.weapon != weapon {
         return None;
@@ -593,7 +591,7 @@ pub(crate) fn tick(game: &GameTick<'_>, dt: f32) {
 /// A dock's slide of `weapon` from `hand` onto `socket` has arrived: the table takes the dock, or,
 /// while the animation forbids holstering, the gun stays on the socket and waits. The wait is said
 /// once when it begins, with the body's state, and once when it ends, with how long it took.
-fn arrive(game: &GameTick<'_>, hand: Hand, socket: Socket, weapon: usize, dt: f32) {
+fn arrive(game: &GameTick<'_>, hand: Hand, socket: Socket, weapon: GamePtr<WeaponBase>, dt: f32) {
     let gate = holster_gate(game, weapon);
     let arrival = dock::arrival(&mut STATE.lock().waits[hand.index()], gate, dt);
     match arrival {
@@ -671,7 +669,7 @@ enum Finish {
 /// Where a drawn weapon sat on its socket.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Seat {
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     socket: Socket,
     /// The first gun's pose on the socket's bone, in the skeleton's model space.
     offset: Option<Pose>,
@@ -686,10 +684,10 @@ struct State {
     /// Each hand whose dock a grip press called off on this tick, by [`Hand::index`] ([`recalled`]).
     recalled: [bool; 2],
     /// Each weapon's gun pose on a socket's bone, from its last draw off it: weapon, socket, pose.
-    offsets: Vec<(usize, Socket, Pose)>,
+    offsets: Vec<(GamePtr<WeaponBase>, Socket, Pose)>,
     watches: [Watch; 2],
     intents: [Option<ReleaseIntent>; 2],
-    docked_this_tick: Vec<usize>,
+    docked_this_tick: Vec<GamePtr<WeaponBase>>,
     draw_rearm: DrawRearm,
     status: DockStatus,
 }
@@ -751,7 +749,13 @@ impl State {
 
     /// Start a dock's snap of `weapon`'s gun from `hand` onto `socket`, when the gun's pose there
     /// is known. Returns whether it started.
-    fn slide_back(&mut self, weapon: usize, socket: Socket, hand: Hand, snap_s: f32) -> bool {
+    fn slide_back(
+        &mut self,
+        weapon: GamePtr<WeaponBase>,
+        socket: Socket,
+        hand: Hand,
+        snap_s: f32,
+    ) -> bool {
         let Some(offset) = self.offset_of(weapon, socket).filter(|_| snap_s > 0.0) else {
             return false;
         };
@@ -777,7 +781,7 @@ impl State {
     /// started.
     fn slide_onto(
         &mut self,
-        weapon: usize,
+        weapon: GamePtr<WeaponBase>,
         socket: Socket,
         hand: Hand,
         offset: Pose,
@@ -803,7 +807,7 @@ impl State {
         true
     }
 
-    fn remember(&mut self, weapon: usize, socket: Socket, offset: Pose) {
+    fn remember(&mut self, weapon: GamePtr<WeaponBase>, socket: Socket, offset: Pose) {
         self.offsets
             .retain(|&(w, s, _)| !(w == weapon && s == socket));
         if self.offsets.len() >= MAX_OFFSETS {
@@ -812,7 +816,7 @@ impl State {
         self.offsets.push((weapon, socket, offset));
     }
 
-    fn offset_of(&self, weapon: usize, socket: Socket) -> Option<Pose> {
+    fn offset_of(&self, weapon: GamePtr<WeaponBase>, socket: Socket) -> Option<Pose> {
         self.offsets
             .iter()
             .find(|&&(w, s, _)| w == weapon && s == socket)

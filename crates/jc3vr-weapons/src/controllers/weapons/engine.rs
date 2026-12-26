@@ -23,6 +23,7 @@ use jc3vr_body::controllers::{
     },
     physics::local_player::LocalPlayer,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::{
@@ -53,7 +54,8 @@ impl Wielded {
 /// A weapon of the local player's in the hands: the wielded one, or one armed in a hand.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct HeldWeapon {
-    pub address: usize,
+    /// The native weapon object.
+    pub native: GamePtr<WeaponBase>,
     pub wielded: Wielded,
     /// The hand its first gun rides.
     pub holder: Option<Hand>,
@@ -75,7 +77,7 @@ pub fn in_hands(
     Hand::BOTH.map(|hand| match wielded {
         Some(w) if w.holder == Some(hand) => Some(w),
         _ => armed[hand.index()]
-            .filter(|a| wielded.is_none_or(|w| w.address != a.address))
+            .filter(|a| wielded.is_none_or(|w| w.native != a.native))
             .filter(|a| a.holder == Some(hand)),
     })
 }
@@ -370,7 +372,7 @@ pub unsafe fn held_weapon(owner: &Character) -> Option<HeldWeapon> {
     // Read as the raw value: an unset or unknown class is out of the enum's range.
     let class = unsafe { (&raw const weapon.m_Class).cast::<i32>().read() };
     Some(HeldWeapon {
-        address: weapon as *const WeaponBase as usize,
+        native: GamePtr::from_ref(weapon),
         wielded: Wielded { slot, hands },
         holder,
         two_handed,
@@ -395,7 +397,7 @@ pub(crate) unsafe fn measure_geometry(
     if target.weight < FULL_WEIGHT || world_scale.is_nan() || world_scale <= 0.0 {
         return None;
     }
-    let base = unsafe { (weapon.address as *const WeaponBase).as_ref() }?;
+    let base = unsafe { &*weapon.native.as_ptr() };
     let first = unsafe { gun::guns(base) }.next().flatten()?;
     let sight = sights::resolve(base.m_WeaponNameHash).sight;
     let fire_point = unsafe { gun::fire_point(first) };
@@ -467,11 +469,12 @@ pub(crate) fn slot_from_raw(slot: i32) -> Option<WeaponSlot> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::ptr_at;
 
-    fn gun(address: usize, slot: WeaponSlot, hand: Hand) -> HeldWeapon {
+    fn gun(address: GamePtr<WeaponBase>, slot: WeaponSlot, hand: Hand) -> HeldWeapon {
         let two_handed = long_slot(slot);
         HeldWeapon {
-            address,
+            native: address,
             wielded: Wielded {
                 slot,
                 hands: Hand::BOTH.map(|h| h == hand),
@@ -484,8 +487,8 @@ mod tests {
 
     #[test]
     fn each_hand_has_its_own_gun_whichever_the_game_wields() {
-        let pistol = gun(0x10, WeaponSlot::E_SLOT_DUAL_WIELD, Hand::Right);
-        let rifle = gun(0x20, WeaponSlot::E_SLOT_TWO_HANDED, Hand::Left);
+        let pistol = gun(ptr_at(0x10), WeaponSlot::E_SLOT_DUAL_WIELD, Hand::Right);
+        let rifle = gun(ptr_at(0x20), WeaponSlot::E_SLOT_TWO_HANDED, Hand::Left);
         let mut armed = [None; 2];
         armed[Hand::Left.index()] = Some(rifle);
         let hands = in_hands(Some(pistol), armed);
@@ -493,11 +496,18 @@ mod tests {
         assert_eq!(hands[Hand::Left.index()], Some(rifle));
         // Mirrored: the long gun wielded in the left hand, a pistol armed in the right.
         let mut armed = [None; 2];
-        armed[Hand::Right.index()] = Some(gun(0x10, WeaponSlot::E_SLOT_DUAL_WIELD, Hand::Right));
-        let left_rifle = gun(0x20, WeaponSlot::E_SLOT_TWO_HANDED, Hand::Left);
+        armed[Hand::Right.index()] = Some(gun(
+            ptr_at(0x10),
+            WeaponSlot::E_SLOT_DUAL_WIELD,
+            Hand::Right,
+        ));
+        let left_rifle = gun(ptr_at(0x20), WeaponSlot::E_SLOT_TWO_HANDED, Hand::Left);
         let hands = in_hands(Some(left_rifle), armed);
         assert_eq!(hands[Hand::Left.index()], Some(left_rifle));
-        assert_eq!(hands[Hand::Right.index()].map(|w| w.address), Some(0x10));
+        assert_eq!(
+            hands[Hand::Right.index()].map(|w| w.native),
+            Some(ptr_at(0x10))
+        );
         // A gun armed in one hand alone is that hand's.
         let mut armed = [None; 2];
         armed[Hand::Left.index()] = Some(rifle);
@@ -506,25 +516,26 @@ mod tests {
 
     #[test]
     fn the_pair_is_a_gun_of_its_first_hand_alone() {
-        let mut pair = gun(0x10, WeaponSlot::E_SLOT_DUAL_WIELD, Hand::Right);
+        let mut pair = gun(ptr_at(0x10), WeaponSlot::E_SLOT_DUAL_WIELD, Hand::Right);
         pair.wielded.hands = [true; 2];
         assert_eq!(in_hands(Some(pair), [None; 2]), [None, Some(pair)]);
     }
 
     #[test]
     fn the_wielded_weapon_is_never_also_an_armed_one() {
-        let rifle = gun(0x20, WeaponSlot::E_SLOT_TWO_HANDED, Hand::Right);
+        let rifle = gun(ptr_at(0x20), WeaponSlot::E_SLOT_TWO_HANDED, Hand::Right);
         // A weapon armed in the hand the wielded weapon left, being disarmed this tick.
         let mut armed = [None; 2];
-        armed[Hand::Left.index()] = Some(gun(0x20, WeaponSlot::E_SLOT_TWO_HANDED, Hand::Left));
+        armed[Hand::Left.index()] =
+            Some(gun(ptr_at(0x20), WeaponSlot::E_SLOT_TWO_HANDED, Hand::Left));
         assert_eq!(in_hands(Some(rifle), armed), [None, Some(rifle)]);
     }
 
     #[test]
     fn the_gun_with_the_other_hand_free_is_the_lone_one() {
         let (left, right) = (Hand::Left.index(), Hand::Right.index());
-        let rifle = gun(0x20, WeaponSlot::E_SLOT_TWO_HANDED, Hand::Left);
-        let pistol = gun(0x10, WeaponSlot::E_SLOT_DUAL_WIELD, Hand::Right);
+        let rifle = gun(ptr_at(0x20), WeaponSlot::E_SLOT_TWO_HANDED, Hand::Left);
+        let pistol = gun(ptr_at(0x10), WeaponSlot::E_SLOT_DUAL_WIELD, Hand::Right);
         let mut guns = [None; 2];
         guns[left] = Some(rifle);
         // Armed or wielded alike: a gun with the other hand free is the lone gun.
@@ -536,7 +547,7 @@ mod tests {
         assert_eq!(lone_gun(guns, [false; 2]), None);
         // Two long guns leave neither hand free.
         guns[right] = Some(gun(
-            0x30,
+            ptr_at(0x30),
             WeaponSlot::E_SLOT_TWO_HANDED_SPECIAL,
             Hand::Right,
         ));

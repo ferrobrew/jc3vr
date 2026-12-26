@@ -1,6 +1,5 @@
 //! The finish half's grab stage: what each hand's grab of a weapon-handling volume does.
 
-use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{grab::GrabVolume, haptics, intent, intent::finish::FinishInputs};
 use jc3vr_core::game_tick::GameTick;
 use jc3vr_input::{frame::Hand, haptics::cues::Event};
@@ -39,7 +38,7 @@ pub(super) fn grabs(game: &GameTick<'_>, f: &mut Finish<'_>) {
         };
         let outcome = match volume {
             GrabVolume::Handle => {
-                let gun = lone.map(|(w, _)| w.address);
+                let gun = lone.map(|(w, _)| w.native);
                 if gun.is_some_and(|object| {
                     live::in_hand(hand.other()) == Some(object)
                         && holstering(hand.other(), grips[hand.other().index()].held())
@@ -47,9 +46,7 @@ pub(super) fn grabs(game: &GameTick<'_>, f: &mut Finish<'_>) {
                     continue;
                 }
                 // The gun glides into the hand from where it was, rather than jumping there.
-                let from = gun
-                    .and_then(|object| unsafe { (object as *const WeaponBase).as_ref() })
-                    .and_then(|weapon| unsafe { engine::gun_pose(weapon) });
+                let from = gun.and_then(|object| unsafe { engine::gun_pose(&*object.as_ptr()) });
                 let giver = hand.other();
                 let mut gun_moved = false;
                 let moved = match sample(weapon.as_ref().map(|(w, _)| w))[giver.index()].passed() {

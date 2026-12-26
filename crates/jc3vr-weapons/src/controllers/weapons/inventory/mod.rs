@@ -74,7 +74,7 @@ use jc3gi::{
 use jc3vr_body::controllers::physics::{
     characters::character_position, local_player::LocalPlayer, refs::Strong,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -90,8 +90,7 @@ use crate::{
             hold::{armed, use_item},
             hud_feed::lost_weapons,
             inventory::{
-                engine::ObjectKey, game_view::GameInventory, pins::WorldWeapon, tuning::INVENTORY,
-                world::World,
+                game_view::GameInventory, pins::WorldWeapon, tuning::INVENTORY, world::World,
             },
         },
     },
@@ -179,7 +178,7 @@ pub fn peek_status() -> Result<Arc<InventoryReadout>, StatusUnavailable> {
 pub(crate) struct Folded {
     /// The weapon the game wielded in the hands as the tick folded it, after the restore's and the
     /// gives' own draws.
-    pub wielded: Option<ObjectKey>,
+    pub wielded: Option<GamePtr<WeaponBase>>,
     /// The wielded weapon's arrival in a hand, when it came into one this tick.
     pub arrival: Option<live::Arrival>,
 }
@@ -242,26 +241,22 @@ pub(crate) unsafe fn input_tick(
     let carried = unsafe { carry::seen() };
     for (seen, _) in &carried {
         // SAFETY: the carry set keeps the weapon alive.
-        unsafe { state.world.watch(&*(seen.object as *const WeaponBase)) };
+        unsafe { state.world.watch(&*seen.object.as_ptr()) };
     }
     // SAFETY: the wielded weapon was read live this tick.
     let wielded = wielding.and_then(|object| unsafe { held_of(object) });
-    if let Some(held) = wielded {
+    if let Some(object) = wielding.filter(|_| wielded.is_some()) {
         // SAFETY: as above; a heavy weapon is in no tracked slot, and is watched here.
-        unsafe {
-            state
-                .world
-                .watch(&*(held.object.get() as *const WeaponBase))
-        };
+        unsafe { state.world.watch(&*object.as_ptr()) };
     }
-    let armed = Hand::BOTH.map(|hand| armed::in_hand(hand).and_then(ObjectAddress::from_address));
+    let armed = Hand::BOTH.map(|hand| armed::in_hand(hand).map(ObjectAddress::from));
     let live_slots: Vec<SlotObject> = slots
         .iter()
         .filter_map(|(s, _)| live_slot(s.object))
         .collect();
     let live_carried: Vec<(ObjectAddress, u32)> = carried
         .iter()
-        .filter_map(|(s, _)| Some((ObjectAddress::from_address(s.object)?, s.kind.tag_hash)))
+        .map(|(s, _)| (s.object.into(), s.kind.tag_hash))
         .collect();
     // The table's weapons in no slot, the carry set, or a hand of the game's, and the ones another
     // character took, are asked what became of them.
@@ -273,7 +268,7 @@ pub(crate) unsafe fn input_tick(
     };
     let unplaced: Vec<ObjectAddress> = live::bound()
         .into_iter()
-        .map(|(object, _)| object)
+        .map(|(object, _)| ObjectAddress::from(object))
         .filter(|object| !kept_by_game(object))
         .chain(state.world.with_others())
         .collect();
@@ -290,15 +285,15 @@ pub(crate) unsafe fn input_tick(
     let returning: Vec<(lost::Lying, Option<Strong>)> = live::bound()
         .into_iter()
         .filter_map(|(object, place)| match place {
-            Place::World(departure) => Some((object, departure)),
+            Place::World(departure) => Some((ObjectAddress::from(object), departure)),
             Place::Hand(_) | Place::Socket(_) => None,
         })
         .map(|(object, departure)| {
             let strong = state.world.strong_of(object);
             // SAFETY: the strong reference keeps the weapon alive while it is read.
-            let at = strong
-                .as_ref()
-                .and_then(|s| unsafe { weapons_engine::gun_position(&*engine::weapon_of(s)) });
+            let at = strong.as_ref().and_then(|s| unsafe {
+                weapons_engine::gun_position(&*engine::weapon_of(s).as_ptr())
+            });
             (
                 lost::Lying {
                     object,
@@ -322,7 +317,7 @@ pub(crate) unsafe fn input_tick(
     let lying: Vec<ObjectAddress> = live::bound()
         .into_iter()
         .filter(|(_, place)| matches!(place, Place::World(_)))
-        .map(|(object, _)| object)
+        .map(|(object, _)| ObjectAddress::from(object))
         .collect();
     let plan = pins::plan(&state.world.world(&lying), &tuning.pins);
     state.status.pins += state.world.apply(&plan);
@@ -331,11 +326,11 @@ pub(crate) unsafe fn input_tick(
         live::forgotten(&plan.forget);
     }
     let bound = live::bound();
-    let kept: Vec<ObjectAddress> = bound.iter().map(|(object, _)| *object).collect();
+    let kept: Vec<ObjectAddress> = bound.iter().map(|&(object, _)| object.into()).collect();
     let lying: Vec<ObjectAddress> = bound
         .iter()
         .filter(|(_, place)| matches!(place, Place::World(_)))
-        .map(|(object, _)| *object)
+        .map(|&(object, _)| object.into())
         .collect();
     let taken: Vec<ObjectAddress> = fates
         .iter()
@@ -355,23 +350,22 @@ pub(crate) unsafe fn input_tick(
         .collect();
     state.status.with_others = state.world.held_by_others();
     state.status.stashed = carry::stashed();
-    let tracked: Vec<ObjectKey> = kept
+    let tracked: Vec<ObjectAddress> = kept
         .iter()
         .copied()
         .chain(state.world.with_others())
-        .map(ObjectAddress::get)
         .collect();
     // The single pistols lying in the world are kept to their first gun too.
     let singles: Vec<ObjectAddress> = lying
         .iter()
         .copied()
-        .filter(|object| single::is(object.get()))
+        .filter(|&object| single::is(object))
         .collect();
     let world_singles: Vec<Strong> = state.world.strong(&singles);
     drop(state);
     for strong in &world_singles {
         // SAFETY: the strong reference keeps the weapon alive while it is written.
-        unsafe { single::hide_extra(&mut *engine::weapon_of(strong)) };
+        unsafe { single::hide_extra(&mut *engine::weapon_of(strong).as_ptr()) };
     }
     drop(world_singles);
     unsafe {
@@ -385,8 +379,8 @@ pub(crate) unsafe fn input_tick(
         )
     };
     unsafe { reconcile::apply(owner) };
-    let slot_objects: Vec<usize> = slots::occupied(&owner.m_Inventory)
-        .map(|(_, weapon)| weapon.as_ptr() as usize)
+    let slot_objects: Vec<GamePtr<WeaponBase>> = slots::occupied(&owner.m_Inventory)
+        .map(|(_, weapon)| weapon.into())
         .collect();
     // SAFETY: the slots were read live this tick.
     unsafe { ammo::publish(&slot_objects) };
@@ -504,16 +498,11 @@ unsafe fn resume() {
     let kept = unsafe { carry::seen() };
     for (seen, socket) in &kept {
         // SAFETY: the carry set keeps the weapon alive.
-        let Some(weapon) = (unsafe { (seen.object as *const WeaponBase).as_ref() }) else {
-            continue;
-        };
-        let (Some(object), Some(weapon)) = (engine::object_address(weapon), unsafe {
-            engine::weapon_type(weapon)
-        }) else {
+        let Some(weapon) = (unsafe { engine::weapon_type(&*seen.object.as_ptr()) }) else {
             continue;
         };
         live::restored(Restored {
-            object,
+            object: seen.object.into(),
             weapon,
             socket: *socket,
         });
@@ -531,16 +520,16 @@ unsafe fn resume() {
 /// Whether the last stop kept the weapons beyond the slots for the table's next start.
 static KEPT_STOPPED: AtomicBool = AtomicBool::new(false);
 
-/// The weapon at `object`, read live this tick, as the table takes one into a hand: a weapon of
+/// The weapon `object`, read live this tick, as the table takes one into a hand: a weapon of
 /// a tracked slot, or a heavy weapon, which the table holds only while a hand holds it.
 ///
 /// # Safety
 ///
 /// `object` must be a live weapon, read this tick.
-pub(crate) unsafe fn held_of(object: ObjectKey) -> Option<live::Held> {
-    let weapon = unsafe { (object as *const WeaponBase).as_ref() }?;
+pub(crate) unsafe fn held_of(object: GamePtr<WeaponBase>) -> Option<live::Held> {
+    let weapon = unsafe { &*object.as_ptr() };
     Some(live::Held {
-        object: engine::object_address(weapon)?,
+        object: object.into(),
         weapon: unsafe { engine::weapon_type(weapon) }
             .filter(|w| engine::tracks(w.slot()) || w.slot() == WeaponSlot::E_SLOT_HEAVY)?,
     })
@@ -553,27 +542,22 @@ fn held_others() -> live::HeldOthers {
     let mut hands = [None; 2];
     let props = contributions::get().map_or([None; 2], |c| (c.held_props)());
     for (hand, prop) in Hand::BOTH.into_iter().zip(props) {
-        // The table holds the object by its address, as an identity.
-        hands[hand.index()] = prop
-            .and_then(|object| ObjectAddress::from_address(object.address()))
-            .map(|object| live::HeldOther {
-                object,
-                kind: ItemKind::Prop,
-                source: TakeSource::World,
-            });
+        hands[hand.index()] = prop.map(|object| live::HeldOther {
+            object: object.into(),
+            kind: ItemKind::Prop,
+            source: TakeSource::World,
+        });
     }
     let grenade =
         grenade::held().map(|(hand, object, source)| (hand, object, ItemKind::Grenade, source));
     let charge =
         c4::held().map(|(hand, object)| (hand, object, ItemKind::Charge, TakeSource::Pouch));
     for (hand, object, kind, source) in grenade.into_iter().chain(charge) {
-        if let Some(object) = ObjectAddress::from_address(object) {
-            hands[hand.index()] = Some(live::HeldOther {
-                object,
-                kind,
-                source,
-            });
-        }
+        hands[hand.index()] = Some(live::HeldOther {
+            object: object.into(),
+            kind,
+            source,
+        });
     }
     let grenades = grenade::take_thrown();
     let charges = c4::take_thrown();
@@ -596,11 +580,11 @@ unsafe fn live_slots(owner: &Character) -> Vec<SlotObject> {
 }
 
 /// The slot weapon at `object`, which its slot keeps alive, as the live table reads it.
-fn live_slot(object: ObjectKey) -> Option<SlotObject> {
+fn live_slot(object: GamePtr<WeaponBase>) -> Option<SlotObject> {
     // SAFETY: the slot keeps the weapon alive on the input tick.
-    let weapon = unsafe { (object as *const WeaponBase).as_ref() }?;
+    let weapon = unsafe { &*object.as_ptr() };
     Some(SlotObject {
-        object: engine::object_address(weapon)?,
+        object: object.into(),
         weapon: unsafe { engine::weapon_type(weapon) }?,
     })
 }
@@ -630,7 +614,7 @@ fn on_reset() {
     crate::controllers::weapons::reload::on_pre_reset();
     let released: Vec<ObjectAddress> = carry::objects()
         .into_iter()
-        .filter_map(ObjectAddress::from_address)
+        .map(ObjectAddress::from)
         .collect();
     grenade::safe::reset();
     live::reset_began(&released);
@@ -668,7 +652,7 @@ fn publish_status() {
     let world_singles = status
         .world
         .iter()
-        .filter(|weapon| single::is(weapon.object.get()))
+        .filter(|weapon| single::is(weapon.object))
         .map(|weapon| weapon.object)
         .collect();
     let readout = InventoryReadout {

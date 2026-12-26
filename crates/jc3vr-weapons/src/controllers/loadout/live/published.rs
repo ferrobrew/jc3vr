@@ -2,17 +2,22 @@
 //! and the place of every item the table has on the body.
 //!
 //! The detours run on the simulation's worker threads for every character, so the hands' weapons
-//! are published as one object address per hand ([`hand_of`], [`in_hand`]), compared before any
-//! lock. What each hand holds of any kind ([`held_kind`]) is behind a leaf lock, and the places on
-//! the body and the items there ([`place_of`], [`item_of`]) behind another. All of them are written
-//! from the table under its lock, after every fold that can move an item: at the end of each input
-//! tick, and at once for the moves the hands make between ticks, so the next placement already
-//! follows them. A change of a hand's weapon drops the take's captured grip placements
-//! ([`crate::controllers::weapons::hold::take::invalidate_handle_placements`]) before the new
-//! hands are published.
+//! are published as one pointer per hand ([`hand_of`], [`in_hand`]), compared before any lock. What
+//! each hand holds of any kind ([`held_kind`]) is behind a leaf lock, and the places on the body
+//! and the items there ([`place_of`], [`item_of`]) behind another. All of them are written from the
+//! table under its lock, after every fold that can move an item: at the end of each input tick, and
+//! at once for the moves the hands make between ticks, so the next placement already follows them.
+//! A change of a hand's weapon drops the take's captured grip placements
+//! ([`crate::controllers::weapons::hold::take::invalidate_handle_placements`]) before the new hands
+//! are published.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{
+    ptr,
+    sync::atomic::{AtomicPtr, Ordering},
+};
 
+use jc3gi::equipment::weapon::WeaponBase;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -25,14 +30,11 @@ use crate::controllers::{
     weapons::hold::take::invalidate_handle_placements,
 };
 
-/// The hand holding the weapon at `address`, when the table has it in one.
-pub fn hand_of(address: usize) -> Option<Hand> {
-    if address == 0 {
-        return None;
-    }
+/// The hand holding `weapon`, when the table has it in one.
+pub fn hand_of(weapon: GamePtr<WeaponBase>) -> Option<Hand> {
     Hand::BOTH
         .into_iter()
-        .find(|hand| HANDS[hand.index()].load(Ordering::Relaxed) == address)
+        .find(|&hand| in_hand(hand) == Some(weapon))
 }
 
 /// What the table has in `hand`, of any kind, when it has an item there.
@@ -42,28 +44,27 @@ pub fn held_kind(hand: Hand) -> Option<ItemKind> {
 
 /// The weapon in `hand`, when the table has one there.
 #[inline]
-pub fn in_hand(hand: Hand) -> Option<usize> {
-    match HANDS[hand.index()].load(Ordering::Relaxed) {
-        0 => None,
-        address => Some(address),
-    }
+pub fn in_hand(hand: Hand) -> Option<GamePtr<WeaponBase>> {
+    GamePtr::new(HANDS[hand.index()].load(Ordering::Relaxed))
 }
 
-/// Where on the body the table has the object at `address`: a hand or a socket.
-pub fn place_of(address: usize) -> Option<Place> {
+/// Where on the body the table has `weapon`: a hand or a socket.
+pub fn place_of(weapon: GamePtr<WeaponBase>) -> Option<Place> {
+    let address = ObjectAddress::from(weapon);
     PLACES
         .lock()
         .iter()
-        .find(|(object, _, _)| object.get() == address)
+        .find(|(object, _, _)| *object == address)
         .map(|&(_, _, place)| place)
 }
 
-/// The item the table binds to the object at `address` on the body.
-pub fn item_of(address: usize) -> Option<ItemId> {
+/// The item the table binds to `weapon` on the body.
+pub fn item_of(weapon: GamePtr<WeaponBase>) -> Option<ItemId> {
+    let address = ObjectAddress::from(weapon);
     PLACES
         .lock()
         .iter()
-        .find(|(object, _, _)| object.get() == address)
+        .find(|(object, _, _)| *object == address)
         .map(|&(_, item, _)| item)
 }
 
@@ -74,9 +75,8 @@ pub(super) fn publish(table: &Loadout) {
     let weapons = Hand::BOTH.map(|hand| {
         table
             .held(hand)
-            .filter(|item| matches!(item.kind, ItemKind::Weapon(_)))
-            .and_then(|item| item.binding.address())
-            .map_or(0, ObjectAddress::get)
+            .and_then(|item| item.weapon_ptr())
+            .map_or(ptr::null_mut(), GamePtr::as_ptr)
     });
     if Hand::BOTH
         .into_iter()
@@ -106,7 +106,7 @@ pub(super) fn clear() {
     let _guard = PUBLICATION_TEST_LOCK.lock();
     invalidate_handle_placements();
     for hand in &HANDS {
-        hand.store(0, Ordering::Relaxed);
+        hand.store(ptr::null_mut(), Ordering::Relaxed);
     }
     *HELD.lock() = [None; 2];
     PLACES.lock().clear();
@@ -116,7 +116,7 @@ pub(super) fn clear() {
 static PUBLICATION_TEST_LOCK: parking_lot::ReentrantMutex<()> =
     parking_lot::ReentrantMutex::new(());
 
-static HANDS: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+static HANDS: [AtomicPtr<WeaponBase>; 2] = [const { AtomicPtr::new(ptr::null_mut()) }; 2];
 /// What each hand holds, of any kind, by [`Hand::index`].
 static HELD: Mutex<[Option<ItemKind>; 2]> = Mutex::new([None; 2]);
 static PLACES: Mutex<Vec<(ObjectAddress, ItemId, Place)>> = Mutex::new(Vec::new());

@@ -1,7 +1,10 @@
 use super::*;
-use crate::controllers::weapons::reload::{
-    steps::test_support::{state as make_state, tick as insertion_tick},
-    tuning::{RELOAD, Reload},
+use crate::{
+    controllers::weapons::reload::{
+        steps::test_support::{state as make_state, tick as insertion_tick},
+        tuning::{RELOAD, Reload},
+    },
+    test_support::ptr_at,
 };
 
 fn tick(seating: bool) -> Tick {
@@ -16,7 +19,7 @@ fn state() -> State {
 
 fn shot(hand: Hand, magazine: i32) -> gate::Shot {
     gate::Shot {
-        weapon: 1,
+        weapon: ptr_at(1),
         hand,
         magazine,
     }

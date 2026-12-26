@@ -22,18 +22,18 @@ use glam::Mat4;
 use jc3gi::{
     character::{character::Character, inventory::WeaponSlot},
     equipment::{
-        explosive::Explosive,
+        explosive::{Explosive, Grenade},
         weapon::{BeaconWeapon, ThrownGrenadeWeapon, WeaponBase, WeaponData},
     },
     types::math::Vector3,
 };
 use jc3vr_body::controllers::{
-    held::{native, native::object_of},
+    held::native,
     intent,
     physics::refs::{Weak, null_weak},
     scheme,
 };
-use jc3vr_core::published::ReentryGuard;
+use jc3vr_core::{game_ptr::GamePtr, published::ReentryGuard};
 use jc3vr_input::{
     frame::{Hand, Pose},
     motion,
@@ -56,7 +56,7 @@ pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new().with_static_binder(&FIRE_BEACON_BINDER)
 }
 
-pub(super) fn held() -> Option<(Hand, usize)> {
+pub(super) fn held() -> Option<(Hand, GamePtr<Explosive>)> {
     STATE
         .lock()
         .pending
@@ -176,7 +176,7 @@ pub(super) unsafe fn observe(weapon: *mut ThrownGrenadeWeapon) {
     state.pending = Some(Pending {
         weapon: unsafe { Weak::of(&base.m_WeakThis) },
         actor: unsafe { Weak::of(&(*weapon).m_PrimedGrenade) },
-        explosive: explosive as usize,
+        explosive,
         gesture,
         data,
     });
@@ -190,10 +190,10 @@ pub(super) unsafe fn render_frame() {
     let weapon_alive = pending.weapon.lock();
     let actor_alive = pending.actor.lock();
     let base = weapon_alive.as_ref().map(weapon_of);
-    let explosive = pending.explosive as *mut Explosive;
+    let explosive = pending.explosive.as_ptr();
     let same_actor = base.zip(actor_alive.as_ref()).is_some_and(|(base, actor)| {
-        let weapon = base.cast::<ThrownGrenadeWeapon>();
-        (unsafe { primed_explosive(&*weapon) }) == Some(explosive)
+        let weapon = base.as_ptr().cast::<ThrownGrenadeWeapon>();
+        (unsafe { primed_explosive(&*weapon) }) == Some(pending.explosive)
             && unsafe { (*weapon).m_PrimedGrenade.pn } == actor.control_block()
     });
     if actor_alive.is_none() || (base.is_some() && !same_actor) {
@@ -206,8 +206,8 @@ pub(super) unsafe fn render_frame() {
             .as_ref()
             .is_some_and(|owner| {
                 slots::weapon(&owner.m_Inventory, WeaponSlot::E_SLOT_BEACON)
-                    .is_some_and(|weapon| weapon.as_ptr() == base)
-                    && (*base).m_IsUserLocalPlayer
+                    .is_some_and(|weapon| GamePtr::from(weapon) == base)
+                    && (*base.as_ptr()).m_IsUserLocalPlayer
             })
     });
     let selected = unsafe { Character::GetLocalPlayerCharacter().as_ref() }.is_some_and(|owner| {
@@ -240,6 +240,7 @@ pub(super) unsafe fn render_frame() {
             && owner_valid
             && let Some(base) = base
         {
+            let base = base.as_ptr();
             let data = unsafe { native::gun_ptr(&*base, pending.data) }
                 .or_else(|| unsafe { native::gun_ptr(&*base, 0) });
             if let Some(data) = data {
@@ -258,8 +259,8 @@ pub(super) unsafe fn render_frame() {
             }
         }
         if same_actor && let Some(base) = base {
-            let weapon = unsafe { &mut *base.cast::<ThrownGrenadeWeapon>() };
-            if unsafe { primed_explosive(weapon) } == Some(explosive) {
+            let weapon = unsafe { &mut *base.as_ptr().cast::<ThrownGrenadeWeapon>() };
+            if unsafe { primed_explosive(weapon) } == Some(pending.explosive) {
                 unsafe { weapon.m_PrimedGrenade.Assign(&null_weak()) };
             }
         }
@@ -285,8 +286,10 @@ pub(super) unsafe fn render_frame() {
     STATE.lock().pending = Some(pending);
 }
 
-pub(super) fn propelling(explosive: usize) -> bool {
-    PROPELLING.get() == Some(explosive)
+pub(super) fn propelling(grenade: *const Grenade) -> bool {
+    PROPELLING
+        .get()
+        .is_some_and(|actor| actor.as_ptr().cast_const() == grenade.cast())
 }
 
 unsafe fn observe_selection() {
@@ -353,8 +356,9 @@ unsafe fn queue_release(explosive: &mut Explosive, world: Mat4, release: Release
 struct Pending {
     weapon: Weak,
     actor: Weak,
-    explosive: usize,
+    explosive: GamePtr<Explosive>,
     gesture: Gesture,
+    /// The index of the weapon's gun that fires it.
     data: usize,
 }
 
@@ -438,12 +442,12 @@ static STATE: Mutex<State> = Mutex::new(State {
 });
 
 thread_local! {
-    static PROPELLING: Cell<Option<usize>> = const { Cell::new(None) };
+    static PROPELLING: Cell<Option<GamePtr<Explosive>>> = const { Cell::new(None) };
 }
 
 fn original(weapon: *mut BeaconWeapon, data: *mut WeaponData) {
     let actor = unsafe { primed_explosive(&*weapon.cast::<ThrownGrenadeWeapon>()) };
-    let _propelling = ReentryGuard::enter(&PROPELLING, actor.map(|actor| actor as usize));
+    let _propelling = ReentryGuard::enter(&PROPELLING, actor);
     FIRE_BEACON.get().unwrap().call(weapon, data);
 }
 
@@ -452,13 +456,14 @@ fn original(weapon: *mut BeaconWeapon, data: *mut WeaponData) {
 /// The caller runs the grenade weapon's native placement pass and keeps `weapon` live for this
 /// call.
 pub(super) unsafe fn after_placement(weapon: *mut ThrownGrenadeWeapon) {
+    let base = GamePtr::new(weapon.cast::<WeaponBase>()).map(GamePtr::<WeaponBase>::game_object);
     let placement = {
         let state = STATE.lock();
         state
             .pending
             .as_ref()
             .filter(|pending| {
-                pending.weapon.raw().px == object_of(weapon.cast()).cast()
+                GamePtr::new(pending.weapon.raw().px.cast()) == base
                     && pending.actor.raw().pn == unsafe { (*weapon).m_PrimedGrenade.pn }
             })
             .map(|pending| {
@@ -472,7 +477,7 @@ pub(super) unsafe fn after_placement(weapon: *mut ThrownGrenadeWeapon) {
     if let Some((actor, explosive, world)) = placement
         && let Some(_alive) = actor.lock()
     {
-        let explosive = unsafe { &mut *(explosive as *mut Explosive) };
+        let explosive = unsafe { &mut *explosive.as_ptr() };
         let world = world.into();
         explosive.m_WorldMatrixT1 = world;
         unsafe { explosive.SetPhysicsTransform(&world) };
@@ -570,7 +575,7 @@ fn fire_beacon(weapon: *mut BeaconWeapon, data: *mut WeaponData) {
     let releasing = LAUNCH.get().is_some_and(|launch| {
         !launch.catchable
             && unsafe { primed_explosive(&*weapon.cast::<ThrownGrenadeWeapon>()) }
-                == Some(launch.explosive as *mut Explosive)
+                == Some(launch.explosive)
     });
     if releasing {
         original(weapon, data);
@@ -581,7 +586,8 @@ fn fire_beacon(weapon: *mut BeaconWeapon, data: *mut WeaponData) {
         let mut state = STATE.lock();
         if let Some(pending) = state.pending.as_mut() {
             let base = weapon.cast::<WeaponBase>();
-            pending.weapon.raw().px == object_of(base).cast()
+            GamePtr::new(pending.weapon.raw().px.cast())
+                == GamePtr::new(base).map(GamePtr::<WeaponBase>::game_object)
                 && pending.weapon.raw().pn == unsafe { (*base).m_WeakThis.pn }
                 && pending.actor.raw().pn
                     == unsafe { (*weapon.cast::<ThrownGrenadeWeapon>()).m_PrimedGrenade.pn }

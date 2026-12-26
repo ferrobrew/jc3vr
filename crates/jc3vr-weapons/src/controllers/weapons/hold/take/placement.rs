@@ -1,7 +1,8 @@
 //! The primary grip captured with its actual native placement and solved wrist.
 
 use glam::{Mat4, Vec3};
-use jc3gi::equipment::weapon::WeaponState;
+use jc3gi::equipment::weapon::{WeaponBase, WeaponData, WeaponState};
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::weapons::{engine::FULL_WEIGHT, hold::world};
@@ -9,8 +10,8 @@ use crate::controllers::weapons::{engine::FULL_WEIGHT, hold::world};
 /// A placement's identity, checked again before its captured grip is used.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct Identity {
-    pub weapon: usize,
-    pub primary_gun: usize,
+    pub weapon: GamePtr<WeaponBase>,
+    pub primary_gun: GamePtr<WeaponData>,
     pub holder: Hand,
     pub state: WeaponState,
     pub(crate) gun_world: Mat4,
@@ -59,8 +60,6 @@ impl Records {
         if !sample.pinned
             || !sample.weight.is_finite()
             || sample.weight < FULL_WEIGHT
-            || sample.identity.weapon == 0
-            || sample.identity.primary_gun == 0
             || !sample.identity.gun_world.is_finite()
         {
             return;
@@ -111,11 +110,12 @@ mod tests {
     use glam::Quat;
 
     use super::*;
+    use crate::test_support::ptr_at;
 
     fn identity(holder: Hand) -> Identity {
         Identity {
-            weapon: 1,
-            primary_gun: 2,
+            weapon: ptr_at(1),
+            primary_gun: ptr_at(2),
             holder,
             state: WeaponState::E_WS_WIELDING,
             gun_world: Mat4::IDENTITY,
@@ -170,9 +170,12 @@ mod tests {
     fn a_sample_must_match_the_weapon_primary_gun_state_and_native_placement() {
         let base = identity(Hand::Right);
         for changed in [
-            Identity { weapon: 3, ..base },
             Identity {
-                primary_gun: 4,
+                weapon: ptr_at(3),
+                ..base
+            },
+            Identity {
+                primary_gun: ptr_at(4),
                 ..base
             },
             Identity {

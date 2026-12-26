@@ -30,6 +30,7 @@ use jc3vr_body::controllers::{
     haptics::{rumble, shot, shot::Shot},
     scheme,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 use jc3vr_view::recorder::{events, events::EventKind, format::hand_to_file};
 use re_utilities::hook_library::HookLibrary;
@@ -50,7 +51,7 @@ fn fire_projectile_base(weapon: *mut WeaponBase, gun_data: *mut WeaponData) {
     let config = WeaponSettings::read();
     let acting = config.enabled && scheme::is_controllers();
     // The mounted gun the hands aim rides no hand; its kick goes to the handles.
-    if acting && mounted::is_mounted_weapon(weapon as usize) {
+    if acting && GamePtr::new(weapon).is_some_and(mounted::is_mounted_weapon) {
         original();
         if let Some(contributions) = contributions::get() {
             (contributions.mounted_shot)();
@@ -65,6 +66,7 @@ fn fire_projectile_base(weapon: *mut WeaponBase, gun_data: *mut WeaponData) {
         }
         return;
     };
+    let native = GamePtr::from_ref(w);
     let hand = unsafe { gun_hand(w, gun_data) };
     let muzzle = if events::collecting() {
         hand.and_then(|hand| unsafe { gun_data.as_ref() }.map(|gun| MuzzleNote::read(hand, gun)))
@@ -72,7 +74,7 @@ fn fire_projectile_base(weapon: *mut WeaponBase, gun_data: *mut WeaponData) {
         None
     };
     let shot = Shot {
-        weapon: weapon as usize,
+        weapon: native,
         hand,
         pitch: w.m_RecoilPitch,
         yaw: w.m_RecoilYaw,
@@ -90,11 +92,11 @@ fn fire_projectile_base(weapon: *mut WeaponBase, gun_data: *mut WeaponData) {
     };
     let (pitch, yaw) = shot.kick(w);
     if let Some(muzzle) = muzzle {
-        muzzle.emit(weapon as *const WeaponBase as usize);
+        muzzle.emit(native);
     }
     // A gun whose body the hands hold takes the shot's kick as an impulse on that body; the step
     // drops the shot for a gun without one, whose hands the recoil offset below moves instead.
-    jc3vr_body::controllers::held::guns::queue_shot(hand, weapon as usize);
+    jc3vr_body::controllers::held::guns::queue_shot(hand, native);
     recoil::kick(
         hand,
         pitch,
@@ -102,7 +104,7 @@ fn fire_projectile_base(weapon: *mut WeaponBase, gun_data: *mut WeaponData) {
         &config.weapons.recoil,
         heft::one_hand_kick(hand),
     );
-    reload::on_shot(weapon as usize, hand, w.m_MagazineAmmo);
+    reload::on_shot(native, hand, w.m_MagazineAmmo);
     if !shot.rumbled {
         rumble::kick(hand, pitch.hypot(yaw));
     }
@@ -117,7 +119,7 @@ pub(super) unsafe fn gun_hand(weapon: &WeaponBase, gun_data: *const WeaponData) 
     if !matches!(
         weapon.m_State,
         WeaponState::E_WS_WIELDING | WeaponState::E_WS_DUAL_WIELDING
-    ) && !armed::is(weapon as *const WeaponBase as usize)
+    ) && !armed::is(GamePtr::from_ref(weapon))
     {
         return None;
     }
@@ -155,8 +157,9 @@ impl MuzzleNote {
         }
     }
 
-    fn emit(self, weapon: usize) {
+    fn emit(self, weapon: GamePtr<WeaponBase>) {
         events::note_with(|| {
+            let weapon = weapon.address();
             let detail = match self.drawn {
                 Some(drawn) => format!(
                     "weapon={weapon:#x} sim_fire={} drawn_fire={}",

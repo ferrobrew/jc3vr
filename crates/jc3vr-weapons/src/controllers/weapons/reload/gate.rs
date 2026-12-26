@@ -23,7 +23,11 @@
 
 use std::time::{Duration, Instant};
 
-use jc3vr_core::published::{Stamp, Window};
+use jc3gi::{character::character::Character, equipment::weapon::WeaponBase};
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{Stamp, Window},
+};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -32,9 +36,8 @@ use crate::controllers::weapons::reload::tuning::RELOAD;
 /// What the input tick publishes for the detours.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
 pub(super) struct Published {
-    /// The address of the weapon of each hand's gun that the input tick reloads by hand, or zero,
-    /// by [`Hand::index`].
-    pub weapons: [usize; 2],
+    /// The weapon of each hand's gun that the input tick reloads by hand, by [`Hand::index`].
+    pub weapons: [Option<GamePtr<WeaponBase>>; 2],
     /// Each hand's weapon cycles its own bolt once the trigger is let go, by [`Hand::index`].
     pub(crate) self_cycling: [bool; 2],
     /// The hands whose guns may not fire, by [`Hand::index`].
@@ -44,7 +47,7 @@ pub(super) struct Published {
 /// A shot of a weapon reloaded by hand.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(super) struct Shot {
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     pub hand: Hand,
     /// The weapon's magazine after the shot.
     pub magazine: i32,
@@ -76,10 +79,14 @@ pub(super) fn refused() -> u64 {
     SHARED.lock().refused
 }
 
-/// Whether to refuse a reload start for `character`, the local player's when it equals `local` (the
-/// address the input tick publishes) or `is_local` (the character's own local flag): the weapon is
-/// reloaded by hand. Counts a refusal.
-pub(super) fn stops_reload(character: usize, local: usize, is_local: bool) -> bool {
+/// Whether to refuse a reload start for `character`, the local player's when it is `local` (the
+/// character the input tick publishes) or `is_local` (the character's own local flag): the weapon
+/// is reloaded by hand. Counts a refusal.
+pub(super) fn stops_reload(
+    character: Option<GamePtr<Character>>,
+    local: Option<GamePtr<Character>>,
+    is_local: bool,
+) -> bool {
     let mut shared = SHARED.lock();
     let decision = decide(character, local, is_local, shared.fresh());
     match decision {
@@ -132,41 +139,43 @@ impl PassReason {
     }
 }
 
-/// The stop's decision for `character`, local by the published address `local` or by its own
+/// The stop's decision for `character`, local by the published character `local` or by its own
 /// flag `is_local`, with the input tick's fresh publication `fresh`.
 fn decide(
-    character: usize,
-    local: usize,
+    character: Option<GamePtr<Character>>,
+    local: Option<GamePtr<Character>>,
     is_local: bool,
     fresh: Option<Published>,
 ) -> StartDecision {
-    if character == 0 || !(is_local || character == local) {
+    if character.is_none() || !(is_local || character == local) {
         return StartDecision::NotLocal;
     }
     match fresh {
         None => StartDecision::Pass(PassReason::Stale),
-        Some(p) if p.weapons.iter().all(|&w| w == 0) => StartDecision::Pass(PassReason::NoWeapon),
+        Some(p) if p.weapons.iter().all(Option::is_none) => {
+            StartDecision::Pass(PassReason::NoWeapon)
+        }
         Some(_) => StartDecision::Refuse,
     }
 }
 
 /// Whether the gun of `weapon` in `hand` may not fire now.
-pub(super) fn holds_fire(weapon: usize, hand: Hand) -> bool {
+pub(super) fn holds_fire(weapon: GamePtr<WeaponBase>, hand: Hand) -> bool {
     let shared = SHARED.lock();
     shared.fresh().is_some_and(|p| holds(&p, weapon, hand))
 }
 
 /// Whether this hand currently publishes ownership of the weapon, before the stale timeout.
-pub(super) fn tracks(weapon: usize, hand: Hand) -> bool {
+pub(super) fn tracks(weapon: GamePtr<WeaponBase>, hand: Hand) -> bool {
     SHARED
         .lock()
         .fresh()
-        .is_some_and(|p| weapon != 0 && p.weapons[hand.index()] == weapon)
+        .is_some_and(|p| p.weapons[hand.index()] == Some(weapon))
 }
 
 /// Whether the bolt of `weapon` is cycled on the trigger's release, in place of the game's bolt
 /// act.
-pub(super) fn self_cycling(weapon: usize) -> bool {
+pub(super) fn self_cycling(weapon: GamePtr<WeaponBase>) -> bool {
     SHARED
         .lock()
         .fresh()
@@ -174,7 +183,7 @@ pub(super) fn self_cycling(weapon: usize) -> bool {
 }
 
 /// Record a shot of `weapon` from `hand`, when it is a weapon reloaded by hand.
-pub(super) fn on_shot(weapon: usize, hand: Hand, magazine: i32) {
+pub(super) fn on_shot(weapon: GamePtr<WeaponBase>, hand: Hand, magazine: i32) {
     let mut shared = SHARED.lock();
     if shared.fresh().is_none_or(|p| !reloads(&p, weapon)) || shared.shots.len() >= MAX_SHOTS {
         return;
@@ -187,21 +196,20 @@ pub(super) fn on_shot(weapon: usize, hand: Hand, magazine: i32) {
 }
 
 /// Whether `published` holds the gun of `weapon` in `hand` from firing.
-fn holds(published: &Published, weapon: usize, hand: Hand) -> bool {
-    weapon != 0 && published.weapons[hand.index()] == weapon && published.held[hand.index()]
+fn holds(published: &Published, weapon: GamePtr<WeaponBase>, hand: Hand) -> bool {
+    published.weapons[hand.index()] == Some(weapon) && published.held[hand.index()]
 }
 
 /// Whether `published` has `weapon`'s bolt cycled on the trigger's release.
-fn cycles_on_release(published: &Published, weapon: usize) -> bool {
-    weapon != 0
-        && Hand::BOTH.into_iter().any(|hand| {
-            published.weapons[hand.index()] == weapon && published.self_cycling[hand.index()]
-        })
+fn cycles_on_release(published: &Published, weapon: GamePtr<WeaponBase>) -> bool {
+    Hand::BOTH.into_iter().any(|hand| {
+        published.weapons[hand.index()] == Some(weapon) && published.self_cycling[hand.index()]
+    })
 }
 
 /// Whether `published` reloads `weapon` by hand.
-fn reloads(published: &Published, weapon: usize) -> bool {
-    weapon != 0 && published.weapons.contains(&weapon)
+fn reloads(published: &Published, weapon: GamePtr<WeaponBase>) -> bool {
+    published.weapons.contains(&Some(weapon))
 }
 
 /// More shots than any weapon fires between two input ticks.
@@ -230,7 +238,7 @@ impl Shared {
 
 static SHARED: Mutex<Shared> = Mutex::new(Shared {
     published: Published {
-        weapons: [0; 2],
+        weapons: [None; 2],
         self_cycling: [false; 2],
         held: [false; 2],
     },
@@ -243,13 +251,14 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::ptr_at;
 
-    const WIELDED: usize = 0x1000;
-    const SECOND: usize = 0x2000;
+    const WIELDED: GamePtr<WeaponBase> = ptr_at(0x1000);
+    const SECOND: GamePtr<WeaponBase> = ptr_at(0x2000);
 
     fn two_weapons() -> Published {
         Published {
-            weapons: [SECOND, WIELDED],
+            weapons: [Some(SECOND), Some(WIELDED)],
             self_cycling: [false, false],
             held: [false, true],
         }
@@ -261,7 +270,6 @@ mod tests {
         assert!(holds(&p, WIELDED, Hand::Right));
         assert!(!holds(&p, SECOND, Hand::Left));
         assert!(!holds(&p, WIELDED, Hand::Left));
-        assert!(!holds(&p, 0, Hand::Left));
     }
 
     #[test]
@@ -272,25 +280,38 @@ mod tests {
         };
         assert!(cycles_on_release(&p, WIELDED));
         assert!(!cycles_on_release(&p, SECOND));
-        assert!(!cycles_on_release(&p, 0));
         assert!(!cycles_on_release(&Published::default(), WIELDED));
     }
 
     #[test]
     fn the_local_player_s_start_is_refused_by_its_address_or_its_own_flag() {
         let fresh = Some(two_weapons());
-        assert_eq!(decide(7, 7, false, fresh), StartDecision::Refuse);
+        assert_eq!(
+            decide(Some(ptr_at(7)), Some(ptr_at(7)), false, fresh),
+            StartDecision::Refuse
+        );
         // The published address can lag the character the start names; its own flag still marks
         // it the player's.
-        assert_eq!(decide(7, 9, true, fresh), StartDecision::Refuse);
-        assert_eq!(decide(7, 9, false, fresh), StartDecision::NotLocal);
-        assert_eq!(decide(0, 0, true, fresh), StartDecision::NotLocal);
         assert_eq!(
-            decide(7, 7, false, None),
+            decide(Some(ptr_at(7)), Some(ptr_at(9)), true, fresh),
+            StartDecision::Refuse
+        );
+        assert_eq!(
+            decide(Some(ptr_at(7)), Some(ptr_at(9)), false, fresh),
+            StartDecision::NotLocal
+        );
+        assert_eq!(decide(None, None, true, fresh), StartDecision::NotLocal);
+        assert_eq!(
+            decide(Some(ptr_at(7)), Some(ptr_at(7)), false, None),
             StartDecision::Pass(PassReason::Stale)
         );
         assert_eq!(
-            decide(7, 7, false, Some(Published::default())),
+            decide(
+                Some(ptr_at(7)),
+                Some(ptr_at(7)),
+                false,
+                Some(Published::default())
+            ),
             StartDecision::Pass(PassReason::NoWeapon)
         );
     }
@@ -300,7 +321,7 @@ mod tests {
         let p = two_weapons();
         assert!(reloads(&p, WIELDED));
         assert!(reloads(&p, SECOND));
-        assert!(!reloads(&p, 0x3000));
-        assert!(!reloads(&Published::default(), 0));
+        assert!(!reloads(&p, ptr_at(0x3000)));
+        assert!(!reloads(&Published::default(), WIELDED));
     }
 }

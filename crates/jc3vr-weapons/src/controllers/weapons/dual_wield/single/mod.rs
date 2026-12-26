@@ -47,7 +47,6 @@ use jc3gi::{
         inventory::{Inventory, WeaponSlot},
     },
     equipment::weapon::{WeaponBase, WeaponState},
-    game::GameObject,
     graphics_engine::model_instance::ModelInstanceFlags,
 };
 use jc3vr_body::controllers::{
@@ -56,6 +55,7 @@ use jc3vr_body::controllers::{
     physics::{characters::character_object, refs::Strong},
 };
 use jc3vr_core::{
+    game_ptr::GamePtr,
     game_tick::GameTick,
     published::{Counter, DetourQueue},
 };
@@ -64,7 +64,7 @@ use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::controllers::{
-    loadout::{Place, Socket, live},
+    loadout::{ObjectAddress, Place, Socket, live},
     weapons::{
         dual_wield::single::{
             grant::{Grant, GrantTick, Grants, OneWhy, TwinState},
@@ -73,7 +73,7 @@ use crate::controllers::{
         engine::{credit_reserve, credit_stored, gun_at, hide_gun, slot_of},
         hold,
         hold::rack::paired,
-        inventory::{carry, engine as inventory_engine, engine::ObjectKey, restore, slots},
+        inventory::{carry, engine as inventory_engine, restore, slots},
         reload,
     },
 };
@@ -116,8 +116,8 @@ pub fn status() -> SingleStatus {
     }
 }
 
-/// Whether the weapon at `object` is a single pistol.
-pub(crate) fn is(object: usize) -> bool {
+/// Whether `object`, a weapon or the loadout's key of one, is a single pistol.
+pub(crate) fn is(object: impl Into<ObjectAddress>) -> bool {
     set::contains(object)
 }
 
@@ -129,7 +129,7 @@ pub(crate) fn is(object: usize) -> bool {
 /// `weapon` must be live.
 pub(crate) unsafe fn is_pair(weapon: &WeaponBase) -> bool {
     (unsafe { slot_of(weapon) }) == Some(WeaponSlot::E_SLOT_DUAL_WIELD)
-        && !is(weapon as *const WeaponBase as usize)
+        && !is(GamePtr::from_ref(weapon))
 }
 
 /// Whether new pistols are made single: the VR inventory runs its input tick, tracking and carrying
@@ -161,7 +161,7 @@ pub(crate) unsafe fn designate(weapon: &mut WeaponBase, why: &str) -> bool {
     if !unsafe { designatable(weapon) } || unsafe { gun_count(weapon) } < 2 {
         return false;
     }
-    let object = weapon as *mut WeaponBase as usize;
+    let object = GamePtr::from_ref(weapon);
     match set::insert(object) {
         Ok(true) => {
             unsafe { hide_extra(weapon) };
@@ -188,14 +188,14 @@ pub(crate) unsafe fn designate_if_active(weapon: &mut WeaponBase, why: &str) -> 
 }
 
 /// Remove a single-pistol designation when an unclaimed source split is rolled back.
-pub(crate) fn undesignate(object: usize) {
+pub(crate) fn undesignate(object: GamePtr<WeaponBase>) {
     set::remove(object);
 }
 
 /// Keep `weapon`'s next gun on its first, when it is a single pistol, so that its update fires the
 /// gun that is shown.
 pub fn pin(weapon: &mut WeaponBase) {
-    if set::contains(weapon as *mut WeaponBase as usize) {
+    if set::contains(GamePtr::from_ref(weapon)) {
         weapon.m_NextWeaponToFire = 0;
     }
 }
@@ -207,7 +207,7 @@ pub fn pin(weapon: &mut WeaponBase) {
 /// `weapon` must be live.
 pub(crate) unsafe fn magazine_size(weapon: &WeaponBase) -> i32 {
     let tuned = unsafe { weapon.GetMagazineSize() };
-    if set::contains(weapon as *const WeaponBase as usize) {
+    if set::contains(GamePtr::from_ref(weapon)) {
         magazine::capacity(tuned)
     } else {
         tuned
@@ -222,12 +222,12 @@ pub(crate) unsafe fn magazine_size(weapon: &WeaponBase) -> i32 {
 /// `owner` must be the live local player character and `weapon` live, on the game thread before
 /// the world update.
 pub(crate) unsafe fn clamp_magazine(owner: &mut Character, weapon: &mut WeaponBase) {
-    if !set::contains(weapon as *mut WeaponBase as usize) {
+    if !set::contains(GamePtr::from_ref(weapon)) {
         return;
     }
     let tuned = unsafe { weapon.GetMagazineSize() };
     let unlimited = unsafe { weapon.HasUnlimitedAmmo() };
-    let chamber = reload::protected_rounds(weapon as *const WeaponBase as usize);
+    let chamber = reload::protected_rounds(GamePtr::from_ref(weapon));
     let Some(clamped) = magazine::clamp(weapon.m_MagazineAmmo - chamber, tuned, unlimited) else {
         return;
     };
@@ -292,7 +292,7 @@ pub(crate) unsafe fn pistol_not_restored(owner: &mut Character, tag_hash: u32) {
         let weapon = unsafe { handle.as_ref() };
         let same_kind =
             unsafe { inventory_engine::kind_of(weapon) }.is_some_and(|k| k.tag_hash == tag_hash);
-        same_kind && set::remove(handle.as_ptr() as usize)
+        same_kind && set::remove(GamePtr::from(*handle))
     });
     let Some(mut handle) = reverted else {
         // The slot's pistol has not come back yet: when it does, it stays the pair.
@@ -335,8 +335,8 @@ pub(crate) fn slot_single() -> bool {
 /// What the VR inventory hands the single pistols each input tick.
 pub(crate) struct Tick<'a> {
     pub dominant: Hand,
-    /// Every weapon the inventory tracks.
-    pub tracked: &'a [ObjectKey],
+    /// Every weapon the inventory tracks, by the loadout's key.
+    pub tracked: &'a [ObjectAddress],
 }
 
 /// Follow the player's pistols for one input tick: forget single pistols the inventory no longer
@@ -349,11 +349,11 @@ pub(crate) struct Tick<'a> {
 pub(crate) unsafe fn input_tick(game: &GameTick<'_>, owner: &mut Character, tick: &Tick) {
     ACTIVE.store(true, Ordering::Relaxed);
     for object in set::all() {
-        if !tick.tracked.contains(&object) && !paired::retains_single(object) {
+        if !tick.tracked.contains(&object.into()) && !paired::retains_single(object) {
             set::remove(object);
         }
     }
-    let slot_object = slot_handle(owner).map(|handle| handle.as_ptr() as ObjectKey);
+    let slot_object = slot_handle(owner).map(GamePtr::from);
     let slot_is_single = slot_object.is_some_and(set::contains);
     unsafe { keep_owned(owner, slot_object) };
     let slot = unsafe { slot_weapon(owner) };
@@ -414,7 +414,7 @@ pub(crate) unsafe fn stand_down() {
     }
     let slot = unsafe { Character::GetLocalPlayerCharacter().as_ref() }
         .and_then(|owner| unsafe { slot_weapon(owner) })
-        .map(|w| w as *const WeaponBase as usize);
+        .map(GamePtr::from_ref);
     for object in set::all() {
         if Some(object) != slot && !carry::contains(object) && !paired::retains_single(object) {
             set::remove(object);
@@ -473,7 +473,7 @@ static PARKED: DetourQueue<Strong> = DetourQueue::new();
 
 /// Keep the pistols the player owns to one gun and half a magazine: the slot's and the carried
 /// ones.
-unsafe fn keep_owned(owner: &mut Character, slot: Option<usize>) {
+unsafe fn keep_owned(owner: &mut Character, slot: Option<GamePtr<WeaponBase>>) {
     let carried = unsafe { carry::seen() };
     let owned = slot
         .into_iter()
@@ -565,7 +565,7 @@ unsafe fn act_on(owner: &mut Character, grant: Grant) {
 /// `pair` must be live.
 unsafe fn twin_socket(pair: &WeaponBase, dominant: Hand) -> Option<Socket> {
     let weapon = unsafe { inventory_engine::weapon_type(pair) }?;
-    let home = match live::place_of(pair as *const WeaponBase as usize) {
+    let home = match live::place_of(GamePtr::from_ref(pair)) {
         Some(Place::Socket(Socket::Hip(side))) => side,
         _ => dominant,
     };
@@ -576,9 +576,10 @@ unsafe fn twin_socket(pair: &WeaponBase, dominant: Hand) -> Option<Socket> {
 /// between the two, or let it go when the pair it was asked for is not in the slot any more.
 unsafe fn take_twin(game: &GameTick<'_>, owner: &mut Character, strong: Strong, tick: &Tick) {
     let slot_source = slot_handle(owner);
-    let slot = slot_source.map(|handle| handle.as_ptr() as ObjectKey);
+    let slot = slot_source.map(GamePtr::from);
     // SAFETY: the strong reference keeps the twin alive.
-    let twin_kind = unsafe { inventory_engine::kind_of(&*inventory_engine::weapon_of(&strong)) };
+    let twin_kind =
+        unsafe { inventory_engine::kind_of(&*inventory_engine::weapon_of(&strong).as_ptr()) };
     // SAFETY: the serialized input phase retains the original slot source for this read.
     let slot_kind =
         slot_source.and_then(|handle| unsafe { inventory_engine::kind_of(handle.as_ref()) });
@@ -610,7 +611,8 @@ unsafe fn take_twin(game: &GameTick<'_>, owner: &mut Character, strong: Strong, 
     };
     // A second reference, so a twin the carry set refuses is still the mod's to put away.
     // SAFETY: the strong reference keeps the twin alive.
-    let keep = unsafe { inventory_engine::strong_to(&*inventory_engine::weapon_of(&strong)) };
+    let keep =
+        unsafe { inventory_engine::strong_to(&*inventory_engine::weapon_of(&strong).as_ptr()) };
     let twin = match unsafe { carry::carry_loose(owner, strong, socket) } {
         Ok(twin) => twin,
         Err(refusal) => {
@@ -677,10 +679,10 @@ unsafe fn take_twin(game: &GameTick<'_>, owner: &mut Character, strong: Strong, 
 /// next reset releases every object.
 unsafe fn park(owner: &mut Character, strong: Strong, why: &str) {
     // SAFETY: the strong reference keeps the weapon alive.
-    let weapon = unsafe { &mut *inventory_engine::weapon_of(&strong) };
-    let holder = character_object(owner) as usize;
-    if weapon.m_Holder.px as usize != holder {
-        unsafe { weapon.OnPickup(holder as *mut GameObject) };
+    let weapon = unsafe { &mut *inventory_engine::weapon_of(&strong).as_ptr() };
+    let holder = character_object(owner);
+    if weapon.m_Holder.px.cast() != holder {
+        unsafe { weapon.OnPickup(holder) };
     }
     unsafe { weapon.SetState(WeaponState::E_WS_HOLSTERED_INVISIBLE, true) };
     unsafe { weapon.SetVisible(false, false, false) };
@@ -691,7 +693,7 @@ unsafe fn park(owner: &mut Character, strong: Strong, why: &str) {
 /// A pair split while in a hand, its second gun shown in the other, keeps a pistol in each hand:
 /// the slot's pistol stays in its hand, and with the other hand empty the second pistol comes off
 /// its hip into that hand at once.
-unsafe fn share_hands(game: &GameTick<'_>, pair: ObjectKey, twin: ObjectKey) {
+unsafe fn share_hands(game: &GameTick<'_>, pair: GamePtr<WeaponBase>, twin: GamePtr<WeaponBase>) {
     let Some(hand) = live::hand_of(pair) else {
         return;
     };
@@ -728,16 +730,19 @@ fn slot_handle(owner: &Character) -> Option<std::ptr::NonNull<WeaponBase>> {
 
 /// Revalidate a grant's identity against the current original slot pointer.
 /// The caller's input phase must retain that source and serialize mutation while using it.
-fn matching_slot(owner: &Character, object: ObjectKey) -> Option<std::ptr::NonNull<WeaponBase>> {
+fn matching_slot(
+    owner: &Character,
+    object: GamePtr<WeaponBase>,
+) -> Option<std::ptr::NonNull<WeaponBase>> {
     matching_inventory_slot(&owner.m_Inventory, object)
 }
 
 fn matching_inventory_slot(
     inventory: &Inventory,
-    object: ObjectKey,
+    object: GamePtr<WeaponBase>,
 ) -> Option<std::ptr::NonNull<WeaponBase>> {
     slots::weapon(inventory, WeaponSlot::E_SLOT_DUAL_WIELD)
-        .filter(|handle| handle.as_ptr() as ObjectKey == object)
+        .filter(|handle| handle.as_ptr() == object.as_ptr())
 }
 
 #[cfg(test)]
@@ -755,7 +760,7 @@ fn set_visible_base(weapon: *mut WeaponBase, visible: bool, fade: bool, force: b
         .get()
         .unwrap()
         .call(weapon, visible, fade, force);
-    if set::len() == 0 || !set::contains(weapon as usize) {
+    if set::len() == 0 || !GamePtr::new(weapon).is_some_and(set::contains) {
         return;
     }
     // SAFETY: the weapon was live for the call, and the caller is updating it.

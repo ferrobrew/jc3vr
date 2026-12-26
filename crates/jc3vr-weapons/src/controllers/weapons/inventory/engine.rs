@@ -8,28 +8,21 @@ use glam::Vec3;
 use jc3gi::{
     character::{character::Character, inventory::WeaponSlot},
     equipment::weapon::{WeaponBase, WeaponState},
+    game::GameObject,
     spawn_system::SpawnSystem,
     types::shared_ptr::SharedPtr,
     ui::hud_ui::HUDUI,
 };
-use jc3vr_body::controllers::{
-    held::native::{object_of, weapon_at},
-    physics::{
-        characters::character_object,
-        refs::{Strong, Weak},
-    },
-};
+use jc3vr_body::controllers::physics::refs::{Strong, Weak};
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::{
-    loadout::{ObjectAddress, Restored, Socket, WeaponType},
+    loadout::{Restored, Socket, WeaponType},
     weapons::{
         engine::{gun_position, slot_of},
         inventory::slots as inventory_slots,
     },
 };
-
-/// A live weapon object's address, the key the inventory's stores keep it by.
-pub(crate) type ObjectKey = usize;
 
 /// What kind of weapon a weapon is: its spawn tag's hash, the form the save keeps a weapon's type
 /// in, and its inventory slot.
@@ -42,7 +35,7 @@ pub struct WeaponKind {
 /// A weapon seen in an inventory slot or in the mod's keeping.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Seen {
-    pub object: ObjectKey,
+    pub object: GamePtr<WeaponBase>,
     pub kind: WeaponKind,
     pub magazine: i32,
 }
@@ -81,9 +74,12 @@ pub(crate) fn tracked_slots() -> impl Iterator<Item = WeaponSlot> {
     TRACKED_SLOTS.into_iter()
 }
 
-/// The weapon `strong` refers to, which it keeps alive.
-pub fn weapon_of(strong: &Strong) -> *mut WeaponBase {
-    weapon_at(strong.object())
+/// The weapon `strong` refers to, which it keeps alive. The caller made `strong` from a weapon.
+pub fn weapon_of(strong: &Strong) -> GamePtr<WeaponBase> {
+    let object = GamePtr::<GameObject>::new(strong.object())
+        .expect("inventory: a strong reference is never null");
+    // SAFETY: the inventory's strong references are made from weapons alone.
+    unsafe { object.downcast_unchecked() }
 }
 
 /// A weak reference to `weapon`.
@@ -108,7 +104,7 @@ pub(crate) unsafe fn strong_to(weapon: &WeaponBase) -> Option<Strong> {
 /// that take one by reference and copy it; valid while `strong` is held.
 pub(crate) fn shared_view(strong: &Strong) -> SharedPtr<WeaponBase> {
     SharedPtr {
-        px: weapon_of(strong),
+        px: weapon_of(strong).as_ptr(),
         pn: strong.control_block(),
     }
 }
@@ -121,15 +117,11 @@ pub(crate) fn shared_view(strong: &Strong) -> SharedPtr<WeaponBase> {
 pub(crate) unsafe fn kind_of(weapon: &WeaponBase) -> Option<WeaponKind> {
     let slot = unsafe { slot_of(weapon) }?;
     // SAFETY: a live weapon's `CGameObject` subobject is live.
-    let index = unsafe { (*object_of(weapon)).GetUniqueSpawnTagIndex() };
+    let index =
+        unsafe { (*GamePtr::from_ref(weapon).game_object().as_ptr()).GetUniqueSpawnTagIndex() };
     let tag_hash = unsafe { SpawnSystem::get() }
         .map_or(0, |system| unsafe { system.GetTagHashFromTagIndex(index) });
     Some(WeaponKind { tag_hash, slot })
-}
-
-/// `weapon`'s address, as the loadout binds an item to it.
-pub(crate) fn object_address(weapon: &WeaponBase) -> Option<ObjectAddress> {
-    ObjectAddress::from_address(weapon as *const WeaponBase as usize)
 }
 
 /// The restoration of `weapon` onto `socket`, as the table admits it: `None` for a weapon whose
@@ -140,7 +132,7 @@ pub(crate) fn object_address(weapon: &WeaponBase) -> Option<ObjectAddress> {
 /// `weapon` must be live.
 pub(crate) unsafe fn restored(weapon: &WeaponBase, socket: Socket) -> Option<Restored> {
     Some(Restored {
-        object: object_address(weapon)?,
+        object: GamePtr::from_ref(weapon).into(),
         weapon: unsafe { weapon_type(weapon) }?,
         socket,
     })
@@ -176,7 +168,7 @@ pub(crate) unsafe fn slots(owner: &Character) -> Vec<(Seen, &'static WeaponBase)
             let kind = unsafe { kind_of(weapon) }?;
             Some((
                 Seen {
-                    object: weapon as *const WeaponBase as ObjectKey,
+                    object: GamePtr::from_ref(weapon),
                     kind,
                     magazine: weapon.m_MagazineAmmo,
                 },
@@ -197,12 +189,12 @@ pub(crate) unsafe fn fate(weak: &Weak, owner: &Character, player: Vec3) -> Fate 
         return Fate::Gone;
     };
     // SAFETY: the strong reference keeps the weapon alive while it is read.
-    let weapon = unsafe { &*weapon_of(&strong) };
-    let holder = weapon.m_Holder.px as usize;
+    let weapon = unsafe { &*weapon_of(&strong).as_ptr() };
+    let holder = GamePtr::<GameObject>::new(weapon.m_Holder.px.cast());
     let distance_m = unsafe { gun_position(weapon) }.map(|at| at.distance(player));
     if weapon.m_State != WeaponState::E_WS_DROPPED
-        && holder != 0
-        && holder != character_object(owner) as usize
+        && holder.is_some()
+        && holder != Some(GamePtr::from_ref(owner).game_object())
     {
         return Fate::HeldByOther { distance_m };
     }

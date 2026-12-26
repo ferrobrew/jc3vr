@@ -81,11 +81,11 @@ pub mod wheel;
 use std::time::Instant;
 
 use glam::Vec3;
-use jc3gi::character::character::Character;
+use jc3gi::{character::character::Character, equipment::explosive::Explosive};
 use jc3vr_body::controllers::{
     haptics, intent::controls::ButtonControl, physics::local_player::LocalPlayer,
 };
-use jc3vr_core::{game_tick::GameTick, published::EventLog};
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick, published::EventLog};
 use jc3vr_input::{
     frame::{Hand, Pose},
     haptics::cues::Event,
@@ -95,7 +95,7 @@ use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::controllers::{
-    loadout::{ObjectAddress, contents::HeldCharge, live},
+    loadout::{contents::HeldCharge, live},
     weapons::{
         c4::{
             act::Act,
@@ -262,7 +262,7 @@ pub(crate) fn charge_of(hand: Hand) -> Option<HeldCharge> {
 }
 
 /// The charge a hand holds, for the loadout table: the throw's primed charge in its hand.
-pub(crate) fn held() -> Option<(Hand, usize)> {
+pub(crate) fn held() -> Option<(Hand, GamePtr<Explosive>)> {
     let state = STATE.lock();
     let hand = state
         .stage
@@ -271,9 +271,9 @@ pub(crate) fn held() -> Option<(Hand, usize)> {
     Some((hand, state.primed?))
 }
 
-/// The charge each hand holds that could go back into the pouch, by its address: a primed charge
-/// the hand has not let go of.
-pub fn returnable() -> [Option<usize>; 2] {
+/// The charge each hand holds that could go back into the pouch: a primed charge the hand has not
+/// let go of.
+pub fn returnable() -> [Option<GamePtr<Explosive>>; 2] {
     let state = STATE.lock();
     let mut out = [None; 2];
     if let Stage::Held {
@@ -291,13 +291,10 @@ pub fn returnable() -> [Option<usize>; 2] {
 /// from now. `false`, with nothing changed, when the other hand holds no charge or the table
 /// refuses the move.
 pub(crate) fn hand_over(to: Hand) -> bool {
-    let Some((_, object)) = held().filter(|&(hand, _)| hand == to.other()) else {
+    let Some((_, charge)) = held().filter(|&(hand, _)| hand == to.other()) else {
         return false;
     };
-    let Some(object) = ObjectAddress::from_address(object) else {
-        return false;
-    };
-    if !live::hand_over(to, object) {
+    if !live::hand_over(to, charge.into()) {
         return false;
     }
     let mut state = STATE.lock();
@@ -601,7 +598,7 @@ struct PendingDetonation {
 struct State {
     stage: Stage,
     /// The primed charge in the throw's hand, as the weapon's last update left it.
-    primed: Option<usize>,
+    primed: Option<GamePtr<Explosive>>,
     /// The hands that threw or pressed on a charge since the last read, by [`Hand::index`].
     thrown: [bool; 2],
     status: C4Status,

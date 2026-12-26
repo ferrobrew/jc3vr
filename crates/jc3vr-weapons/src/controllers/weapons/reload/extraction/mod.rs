@@ -12,10 +12,12 @@ mod notes;
 mod pull;
 
 use glam::Vec3;
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{
     grab::{Candidate, GrabVolume, GripTarget, resolve::reaches, target::TargetReach},
     haptics,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::{
     frame::{Hand, Pose},
     haptics::cues::Event,
@@ -41,7 +43,7 @@ use crate::controllers::weapons::{
 /// The inserted magazine that owns a pull, including the gun within a dual-wield weapon.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(super) struct MagazineId {
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     pub gun: usize,
     pub holder: Hand,
 }
@@ -302,7 +304,7 @@ impl State {
             let request = pending.request;
             let hand = request.id.holder.other();
             let same_gun = tick.gun(request.id.holder).is_some_and(|(w, g)| {
-                w.address == request.id.weapon
+                w.native == request.id.weapon
                     && g.index == request.id.gun
                     && g.magazine
                         .is_some_and(|identity| request.expected.same_gun(identity))
@@ -471,7 +473,7 @@ fn pulled_part(
     let grab = sample.frame.position + sample.frame.orientation * grab;
     let inverse = gun.wrist.orientation.inverse();
     let part = PulledPart {
-        weapon: weapon.address,
+        weapon: weapon.native,
         gun: u32::try_from(gun.index).ok()?,
         holder: sample.id.holder,
         puller: sample.id.holder.other(),
@@ -521,7 +523,7 @@ fn sample(
     let outward = -well.axis.try_normalize()?;
     let centre = well.mouth + outward * (reload.loose.half_length_m / tick.world_scale);
     let id = MagazineId {
-        weapon: weapon.address,
+        weapon: weapon.native,
         gun: gun.index,
         holder,
     };

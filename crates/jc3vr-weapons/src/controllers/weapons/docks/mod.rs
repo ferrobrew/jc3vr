@@ -50,7 +50,7 @@ use jc3vr_body::controllers::{
     roomscale,
     roomscale::{SeatPhase, posture::EffectivePosture},
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::frame::Hand;
 use jc3vr_view::{controllers::cockpit::CockpitTransform, vr::input::flight_pose};
 use parking_lot::Mutex;
@@ -62,7 +62,7 @@ use crate::controllers::{
         engine::{grip_points, slot_of},
         grenade,
         hold::{act, armed, tuning::HOLSTERS},
-        inventory::{carry, engine::ObjectKey, slots, sockets, sockets::Offsets},
+        inventory::{carry, slots, sockets, sockets::Offsets},
     },
 };
 
@@ -173,11 +173,11 @@ pub(crate) unsafe fn socket_points(owner: &Character, inputs: &SocketInputs) -> 
             continue;
         }
         let occupancy = occupant.map_or(Occupancy::Empty, |item| Occupancy::Occupied {
-            object: item.binding.address().map(|address| address.get()),
+            object: item.binding.address(),
         });
         let safe_occupant = occupant.is_some_and(|item| item.binding.safe_item().is_some());
         let (source, pose) = if let Some(&(_, weapon)) = docked.iter().find(|(s, _)| *s == socket) {
-            let object = weapon as *const WeaponBase as ObjectKey;
+            let object = GamePtr::from_ref(weapon);
             let point = unsafe { grip_point(weapon) };
             if let Some(point) = point {
                 if let Some(bone) = bones[socket.index()]
@@ -324,8 +324,7 @@ pub(crate) unsafe fn socket_points(owner: &Character, inputs: &SocketInputs) -> 
                     .flatten();
                 // SAFETY: the table holds the weapon in a hand, and a slot or the carry set
                 // keeps it alive, as for the existing dockability read.
-                let native = unsafe { (object as *const WeaponBase).as_ref() }
-                    .and_then(|weapon| unsafe { slot_of(weapon) })
+                let native = unsafe { slot_of(&*object.as_ptr()) }
                     .is_some_and(|slot| socket.is_native(slot));
                 attachments::socket_pose(
                     to_world,
@@ -360,7 +359,7 @@ pub(crate) unsafe fn socket_points(owner: &Character, inputs: &SocketInputs) -> 
 /// `owner` must be a live character, after its weapons' attachment transforms were updated, on the
 /// thread that updated them.
 pub(crate) unsafe fn place_waist(owner: &Character) {
-    if ik::local_character() != owner as *const Character as usize {
+    if !ik::is_local_character(owner) {
         return;
     }
     let character = Mat4::from(owner.m_WorldMatrixT1);
@@ -518,13 +517,13 @@ pub(crate) unsafe fn socket_weapons(
             let Place::Socket(socket) = item.place else {
                 return None;
             };
-            let object = item.binding.address()?.get();
+            let object = item.weapon_ptr()?;
             let in_slot = slots::contains(&owner.m_Inventory, object);
             if !(in_slot || carry::contains(object)) || armed::is(object) {
                 return None;
             }
             // SAFETY: the slot, or the carry set, keeps the weapon alive.
-            let weapon = unsafe { (object as *const WeaponBase).as_ref() }?;
+            let weapon = unsafe { &*object.as_ptr() };
             (weapon.m_State == WeaponState::E_WS_HOLSTERED).then_some((socket, weapon))
         })
         .collect()
@@ -550,7 +549,7 @@ pub(crate) fn cockpit_frames(active: &ActiveHands, character: Mat4) -> Option<Fr
 /// A docked weapon's grip on its socket's bone, as last seen.
 #[derive(Debug, Copy, Clone)]
 struct DockGrip {
-    object: ObjectKey,
+    object: GamePtr<WeaponBase>,
     socket: Socket,
     local: Vec3,
 }
@@ -562,13 +561,9 @@ static GRIPS: Mutex<Vec<DockGrip>> = Mutex::new(Vec::new());
 /// with the cockpit frame's source epoch it was taken at.
 static SEATED_NECK: Mutex<Option<(Vec3, Option<u64>)>> = Mutex::new(None);
 
-/// The object of the weapon `hand` holds in `snapshot`.
-fn held_object(snapshot: &LoadoutSnapshot, hand: Hand) -> Option<ObjectKey> {
-    snapshot
-        .held(hand)
-        .filter(|item| item.kind.weapon().is_some())
-        .and_then(|item| item.binding.address())
-        .map(|address| address.get())
+/// The weapon `hand` holds in `snapshot`.
+fn held_object(snapshot: &LoadoutSnapshot, hand: Hand) -> Option<GamePtr<WeaponBase>> {
+    snapshot.held(hand)?.weapon_ptr()
 }
 
 /// Where a hand closes on `weapon`, in the world: its grip, or its first gun's origin without one.

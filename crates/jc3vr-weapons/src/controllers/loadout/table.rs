@@ -17,7 +17,9 @@
 
 use std::fmt;
 
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::grab::socket::Socket;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::loadout::{
@@ -183,6 +185,16 @@ pub struct ItemView {
     pub kind: ItemKind,
     pub binding: Binding,
     pub place: Place,
+}
+
+impl ItemView {
+    /// The weapon the item is bound to, for a weapon bound to a live object. The binding holds only
+    /// an address, which the item's kind says is a weapon's; the pointer says nothing about whether
+    /// the object still lives, so a reader checks that a slot or the carry set holds it first.
+    pub fn weapon_ptr(&self) -> Option<GamePtr<WeaponBase>> {
+        self.kind.weapon()?;
+        GamePtr::new(self.binding.address()?.get() as *const WeaponBase)
+    }
 }
 
 /// The table as the rest of the mod reads it, published each tick.

@@ -14,13 +14,16 @@
 //! when the twin never comes, there is no hip to carry it on, or the carried weapons are stashed
 //! for a mission.
 
+use jc3gi::equipment::weapon::WeaponBase;
+use jc3vr_core::game_ptr::GamePtr;
+
 use crate::controllers::weapons::hold::tuning::HOLD;
 
 /// One input tick's view of the dual-wield slot.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct GrantTick {
     /// The slot's weapon.
-    pub slot: Option<usize>,
+    pub slot: Option<GamePtr<WeaponBase>>,
     /// Whether the slot's weapon is a single pistol already.
     pub single: bool,
     /// Whether the slot's weapon has more than one gun; a weapon of one gun is one weapon
@@ -82,21 +85,21 @@ pub(crate) enum Grant {
     Nothing,
     /// Make the slot's weapon a single pistol, with no twin.
     One {
-        object: usize,
+        object: GamePtr<WeaponBase>,
         why: OneWhy,
     },
     /// Ask for a twin for the slot's pair.
     Request {
-        object: usize,
+        object: GamePtr<WeaponBase>,
     },
     /// The pair stays the game's pair.
     Pair {
-        object: usize,
+        object: GamePtr<WeaponBase>,
         why: PairWhy,
     },
     /// The pair whose twin was asked for left the slot first.
     Cancelled {
-        object: usize,
+        object: GamePtr<WeaponBase>,
     },
 }
 
@@ -106,17 +109,23 @@ pub enum TwinState {
     /// No weapon, or one that needs nothing.
     Idle,
     /// The twin was asked for this long ago.
-    Pending { object: usize, age_s: f32 },
+    Pending {
+        object: GamePtr<WeaponBase>,
+        age_s: f32,
+    },
     /// The weapon has its twin, or is one pistol.
-    Done { object: usize },
+    Done { object: GamePtr<WeaponBase> },
     /// The weapon stays the game's pair.
-    Pair { object: usize, why: PairWhy },
+    Pair {
+        object: GamePtr<WeaponBase>,
+        why: PairWhy,
+    },
 }
 
 /// The slot's weapon across input ticks.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Grants {
-    seen: Option<usize>,
+    seen: Option<GamePtr<WeaponBase>>,
     state: TwinState,
     rack_copy: Option<f32>,
     respawn: Option<(bool, f32)>,
@@ -230,7 +239,11 @@ impl Grants {
     /// The twin asked for has come, with the slot as `slot` and `single` whether its weapon is a
     /// single pistol already. Returns the pair to give it to, which is then done; `None` when the
     /// twin is not wanted any more.
-    pub fn arrived(&mut self, slot: Option<usize>, single: bool) -> Option<usize> {
+    pub fn arrived(
+        &mut self,
+        slot: Option<GamePtr<WeaponBase>>,
+        single: bool,
+    ) -> Option<GamePtr<WeaponBase>> {
         match self.state {
             TwinState::Pending { object, .. } if slot == Some(object) && !single => {
                 self.state = TwinState::Done { object };
@@ -241,7 +254,7 @@ impl Grants {
     }
 
     /// The twin asked for `object` could not be carried: the pair stays the game's.
-    pub fn refused(&mut self, object: usize) {
+    pub fn refused(&mut self, object: GamePtr<WeaponBase>) {
         if matches!(self.state, TwinState::Pending { object: o, .. } | TwinState::Done { object: o } if o == object)
         {
             self.state = TwinState::Pair {
@@ -252,7 +265,7 @@ impl Grants {
     }
 
     /// What a weapon that just arrived in the slot is.
-    fn arrive(&mut self, object: usize, tick: GrantTick) -> Grant {
+    fn arrive(&mut self, object: GamePtr<WeaponBase>, tick: GrantTick) -> Grant {
         // Every cover is for the next weapon to arrive, whatever it turns out to be.
         let rack_copy = self.rack_copy.take().is_some();
         let respawn = self.respawn.take().map(|(single, _)| single);
@@ -314,12 +327,13 @@ impl Grants {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::ptr_at;
 
-    const PAIR: usize = 0x1000;
-    const OTHER: usize = 0x2000;
+    const PAIR: GamePtr<WeaponBase> = ptr_at(0x1000);
+    const OTHER: GamePtr<WeaponBase> = ptr_at(0x2000);
     const TICK: f32 = 1.0 / 60.0;
 
-    fn tick(slot: Option<usize>) -> GrantTick {
+    fn tick(slot: Option<GamePtr<WeaponBase>>) -> GrantTick {
         GrantTick {
             slot,
             single: false,
@@ -572,7 +586,7 @@ mod tests {
         assert_eq!(g.observe(tick(Some(PAIR))), Grant::Request { object: PAIR });
         g.cover_respawn(Some(true));
         assert_eq!(g.observe(tick(Some(PAIR))), Grant::Nothing);
-        assert!(matches!(g.state(), TwinState::Pending { object: PAIR, .. }));
+        assert!(matches!(g.state(), TwinState::Pending { object, .. } if object == PAIR));
     }
 
     #[test]

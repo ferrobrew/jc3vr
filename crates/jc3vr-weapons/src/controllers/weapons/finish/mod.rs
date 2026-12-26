@@ -201,7 +201,7 @@ fn foregrip_stage(_game: &GameTick<'_>, f: &mut Finish<'_>) {
         .and_then(|(w, geometry)| {
             Some(TwoHandedWeapon {
                 holder: w.holder?,
-                address: w.address,
+                native: w.native,
                 geometry,
                 region: GunRegion::Handguard,
             })

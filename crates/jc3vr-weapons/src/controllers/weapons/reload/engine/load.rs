@@ -4,6 +4,7 @@
 
 use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::held::native::gun_count;
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::weapons::{
     dual_wield::single,
@@ -24,7 +25,7 @@ use crate::controllers::weapons::{
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub(crate) unsafe fn load_rounds(address: usize, rounds: i32) {
+pub(crate) unsafe fn load_rounds(address: GamePtr<WeaponBase>, rounds: i32) {
     let Some(mut source) = (unsafe { owned_handle(address) }) else {
         return;
     };
@@ -59,7 +60,7 @@ pub(crate) unsafe fn load_rounds(address: usize, rounds: i32) {
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub unsafe fn load_full(address: usize, replace_spent: bool) -> bool {
+pub unsafe fn load_full(address: GamePtr<WeaponBase>, replace_spent: bool) -> bool {
     let Some(mut source) = (unsafe { owned_handle(address) }) else {
         return false;
     };
@@ -121,7 +122,7 @@ unsafe fn discard_spent_round(weapon: &mut WeaponBase) {
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub(crate) unsafe fn load_one(address: usize) -> bool {
+pub(crate) unsafe fn load_one(address: GamePtr<WeaponBase>) -> bool {
     let Some(mut source) = (unsafe { owned_handle(address) }) else {
         return false;
     };
@@ -154,7 +155,7 @@ pub(crate) unsafe fn load_one(address: usize) -> bool {
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub(crate) unsafe fn set_loaded(address: usize, total: i32) -> bool {
+pub(crate) unsafe fn set_loaded(address: GamePtr<WeaponBase>, total: i32) -> bool {
     let Some(mut source) = (unsafe { owned_handle(address) }) else {
         return false;
     };
@@ -166,21 +167,21 @@ pub(crate) unsafe fn set_loaded(address: usize, total: i32) -> bool {
 
 /// Adopt `total` into the chamber partition of the weapon at `address` with its magazine in, as the
 /// shot's native total before it is written. Returns `total`.
-pub(crate) fn refill_partition(address: usize, total: i32) -> i32 {
+pub(crate) fn refill_partition(address: GamePtr<WeaponBase>, total: i32) -> i32 {
     ammo::change(address, |ammo| {
         ammo.reconcile(NativeAmmo { total, out: false });
     });
     total
 }
 
-pub(crate) unsafe fn set_shot_ammo(address: usize, total: i32) {
+pub(crate) unsafe fn set_shot_ammo(address: GamePtr<WeaponBase>, total: i32) {
     if let Some(mut source) = unsafe { owned_handle(address) } {
         unsafe { source.as_mut().SetMagazineAmmo(total) };
     }
 }
 
 fn current_ammo(weapon: &WeaponBase) -> Option<Ammo> {
-    ammo::change(weapon as *const WeaponBase as usize, |ammo| {
+    ammo::change(GamePtr::from_ref(weapon), |ammo| {
         ammo.reconcile(NativeAmmo {
             total: weapon.m_MagazineAmmo,
             out: weapon.m_WeaponIsWithoutMagazine,
@@ -194,8 +195,8 @@ fn current_ammo(weapon: &WeaponBase) -> Option<Ammo> {
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub(crate) unsafe fn action_ammo(address: usize) -> Option<(i32, bool)> {
-    let weapon = unsafe { (address as *const WeaponBase).as_ref() }?;
+pub(crate) unsafe fn action_ammo(address: GamePtr<WeaponBase>) -> Option<(i32, bool)> {
+    let weapon = unsafe { &*address.as_ptr() };
     Some((
         current_ammo(weapon).map_or(weapon.m_MagazineAmmo.max(0), |ammo| ammo.magazine),
         !weapon.m_WeaponIsWithoutMagazine,
@@ -207,7 +208,10 @@ pub(crate) unsafe fn action_ammo(address: usize) -> Option<(i32, bool)> {
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub(crate) unsafe fn eject_chamber_round(address: usize, gun: usize) -> Option<(i32, bool)> {
+pub(crate) unsafe fn eject_chamber_round(
+    address: GamePtr<WeaponBase>,
+    gun: usize,
+) -> Option<(i32, bool)> {
     let mut source = unsafe { owned_handle(address) }?;
     let weapon = unsafe { source.as_mut() };
     let partition = current_ammo(weapon);
@@ -225,7 +229,7 @@ pub(crate) unsafe fn eject_chamber_round(address: usize, gun: usize) -> Option<(
     unsafe { action_ammo(address) }
 }
 
-pub(crate) fn feed_chamber(address: usize, gun: usize) -> Option<Chamber> {
+pub(crate) fn feed_chamber(address: GamePtr<WeaponBase>, gun: usize) -> Option<Chamber> {
     ammo::change(address, |ammo| ammo.feed(gun))
 }
 
@@ -235,7 +239,7 @@ pub(crate) fn feed_chamber(address: usize, gun: usize) -> Option<Chamber> {
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub(crate) unsafe fn dump_cylinder(address: usize) -> Option<i32> {
+pub(crate) unsafe fn dump_cylinder(address: GamePtr<WeaponBase>) -> Option<i32> {
     let mut source = unsafe { owned_handle(address) }?;
     let weapon = unsafe { source.as_mut() };
     let rounds = weapon.m_MagazineAmmo.max(0);

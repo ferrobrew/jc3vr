@@ -1,6 +1,6 @@
 //! The weapon objects that are single pistols, readable from any thread without a lock.
 //!
-//! The set is a fixed table of addresses. The input tick adds and removes entries on the main
+//! The set is a fixed table of pointers. The input tick adds and removes entries on the main
 //! thread outside the world update, and the pickup's detour adds one inside the world update, from
 //! the pickup's track message or a swimming character's pickup; the two never run at once, so
 //! there is one writer at a time. The detours and the per-gun reads on the simulation's threads
@@ -8,28 +8,45 @@
 //! the same place; a reader that races a removal sees the pistol as single for at most that read,
 //! which shows or fires its first gun alone once more.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{
+    ptr,
+    sync::atomic::{AtomicPtr, AtomicUsize, Ordering},
+};
+
+use jc3gi::equipment::weapon::WeaponBase;
+use jc3vr_core::game_ptr::GamePtr;
+
+use crate::controllers::loadout::ObjectAddress;
 
 /// How many single pistols the table holds: the slot's, the carried ones, one in a hand, and
 /// those the player let go of that the VR inventory still tracks, with room to spare.
 pub const CAPACITY: usize = 32;
 
-/// Whether the weapon at `object` is a single pistol.
-pub fn contains(object: usize) -> bool {
-    object != 0
-        && COUNT.load(Ordering::Relaxed) != 0
-        && TABLE.iter().any(|e| e.load(Ordering::Relaxed) == object)
+/// Whether `object`, a weapon or the loadout's key of one, is a single pistol.
+pub fn contains(object: impl Into<ObjectAddress>) -> bool {
+    if COUNT.load(Ordering::Relaxed) == 0 {
+        return false;
+    }
+    let address = object.into().get();
+    TABLE
+        .iter()
+        .any(|e| e.load(Ordering::Relaxed) as usize == address)
 }
 
-/// Add the weapon at `object`. Returns whether it was added, `false` when it is already in the
+/// Add the weapon `object`. Returns whether it was added, `false` when it is already in the
 /// set, or [`Full`] when the table is full.
-pub fn insert(object: usize) -> Result<bool, Full> {
-    if object == 0 || contains(object) {
+pub fn insert(object: GamePtr<WeaponBase>) -> Result<bool, Full> {
+    if contains(object) {
         return Ok(false);
     }
     for entry in &TABLE {
         if entry
-            .compare_exchange(0, object, Ordering::AcqRel, Ordering::Relaxed)
+            .compare_exchange(
+                ptr::null_mut(),
+                object.as_ptr(),
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            )
             .is_ok()
         {
             COUNT.fetch_add(1, Ordering::Relaxed);
@@ -39,15 +56,17 @@ pub fn insert(object: usize) -> Result<bool, Full> {
     Err(Full)
 }
 
-/// Remove the weapon at `object`. Returns whether it was in the set.
-pub fn remove(object: usize) -> bool {
-    if object == 0 {
-        return false;
-    }
+/// Remove the weapon `object`. Returns whether it was in the set.
+pub fn remove(object: GamePtr<WeaponBase>) -> bool {
     let mut removed = false;
     for entry in &TABLE {
         if entry
-            .compare_exchange(object, 0, Ordering::AcqRel, Ordering::Relaxed)
+            .compare_exchange(
+                object.as_ptr(),
+                ptr::null_mut(),
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            )
             .is_ok()
         {
             COUNT.fetch_sub(1, Ordering::Relaxed);
@@ -58,11 +77,10 @@ pub fn remove(object: usize) -> bool {
 }
 
 /// Every weapon in the set.
-pub fn all() -> Vec<usize> {
+pub fn all() -> Vec<GamePtr<WeaponBase>> {
     TABLE
         .iter()
-        .map(|e| e.load(Ordering::Relaxed))
-        .filter(|&o| o != 0)
+        .filter_map(|e| GamePtr::new(e.load(Ordering::Relaxed)))
         .collect()
 }
 
@@ -83,7 +101,8 @@ impl std::fmt::Display for Full {
 
 impl std::error::Error for Full {}
 
-static TABLE: [AtomicUsize; CAPACITY] = [const { AtomicUsize::new(0) }; CAPACITY];
+static TABLE: [AtomicPtr<WeaponBase>; CAPACITY] =
+    [const { AtomicPtr::new(ptr::null_mut()) }; CAPACITY];
 static COUNT: AtomicUsize = AtomicUsize::new(0);
 
 #[cfg(test)]
@@ -95,7 +114,7 @@ mod tests {
 
     #[test]
     fn an_object_is_added_once_and_removed() {
-        let object = 0x5100_0010;
+        let object = GamePtr::new(0x5100_0010 as *const WeaponBase).unwrap();
         assert_eq!(insert(object), Ok(true));
         assert!(contains(object));
         assert_eq!(insert(object), Ok(false), "already a single pistol");
@@ -103,12 +122,5 @@ mod tests {
         assert!(remove(object));
         assert!(!contains(object));
         assert!(!remove(object));
-    }
-
-    #[test]
-    fn the_null_object_is_never_a_member() {
-        assert_eq!(insert(0), Ok(false));
-        assert!(!contains(0));
-        assert!(!remove(0));
     }
 }

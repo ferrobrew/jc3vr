@@ -24,19 +24,21 @@
 //! [`Inventory::GetAnimationAllowsHolstering`]: jc3gi::character::inventory::Inventory::GetAnimationAllowsHolstering
 
 use body_rig::math::smooth::smoothstep;
+use jc3gi::equipment::weapon::WeaponBase;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::{loadout::Socket, weapons::hold::tuning::HOLD};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct ReleaseIntent {
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     pub socket: Option<Socket>,
     remaining_s: f32,
 }
 
 impl ReleaseIntent {
-    pub(crate) fn new(weapon: usize, socket: Option<Socket>) -> Self {
+    pub(crate) fn new(weapon: GamePtr<WeaponBase>, socket: Option<Socket>) -> Self {
         Self {
             weapon,
             socket,
@@ -56,7 +58,7 @@ impl ReleaseIntent {
     /// however long the dock takes: only a regrip or the weapon leaving the hand ends it.
     pub(crate) fn step(
         &mut self,
-        weapon: Option<usize>,
+        weapon: Option<GamePtr<WeaponBase>>,
         closed: bool,
         near: bool,
         committed: bool,
@@ -221,8 +223,8 @@ pub enum SnapFrom {
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Snap {
     pub kind: SnapKind,
-    /// The weapon's address.
-    pub weapon: usize,
+    /// The weapon.
+    pub weapon: GamePtr<WeaponBase>,
     pub hand: Hand,
     pub from: SnapFrom,
     elapsed_s: f32,
@@ -230,7 +232,13 @@ pub struct Snap {
 }
 
 impl Snap {
-    pub fn new(kind: SnapKind, weapon: usize, hand: Hand, from: SnapFrom, duration_s: f32) -> Self {
+    pub fn new(
+        kind: SnapKind,
+        weapon: GamePtr<WeaponBase>,
+        hand: Hand,
+        from: SnapFrom,
+        duration_s: f32,
+    ) -> Self {
         Self {
             kind,
             weapon,
@@ -382,11 +390,12 @@ enum ReleaseState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::ptr_at;
 
     fn snap(kind: SnapKind, duration_s: f32) -> Snap {
         Snap::new(
             kind,
-            0x1000,
+            ptr_at(0x1000),
             Hand::Left,
             SnapFrom::World(Pose::IDENTITY),
             duration_s,
@@ -435,38 +444,38 @@ mod tests {
     fn pending_release_expires_to_drop_without_changing_weapons_or_sockets() {
         let socket = Socket::Hip(Hand::Left);
         let step = HOLD.get().hold.release_intent_s * 0.6;
-        let mut intent = ReleaseIntent::new(7, Some(socket));
-        assert!(intent.step(Some(7), false, true, false, step));
+        let mut intent = ReleaseIntent::new(ptr_at(7), Some(socket));
+        assert!(intent.step(Some(ptr_at(7)), false, true, false, step));
         assert_eq!(intent.socket, Some(socket));
-        assert!(intent.step(Some(7), false, true, false, step));
+        assert!(intent.step(Some(ptr_at(7)), false, true, false, step));
         assert_eq!(intent.socket, None);
         for _ in 0..10 {
-            assert!(intent.step(Some(7), false, true, false, step));
+            assert!(intent.step(Some(ptr_at(7)), false, true, false, step));
             assert_eq!(intent.socket, None);
         }
-        assert!(!intent.step(Some(8), false, true, false, step));
+        assert!(!intent.step(Some(ptr_at(8)), false, true, false, step));
         assert!(!intent.step(None, false, true, false, step));
     }
 
     #[test]
     fn regripping_cancels_and_moving_away_ends_holster_retries() {
-        let mut intent = ReleaseIntent::new(7, Some(Socket::Hip(Hand::Left)));
-        assert!(!intent.step(Some(7), true, true, false, 0.01));
-        assert!(intent.step(Some(7), false, false, false, 0.01));
+        let mut intent = ReleaseIntent::new(ptr_at(7), Some(Socket::Hip(Hand::Left)));
+        assert!(!intent.step(Some(ptr_at(7)), true, true, false, 0.01));
+        assert!(intent.step(Some(ptr_at(7)), false, false, false, 0.01));
         assert_eq!(intent.socket, None);
-        assert!(intent.step(Some(7), false, true, false, 0.01));
+        assert!(intent.step(Some(ptr_at(7)), false, true, false, 0.01));
         assert_eq!(intent.socket, None);
     }
 
     #[test]
     fn release_timeout_ignores_invalid_time() {
-        let mut intent = ReleaseIntent::new(7, Some(Socket::Hip(Hand::Left)));
+        let mut intent = ReleaseIntent::new(ptr_at(7), Some(Socket::Hip(Hand::Left)));
         for dt in [f32::NAN, f32::INFINITY, -1.0, 0.0] {
-            assert!(intent.step(Some(7), false, true, false, dt));
+            assert!(intent.step(Some(ptr_at(7)), false, true, false, dt));
             assert_eq!(intent.socket, Some(Socket::Hip(Hand::Left)));
         }
         assert!(intent.step(
-            Some(7),
+            Some(ptr_at(7)),
             false,
             true,
             false,
@@ -478,17 +487,17 @@ mod tests {
     #[test]
     fn a_committed_dock_keeps_its_socket_wherever_the_hand_goes_and_however_long_it_takes() {
         let socket = Socket::Shoulder(Hand::Right);
-        let mut intent = ReleaseIntent::new(7, Some(socket));
+        let mut intent = ReleaseIntent::new(ptr_at(7), Some(socket));
         // Rico starts a run: the hand swings away from the shoulder for far longer than a
         // release waits, while the gun waits on the socket.
         for _ in 0..200 {
-            assert!(intent.step(Some(7), false, false, true, 0.0133));
+            assert!(intent.step(Some(ptr_at(7)), false, false, true, 0.0133));
             assert_eq!(intent.socket, Some(socket));
         }
         // A regrip still takes the gun back, and a gun that left the hand ends the release.
         let mut regripped = intent;
-        assert!(!regripped.step(Some(7), true, false, true, 0.0133));
-        assert!(!intent.step(Some(8), false, false, true, 0.0133));
+        assert!(!regripped.step(Some(ptr_at(7)), true, false, true, 0.0133));
+        assert!(!intent.step(Some(ptr_at(8)), false, false, true, 0.0133));
     }
 
     #[test]

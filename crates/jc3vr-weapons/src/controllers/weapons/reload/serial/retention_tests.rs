@@ -3,6 +3,7 @@ use std::{cell::Cell, rc::Rc};
 use jc3vr_core::game_ptr::GamePtr;
 
 use super::*;
+use crate::test_support::ptr_at;
 
 struct Lease(Rc<Cell<usize>>);
 
@@ -15,7 +16,7 @@ impl Drop for Lease {
 fn request(generation: u64) -> DetachRequest {
     DetachRequest {
         id: MagazineId {
-            weapon: 1,
+            weapon: ptr_at(1),
             gun: 0,
             holder: jc3vr_input::frame::Hand::Right,
         },

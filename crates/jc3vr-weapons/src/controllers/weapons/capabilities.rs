@@ -11,6 +11,7 @@ use jc3vr_body::controllers::{
     hands::tiers::{HandTier, TierState},
     mode::{AirborneVariant, Mode, OnFootVariant},
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{self, Hand};
 
 use crate::controllers::{
@@ -104,7 +105,7 @@ pub fn trigger_claims(
 /// A physical hand's gun and its role in holding it, as the bindings' trigger ownership reads it.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct GunOwner {
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     pub role: GunHand,
 }
 
@@ -116,11 +117,7 @@ pub fn gun_owners_now() -> [Option<GunOwner>; 2] {
     let held = Hand::BOTH.map(|hand| {
         let weapon = live::in_hand(hand).or_else(|| armed::in_hand(hand))?;
         // SAFETY: the live table or the armed set keeps the weapon alive on the input thread.
-        let slot = unsafe {
-            (weapon as *const WeaponBase)
-                .as_ref()
-                .and_then(|weapon| slot_of(weapon))
-        };
+        let slot = unsafe { slot_of(&*weapon.as_ptr()) };
         Some(DiscoveredGun {
             weapon,
             slot,
@@ -157,14 +154,14 @@ pub fn fire_ready_now(ready: [bool; 2], block_actions: bool) -> [bool; 2] {
 
 #[derive(Debug, Copy, Clone)]
 struct DiscoveredGun {
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     slot: Option<WeaponSlot>,
     single: bool,
 }
 
 fn discover_owners(
     held: [Option<DiscoveredGun>; 2],
-    support: Option<(usize, Hand)>,
+    support: Option<(GamePtr<WeaponBase>, Hand)>,
 ) -> [Option<GunOwner>; 2] {
     if let Some((first_hand, pair)) = Hand::BOTH.into_iter().find_map(|hand| {
         held[hand.index()]
@@ -194,11 +191,7 @@ fn discover_owners(
 }
 
 pub(crate) fn gun_hands_now() -> [GunHand; 2] {
-    gun_owners_now().map(|owner| {
-        owner
-            .filter(|owner| owner.weapon != 0)
-            .map_or(GunHand::Empty, |owner| owner.role)
-    })
+    gun_owners_now().map(|owner| owner.map_or(GunHand::Empty, |owner| owner.role))
 }
 
 /// Which hands are focused, active, and with a tracked grip pose, by [`Hand::index`]. Tracking
@@ -218,6 +211,7 @@ mod tests {
     use jc3vr_body::controllers::mode::{VehicleClass, VehicleSeat};
 
     use super::*;
+    use crate::test_support::ptr_at;
 
     fn modes() -> Vec<Mode> {
         let mut modes = vec![
@@ -246,7 +240,7 @@ mod tests {
     #[test]
     fn unsplit_native_pair_discovery_reserves_both_hands_without_substitute_fire() {
         let pair = DiscoveredGun {
-            weapon: 1,
+            weapon: ptr_at(1),
             slot: Some(WeaponSlot::E_SLOT_DUAL_WIELD),
             single: false,
         };

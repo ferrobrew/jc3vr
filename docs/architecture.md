@@ -2,7 +2,7 @@
 
 jc3vr is a VR mod for Just Cause 3. A DLL, the payload, is injected into the running game. It detours the engine's frame, camera, rendering, input, character, and UI functions, drives an OpenXR session against the game's own Direct3D 11 device, renders the scene for each eye at the headset's resolution, and submits the result to the compositor. The game never sees the headset: it renders as it normally would while the mod substitutes the camera, the targets, and the present.
 
-[CONTRIBUTING.md](../CONTRIBUTING.md) lists the workspace's crates and tools and holds the conventions and the workflow; [README.md](README.md) indexes every document. This page shows how a frame flows through the mod and how the layer crates may depend on each other.
+[CONTRIBUTING.md](../CONTRIBUTING.md) lists the workspace's crates and tools and holds the conventions and the workflow; [README.md](README.md) indexes every document. This page shows how a frame flows through the mod, how the layer crates may depend on each other, and which pointer type names a game object.
 
 ## Payload lifecycle
 
@@ -53,6 +53,23 @@ A lower crate reaches a higher one through a registration the higher one makes. 
 Every registration reports what it finds missing to one `RegistrationCheck` (`jc3vr_core::registration`), which the composition finishes before any hook is installed. A missing contribution is a broken build, not a game state, so the payload logs every missing one, stops startup, and unloads itself.
 
 Cargo forbids cycles; `crates/layering-guard` checks the rest. It reads every layer crate's manifest and the payload's, and fails on a dependency in any section that points up the order or across between siblings (read by package name and path, so an alias cannot hide one), on a layer crate that depends on the payload or is not a workspace member, on a second `cdylib`, and on the view or render crates' `hooks` naming the gameplay stack or the HUD. When an edge is refused, move the code down or invert the edge with a registration; do not move the layer.
+
+## Pointers to the game's objects
+
+One game object circulates under more than one address. A physics query, a body's owner, and the engine's class pointers name the object's start, where its [`PhysicsGameObject`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/physics::PhysicsGameObject) base lies; a weak or shared reference, a weapon's holder, and the run-time type tests name the [`GameObject`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/game::GameObject) subobject inside it. Calling through one as if it were the other reaches the wrong vtable, so code that holds an object names its class with `GamePtr<T>` (`jc3vr_core::game_ptr`), and the two addresses never convert silently.
+
+| Held | Type |
+| --- | --- |
+| An object of a known class | `GamePtr` of that class: `GamePtr<WeaponBase>`, `GamePtr<Character>`, or `GamePtr<Vehicle>`. |
+| A body's owner, or what a cast hit or ignores | `GamePtr<PhysicsGameObject>`. |
+| What a reference or a type test names | `GamePtr<GameObject>`. |
+| A grenade or a planted charge | `GamePtr<Explosive>`, cast once where it is read. |
+| An address that is only compared, recorded, or logged | An integer, with a comment at the field that says so. |
+
+- **Conversions.** `physics_object()` and `game_object()` go from a class to its bases. `downcast()` goes back through the engine's type test, and the `unsafe` `downcast_unchecked()` without it, where the class is already known. No other code applies the offset of an object's `GameObject` or physics game object subobject.
+- **Explosives.** An [`Explosive`](https://ferrobrew.github.io/pyxis/#/JustCause3_Steam_20206564/item/equipment::explosive::Explosive) has a third address: its physics game object lies inside it, not at its start. It has no `physics_object()`; `body_owner()` gives the address a query reports for it.
+- **Liveness.** A `GamePtr` is non-null and says nothing about whether the object still lives. Every dereference is `unsafe` and is justified where it is written. An absent object is `None`, never zero.
+- **Integers.** An integer is right for an identity key, such as a character compared with the one updating, and for a recorded or logged value. The loadout table's `ObjectAddress` is one because it mixes weapons, props, and explosives and only compares them; it is built from typed pointers alone. Code that would cast an integer back to a pointer should hold a `GamePtr` instead.
 
 ## Reading order
 

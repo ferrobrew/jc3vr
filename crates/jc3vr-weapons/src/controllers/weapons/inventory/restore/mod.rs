@@ -44,8 +44,8 @@ use jc3gi::{
     spawn_system::SpawnSystem,
     types::{math::Matrix4, shared_ptr::SharedPtr, std_vector::Vector},
 };
-use jc3vr_body::controllers::{hands::ik, held::native::weapon_at, physics::refs::Strong};
-use jc3vr_core::{config::paths, game_tick::GameTick, published::DetourQueue};
+use jc3vr_body::controllers::{hands::ik, physics::refs::Strong};
+use jc3vr_core::{config::paths, game_ptr::GamePtr, game_tick::GameTick, published::DetourQueue};
 use parking_lot::Mutex;
 
 use crate::controllers::weapons::{
@@ -317,7 +317,7 @@ pub(crate) unsafe fn on_load(save_data: *const PlayerSaveData) {
         records,
         slot_pistol_single,
         at: Instant::now(),
-        character: 0,
+        character: None,
     });
     STATUS.lock().last_load = Some(outcome);
 }
@@ -332,9 +332,7 @@ pub(crate) unsafe fn input_tick(game: &GameTick<'_>, owner: &mut Character, read
     if !ready || jc3vr_core::is_shutting_down() || !jc3vr_core::hooks::in_gameplay() {
         return;
     }
-    let plan = PLAN
-        .lock()
-        .take_due(ready, owner as *const Character as usize);
+    let plan = PLAN.lock().take_due(ready, GamePtr::from_ref(owner));
     if let Some(chosen) = plan {
         single::cover_respawn(chosen.slot_pistol_single);
         // The pre-reset decided whether a respawn's lone pistol gets a twin ([`lone_pistol`]),
@@ -416,7 +414,7 @@ struct Pending {
     slot_pistol_single: Option<bool>,
     at: Instant,
     /// The local player at the reset, for a reset's record.
-    character: usize,
+    character: Option<GamePtr<Character>>,
 }
 
 /// A weapon asked of the spawn system.
@@ -443,7 +441,7 @@ struct Plan {
 }
 
 impl Plan {
-    fn take_due(&mut self, ready: bool, character: usize) -> Option<Chosen> {
+    fn take_due(&mut self, ready: bool, character: GamePtr<Character>) -> Option<Chosen> {
         if !ready || !self.due {
             return None;
         }
@@ -616,7 +614,11 @@ struct Chosen {
 /// A load's record is for the reset that spawns what the load put in the inventory, which follows
 /// it within a load screen. The first load of a session is followed by no reset the mod sees, so
 /// its record would otherwise wait for the first death and stand in for the weapons carried then.
-fn choose(from_load: Option<Pending>, from_reset: Option<Pending>, character: usize) -> Chosen {
+fn choose(
+    from_load: Option<Pending>,
+    from_reset: Option<Pending>,
+    character: GamePtr<Character>,
+) -> Chosen {
     let lifetime = INVENTORY.get().restore.reset_record();
     match from_load {
         Some(load) if load.at.elapsed() <= lifetime => {
@@ -640,11 +642,13 @@ fn choose(from_load: Option<Pending>, from_reset: Option<Pending>, character: us
         slot_pistol_single: None,
     };
     match from_reset {
-        Some(reset) if reset.at.elapsed() <= lifetime && reset.character == character => Chosen {
-            origin: Origin::Reset,
-            records: reset.records,
-            slot_pistol_single: reset.slot_pistol_single,
-        },
+        Some(reset) if reset.at.elapsed() <= lifetime && reset.character == Some(character) => {
+            Chosen {
+                origin: Origin::Reset,
+                records: reset.records,
+                slot_pistol_single: reset.slot_pistol_single,
+            }
+        }
         Some(reset) => {
             if !reset.records.is_empty() {
                 tracing::info!(
@@ -740,11 +744,12 @@ pub(super) unsafe extern "system" fn spawned(
     let mut weapons = 0;
     for object in objects {
         // SAFETY: the vector's reference keeps the object alive for the call.
-        if object.px.is_null() || !unsafe { (*object.px).IsType(WeaponBase::TYPE_ID()) } {
+        let weapon = GamePtr::new(object.px).and_then(|o| unsafe { o.downcast::<WeaponBase>() });
+        let Some(weapon) = weapon else {
             continue;
-        }
+        };
         // The spawned object's own weak reference to itself, through which the inventory holds it.
-        let Some(strong) = (unsafe { inventory_engine::strong_to(&*weapon_at(object.px)) }) else {
+        let Some(strong) = (unsafe { inventory_engine::strong_to(&*weapon.as_ptr()) }) else {
             continue;
         };
         weapons += 1;

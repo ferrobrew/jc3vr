@@ -17,6 +17,7 @@
 //! [`WeaponBase::ConsumeAmmoBase`]: jc3gi::equipment::weapon::WeaponBase::ConsumeAmmoBase
 
 use jc3gi::equipment::weapon::WeaponBase;
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::weapons::reload::engine::{self, Reading};
 
@@ -40,10 +41,8 @@ pub(super) fn full_total(reading: Reading) -> Option<i32> {
 /// # Safety
 ///
 /// The weapon must be live, on its update thread, inside the shot.
-pub(super) unsafe fn after_shot(address: usize, total: i32) -> i32 {
-    let Some(weapon) = (unsafe { (address as *const WeaponBase).as_ref() }) else {
-        return total;
-    };
+pub(super) unsafe fn after_shot(address: GamePtr<WeaponBase>, total: i32) -> i32 {
+    let weapon = unsafe { &*address.as_ptr() };
     let reading = Reading {
         magazine: total,
         ..unsafe { engine::read(weapon) }
@@ -57,7 +56,7 @@ pub(super) unsafe fn after_shot(address: usize, total: i32) -> i32 {
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub(super) unsafe fn top_up(address: usize, reading: Reading) -> Reading {
+pub(super) unsafe fn top_up(address: GamePtr<WeaponBase>, reading: Reading) -> Reading {
     let Some(full) = full_total(reading) else {
         return reading;
     };

@@ -53,12 +53,10 @@ use jc3gi::{
     state::StateContext,
 };
 use jc3vr_body::hooks::input::locomotion::character_from_context;
+use jc3vr_core::game_ptr::GamePtr;
 use re_utilities::hook_library::HookLibrary;
 
-use crate::controllers::{
-    loadout::live,
-    weapons::inventory::{engine, slots},
-};
+use crate::controllers::{loadout::live, weapons::inventory::slots};
 
 pub(super) fn hook_library() -> HookLibrary {
     HookLibrary::new()
@@ -191,7 +189,7 @@ fn force_neutral_state(character: *mut Character) {
         .filter(|c| c.m_IsLocalCharacter && KEEP.load(Ordering::Relaxed))
         .and_then(|c| unsafe { c.GetWieldingWeapon(true).as_ref() })
         .and_then(|weapon| unsafe { weapon.px.as_ref() })
-        .and_then(|weapon: &WeaponBase| engine::object_address(weapon));
+        .map(|weapon: &WeaponBase| GamePtr::from_ref(weapon).into());
     FORCE_NEUTRAL_STATE.get().unwrap().call(character);
     if wielded.is_some_and(live::neutral_forced) {
         tracing::info!(

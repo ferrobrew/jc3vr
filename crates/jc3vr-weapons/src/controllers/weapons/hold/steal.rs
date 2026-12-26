@@ -58,7 +58,7 @@ use jc3vr_body::controllers::{
     held::pickup::Refusal,
     physics::{characters::character_position, local_player::LocalPlayer, refs::Weak},
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Pose;
 use parking_lot::Mutex;
 
@@ -118,9 +118,9 @@ pub(crate) unsafe fn observe(inventory: *mut Inventory) {
         return;
     };
     let character = inventory.m_Character;
-    // Without the local player's address, any character could be the player.
-    let local = ik::local_character();
-    if character.is_null() || local == 0 || character as usize == local {
+    // Until the local player is known, any character could be the player.
+    if character.is_null() || ik::local_character().is_none_or(|local| local.as_ptr() == character)
+    {
         return;
     }
     // SAFETY: a live inventory's character is live for its pass.
@@ -141,7 +141,7 @@ pub(crate) unsafe fn observe(inventory: *mut Inventory) {
         // SAFETY: the character's wielded weapon is live for its pass.
         let (points, gun) = unsafe { grip_points(&*weapon) }?;
         Some(Wielded {
-            weapon: weapon as usize,
+            weapon: GamePtr::new(weapon)?,
             slot,
             points,
             gun,
@@ -153,10 +153,10 @@ pub(crate) unsafe fn observe(inventory: *mut Inventory) {
     if wielded.is_none() && holstered.iter().all(Option::is_none) {
         return;
     }
-    let address = character as *const Character as usize;
+    let native = GamePtr::from_ref(character);
     let now = Instant::now();
     let mut seen = SEEN.lock();
-    if let Some(entry) = seen.iter_mut().find(|s| s.character == address) {
+    if let Some(entry) = seen.iter_mut().find(|s| s.character == native) {
         entry.wielded = wielded;
         entry.holstered = holstered;
         entry.at = now;
@@ -166,7 +166,7 @@ pub(crate) unsafe fn observe(inventory: *mut Inventory) {
         return;
     }
     seen.push(Seen {
-        character: address,
+        character: native,
         // SAFETY: the character's own weak reference to itself is live while it is.
         weak: unsafe { Weak::of(&character.m_WeakThis) },
         wielded,
@@ -210,8 +210,8 @@ pub fn targets(to_cockpit: impl Fn(Vec3) -> Vec3) -> Vec<WorldTarget> {
 /// A gun holstered on a character's body, as noted.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct HolsteredTarget {
-    pub character: usize,
-    pub weapon: usize,
+    pub character: GamePtr<Character>,
+    pub weapon: GamePtr<WeaponBase>,
     pub slot: WeaponSlot,
     /// The gun's origin, world space.
     pub point: Vec3,
@@ -241,8 +241,8 @@ pub fn holstered_targets() -> Vec<HolsteredTarget> {
 /// A gun on a character: in its hands, or holstered on its body.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct CharacterGun {
-    pub character: usize,
-    pub weapon: usize,
+    pub character: GamePtr<Character>,
+    pub weapon: GamePtr<WeaponBase>,
     pub slot: WeaponSlot,
     /// Whether the gun is holstered on the character's body rather than in its hands.
     pub holstered: bool,
@@ -295,11 +295,11 @@ pub(crate) fn release(
     let Some(_alive) = alive else {
         return Err(SourceRefusal::Gone);
     };
-    if gun.character == ik::local_character() {
+    if Some(gun.character) == ik::local_character() {
         return Err(SourceRefusal::Gone);
     }
     // SAFETY: the strong reference keeps the character alive.
-    let victim = unsafe { &mut *(gun.character as *mut Character) };
+    let victim = unsafe { &mut *gun.character.as_ptr() };
     let still = if gun.holstered {
         unsafe { holstered(victim) }
             .iter()
@@ -307,13 +307,13 @@ pub(crate) fn release(
             .any(|h| h.weapon == gun.weapon && h.slot == gun.slot)
     } else {
         unsafe { wielded(victim) }
-            .is_some_and(|(weapon, slot)| weapon as usize == gun.weapon && slot == gun.slot)
+            .is_some_and(|(weapon, slot)| weapon == gun.weapon.as_ptr() && slot == gun.slot)
     };
     if !still {
         return Err(SourceRefusal::Gone);
     }
     // SAFETY: the character's inventory holds the weapon, and the character is held alive.
-    let weapon = unsafe { &mut *(gun.weapon as *mut WeaponBase) };
+    let weapon = unsafe { &mut *gun.weapon.as_ptr() };
     let mut local_player =
         LocalPlayer::get(game).ok_or(SourceRefusal::Take(Refusal::NoCharacter))?;
     let player = local_player.character_mut();
@@ -339,7 +339,7 @@ const MAX_SEEN: usize = 16;
 
 /// A character noted with a gun in its hands or on its body.
 struct Seen {
-    character: usize,
+    character: GamePtr<Character>,
     weak: Weak,
     wielded: Option<Wielded>,
     holstered: [Option<Holstered>; HOLSTER_SLOTS.len()],
@@ -349,7 +349,7 @@ struct Seen {
 /// The gun a noted character wields.
 #[derive(Copy, Clone)]
 struct Wielded {
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     slot: WeaponSlot,
     /// The gun's segment in the world: the holding hand's grip, and the other hand's grip or the
     /// gun's origin.
@@ -361,7 +361,7 @@ struct Wielded {
 /// A gun a noted character carries holstered on its body, seen on it.
 #[derive(Copy, Clone)]
 struct Holstered {
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     slot: WeaponSlot,
     /// The gun's segment in the world, between its two grips, or a grip and the gun's origin.
     points: [Vec3; 2],
@@ -412,7 +412,7 @@ unsafe fn holstered(character: &Character) -> [Option<Holstered>; HOLSTER_SLOTS.
         }
         let (points, gun) = unsafe { grip_points(weapon) }?;
         Some(Holstered {
-            weapon: weapon as *const WeaponBase as usize,
+            weapon: GamePtr::from_ref(weapon),
             slot,
             points,
             gun,

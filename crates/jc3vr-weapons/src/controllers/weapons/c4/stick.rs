@@ -68,7 +68,7 @@ pub unsafe fn probe() {
     };
     let centre = probe_origin(grip, c4::hold_local(hand, tuning), CHARGE_CENTRE_M);
     // SAFETY: forwarded from the caller.
-    let options = unsafe { CastOptions::ignoring_player(0) };
+    let options = unsafe { CastOptions::ignoring_player(None) };
     let reach = tuning.stick.contact_m.max(0.0);
     let preview = tuning.stick.preview_m.max(reach);
     let hits: Vec<_> = PROBE_AXES

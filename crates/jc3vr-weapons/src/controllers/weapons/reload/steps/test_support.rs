@@ -6,18 +6,21 @@ use jc3vr_body::controllers::{body::rig::frames::Frames, hands::pose::CockpitHan
 use jc3vr_view::controllers::cockpit::CockpitTransform;
 
 use super::*;
-use crate::controllers::weapons::{
-    capabilities::{GunHand, GunOwner},
-    reload::{
-        BeltEligibility, ReloadStatus,
-        eject::{DoubleTapDetector, TapDetector},
-        extraction::Pull,
-        insert::Well,
-        knock::Knocks,
-        plan::WellFrame,
-        records::{RecordKey, Records},
-        tuning::RELOAD,
+use crate::{
+    controllers::weapons::{
+        capabilities::{GunHand, GunOwner},
+        reload::{
+            BeltEligibility, ReloadStatus,
+            eject::{DoubleTapDetector, TapDetector},
+            extraction::Pull,
+            insert::Well,
+            knock::Knocks,
+            plan::WellFrame,
+            records::{RecordKey, Records},
+            tuning::RELOAD,
+        },
     },
+    test_support::ptr_at,
 };
 
 pub(crate) fn state(stage: InsertStage) -> State {
@@ -91,9 +94,9 @@ pub(crate) fn tick(seating: bool) -> Tick {
         sequence: Some(7),
         weapons: [
             Some(WeaponTick {
-                address: 1,
+                native: ptr_at(1),
                 ammo_owned: false,
-                key: RecordKey::Object(1),
+                key: RecordKey::Object(ptr_at(1)),
                 plan: ReloadPlan {
                     load: LoadKind::Magazine,
                     action: ActionKind::Slide,
@@ -167,7 +170,7 @@ pub(super) fn fixture() -> (WeaponSettings, State, Tick, [Option<GunOwner>; 2]) 
     tick.dominant = hand;
     let guns = Hand::BOTH.map(|h| {
         (h == hand).then_some(GunOwner {
-            weapon: 1,
+            weapon: ptr_at(1),
             role: GunHand::Grip,
         })
     });

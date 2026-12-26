@@ -4,7 +4,7 @@ use jc3gi::{
     graphics_engine::model_instance::{ModelCollection, ModelInstance, ModelManager},
     location::{GameLocationSystemContext, Location, LocationInfo, LocationType},
 };
-use jc3vr_core::hash::hashlittle;
+use jc3vr_core::{game_ptr::GamePtr, hash::hashlittle};
 
 use crate::controllers::weapons::grenade::locker::{
     collection::{MAX_PATH_BYTES, Observation, capture, path, visible},
@@ -71,7 +71,7 @@ unsafe fn location_source(
     let metadata = unsafe { live_metadata(collection, count, grenade_hash) }?;
     let records = unsafe { capture(location.m_ModelCollection, &metadata, manager) };
     Some(Observation {
-        address: location.m_ModelCollection as usize,
+        collection: GamePtr::from_ref(collection),
         records,
     })
 }

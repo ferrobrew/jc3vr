@@ -73,8 +73,9 @@ pub mod use_item;
 pub mod world;
 
 use std::{
+    ptr,
     ptr::NonNull,
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, AtomicPtr, Ordering},
     time::Instant,
 };
 
@@ -91,7 +92,7 @@ use jc3vr_body::controllers::{
     hands::{grip, late},
     held::native::gun_count,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -169,8 +170,7 @@ pub fn status() -> HoldStatus {
     // Read before the tick's lock: the status rows take one lock at a time.
     let take = take::status();
     let pending = live::pending().and_then(|p| Some((p.hand, by_a_grab(p.expect)?)));
-    let wielded = WIELDED.load(Ordering::Relaxed);
-    let holder = owned_holder(wielded);
+    let holder = GamePtr::new(WIELDED.load(Ordering::Relaxed)).and_then(owned_holder);
     let origin = holder.and_then(live::origin).and_then(by_a_grab);
     let tick = TICK.lock();
     HoldStatus {
@@ -192,7 +192,7 @@ pub fn status() -> HoldStatus {
 /// # Safety
 ///
 /// `owner` must be the live local player character, on the game thread before the world update.
-pub(crate) unsafe fn wielded(owner: &Character) -> Option<usize> {
+pub(crate) unsafe fn wielded(owner: &Character) -> Option<GamePtr<WeaponBase>> {
     unsafe { gun::held_weapon(owner) }
         .filter(|w| {
             !matches!(
@@ -204,7 +204,7 @@ pub(crate) unsafe fn wielded(owner: &Character) -> Option<usize> {
                 )
             )
         })
-        .map(|w| w as *const WeaponBase as usize)
+        .map(GamePtr::from_ref)
 }
 
 /// Follow the local player's wielded weapon (`wielded`, from [`wielded`]) for one input tick, after
@@ -212,7 +212,7 @@ pub(crate) unsafe fn wielded(owner: &Character) -> Option<usize> {
 /// publish that the mod owns its attach bones. Returns the holding hand.
 pub(crate) fn input_tick(
     game: &GameTick<'_>,
-    wielded: Option<usize>,
+    wielded: Option<GamePtr<WeaponBase>>,
     arrival: Option<live::Arrival>,
 ) -> Option<Hand> {
     let mut tick = TICK.lock();
@@ -223,7 +223,10 @@ pub(crate) fn input_tick(
     tick.last = Some(now);
     drop(tick);
     ENABLED.store(true, Ordering::Relaxed);
-    WIELDED.store(wielded.unwrap_or(0), Ordering::Relaxed);
+    WIELDED.store(
+        wielded.map_or(ptr::null_mut(), GamePtr::as_ptr),
+        Ordering::Relaxed,
+    );
     if let Some(arrival) = arrival {
         took(arrival);
     }
@@ -231,13 +234,12 @@ pub(crate) fn input_tick(
     wielded.and_then(owned_holder)
 }
 
-/// Leave `hand` expecting the next weapon the game wields, or the one at `weapon` when it is
-/// named.
-pub(crate) fn begin(hand: Hand, expect: live::Expect, weapon: Option<usize>) {
-    live::expect(hand, expect, weapon.and_then(ObjectAddress::from_address));
+/// Leave `hand` expecting the next weapon the game wields, or `weapon` when it is named.
+pub(crate) fn begin(hand: Hand, expect: live::Expect, weapon: Option<GamePtr<WeaponBase>>) {
+    live::expect(hand, expect, weapon.map(ObjectAddress::from));
 }
 
-/// The weapon at `weapon` came into the hands by a call the mod made (an equip or a pickup): land
+/// `weapon` came into the hands by a call the mod made (an equip or a pickup): land
 /// it in the table at once, rather than at the next input tick, so that the next placement already
 /// puts it in its hand. Only while the hold is on.
 ///
@@ -245,11 +247,11 @@ pub(crate) fn begin(hand: Hand, expect: live::Expect, weapon: Option<usize>) {
 ///
 /// `weapon` must be the live weapon the game now wields, on the game thread before the world
 /// update.
-pub(crate) unsafe fn adopt(weapon: usize) {
+pub(crate) unsafe fn adopt(weapon: GamePtr<WeaponBase>) {
     if !ENABLED.load(Ordering::Relaxed) {
         return;
     }
-    WIELDED.store(weapon, Ordering::Relaxed);
+    WIELDED.store(weapon.as_ptr(), Ordering::Relaxed);
     // SAFETY: forwarded from the caller.
     let Some(held) = (unsafe { inventory::held_of(weapon) }) else {
         return;
@@ -259,7 +261,7 @@ pub(crate) unsafe fn adopt(weapon: usize) {
     }
 }
 
-/// Take the weapon at `object` into `hand` at once, a weapon the carry set or a slot keeps alive
+/// Take the weapon `object` into `hand` at once, a weapon the carry set or a slot keeps alive
 /// that the table has on the body or does not know yet (the second pistol of a pair split while
 /// both pistols were drawn, a pistol picked up beside the wielded weapon): the table takes the
 /// move, the reconcile carries it out, and the grip watch is armed. Returns whether the table holds
@@ -268,7 +270,11 @@ pub(crate) unsafe fn adopt(weapon: usize) {
 /// # Safety
 ///
 /// `object` must be a live weapon.
-pub(crate) unsafe fn take_into(game: &GameTick<'_>, hand: Hand, object: usize) -> bool {
+pub(crate) unsafe fn take_into(
+    game: &GameTick<'_>,
+    hand: Hand,
+    object: GamePtr<WeaponBase>,
+) -> bool {
     // SAFETY: forwarded from the caller.
     let Some(held) = (unsafe { inventory::held_of(object) }) else {
         return false;
@@ -283,11 +289,8 @@ pub(crate) unsafe fn take_into(game: &GameTick<'_>, hand: Hand, object: usize) -
 
 /// Hand `weapon`, the weapon the other hand holds (wielded or armed there), to `hand`. Returns
 /// whether it moved.
-pub(crate) fn hand_over(game: &GameTick<'_>, hand: Hand, weapon: usize) -> bool {
-    let Some(object) = ObjectAddress::from_address(weapon) else {
-        return false;
-    };
-    if !live::hand_over(hand, object) {
+pub(crate) fn hand_over(game: &GameTick<'_>, hand: Hand, weapon: GamePtr<WeaponBase>) -> bool {
+    if !live::hand_over(hand, weapon.into()) {
         return false;
     }
     TICK.lock().handovers += 1;
@@ -307,12 +310,12 @@ pub(crate) fn hand_over(game: &GameTick<'_>, hand: Hand, weapon: usize) -> bool 
 pub(crate) fn clear() {
     take::invalidate_handle_placements();
     ENABLED.store(false, Ordering::Relaxed);
-    WIELDED.store(0, Ordering::Relaxed);
+    WIELDED.store(ptr::null_mut(), Ordering::Relaxed);
 }
 
 /// The hand holding `weapon`, while the mod owns its attach bones.
 #[inline]
-pub fn owned_holder(weapon: usize) -> Option<Hand> {
+pub fn owned_holder(weapon: GamePtr<WeaponBase>) -> Option<Hand> {
     ENABLED
         .load(Ordering::Relaxed)
         .then(|| live::hand_of(weapon))
@@ -327,7 +330,7 @@ pub fn owned_holder(weapon: usize) -> Option<Hand> {
 ///
 /// `weapon` must be live, on the thread updating its holder.
 pub(crate) unsafe fn apply(weapon: &mut WeaponBase, snap: bool) {
-    let address = weapon as *mut WeaponBase as usize;
+    let address = GamePtr::from_ref(weapon);
     if !is_wielded(weapon.m_State) {
         return;
     }
@@ -446,7 +449,7 @@ struct Tick {
 /// The hand each gun of the owned weapon was last placed in.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 struct Placed {
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     hands: [Option<Hand>; gun::MAX_GUNS],
 }
 
@@ -459,8 +462,8 @@ static TICK: Mutex<Tick> = Mutex::new(Tick {
 static PLACED: Mutex<Option<Placed>> = Mutex::new(None);
 /// Whether the last input tick had the hold on.
 static ENABLED: AtomicBool = AtomicBool::new(false);
-/// The weapon the game wielded at the last input tick, or zero.
-static WIELDED: AtomicUsize = AtomicUsize::new(0);
+/// The weapon the game wielded at the last input tick, or null.
+static WIELDED: AtomicPtr<WeaponBase> = AtomicPtr::new(ptr::null_mut());
 static COUNTS: HoldCounters = HoldCounters::new();
 
 const fn is_wielded(state: WeaponState) -> bool {
@@ -482,7 +485,7 @@ unsafe fn held_in(inventory: *mut Inventory) -> impl Iterator<Item = NonNull<Wea
         .into_iter()
         .flat_map(slots::occupied)
         .map(|(_, weapon)| weapon)
-        .filter(move |weapon| hands.contains(&Some(weapon.as_ptr() as usize)))
+        .filter(move |weapon| hands.contains(&Some(GamePtr::from(*weapon))))
 }
 
 #[detour(address = jc3gi::character::inventory::Inventory::UpdateAttachmentTransforms_ADDRESS)]

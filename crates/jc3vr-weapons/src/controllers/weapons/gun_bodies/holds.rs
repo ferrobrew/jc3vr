@@ -2,16 +2,15 @@
 //! grip pinned lately, with its own body, and the hand that braces a holding hand's gun on its
 //! foregrip, with where it braces it.
 
-use std::num::NonZeroUsize;
-
 use glam::Vec3;
-use jc3gi::equipment::weapon::{WeaponBase, WeaponData};
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{
     aim::gun,
     body_frame, hands,
     hands::{CockpitHand, pose::palm_centre_m},
     held::guns::{BraceContact, GunHolds, HeftClass, HeldGun},
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::weapons::{
@@ -30,7 +29,9 @@ use crate::controllers::weapons::{
 ///
 /// The weapon handling's input tick, on the game thread before the world update, with `weapons`
 /// the weapons read live on it.
-pub(crate) unsafe fn read_holds(weapons: [Option<(usize, HeftClass)>; 2]) -> GunHolds {
+pub(crate) unsafe fn read_holds(
+    weapons: [Option<(GamePtr<WeaponBase>, HeftClass)>; 2],
+) -> GunHolds {
     let grips = body_frame::grip().hands;
     let mut holds = GunHolds::default();
     for hand in Hand::BOTH {
@@ -59,8 +60,7 @@ pub(crate) unsafe fn read_holds(weapons: [Option<(usize, HeftClass)>; 2]) -> Gun
     }
     if let Some(hold) = foregrip::posed_hold().filter(|h| h.engaged) {
         let off = hold.holder.other();
-        let holding =
-            holds.guns[hold.holder.index()].is_some_and(|g| g.weapon.get() == hold.weapon);
+        let holding = holds.guns[hold.holder.index()].is_some_and(|g| g.weapon == hold.weapon);
         if holding
             && holds.guns[off.index()].is_none()
             && let Some(active) = hands::active_hands_raw()
@@ -115,15 +115,15 @@ pub(crate) fn brace_contact(
 /// # Safety
 ///
 /// As [`read_holds`].
-unsafe fn held_gun(weapon: usize, index: usize, class: HeftClass) -> Option<HeldGun> {
-    let base = unsafe { (weapon as *const WeaponBase).as_ref() }?;
+unsafe fn held_gun(weapon: GamePtr<WeaponBase>, index: usize, class: HeftClass) -> Option<HeldGun> {
+    let base = unsafe { &*weapon.as_ptr() };
     let guns = unsafe { gun::guns(base) }.count();
     let data = unsafe { gun::guns(base) }.nth(index).flatten()?;
     let wrapper = unsafe { data.m_PfxInstance.as_ref() }?;
     Some(HeldGun {
-        weapon: NonZeroUsize::new(weapon)?,
-        gun: NonZeroUsize::new(data as *const WeaponData as usize)?,
-        wrapper: NonZeroUsize::new(data.m_PfxInstance as usize)?,
+        weapon,
+        gun: GamePtr::from_ref(data),
+        wrapper: GamePtr::new(data.m_PfxInstance)?,
         body: wrapper.m_BodyId,
         class,
         guns,

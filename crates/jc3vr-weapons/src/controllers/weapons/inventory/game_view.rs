@@ -18,6 +18,7 @@ use jc3vr_body::controllers::intent::{
     localise,
     localise::{current_locale, renders},
 };
+use jc3vr_core::game_ptr::GamePtr;
 use parking_lot::Mutex;
 use smol_str::SmolStr;
 
@@ -124,7 +125,7 @@ pub(crate) unsafe fn capture(owner: &Character) -> GameInventory {
     });
     let pistols = match &slots[WeaponSlot::E_SLOT_DUAL_WIELD as usize].weapon {
         None => Pistols::Empty,
-        Some(weapon) if single::is(weapon.object.get()) => Pistols::Single,
+        Some(weapon) if single::is(weapon.object) => Pistols::Single,
         Some(_) => Pistols::Pair,
     };
     let carried = carry::objects()
@@ -140,8 +141,7 @@ pub(crate) unsafe fn capture(owner: &Character) -> GameInventory {
         slots,
         selected: slot_from_raw(selected),
         // SAFETY: as this function's own contract.
-        wielded: unsafe { weapons_engine::held_weapon(owner) }
-            .and_then(|held| ObjectAddress::from_address(held.address)),
+        wielded: unsafe { weapons_engine::held_weapon(owner) }.map(|held| held.native.into()),
         // SAFETY: as this function's own contract.
         wield_skipped: unsafe { traversal::wield_skipped(owner) },
         pistols,
@@ -178,7 +178,7 @@ unsafe fn game_weapon(
     let raw = |field: *const i32| unsafe { field.read() };
     let ammo = raw((&raw const weapon.m_AmmunitionType).cast());
     Some(GameWeapon {
-        object: ObjectAddress::from_address(weapon as *const WeaponBase as usize)?,
+        object: GamePtr::from_ref(weapon).into(),
         name_hash: weapon.m_WeaponNameHash,
         // SAFETY: per the contract.
         name: unsafe { weapon_name(weapon.m_WeaponNameHash) },

@@ -1,11 +1,16 @@
 use glam::Quat;
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{hands::pose::CockpitHand, intent::controls::ButtonControl};
+use jc3vr_core::game_ptr::GamePtr;
 
 use super::*;
-use crate::controllers::weapons::reload::{
-    action::ActionEngine,
-    frames::GunFrame,
-    tuning::{RELOAD, Reload},
+use crate::{
+    controllers::weapons::reload::{
+        action::ActionEngine,
+        frames::GunFrame,
+        tuning::{RELOAD, Reload},
+    },
+    test_support::ptr_at,
 };
 
 struct FakeAction {
@@ -20,24 +25,24 @@ struct FakeAction {
 }
 
 impl ActionEngine for FakeAction {
-    fn pump_hand(&self, _: usize) -> Option<Hand> {
+    fn pump_hand(&self, _: GamePtr<WeaponBase>) -> Option<Hand> {
         self.pump
     }
 
-    fn ammo(&mut self, _: usize) -> Option<(i32, bool)> {
+    fn ammo(&mut self, _: GamePtr<WeaponBase>) -> Option<(i32, bool)> {
         self.reads += 1;
         Some((self.rounds, self.magazine_in))
     }
 
-    fn eject_round(&mut self, _: usize) -> Option<(i32, bool)> {
+    fn eject_round(&mut self, _: GamePtr<WeaponBase>) -> Option<(i32, bool)> {
         if self.rounds > 0 && self.magazine_in {
             self.rounds -= 1;
             self.discarded += 1;
         }
-        self.ammo(1)
+        self.ammo(ptr_at(1))
     }
 
-    fn cycled(&mut self, _: usize, _: ActionKind, clip: bool) {
+    fn cycled(&mut self, _: GamePtr<WeaponBase>, _: ActionKind, clip: bool) {
         assert!(
             !clip,
             "physical travel must not replay a native action clip"
@@ -45,11 +50,11 @@ impl ActionEngine for FakeAction {
         self.cycles += 1;
     }
 
-    fn bolt_fired(&self, _: usize) -> bool {
+    fn bolt_fired(&self, _: GamePtr<WeaponBase>) -> bool {
         self.fired
     }
 
-    fn sound(&mut self, _: usize, _: usize, sound: GunSound) {
+    fn sound(&mut self, _: GamePtr<WeaponBase>, _: usize, sound: GunSound) {
         self.sounds.push(sound);
     }
 }

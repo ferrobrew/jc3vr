@@ -7,6 +7,7 @@ use jc3gi::{
     types::math::Vector3,
 };
 use jc3vr_body::controllers::hands::ik;
+use jc3vr_core::game_ptr::GamePtr;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::controllers::weapons::{empty, fire, hold::armed, reload::gate};
@@ -27,7 +28,7 @@ fn start_reloading_wielding_weapon(character: *mut Character) {
     // SAFETY: the game passes the live character whose reload it starts.
     let is_local = unsafe { character.as_ref() }.is_some_and(|c| c.m_IsLocalCharacter);
     if empty::refuses_check_request(character)
-        || gate::stops_reload(character as usize, local, is_local)
+        || gate::stops_reload(GamePtr::new(character), local, is_local)
     {
         return;
     }
@@ -48,8 +49,10 @@ fn update_weapon_parallel(
 ) -> bool {
     let blocked = unsafe { weapon.as_ref() }
         .filter(|weapon| weapon.m_IsUserLocalPlayer)
-        .and_then(|weapon| unsafe { fire::gun_hand(weapon, gun_data) })
-        .is_some_and(|hand| gate::holds_fire(weapon as usize, hand));
+        .is_some_and(|weapon| {
+            unsafe { fire::gun_hand(weapon, gun_data) }
+                .is_some_and(|hand| gate::holds_fire(GamePtr::from_ref(weapon), hand))
+        });
     if blocked && let Some(weapon) = unsafe { weapon.as_mut() } {
         unsafe { armed::release_fire(weapon) };
     }
@@ -89,7 +92,8 @@ fn sniper_update_from_user_post_sim_parallel(
     };
     let local =
         unsafe { sniper.cast::<WeaponBase>().as_ref() }.is_some_and(|w| w.m_IsUserLocalPlayer);
-    if !(local && gate::self_cycling(sniper as usize)) {
+    let native = GamePtr::new(sniper.cast::<WeaponBase>());
+    if !(local && native.is_some_and(gate::self_cycling)) {
         return original();
     }
     let Some(s) = (unsafe { sniper.as_mut() }) else {

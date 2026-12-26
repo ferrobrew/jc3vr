@@ -1,6 +1,7 @@
 //! The second half of the reload's input tick, and the belt reload's offer it hands back once
 //! weapon ownership settles.
 
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{
     grab::GrabVolume,
     intent::{
@@ -8,7 +9,7 @@ use jc3vr_body::controllers::{
         rows::{Control, Effect, Gesture, ModAction, Row},
     },
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::weapons::{
@@ -71,7 +72,7 @@ pub(crate) fn finish_tick(
     drop(state);
     let weapons = Hand::BOTH.map(|hand| tick.gun(hand).map(|(weapon, _)| weapon));
     gate::publish(Some(gate::Published {
-        weapons: weapons.map(|w| w.map_or(0, |w| w.address)),
+        weapons: weapons.map(|w| w.map(|w| w.native)),
         self_cycling: weapons.map(|w| w.is_some()),
         held: held.map(|h| h.is_some()),
     }));
@@ -142,8 +143,7 @@ impl FinishResult {
         let finish = self.belt?;
         finish.eligibility_with(sequence, config, source_guns, guns, |address| {
             // SAFETY: the matching current firing grip or native pair owns this tick's weapon.
-            let weapon =
-                unsafe { (address as *const jc3gi::equipment::weapon::WeaponBase).as_ref() }?;
+            let weapon = unsafe { &*address.as_ptr() };
             let reading = unsafe { engine::read(weapon) };
             if reading.exempt {
                 return None;
@@ -166,7 +166,7 @@ pub(super) struct BeltFinish {
 /// One hand's gun as the belt's offer reads it.
 #[derive(Debug, Copy, Clone)]
 pub(super) struct HandBelt {
-    pub(super) weapon: Option<usize>,
+    pub(super) weapon: Option<GamePtr<WeaponBase>>,
     pub(super) gate: BeltGate,
     pub(super) well: bool,
     pub(super) pouch: bool,
@@ -179,7 +179,7 @@ impl BeltFinish {
         config: &WeaponSettings,
         source_guns: [Option<GunOwner>; 2],
         guns: [Option<GunOwner>; 2],
-        mut read: impl FnMut(usize) -> Option<(Reading, i32)>,
+        mut read: impl FnMut(GamePtr<WeaponBase>) -> Option<(Reading, i32)>,
     ) -> Option<BeltEligibility> {
         if source_guns != guns
             || !config.weapons.reload.enabled
@@ -203,7 +203,7 @@ impl BeltFinish {
         hand: Hand,
         reload: &Reload,
         guns: [Option<GunOwner>; 2],
-        read: &mut impl FnMut(usize) -> Option<(Reading, i32)>,
+        read: &mut impl FnMut(GamePtr<WeaponBase>) -> Option<(Reading, i32)>,
     ) -> bool {
         let belt = self.hands[hand.index()];
         let (Some(address), Some(current)) = (belt.weapon, guns[hand.index()]) else {

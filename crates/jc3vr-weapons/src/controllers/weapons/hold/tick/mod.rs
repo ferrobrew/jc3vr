@@ -51,7 +51,10 @@ use jc3gi::{
     equipment::weapon::{WeaponBase, WeaponInputs, WeaponState},
     types::math::Vector3,
 };
-use jc3vr_core::published::{Counter, Stamp};
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{Counter, Stamp},
+};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -122,7 +125,8 @@ pub(crate) fn fire() -> [bool; 2] {
 }
 
 /// Publish each hand's aim point, from its gun's sight line, at the aim update, by [`Hand::index`].
-pub fn publish_targets(owner: usize, targets: [Option<(usize, Vec3)>; 2]) {
+/// `owner` is the address of the character aiming, an identity only, or zero for none.
+pub fn publish_targets(owner: usize, targets: [Option<(GamePtr<WeaponBase>, Vec3)>; 2]) {
     let now = Stamp::now();
     *TARGETS.lock() = targets.map(|target| {
         let (weapon, point) = target?;
@@ -142,11 +146,9 @@ pub fn publish_targets(owner: usize, targets: [Option<(usize, Vec3)>; 2]) {
 /// # Safety
 ///
 /// `owner` must be the live local player character, on the game thread before the world update.
-pub(crate) unsafe fn input_tick(owner: &mut Character, wielded: Option<usize>) {
+pub(crate) unsafe fn input_tick(owner: &mut Character, wielded: Option<GamePtr<WeaponBase>>) {
     let stopped = std::mem::take(&mut *STOPPED.lock());
-    let mode = wielded
-        .and_then(|w| unsafe { (w as *const WeaponBase).as_ref() })
-        .map_or(AimMode::AIM_NORMAL, |w| w.m_AimMode);
+    let mode = wielded.map_or(AimMode::AIM_NORMAL, |w| unsafe { (*w.as_ptr()).m_AimMode });
     for hand in Hand::BOTH {
         let Some(mut handle) = (unsafe { armed::weapon_handle(owner, hand) }) else {
             continue;
@@ -179,7 +181,7 @@ pub unsafe fn substitute(weapon: &WeaponBase, input: &WeaponInputs) -> Option<We
     if !weapon.m_IsUserLocalPlayer {
         return None;
     }
-    let address = weapon as *const WeaponBase as usize;
+    let address = GamePtr::from_ref(weapon);
     let hand = live::hand_of(address)?;
     let wielded = matches!(
         weapon.m_State,
@@ -213,7 +215,11 @@ const MAX_STOPPED: usize = 16;
 
 /// Put back each of the `stopped` use hints that a weapon in a hand (the wielded one, or one armed)
 /// still in use by `owner` carries, when the hint table no longer has it.
-unsafe fn restore_hints(owner: &mut Character, wielded: Option<usize>, stopped: &[u32]) {
+unsafe fn restore_hints(
+    owner: &mut Character,
+    wielded: Option<GamePtr<WeaponBase>>,
+    stopped: &[u32],
+) {
     if stopped.is_empty() {
         return;
     }
@@ -224,7 +230,7 @@ unsafe fn restore_hints(owner: &mut Character, wielded: Option<usize>, stopped: 
         .into_iter()
         .filter_map(|hand| unsafe { armed::weapon_of(owner, hand) })
         .map(|w| w as *const WeaponBase);
-    let wielded = wielded.map(|w| w as *const WeaponBase);
+    let wielded = wielded.map(|w| w.as_ptr().cast_const());
     let needed: Vec<u32> = wielded
         .into_iter()
         .chain(armed)
@@ -253,7 +259,7 @@ unsafe fn update_facts(
     hand: Hand,
     native_target: Option<Vec3>,
 ) -> UpdateFacts {
-    let address = weapon as *const WeaponBase as usize;
+    let address = GamePtr::from_ref(weapon);
     UpdateFacts {
         owner: inventory.m_Character as usize,
         weapon: address,

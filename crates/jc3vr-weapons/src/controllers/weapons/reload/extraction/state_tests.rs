@@ -6,21 +6,24 @@ use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_view::controllers::cockpit::CockpitTransform;
 
 use super::*;
-use crate::controllers::weapons::{
-    config::WeaponSettings,
-    reload::{
-        ReloadStatus,
-        belt::{BeltPush, PushStage},
-        chamber::Chamber,
-        eject::{DoubleTapDetector, TapDetector},
-        engine::{DetachOutcome, Reading},
-        frames::GunFrame,
-        insert::{InsertStage, ReadyCue, Well},
-        knock::Knocks,
-        plan::ReloadPlan,
-        records::{RecordKey, Records},
-        tuning::Reload,
+use crate::{
+    controllers::weapons::{
+        config::WeaponSettings,
+        reload::{
+            ReloadStatus,
+            belt::{BeltPush, PushStage},
+            chamber::Chamber,
+            eject::{DoubleTapDetector, TapDetector},
+            engine::{DetachOutcome, Reading},
+            frames::GunFrame,
+            insert::{InsertStage, ReadyCue, Well},
+            knock::Knocks,
+            plan::ReloadPlan,
+            records::{RecordKey, Records},
+            tuning::Reload,
+        },
     },
+    test_support::ptr_at,
 };
 
 #[derive(Default)]
@@ -110,9 +113,9 @@ fn tick(pull: f32, rounds: i32) -> Tick {
         sequence: Some(7),
         weapons: [
             Some(WeaponTick {
-                address: 1,
+                native: ptr_at(1),
                 ammo_owned: false,
-                key: RecordKey::Object(1),
+                key: RecordKey::Object(ptr_at(1)),
                 plan: ReloadPlan {
                     load: LoadKind::Magazine,
                     action: crate::controllers::weapons::reload::chamber::ActionKind::Slide,
@@ -198,7 +201,7 @@ fn inputs(claim: bool, held: bool) -> FinishInputs {
 #[test]
 fn state_refuses_unavailable_adapter_without_queueing_or_mutating_records() {
     let mut state = state();
-    let before = *state.records.get(RecordKey::Object(1));
+    let before = *state.records.get(RecordKey::Object(ptr_at(1)));
     let mut engine = FakeEngine::default();
     state.extract_with(
         &tick(0.0, 17),
@@ -214,14 +217,14 @@ fn state_refuses_unavailable_adapter_without_queueing_or_mutating_records() {
     );
     assert!(engine.submitted.is_empty());
     assert_eq!(state.extraction_hand(), None);
-    assert_eq!(*state.records.get(RecordKey::Object(1)), before);
+    assert_eq!(*state.records.get(RecordKey::Object(ptr_at(1))), before);
     assert_eq!(state.status.counts.ejects, 0);
 }
 
 #[test]
 fn state_waits_for_actual_result_and_no_throw_keeps_readiness_and_ownership_unchanged() {
     let mut state = state();
-    let key = RecordKey::Object(1);
+    let key = RecordKey::Object(ptr_at(1));
     state.records.get(key).chambers = [Chamber::Chambered; 2];
     let record = *state.records.get(key);
     let mut engine = FakeEngine {
@@ -275,7 +278,7 @@ fn state_mode_cancellation_cannot_resume_a_held_claim() {
 fn state_retained_result_enters_nonexpiring_insertion_once_without_chamber_changes() {
     for rounds in [0, 17] {
         let mut state = state();
-        let key = RecordKey::Object(1);
+        let key = RecordKey::Object(ptr_at(1));
         state.records.get(key).chambers = [if rounds == 0 {
             Chamber::Empty
         } else {
@@ -359,7 +362,7 @@ fn delayed_retained_result_cannot_replace_changed_input_context() {
             ..FakeEngine::default()
         };
         let config = Reload::shipped();
-        let key = RecordKey::Object(1);
+        let key = RecordKey::Object(ptr_at(1));
         state.records.get(key).chambers = [Chamber::Chambered; 2];
         let record = *state.records.get(key);
         state.extract_with(&tick(0.0, 17), &inputs(true, true), &config, &mut engine);
@@ -420,13 +423,13 @@ fn state_active_pull_cancels_fresh_and_already_pushing_belt_without_engine_work(
             &Reload::of(&config.weapons.reload),
             &mut engine,
         );
-        let record = *state.records.get(RecordKey::Object(1));
+        let record = *state.records.get(RecordKey::Object(ptr_at(1)));
         state.pouches = [Some(Vec3::ZERO); 2];
         state.belts[Hand::Right.index()].stage = stage;
         state.belt(&tick, &config);
         assert_eq!(state.belts[Hand::Right.index()].stage, PushStage::Outside);
         assert_eq!(state.status.counts.belt_reloads, 0);
-        assert_eq!(*state.records.get(RecordKey::Object(1)), record);
+        assert_eq!(*state.records.get(RecordKey::Object(ptr_at(1))), record);
         assert_eq!(state.extraction_hand(), Some(Hand::Left));
     }
 }
@@ -444,7 +447,7 @@ fn state_draws_the_magazine_part_with_the_pull_until_the_engine_takes_the_magazi
     state.extract_with(&tick(0.03, 17), &inputs(false, true), &config, &mut engine);
     let part = state.pulled_part(&tick(0.03, 17), &config).unwrap();
     assert_eq!((part.holder, part.puller), (Hand::Right, Hand::Left));
-    assert_eq!((part.weapon, part.gun), (1, 0));
+    assert_eq!((part.weapon, part.gun), (ptr_at(1), 0));
     assert!((part.axis - Vec3::NEG_Y).length() < 1e-6);
     assert!((part.grab - Vec3::NEG_Y * config.loose.half_length_m).length() < 1e-6);
     assert!((part.reach_world_m - config.extraction.pull_m).abs() < 1e-6);

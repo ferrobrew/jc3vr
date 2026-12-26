@@ -48,7 +48,7 @@ use jc3gi::{
     equipment::weapon::{WeaponBase, WeaponData},
 };
 use jc3vr_body::controllers::{hands::ik, haptics, scheme};
-use jc3vr_core::published::ReentryGuard;
+use jc3vr_core::{game_ptr::GamePtr, published::ReentryGuard};
 use jc3vr_input::haptics::cues::Event;
 use re_utilities::hook_library::HookLibrary;
 
@@ -80,8 +80,7 @@ pub fn status() -> EmptyStatus {
 /// Whether to refuse a reload start or a cancel of `character`'s reload made now: it is the local
 /// player's, and inside a marked ammunition check on this thread. Counts a refusal.
 pub(crate) fn refuses_check_request(character: *const Character) -> bool {
-    let local = ik::local_character();
-    let refuse = CHECK.get().is_some() && local != 0 && character as usize == local;
+    let refuse = CHECK.get().is_some() && ik::is_local_character(character);
     if refuse {
         COUNTS.requests_refused.bump();
     }
@@ -140,10 +139,12 @@ fn check_if_reload_should_be_triggered_base(
     if !(acting && local) {
         return original();
     }
+    let native = GamePtr::new(weapon);
     let requested = unsafe { should_try_to_fire.as_ref() }.is_some_and(|s| *s);
     let hand = unsafe { weapon.as_ref() }.and_then(|w| unsafe { fire::gun_hand(w, gun_data) });
-    let chambered_without_magazine =
-        hand.is_some_and(|hand| reload::chamber_without_magazine(weapon as usize, hand));
+    let chambered_without_magazine = native
+        .zip(hand)
+        .is_some_and(|(native, hand)| reload::chamber_without_magazine(native, hand));
     let masked = chambered_without_magazine
         && unsafe { weapon.as_ref() }.is_some_and(|w| w.m_WeaponIsWithoutMagazine);
     if masked {
@@ -167,7 +168,10 @@ fn check_if_reload_should_be_triggered_base(
     let hand = unsafe { weapon.as_ref() }.and_then(|w| unsafe { fire::gun_hand(w, gun_data) });
     // The reload holds the gun: its trigger is kept from the game and clicks at the input tick, so
     // the shot is only cleared here, against a buffered one.
-    if hand.is_some_and(|hand| reload::holds_fire(weapon as usize, hand)) {
+    if native
+        .zip(hand)
+        .is_some_and(|(native, hand)| reload::holds_fire(native, hand))
+    {
         if let Some(should) = unsafe { should_try_to_fire.as_mut() } {
             *should = false;
         }

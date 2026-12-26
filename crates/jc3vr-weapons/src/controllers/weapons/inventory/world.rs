@@ -18,6 +18,7 @@
 use glam::Vec3;
 use jc3gi::{character::character::Character, equipment::weapon::WeaponBase};
 use jc3vr_body::controllers::physics::refs::{Strong, Weak};
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::{
     loadout::{ObjectAddress, live},
@@ -50,9 +51,7 @@ impl World {
     ///
     /// `weapon` must be live.
     pub(super) unsafe fn watch(&mut self, weapon: &WeaponBase) {
-        let Some(object) = engine::object_address(weapon) else {
-            return;
-        };
+        let object = GamePtr::from_ref(weapon).into();
         if self.handles.iter().any(|h| h.object == object) {
             return;
         }
@@ -184,7 +183,7 @@ impl World {
             .filter_map(|&object| {
                 let strong = self.strong_of(object)?;
                 // SAFETY: the strong reference keeps the weapon alive while it is read.
-                let weapon = unsafe { &*engine::weapon_of(&strong) };
+                let weapon = unsafe { &*engine::weapon_of(&strong).as_ptr() };
                 Some(LostWeapon {
                     position: unsafe { gun_position(weapon) }?,
                     icon: IconId::of(weapon)?,

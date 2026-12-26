@@ -5,29 +5,60 @@
 
 use std::{fmt, num::NonZeroUsize};
 
-use jc3gi::character::inventory::WeaponSlot;
+use jc3gi::{
+    character::inventory::WeaponSlot,
+    equipment::{explosive::Explosive, weapon::WeaponBase},
+    physics::PhysicsGameObject,
+};
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::loadout::{item::slot_label, safe_items::SafeItemBinding};
 
-/// A live game object's address: a weapon, a prop's rigid object, or a held grenade or charge.
+/// A live game object's address, as the key the table knows it by: a weapon's start, a prop's
+/// physics game object, or a held grenade's or charge's start.
+///
+/// It stays an integer because it mixes the three and the table only ever compares it; the item's
+/// kind says which it is. It is built from a typed pointer of one of the three, so an object's
+/// `CGameObject` address cannot become one. The one way back to a pointer is
+/// [`ItemView::weapon_ptr`](crate::controllers::loadout::ItemView::weapon_ptr), for an item whose
+/// kind says it is a weapon.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectAddress(NonZeroUsize);
 
 impl ObjectAddress {
-    pub const fn new(address: NonZeroUsize) -> ObjectAddress {
+    /// The address of no object, for the tests that only compare one.
+    #[cfg(test)]
+    pub(crate) const fn new(address: NonZeroUsize) -> ObjectAddress {
         ObjectAddress(address)
     }
 
-    /// The object at `address`, or `None` for a null one.
-    pub const fn from_address(address: usize) -> Option<ObjectAddress> {
-        match NonZeroUsize::new(address) {
-            Some(address) => Some(ObjectAddress(address)),
-            None => None,
-        }
-    }
-
+    /// The address as an integer, for a recorded or logged value.
     pub const fn get(self) -> usize {
         self.0.get()
+    }
+
+    fn of<T>(object: GamePtr<T>) -> ObjectAddress {
+        ObjectAddress(
+            NonZeroUsize::new(object.address()).expect("loadout: a game pointer is never null"),
+        )
+    }
+}
+
+impl From<GamePtr<WeaponBase>> for ObjectAddress {
+    fn from(weapon: GamePtr<WeaponBase>) -> ObjectAddress {
+        ObjectAddress::of(weapon)
+    }
+}
+
+impl From<GamePtr<PhysicsGameObject>> for ObjectAddress {
+    fn from(prop: GamePtr<PhysicsGameObject>) -> ObjectAddress {
+        ObjectAddress::of(prop)
+    }
+}
+
+impl From<GamePtr<Explosive>> for ObjectAddress {
+    fn from(explosive: GamePtr<Explosive>) -> ObjectAddress {
+        ObjectAddress::of(explosive)
     }
 }
 

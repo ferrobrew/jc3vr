@@ -3,8 +3,9 @@
 //! parts published for drawing.
 
 use glam::{Quat, Vec3};
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{grab::GrabVolume, haptics};
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::{
     frame::{Hand, Pose},
     haptics::cues::Event,
@@ -30,50 +31,50 @@ use crate::controllers::weapons::{
 };
 
 pub(super) trait ActionEngine {
-    fn pump_hand(&self, weapon: usize) -> Option<Hand>;
-    fn ammo(&mut self, weapon: usize) -> Option<(i32, bool)>;
-    fn eject_round(&mut self, weapon: usize) -> Option<(i32, bool)>;
-    fn eject_gun(&mut self, weapon: usize, _gun: usize) -> Option<(i32, bool)> {
+    fn pump_hand(&self, weapon: GamePtr<WeaponBase>) -> Option<Hand>;
+    fn ammo(&mut self, weapon: GamePtr<WeaponBase>) -> Option<(i32, bool)>;
+    fn eject_round(&mut self, weapon: GamePtr<WeaponBase>) -> Option<(i32, bool)>;
+    fn eject_gun(&mut self, weapon: GamePtr<WeaponBase>, _gun: usize) -> Option<(i32, bool)> {
         self.eject_round(weapon)
     }
-    fn feed(&mut self, weapon: usize, _gun: usize) -> Chamber {
+    fn feed(&mut self, weapon: GamePtr<WeaponBase>, _gun: usize) -> Chamber {
         self.ammo(weapon)
             .map_or(Chamber::Empty, |(rounds, magazine_in)| {
                 chamber::after_work(rounds, magazine_in)
             })
     }
-    fn cycled(&mut self, weapon: usize, kind: ActionKind, clip: bool);
+    fn cycled(&mut self, weapon: GamePtr<WeaponBase>, kind: ActionKind, clip: bool);
     /// Whether the bolt rifle at `weapon` has fired since its bolt was last worked.
-    fn bolt_fired(&self, weapon: usize) -> bool;
+    fn bolt_fired(&self, weapon: GamePtr<WeaponBase>) -> bool;
     /// Play `sound` at gun `gun` of the weapon at `weapon`.
-    fn sound(&mut self, weapon: usize, gun: usize, sound: GunSound);
+    fn sound(&mut self, weapon: GamePtr<WeaponBase>, gun: usize, sound: GunSound);
 }
 
 struct NativeAction;
 
 impl ActionEngine for NativeAction {
-    fn pump_hand(&self, weapon: usize) -> Option<Hand> {
+    fn pump_hand(&self, weapon: GamePtr<WeaponBase>) -> Option<Hand> {
         foregrip::engaged_hold()
             .filter(|h| h.weapon == weapon)
             .map(|h| h.holder.other())
     }
 
-    fn ammo(&mut self, weapon: usize) -> Option<(i32, bool)> {
+    fn ammo(&mut self, weapon: GamePtr<WeaponBase>) -> Option<(i32, bool)> {
         // SAFETY: action work uses the current input tick's owned weapon.
         unsafe { engine::action_ammo(weapon) }
     }
 
-    fn eject_round(&mut self, weapon: usize) -> Option<(i32, bool)> {
+    fn eject_round(&mut self, weapon: GamePtr<WeaponBase>) -> Option<(i32, bool)> {
         // SAFETY: action work uses the current input tick's owned weapon.
         unsafe { engine::eject_chamber_round(weapon, 0) }
     }
 
-    fn eject_gun(&mut self, weapon: usize, gun: usize) -> Option<(i32, bool)> {
+    fn eject_gun(&mut self, weapon: GamePtr<WeaponBase>, gun: usize) -> Option<(i32, bool)> {
         // SAFETY: action work uses the current input tick's owned weapon.
         unsafe { engine::eject_chamber_round(weapon, gun) }
     }
 
-    fn feed(&mut self, weapon: usize, gun: usize) -> Chamber {
+    fn feed(&mut self, weapon: GamePtr<WeaponBase>, gun: usize) -> Chamber {
         engine::feed_chamber(weapon, gun).unwrap_or_else(|| {
             self.ammo(weapon)
                 .map_or(Chamber::Empty, |(rounds, magazine_in)| {
@@ -82,17 +83,17 @@ impl ActionEngine for NativeAction {
         })
     }
 
-    fn cycled(&mut self, weapon: usize, kind: ActionKind, clip: bool) {
+    fn cycled(&mut self, weapon: GamePtr<WeaponBase>, kind: ActionKind, clip: bool) {
         // SAFETY: action work uses the current input tick's owned weapon.
         unsafe { engine::cycled(weapon, kind, clip) };
     }
 
-    fn bolt_fired(&self, weapon: usize) -> bool {
+    fn bolt_fired(&self, weapon: GamePtr<WeaponBase>) -> bool {
         // SAFETY: action work uses the current input tick's owned weapon.
         unsafe { engine::bolt_fired(weapon) }
     }
 
-    fn sound(&mut self, weapon: usize, gun: usize, sound: GunSound) {
+    fn sound(&mut self, weapon: GamePtr<WeaponBase>, gun: usize, sound: GunSound) {
         // SAFETY: action work uses the current input tick's owned weapon.
         unsafe { steps::gun_sound(weapon, gun, sound) };
     }
@@ -157,8 +158,8 @@ impl State {
             let e = gun.entry();
             let kind = weapon.plan.action;
             let travel_m = weapon.plan.travel_m / tick.world_scale;
-            let foregrip_hand = engine.pump_hand(weapon.address);
-            let Some((rounds, magazine_in)) = engine.ammo(weapon.address) else {
+            let foregrip_hand = engine.pump_hand(weapon.native);
+            let Some((rounds, magazine_in)) = engine.ammo(weapon.native) else {
                 self.records.get(weapon.key).travels[e].release();
                 continue;
             };
@@ -202,7 +203,7 @@ impl State {
                 engine,
             );
             if kind == ActionKind::Pump && travel.position > 0.0 && pump_slide.is_none() {
-                pump_slide = Some((weapon.address, travel.position * travel_m));
+                pump_slide = Some((weapon.native, travel.position * travel_m));
             }
         }
         set_pump_slide(pump_slide);
@@ -244,7 +245,7 @@ impl State {
         if events.rear {
             let record = self.records.get(weapon.key);
             if record.chambers[gun.entry()] == Chamber::Chambered
-                && engine.eject_gun(weapon.address, gun.entry()).is_none()
+                && engine.eject_gun(weapon.native, gun.entry()).is_none()
             {
                 record.travels[gun.entry()].pulled = false;
                 return;
@@ -254,9 +255,9 @@ impl State {
             self.event(format!("{} at the rear", kind.label()));
             // The game's clips voice the pump and the bolt going back, and its bolt act throws a
             // fired rifle's casing; with the hand moving the part, neither runs.
-            engine.sound(weapon.address, gun.index, GunSound::ActionBack);
-            if kind == ActionKind::Bolt && engine.bolt_fired(weapon.address) {
-                engine.sound(weapon.address, gun.index, GunSound::BoltOpened);
+            engine.sound(weapon.native, gun.index, GunSound::ActionBack);
+            if kind == ActionKind::Bolt && engine.bolt_fired(weapon.native) {
+                engine.sound(weapon.native, gun.index, GunSound::BoltOpened);
             }
         }
         if events.locked_back {
@@ -271,17 +272,17 @@ impl State {
         }
         if events.home {
             haptics::play(felt, Event::ActionDetent);
-            engine.sound(weapon.address, gun.index, GunSound::ActionHome);
+            engine.sound(weapon.native, gun.index, GunSound::ActionHome);
         }
         if events.let_go {
             self.event(format!("{} let go", kind.label()));
         }
         if events.cycled {
-            let chamber = engine.feed(weapon.address, gun.entry());
+            let chamber = engine.feed(weapon.native, gun.entry());
             self.records.get(weapon.key).chambers[gun.entry()] = chamber;
             self.event(format!("{} worked", kind.label()));
             // The hand moved the part already, so the gun's own clip is not played over it.
-            engine.cycled(weapon.address, kind, false);
+            engine.cycled(weapon.native, kind, false);
             if chamber == Chamber::Chambered {
                 haptics::play(gun_hand, Event::Chambered);
             }
@@ -319,10 +320,10 @@ impl State {
             let kind = weapon.plan.action;
             let (share, lift) = (record.travels[e].position, record.travels[e].lift);
             Some(render::ActionPart {
-                weapon: weapon.address,
+                weapon: weapon.native,
                 gun: gun.index as u32,
                 // SAFETY: game thread before the world update; the weapon was read this tick.
-                gun_address: unsafe { engine::gun_address(weapon.address, gun.index) }.unwrap_or(0),
+                native_gun: unsafe { engine::gun_of(weapon.native, gun.index) },
                 kind,
                 share,
                 lift,
@@ -341,7 +342,7 @@ impl State {
             .and_then(|(_, gun_hand)| tick.gun(gun_hand))
             .and_then(|(weapon, _)| {
                 Some(pouch_models::HandRequest {
-                    weapon: weapon.address,
+                    weapon: weapon.native,
                     model: weapon.plan.hand_round()?.model,
                 })
             });
@@ -390,7 +391,7 @@ impl State {
                 _ => None,
             };
             Some(render::HeldPart {
-                weapon: weapon.address,
+                weapon: weapon.native,
                 hand,
                 top_world_m: reload.held_top_m * tick.world_scale,
                 palm_gap_world_m: reload.for_plan(&weapon.plan).held_palm_gap_m * tick.world_scale,
@@ -402,7 +403,7 @@ impl State {
         });
         let cylinders = Hand::BOTH.map(|hand| self.cylinder_part(tick, hand));
         render::publish(render::Published {
-            weapons: tick.weapons.map(|w| w.map_or(0, |w| w.address)),
+            weapons: tick.weapons.map(|w| w.map(|w| w.native)),
             actions,
             held,
             pulled: self.pulled_part(tick, reload),

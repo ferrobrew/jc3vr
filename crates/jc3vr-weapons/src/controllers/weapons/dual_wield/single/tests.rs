@@ -1,6 +1,7 @@
 use std::{mem::MaybeUninit, ptr};
 
-use jc3gi::equipment::weapon::WeaponClass;
+use jc3gi::equipment::weapon::{WeaponBase, WeaponClass};
+use jc3vr_core::game_ptr::GamePtr;
 
 use super::*;
 
@@ -13,7 +14,7 @@ fn weapon() -> Box<MaybeUninit<WeaponBase>> {
     storage
 }
 
-fn observed(object: ObjectKey) -> GrantTick {
+fn observed(object: GamePtr<WeaponBase>) -> GrantTick {
     GrantTick {
         slot: Some(object),
         single: false,
@@ -24,7 +25,7 @@ fn observed(object: ObjectKey) -> GrantTick {
     }
 }
 
-fn revalidate_and_write(inventory: &Inventory, object: ObjectKey) -> bool {
+fn revalidate_and_write(inventory: &Inventory, object: GamePtr<WeaponBase>) -> bool {
     let Some(mut handle) = matching_inventory_slot(inventory, object) else {
         return false;
     };
@@ -41,7 +42,7 @@ fn one_grant_identity_cannot_mutate_a_missing_or_replaced_slot() {
     let mut replacement = weapon();
     let source = original.as_mut_ptr();
     let other = replacement.as_mut_ptr();
-    let object = source as ObjectKey;
+    let object = GamePtr::new(source).unwrap();
     inventory.m_Weapons[WeaponSlot::E_SLOT_DUAL_WIELD as usize].px = source;
     let mut grants = Grants::new();
     grants.cover_respawn(Some(true));
@@ -77,7 +78,7 @@ fn arrived_pair_identity_is_revalidated_after_native_pickup_phase() {
     let mut replacement = weapon();
     let source = original.as_mut_ptr();
     let other = replacement.as_mut_ptr();
-    let object = source as ObjectKey;
+    let object = GamePtr::new(source).unwrap();
     inventory.m_Weapons[WeaponSlot::E_SLOT_DUAL_WIELD as usize].px = source;
     let mut grants = Grants::new();
     assert_eq!(grants.observe(observed(object)), Grant::Request { object });

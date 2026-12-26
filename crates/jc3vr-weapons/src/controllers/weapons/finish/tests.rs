@@ -11,30 +11,33 @@ use jc3vr_body::controllers::{
 use jc3vr_core::published::Stamp;
 use jc3vr_input::frame::Hand;
 
-use crate::controllers::{
-    loadout::{
-        Socket,
-        contents::{HandContents, HeldCharge, HeldGrenade},
-        grab::SocketRefusal,
-    },
-    weapons::{
-        begin::BodyVolumes,
-        capabilities::{GunHand, NativePair},
-        engine::{HeldWeapon, Wielded},
-        finish::{
-            STAGES,
-            fire::{
-                FireRefusal, HandFire, RefusedFire, explosive_holds_fire, hand_fire,
-                hold_fire_back, primary_action_blocked, primary_trigger_idle, refused_fire,
-            },
-            grabs::cues_grab,
-            release::{passes_by_action, retry_socket, waiting_on_action},
+use crate::{
+    controllers::{
+        loadout::{
+            Socket,
+            contents::{HandContents, HeldCharge, HeldGrenade},
+            grab::SocketRefusal,
         },
-        foregrip::Transition,
-        hold,
-        reload::fire_hold::FireHold,
-        types::{GrabOutcome, SocketOutcome},
+        weapons::{
+            begin::BodyVolumes,
+            capabilities::{GunHand, NativePair},
+            engine::{HeldWeapon, Wielded},
+            finish::{
+                STAGES,
+                fire::{
+                    FireRefusal, HandFire, RefusedFire, explosive_holds_fire, hand_fire,
+                    hold_fire_back, primary_action_blocked, primary_trigger_idle, refused_fire,
+                },
+                grabs::cues_grab,
+                release::{passes_by_action, retry_socket, waiting_on_action},
+            },
+            foregrip::Transition,
+            hold,
+            reload::fire_hold::FireHold,
+            types::{GrabOutcome, SocketOutcome},
+        },
     },
+    test_support::ptr_at,
 };
 
 fn stage_at(name: &str) -> usize {
@@ -64,12 +67,12 @@ fn the_fire_decision_reads_the_hands_after_every_move_of_the_tick() {
 fn a_pending_release_never_retargets_another_socket_or_redocks_after_timeout() {
     let left = Socket::Hip(Hand::Left);
     let right = Socket::Hip(Hand::Right);
-    let intent = hold::dock::ReleaseIntent::new(7, Some(left));
+    let intent = hold::dock::ReleaseIntent::new(ptr_at(7), Some(left));
     assert_eq!(retry_socket(None, Some(right)), Some(right));
     assert_eq!(retry_socket(Some(intent), Some(left)), Some(left));
     assert_eq!(retry_socket(Some(intent), Some(right)), None);
     assert_eq!(retry_socket(Some(intent), None), None);
-    let dropping = hold::dock::ReleaseIntent::new(7, None);
+    let dropping = hold::dock::ReleaseIntent::new(ptr_at(7), None);
     assert_eq!(retry_socket(Some(dropping), Some(left)), None);
 }
 
@@ -296,7 +299,7 @@ fn a_grenade_in_the_hand_holds_fire_back_unless_the_other_hand_has_a_gun() {
     assert!(!explosive_holds_fire(&[
         grenade,
         HandContents {
-            armed: Some(1),
+            armed: Some(ptr_at(1)),
             ..empty
         }
     ]));
@@ -353,7 +356,7 @@ fn a_hand_entering_a_socket_or_a_pouch_is_cued_once() {
 
 fn rifle_in(hand: Hand) -> HeldWeapon {
     HeldWeapon {
-        address: 0x1000,
+        native: ptr_at(0x1000),
         wielded: Wielded {
             slot: WeaponSlot::E_SLOT_TWO_HANDED,
             hands: Hand::BOTH.map(|h| h == hand),

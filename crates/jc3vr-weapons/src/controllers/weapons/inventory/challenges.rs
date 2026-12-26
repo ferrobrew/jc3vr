@@ -18,8 +18,10 @@
 use detours_macro::detour;
 use jc3gi::{
     character::character::Character,
+    equipment::weapon::WeaponBase,
     mission::{ROMManager, ROMObject},
 };
+use jc3vr_core::game_ptr::GamePtr;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::controllers::{
@@ -35,16 +37,19 @@ pub(super) fn hook_library() -> HookLibrary {
         .with_static_binder(&RESTORE_WEAPONS_AND_AMMO_BINDER)
 }
 
+/// Each slot's weapon, for the tracked ones.
+type SlotWeapons = [Option<GamePtr<WeaponBase>>; 8];
+
 /// The local player's tracked slots' weapons, by slot, and their removal marks.
-fn slots_now() -> Option<([usize; 8], [bool; 8])> {
+fn slots_now() -> Option<(SlotWeapons, [bool; 8])> {
     // SAFETY: the challenge seams run on the game thread, outside the world update; the engine
     // calls them where the mod opens no game tick.
     let owner = unsafe { Character::GetLocalPlayerCharacter().as_ref() }?;
     let inventory = &owner.m_Inventory;
-    let mut objects = [0; 8];
+    let mut objects = [None; 8];
     let mut marked = [false; 8];
     for slot in inventory_engine::tracked_slots() {
-        objects[slot as usize] = slots::object(inventory, slot).unwrap_or(0);
+        objects[slot as usize] = slots::object(inventory, slot);
         marked[slot as usize] = inventory.m_WeaponToRemove[slot as usize];
     }
     Some((objects, marked))
@@ -83,7 +88,7 @@ fn start_rom(manager: *mut ROMManager, id: u64) -> bool {
     let stripped = before
         .zip(slots_now())
         .is_some_and(|((objects, was), (_, now))| {
-            (0..8).any(|slot| objects[slot] != 0 && now[slot] && !was[slot])
+            (0..8).any(|slot| objects[slot].is_some() && now[slot] && !was[slot])
         });
     if stripped {
         took();
@@ -104,7 +109,7 @@ fn post_init(object: *mut ROMObject) {
     POST_INIT.get().unwrap().call(object);
     // Its disallowed slots are despawned at once.
     let despawned = before.zip(slots_now()).is_some_and(|((was, _), (now, _))| {
-        (0..8).any(|slot| was[slot] != 0 && now[slot] != was[slot])
+        (0..8).any(|slot| was[slot].is_some() && now[slot] != was[slot])
     });
     if despawned {
         took();

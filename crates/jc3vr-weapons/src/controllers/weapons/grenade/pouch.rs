@@ -61,7 +61,7 @@ pub(super) fn return_to_pouch(game: &GameTick<'_>, hand: Hand) {
         let carried = live::bound()
             .into_iter()
             .filter(|(_, place)| !matches!(place, Place::World(_)))
-            .map(|(object, _)| object.get());
+            .map(|(weapon, _)| weapon);
         let clicked = live::in_hand(hand.other())
             .into_iter()
             .chain(carried)

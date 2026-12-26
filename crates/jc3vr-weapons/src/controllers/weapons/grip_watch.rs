@@ -39,7 +39,7 @@ use jc3vr_body::{
     hooks::animation,
     tuning::Millis,
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -116,7 +116,7 @@ pub(super) unsafe fn observe(weapon: &WeaponBase, class: HeftClass) {
     let now = Stamp::now();
     let record_age = HANDLING.get().grip_watch.record_ms.duration();
     let records = grip::status().hands;
-    let address = weapon as *const WeaponBase as usize;
+    let address = GamePtr::from_ref(weapon);
     let character = unsafe { weapon.m_User[0].cast::<Character>().as_ref() };
     let animation_state = character.and_then(|c| unsafe { animation::active_state_type_id(c) });
     let mut guard = STATE.lock();
@@ -321,7 +321,7 @@ impl HandWatch {
 /// The gun-on-wrist rotation a grab started with.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Grab {
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     gun: usize,
     bone: u32,
     pinned: bool,
@@ -447,11 +447,12 @@ static STATE: Mutex<State> = Mutex::new(State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::ptr_at;
 
     fn record(at: Stamp, gun_in_wrist: Quat, bone: u32) -> HandGrip {
         HandGrip {
             at,
-            weapon: 1,
+            weapon: ptr_at(1),
             gun: 0,
             bone,
             state: WeaponState::E_WS_DUAL_WIELDING,

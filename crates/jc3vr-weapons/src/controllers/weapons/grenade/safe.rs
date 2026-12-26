@@ -229,7 +229,7 @@ pub fn pin_in(hand: Hand) -> bool {
 }
 
 /// The native explosive behind the item in `hand`, while the pool holds it.
-pub(super) fn explosive_in_hand(hand: Hand) -> Option<*mut Explosive> {
+pub(super) fn explosive_in_hand(hand: Hand) -> Option<GamePtr<Explosive>> {
     actor(in_hand(hand)?)?.explosive()
 }
 
@@ -373,7 +373,7 @@ pub(crate) fn inert_in_world(owner: GamePtr<PhysicsGameObject>, body: u32) -> Op
                 .find(|entry| entry.model == item.binding.lease)
                 .and_then(|entry| entry.actor.explosive())
                 // SAFETY: the weak handle proved a strong reference to the object still exists.
-                .and_then(|explosive| unsafe { body_of(&*explosive) })
+                .and_then(|explosive| unsafe { body_of(&*explosive.as_ptr()) })
                 .is_some_and(|found| found == (body, owner))
         })
 }
@@ -396,7 +396,7 @@ pub(crate) fn loose() -> Vec<(Vec3, ModelSet)> {
                 .explosive()
                 .map_or(ModelSet::EMPTY, |explosive| {
                     // SAFETY: the weak handle proved a strong reference to the object still exists.
-                    unsafe { ModelSet::one((*explosive).m_ModelInstance) }
+                    unsafe { ModelSet::one((*explosive.as_ptr()).m_ModelInstance) }
                 });
             Some((entry.actor.position()?, models))
         })
@@ -419,7 +419,7 @@ pub(crate) fn loose_bodies() -> Vec<(GamePtr<PhysicsGameObject>, u32, Vec3)> {
         .filter_map(|entry| {
             let explosive = entry.actor.explosive()?;
             // SAFETY: the weak handle proved a strong reference to the object still exists.
-            let (body, owner) = unsafe { body_of(&*explosive) }?;
+            let (body, owner) = unsafe { body_of(&*explosive.as_ptr()) }?;
             Some((owner, body, entry.actor.position()?))
         })
         .collect()
@@ -794,6 +794,7 @@ struct Item<A = Actor> {
 }
 
 struct State {
+    /// The address of the character the items were drawn for, an identity only.
     owner: Option<usize>,
     grips: [Option<Pose>; 2],
     /// The item each hand holds and when it came into the hand, display time: a throw reads the

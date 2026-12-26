@@ -1,6 +1,8 @@
 //! One hand's grip watch: which weapon the table had in the hand at the last tick, and when the
 //! grip lets it go ([`crate::controllers::weapons::hold::act::release_tick`]).
 
+use jc3gi::equipment::weapon::WeaponBase;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::weapons::hold::{
@@ -13,7 +15,7 @@ use crate::controllers::weapons::hold::{
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(super) struct Watch {
     pub(super) release: ReleaseWatch,
-    pub(super) weapon: Option<usize>,
+    pub(super) weapon: Option<GamePtr<WeaponBase>>,
     /// A grab put the weapon in the hand, and the grip has not yet been seen holding it. It waits
     /// for the weapon to reach the table's hand.
     pub(super) pending: bool,
@@ -21,7 +23,7 @@ pub(super) struct Watch {
     /// The release stood down since the last tick ([`Self::stand_down`]).
     pub(super) resumed: bool,
     /// The weapon a grip held through a stand-down keeps, until the controller's grip opens.
-    pub(super) held_through: Option<usize>,
+    pub(super) held_through: Option<GamePtr<WeaponBase>>,
 }
 
 impl Watch {
@@ -53,7 +55,7 @@ impl Watch {
     pub(super) fn observe(
         &mut self,
         hand: Hand,
-        weapon: Option<usize>,
+        weapon: Option<GamePtr<WeaponBase>>,
         reading: GripReading,
         action_hands: [bool; 2],
         now_s: Option<f64>,
@@ -97,7 +99,7 @@ impl Watch {
     pub(super) fn observe_release(
         &mut self,
         hand: Hand,
-        weapon: Option<usize>,
+        weapon: Option<GamePtr<WeaponBase>>,
         grips: [bool; 2],
         action_hands: [bool; 2],
         now_s: Option<f64>,

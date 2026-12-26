@@ -13,7 +13,7 @@
 //! the lookback collects.
 
 use glam::Vec3;
-use jc3gi::character::inventory::WeaponSlot;
+use jc3gi::{character::inventory::WeaponSlot, equipment::weapon::WeaponBase};
 use jc3vr_body::controllers::{
     physics::{
         error::PhysicsError,
@@ -21,6 +21,7 @@ use jc3vr_body::controllers::{
     },
     telemetry::Thrown,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{self, Hand};
 use jc3vr_view::recorder::format::{debug_label, hand_to_file};
 use tracking_format::event::{GunRelease, ReleaseController, ReleaseDrop, WorldMotion};
@@ -54,7 +55,7 @@ pub struct ReleaseRecord {
     /// The physical controller hand, independent of the acting or dominant hand.
     pub hand: Hand,
     /// The loadout object's address, copied while it is held. This is not a live reference.
-    pub weapon: Option<usize>,
+    pub weapon: Option<GamePtr<WeaponBase>>,
     pub route: ReleaseRoute,
     pub max_speed_mps: f32,
     pub controller: Option<ControllerContext>,
@@ -106,7 +107,7 @@ impl ReleaseRecord {
         GunRelease {
             hand: hand_to_file(self.hand),
             attempt: self.sequence,
-            weapon: self.weapon.map(|weapon| weapon as u64),
+            weapon: self.weapon.map(|weapon| weapon.address() as u64),
             route: debug_label(&self.route),
             max_speed_mps: self.max_speed_mps,
             refusal: self.refusal.map(|refusal| debug_label(&refusal)),
@@ -121,7 +122,7 @@ impl ReleaseRecord {
                     .unwrap_or(u64::MAX),
             }),
             drop: self.drop.map(|drop| ReleaseDrop {
-                weapon: drop.weapon as u64,
+                weapon: drop.weapon.address() as u64,
                 slot: drop.slot.map(|slot| debug_label(&slot)),
                 sample_stage: debug_label(&drop.sample_stage),
                 sample_source: debug_label(&drop.sample_source),
@@ -160,7 +161,7 @@ pub struct ReleaseStages {
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct DropObservation {
     /// The address read at the native drop site, for comparison with the loadout identity.
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     pub slot: Option<WeaponSlot>,
     pub branch: DropBranch,
     pub sample_stage: SampleStage,
@@ -199,7 +200,7 @@ impl DropObservation {
     }
 
     pub(crate) fn sampled(
-        weapon: usize,
+        weapon: GamePtr<WeaponBase>,
         slot: Option<WeaponSlot>,
         sample_stage: SampleStage,
         motion: Option<(Vec3, Vec3)>,

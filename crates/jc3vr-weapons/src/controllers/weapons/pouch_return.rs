@@ -10,6 +10,8 @@
 //! ([`take_grenades`], [`take_charges`]) and decide whether the pouch takes the item.
 
 use glam::Vec3;
+use jc3gi::equipment::explosive::Explosive;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -52,8 +54,8 @@ pub(crate) struct Inputs {
     pub grips: [Option<Vec3>; 2],
     /// The grenade each hand holds that could go back: its pin is in.
     pub grenades: [Option<ItemId>; 2],
-    /// The charge each hand holds that could go back, by its address.
-    pub charges: [Option<usize>; 2],
+    /// The charge each hand holds that could go back.
+    pub charges: [Option<GamePtr<Explosive>>; 2],
 }
 
 /// Fold one begin tick into each hand's presses.
@@ -163,7 +165,7 @@ impl<I: Copy + PartialEq> Press<I> {
 
 struct State {
     grenades: [Press<ItemId>; 2],
-    charges: [Press<usize>; 2],
+    charges: [Press<GamePtr<Explosive>>; 2],
     pressed_grenades: [bool; 2],
     pressed_charges: [bool; 2],
 }

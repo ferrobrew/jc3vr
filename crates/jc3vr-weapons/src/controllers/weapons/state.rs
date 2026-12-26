@@ -3,8 +3,9 @@
 //! measured geometry, and the bookkeeping the two tick halves share.
 
 use glam::Vec3;
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{grab::GripTarget, hands::ik};
-use jc3vr_core::published::EventLog;
+use jc3vr_core::{game_ptr::GamePtr, published::EventLog};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -42,7 +43,7 @@ pub(super) struct State {
     /// The last geometry measured on each hand's wrist, by [`Hand::index`], and the weapon it
     /// belongs to: a measurement needs the wrist at full weight, so a tick without one keeps the
     /// last.
-    measured: [Option<(usize, GripGeometry)>; 2],
+    measured: [Option<(GamePtr<WeaponBase>, GripGeometry)>; 2],
     /// The tick's grip targets and each hand's grip as it is drawn, for the docking of what a hand
     /// lets go.
     pub(super) placed: Vec<GripTarget>,
@@ -103,13 +104,13 @@ impl State {
             .and_then(|target| unsafe { engine::measure_geometry(weapon, target, world_scale) });
         match fresh {
             Some(geometry) => {
-                self.measured[holder.index()] = Some((weapon.address, geometry));
+                self.measured[holder.index()] = Some((weapon.native, geometry));
                 Some(geometry)
             }
             // A geometry measured on the other hand's wrist is wrong for this one, so each hand
             // keeps its own.
             None => self.measured[holder.index()]
-                .filter(|(address, _)| *address == weapon.address)
+                .filter(|(address, _)| *address == weapon.native)
                 .map(|(_, geometry)| geometry),
         }
     }

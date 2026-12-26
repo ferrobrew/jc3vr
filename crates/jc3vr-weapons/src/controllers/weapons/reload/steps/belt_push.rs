@@ -75,7 +75,7 @@ impl State {
                     ));
                     haptics::play(hand, Event::PouchRefused);
                     // SAFETY: the game stage, on the game thread; the weapon was read this tick.
-                    unsafe { refuse_sound(weapon.address, gun.index) };
+                    unsafe { refuse_sound(weapon.native, gun.index) };
                 }
                 continue;
             }
@@ -86,10 +86,10 @@ impl State {
                 self.event(format!("{hand:?} belt reload"));
                 let record = self.records.get(weapon.key);
                 record.chambers[gun.entry()] =
-                    engine::feed_chamber(weapon.address, gun.entry()).unwrap_or(Chamber::Chambered);
+                    engine::feed_chamber(weapon.native, gun.entry()).unwrap_or(Chamber::Chambered);
                 record.travels[gun.entry()].close();
                 // SAFETY: game thread before the world update; the weapon was read this tick.
-                unsafe { seat_sound(weapon.address, gun.index) };
+                unsafe { seat_sound(weapon.native, gun.index) };
                 self.seated(weapon, gun, hand, Event::BeltSeat, reload);
             }
         }
@@ -101,7 +101,7 @@ impl State {
             dominant: tick.dominant,
             dual: tick.gun_hands() == [true; 2],
             hands: Hand::BOTH.map(|hand| HandBelt {
-                weapon: tick.gun(hand).map(|(weapon, _)| weapon.address),
+                weapon: tick.gun(hand).map(|(weapon, _)| weapon.native),
                 gate: self.belt_gate(tick, hand),
                 well: tick.gun(hand).is_some_and(|(_, gun)| gun.well.is_some()),
                 pouch: self.pouches[hand.index()].is_some(),

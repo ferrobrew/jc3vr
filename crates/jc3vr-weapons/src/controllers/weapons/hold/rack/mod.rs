@@ -48,10 +48,10 @@ use jc3gi::{
 };
 use jc3vr_body::controllers::{
     grab::models::ModelSet,
-    held::{native::weapon_at, pickup::Refusal},
+    held::pickup::Refusal,
     physics::{characters::character_object, local_player::LocalPlayer, refs::Strong},
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::{
@@ -85,7 +85,7 @@ pub(crate) unsafe fn targets(
             if paired::targets(owner, weapon, alive, &to_cockpit, &mut out) {
                 return false;
             }
-            let address = weapon as *const WeaponBase as usize;
+            let address = GamePtr::from_ref(weapon);
             if out.iter().any(|t| t.weapon == address) {
                 return false;
             }
@@ -110,13 +110,13 @@ pub(crate) unsafe fn targets(
 }
 
 /// The weapon at `weapon` while the local player's interaction entries still offer it, held alive.
-pub(crate) fn find(game: &GameTick<'_>, weapon: usize) -> Option<Strong> {
+pub(crate) fn find(game: &GameTick<'_>, weapon: GamePtr<WeaponBase>) -> Option<Strong> {
     let mut local_player = LocalPlayer::get(game)?;
     let owner = local_player.character_mut();
     let mut found = None;
     unsafe {
         walk(owner, |offered, strong| {
-            if offered as *const WeaponBase as usize == weapon {
+            if GamePtr::from_ref(offered) == weapon {
                 found = Some(strong);
                 return true;
             }
@@ -129,7 +129,9 @@ pub(crate) fn find(game: &GameTick<'_>, weapon: usize) -> Option<Strong> {
 /// Whether the weapon `alive` holds is in the rack state.
 pub(crate) fn racked(alive: &Strong) -> bool {
     // SAFETY: the strong reference keeps the weapon alive.
-    unsafe { (*inventory_engine::weapon_of(alive)).m_State == WeaponState::E_WS_WEAPON_RACK }
+    unsafe {
+        (*inventory_engine::weapon_of(alive).as_ptr()).m_State == WeaponState::E_WS_WEAPON_RACK
+    }
 }
 
 /// Take the offered weapon `alive` holds off its rack, or out of its locker, into `hand`.
@@ -143,7 +145,7 @@ pub(crate) fn take(
         LocalPlayer::get(game).ok_or(SourceRefusal::Take(Refusal::NoCharacter))?;
     let owner = local_player.character_mut();
     // SAFETY: the strong reference keeps the weapon alive.
-    let weapon = unsafe { &mut *inventory_engine::weapon_of(alive) };
+    let weapon = unsafe { &mut *inventory_engine::weapon_of(alive).as_ptr() };
     if !offered_state(weapon) {
         return Err(SourceRefusal::Gone);
     }
@@ -183,7 +185,7 @@ pub(crate) fn offered_source(weapon: &WeaponBase) -> TakeSource {
     source_of(Offered {
         racked: weapon.m_State == WeaponState::E_WS_WEAPON_RACK,
         from_rule: !weapon.m_SpawnedFromRule.pn.is_null(),
-        let_go: live::lies_in_world(weapon as *const WeaponBase as usize),
+        let_go: live::lies_in_world(GamePtr::from_ref(weapon)),
     })
 }
 
@@ -233,10 +235,8 @@ pub(crate) fn stand_down() {
 unsafe fn walk(owner: &Character, mut visit: impl FnMut(&WeaponBase, Strong) -> bool) {
     unsafe {
         entries::walk(&owner.m_InteractionUserProxy.m_ValidEntries, |strong| {
-            let weapon = weapon_at(strong.object()).as_ref();
-            weapon
-                .filter(|w| offered_state(w))
-                .is_some_and(|w| visit(w, strong))
+            let weapon = &*inventory_engine::weapon_of(&strong).as_ptr();
+            offered_state(weapon) && visit(weapon, strong)
         })
     };
 }

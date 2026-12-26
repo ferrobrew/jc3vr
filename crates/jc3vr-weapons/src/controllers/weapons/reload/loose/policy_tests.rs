@@ -4,21 +4,24 @@ use std::{
 };
 
 use super::*;
-use crate::controllers::weapons::reload::{
-    engine::{DetachOutcome, finish_detach},
-    loose::records::CAPACITY,
+use crate::{
+    controllers::weapons::reload::{
+        engine::{DetachOutcome, finish_detach},
+        loose::records::CAPACITY,
+    },
+    test_support::ptr_at,
 };
 
 fn key(index: usize) -> DropKey {
     DropKey {
-        gun: index + 1,
-        spare: index + 100,
+        gun: ptr_at(index + 1),
+        spare: Some(ptr_at(index + 100)),
     }
 }
 
 fn captured(index: usize, rounds: i32) -> Captured {
     Captured {
-        object: GamePtr::new(key(index).spare as *const _).unwrap(),
+        object: key(index).spare.unwrap(),
         body: index as u32,
         owner: GamePtr::new((index + 1000) as *const _).unwrap(),
         tag: 1,

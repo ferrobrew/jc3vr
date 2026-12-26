@@ -28,7 +28,7 @@ use jc3gi::{
 use jc3vr_body::controllers::physics::{
     characters::character_object, local_player::LocalPlayer, refs::Strong,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -81,7 +81,7 @@ pub(crate) unsafe fn request(
     let alive = unsafe { strong_to(display) }.ok_or(SourceRefusal::Gone)?;
     let generation = paired::next_generation().ok_or(SourceRefusal::Gone)?;
     let member = Member {
-        source: display as *mut WeaponBase as usize,
+        source: GamePtr::from_ref(display),
         generation,
         index: 0,
     };
@@ -129,7 +129,7 @@ pub(crate) fn waiting(member: Member) -> bool {
 ///
 /// `actor` owns a live weapon.
 pub(crate) unsafe fn staged(game: &GameTick<'_>, member: Member, actor: Strong) {
-    let weapon = unsafe { &mut *weapon_of(&actor) };
+    let weapon = unsafe { &mut *weapon_of(&actor).as_ptr() };
     let (hand, delivery, gun) = {
         let pending = PENDING.lock();
         match pending.as_ref() {
@@ -174,7 +174,7 @@ pub(crate) fn collect(member: Member) -> Option<Result<Freed, SourceRefusal>> {
     };
     match std::mem::replace(&mut p.stage, Stage::Delivered { at: Instant::now() }) {
         Stage::Freed(actor) => Some(Ok(Freed {
-            weapon: weapon_of(&actor),
+            weapon: weapon_of(&actor).as_ptr(),
             alive: actor,
             source: TakeSource::RackCopy,
         })),
@@ -258,7 +258,7 @@ impl Pending {
     fn restore(self) {
         // SAFETY: the strong reference keeps the weapon alive; called on the game thread before
         // the world update.
-        let weapon = unsafe { &mut *weapon_of(&self.display) };
+        let weapon = unsafe { &mut *weapon_of(&self.display).as_ptr() };
         if matches!(
             weapon.m_State,
             WeaponState::E_WS_WEAPON_RACK | WeaponState::E_WS_DROPPED

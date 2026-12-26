@@ -44,7 +44,10 @@ use detours_macro::detour;
 use glam::{FloatExt, Quat, Vec2, Vec3};
 use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{hands::CockpitHand, held::guns::HeftClass, scheme};
-use jc3vr_core::published::{Stamp, Window};
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{Stamp, Window},
+};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -64,8 +67,8 @@ pub(super) fn hook_library() -> HookLibrary {
 pub struct HeftTarget {
     pub hand: Hand,
     pub class: HeftClass,
-    /// The weapon's address.
-    pub weapon: usize,
+    /// The weapon.
+    pub weapon: GamePtr<WeaponBase>,
 }
 
 /// The weight's readout for one hand.
@@ -200,7 +203,7 @@ pub(crate) fn one_hand_kick(hand: Hand) -> f32 {
 
 /// The multiplier on the scatter of a shot from `weapon`: the class's spread scale, scaled by the
 /// unbraced share, for a weapon the weight acts on in either hand, one otherwise.
-pub(crate) fn spread_scale(weapon: usize) -> f32 {
+pub(crate) fn spread_scale(weapon: GamePtr<WeaponBase>) -> f32 {
     let target = STATE
         .lock()
         .hands
@@ -360,7 +363,7 @@ fn get_current_scatter_value(weapon: *const WeaponBase) -> f32 {
     if !local || !scheme::is_controllers() {
         return scatter;
     }
-    let scale = spread_scale(weapon as usize);
+    let scale = GamePtr::new(weapon).map_or(1.0, spread_scale);
     if scale == 1.0 || !scale.is_finite() {
         return scatter;
     }
@@ -383,14 +386,17 @@ mod tests {
     use jc3vr_input::frame::{Hand, Pose};
 
     use super::{HeftClass, HeftTarget, advance_clock, apply, freeze, observe};
-    use crate::controllers::weapons::{
-        foregrip,
-        handling_tuning::HANDLING,
-        heft::{
-            BracedTuning, Heft, HeftTuning, TestWeight,
-            pose::{RotSpring, Weight, WeightedPose, sway, unbraced_share, weighted_pose},
+    use crate::{
+        controllers::weapons::{
+            foregrip,
+            handling_tuning::HANDLING,
+            heft::{
+                BracedTuning, Heft, HeftTuning, TestWeight,
+                pose::{RotSpring, Weight, WeightedPose, sway, unbraced_share, weighted_pose},
+            },
+            regions::GunRegion,
         },
-        regions::GunRegion,
+        test_support::ptr_at,
     };
 
     fn config() -> Heft {
@@ -846,7 +852,7 @@ mod tests {
         let right = HeftTarget {
             hand: Hand::Right,
             class: HeftClass::Heavy,
-            weapon: 1,
+            weapon: ptr_at(1),
         };
         observe([None, Some(right)]);
         let applied = |hand: CockpitHand| {
@@ -872,7 +878,7 @@ mod tests {
         let left = HeftTarget {
             hand: Hand::Left,
             class: HeftClass::Heavy,
-            weapon: 2,
+            weapon: ptr_at(2),
         };
         observe([Some(left), Some(right)]);
         freeze([false, true]);

@@ -1,11 +1,12 @@
 use std::time::Duration;
 
 use super::*;
+use crate::test_support::ptr_at;
 
 fn facts(now: Stamp) -> UpdateFacts {
     UpdateFacts {
         owner: 11,
-        weapon: 22,
+        weapon: ptr_at(22),
         hand_target: None,
         native_target: Some(Vec3::new(3.0, 4.0, 5.0)),
         now,
@@ -46,7 +47,7 @@ fn recovered_aim_uses_the_hand_point_and_expiry_returns_to_native() {
     let point = Vec3::new(8.0, 9.0, 10.0);
     let target = HandTarget {
         owner: 11,
-        weapon: 22,
+        weapon: ptr_at(22),
         point,
         at: now,
     };
@@ -66,7 +67,7 @@ fn replacement_never_reuses_a_previous_characters_or_weapons_target() {
         let mut input = facts(now);
         input.hand_target = Some(HandTarget {
             owner,
-            weapon,
+            weapon: ptr_at(weapon),
             point: Vec3::ONE,
             at: now,
         });
@@ -100,7 +101,7 @@ fn unavailable_or_invalid_targets_request_native_stop_even_with_fire_held() {
     input.native_target = None;
     input.hand_target = Some(HandTarget {
         owner: 11,
-        weapon: 22,
+        weapon: ptr_at(22),
         point: Vec3::NAN,
         at: now,
     });

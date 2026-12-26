@@ -45,7 +45,7 @@ use jc3vr_body::controllers::{
     held::pickup::Refusal,
     physics::{characters::character_object, local_player::LocalPlayer},
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::{
@@ -186,7 +186,7 @@ pub(crate) unsafe fn take_by_table(
     let TakeOptions {
         source, delivery, ..
     } = options;
-    let address = weapon as *mut WeaponBase as usize;
+    let address = GamePtr::from_ref(weapon);
     let weapon_type =
         unsafe { inventory_engine::weapon_type(weapon) }.ok_or(Refusal::UnknownSlot)?;
     let strong = unsafe { inventory_engine::strong_to(weapon) }.ok_or(Refusal::NotDropped)?;
@@ -212,7 +212,7 @@ pub(crate) unsafe fn take_by_table(
     if !taken {
         // Back into the world where it is, rather than kept on the body unseen by the table.
         if let Some(strong) = carry::release(object) {
-            unsafe { (*inventory_engine::weapon_of(&strong)).OnDrop() };
+            unsafe { (*inventory_engine::weapon_of(&strong).as_ptr()).OnDrop() };
         }
         return Err(Refusal::NotTaken);
     }
@@ -255,7 +255,7 @@ unsafe fn take_by_game(
     slot: WeaponSlot,
     options: TakeOptions,
 ) -> Result<WeaponSlot, Refusal> {
-    let address = weapon as *mut WeaponBase as usize;
+    let address = GamePtr::from_ref(weapon);
     let replaced = inventory_slots::object(&owner.m_Inventory, slot)
         .is_some_and(|occupant| occupant != address);
     // The weapon the pickup replaces stays where the loadout table has it on the body, out of the
@@ -277,8 +277,8 @@ unsafe fn take_by_game(
         Some(address),
     );
     unsafe { use_item::own_pickup(weapon, character_object(owner)) };
-    let wielded = unsafe { gun::held_weapon(owner) }
-        .is_some_and(|held| held as *const WeaponBase as usize == address);
+    let wielded =
+        unsafe { gun::held_weapon(owner) }.is_some_and(|held| GamePtr::from_ref(held) == address);
     if !wielded {
         return Err(Refusal::NotWielded);
     }
@@ -315,12 +315,12 @@ unsafe fn take_by_game(
 unsafe fn displaced_by_take(
     owner: &mut Character,
     hand: Hand,
-    address: usize,
+    address: GamePtr<WeaponBase>,
     weapon_type: WeaponType,
 ) -> Option<ObjectAddress> {
     let slot = taken_slot(weapon_type)?;
     let stale = unsafe { gun::held_weapon(owner) }
-        .map(|weapon| weapon as *const WeaponBase as usize)
+        .map(GamePtr::from_ref)
         .filter(|&weapon| weapon != address)
         .filter(|&weapon| live::hand_of(weapon).is_none())?;
     let primary = live::snapshot_now().is_some_and(|snapshot| snapshot.primary == Some(hand));
@@ -349,7 +349,7 @@ unsafe fn displaced_by_take(
             "hold: selected the taken two-handed weapon's slot"
         );
     }
-    ObjectAddress::from_address(stale)
+    Some(stale.into())
 }
 
 /// The slot a take of `weapon_type` selects: the two-handed and special slots, which the

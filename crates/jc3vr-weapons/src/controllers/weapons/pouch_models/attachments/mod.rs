@@ -3,7 +3,9 @@
 use std::time::Instant;
 
 use glam::{Mat4, Quat};
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::body::{mirror::SampleId, rig::frames::Frames};
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::weapons::{
@@ -25,7 +27,7 @@ pub(crate) enum Missing {
 pub(crate) struct Attachment {
     pub prop: Prop,
     pub side: Option<Hand>,
-    pub weapon: Option<usize>,
+    pub weapon: Option<GamePtr<WeaponBase>>,
     /// The borrowed model's identity, never dereferenced by a consumer.
     pub model: Option<usize>,
     pub pouch: Result<Pose, Missing>,
@@ -55,6 +57,7 @@ pub(crate) struct RenderSample {
 /// The matrix pushed to a prop's owned instance and the model it drew, copied right after the push.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct RenderedModel {
+    /// As [`Attachment::model`].
     pub model: usize,
     pub matrix: Mat4,
 }

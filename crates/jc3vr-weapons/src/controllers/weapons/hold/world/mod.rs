@@ -16,8 +16,12 @@
 
 use body_rig::math::geometry::{closest_on_segment, segment_distance};
 use glam::Vec3;
-use jc3gi::character::inventory::WeaponSlot;
+use jc3gi::{
+    character::{character::Character, inventory::WeaponSlot},
+    equipment::weapon::WeaponBase,
+};
 use jc3vr_body::controllers::grab::{Candidate, GrabVolume, models::ModelSet};
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::weapons::{
@@ -27,15 +31,15 @@ use crate::controllers::weapons::{
 /// Where a target weapon is.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum TargetKind {
-    /// In the hands of the living character at this address.
-    Held { character: usize },
-    /// Holstered on the body of the living character at this address.
-    Holstered { character: usize },
-    /// On a rack, at this weapon's address.
-    Rack { weapon: usize },
+    /// In the hands of this living character.
+    Held { character: GamePtr<Character> },
+    /// Holstered on the body of this living character.
+    Holstered { character: GamePtr<Character> },
+    /// This weapon, on a rack.
+    Rack { weapon: GamePtr<WeaponBase> },
     /// One displayed gun of a paired rack, identified across cached completion.
     RackMember {
-        weapon: usize,
+        weapon: GamePtr<WeaponBase>,
         generation: u64,
         member: u8,
     },
@@ -45,7 +49,7 @@ pub enum TargetKind {
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct WorldTarget {
     pub kind: TargetKind,
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     pub slot: WeaponSlot,
     /// The ends of the gun's segment, in the cockpit frame.
     pub points: [Vec3; 2],
@@ -202,9 +206,9 @@ impl Offers {
         chosen(std::slice::from_ref(&offered), point?, reach)
     }
 
-    /// The character whose gun is offered to `hand`, as an address, if the offer is of a gun in a
-    /// character's hands or holstered on its body.
-    pub(crate) fn character(&self, hand: Hand) -> Option<usize> {
+    /// The character whose gun is offered to `hand`, if the offer is of a gun in a character's
+    /// hands or holstered on its body.
+    pub(crate) fn character(&self, hand: Hand) -> Option<GamePtr<Character>> {
         match self.hands[hand.index()]?.kind {
             TargetKind::Held { character } | TargetKind::Holstered { character } => Some(character),
             TargetKind::Rack { .. } | TargetKind::RackMember { .. } => None,

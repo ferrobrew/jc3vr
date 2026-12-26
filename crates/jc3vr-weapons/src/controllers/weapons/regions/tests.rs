@@ -4,7 +4,7 @@ use jc3vr_input::frame::Pose;
 use pretty_assertions::assert_eq;
 
 use super::*;
-use crate::controllers::weapons::regions::shape::MagazineWell;
+use crate::{controllers::weapons::regions::shape::MagazineWell, test_support::ptr_at};
 
 const GRIP_RADIUS: f32 = 0.07;
 const REACH: f32 = 0.05;
@@ -369,9 +369,9 @@ fn the_hands_on_a_gun_read_as_firing_or_bracing() {
 
 #[test]
 fn a_slide_ends_when_its_hand_holds_another_gun_or_none() {
-    assert!(!slide_gone(0x10, Some(0x10)));
-    assert!(slide_gone(0x10, Some(0x20)));
-    assert!(slide_gone(0x10, None));
+    assert!(!slide_gone(ptr_at(0x10), Some(ptr_at(0x10))));
+    assert!(slide_gone(ptr_at(0x10), Some(ptr_at(0x20))));
+    assert!(slide_gone(ptr_at(0x10), None));
 }
 
 #[test]
@@ -396,7 +396,7 @@ fn a_held_slide_moves_the_anchor_onto_the_grip_and_turns_the_gun_there() {
     let since = Instant::now();
     // A hand that braced the stock, behind the grip.
     let hold = SlideHold {
-        weapon: 1,
+        weapon: ptr_at(1),
         from: Vec3::new(0.0, 0.0, 0.2),
         turn,
         mark: 1,

@@ -38,7 +38,7 @@ use jc3vr_body::controllers::{
     hands::ActiveHands,
     physics::local_player::LocalPlayer,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::weapons::{
@@ -54,8 +54,7 @@ use crate::controllers::weapons::{
 /// A charge the player placed, as the C4 weapon's last update listed it.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct PlacedCharge {
-    /// The charge's address, at the start of the object.
-    pub charge: usize,
+    pub charge: GamePtr<Explosive>,
     /// Where the charge is, world space.
     pub position: Vec3,
     /// The allocation observed with this position, never reconstructed from a stale address.
@@ -67,7 +66,7 @@ pub struct PlacedCharge {
 /// A pooled charge allocation, shared by physical flight and the queued recovery.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct ChargeIdentity {
-    pub charge: usize,
+    pub charge: GamePtr<Explosive>,
     pub pool: u32,
     pub instance: u32,
 }
@@ -121,7 +120,7 @@ pub(crate) fn begin_tick(game: &GameTick<'_>, inputs: &BeginInputs) -> Vec<(Cand
     };
     let tuning = &C4.get().placed;
     let origin = player.w_axis.truncate();
-    let near: Vec<(usize, Vec3)> = state
+    let near: Vec<(GamePtr<Explosive>, Vec3)> = state
         .placed
         .charges
         .iter()
@@ -149,9 +148,13 @@ pub(crate) fn begin_tick(game: &GameTick<'_>, inputs: &BeginInputs) -> Vec<(Cand
         .collect()
 }
 
-/// The grab volumes of the charges `near` (each its address and its position in the cockpit
-/// frame), for the hands `free` marks.
-pub fn candidates(near: &[(usize, Vec3)], radius_m: f32, free: [bool; 2]) -> Vec<Candidate> {
+/// The grab volumes of the charges `near` (each with its position in the cockpit frame), for the
+/// hands `free` marks.
+pub fn candidates(
+    near: &[(GamePtr<Explosive>, Vec3)],
+    radius_m: f32,
+    free: [bool; 2],
+) -> Vec<Candidate> {
     near.iter()
         .flat_map(|&(_, centre)| {
             Hand::BOTH
@@ -170,10 +173,10 @@ pub fn candidates(near: &[(usize, Vec3)], radius_m: f32, free: [bool; 2]) -> Vec
 /// The charge among `near` that each free hand's grip is nearest, by [`Hand::index`]: the one its
 /// grab takes. A hand without a grip, or not free, takes none.
 pub fn offers(
-    near: &[(usize, Vec3)],
+    near: &[(GamePtr<Explosive>, Vec3)],
     grips: [Option<Vec3>; 2],
     free: [bool; 2],
-) -> [Option<usize>; 2] {
+) -> [Option<GamePtr<Explosive>>; 2] {
     Hand::BOTH.map(|hand| {
         let grip = grips[hand.index()].filter(|_| free[hand.index()])?;
         near.iter()
@@ -202,7 +205,7 @@ pub(super) struct PlacedState {
     /// The placed charges at the weapon's last update.
     pub(super) charges: Vec<PlacedCharge>,
     /// The charge each hand's grab takes, from the last begin tick, by [`Hand::index`].
-    pub(super) offers: [Option<usize>; 2],
+    pub(super) offers: [Option<GamePtr<Explosive>>; 2],
     /// The placed charge the throw's hand asked for, taken at the weapon's next update.
     pub(super) take: Option<(Hand, ChargeIdentity)>,
     /// Whether the held charge came off a surface and has not yet been clear of every surface, so
@@ -222,7 +225,7 @@ impl PlacedState {
 impl State {
     /// Ask for the placed charge `charge` in `hand`, when the throw is idle and the charge was
     /// placed at the weapon's last update.
-    pub(super) fn take_placed(&mut self, hand: Hand, charge: usize) -> bool {
+    pub(super) fn take_placed(&mut self, hand: Hand, charge: GamePtr<Explosive>) -> bool {
         let Some(identity) = self
             .placed
             .charges
@@ -266,7 +269,7 @@ impl State {
     }
 
     /// The placed charge `charge` was swapped for the charge the hand is about to hold.
-    pub(super) fn took(&mut self, charge: usize) {
+    pub(super) fn took(&mut self, charge: GamePtr<Explosive>) {
         self.placed.charges.retain(|c| c.charge != charge);
         self.status.taken += 1;
     }
@@ -337,8 +340,8 @@ pub(super) unsafe fn after_prime(
             return false;
         }
         unsafe {
-            weapon.RemoveFromActiveList(placed);
-            (*placed.cast::<Explosive>()).RemoveSelf();
+            weapon.RemoveFromActiveList(placed.as_ptr().cast::<PlantedExplosive>());
+            (*placed.as_ptr()).RemoveSelf();
         }
         state.took(identity.charge);
         tracing::info!(target: "controllers", hand = hand.label(), "c4: took a placed charge back into the hand");
@@ -358,14 +361,14 @@ pub(super) unsafe fn after_prime(
 unsafe fn current(
     weapon: &PlantedExplosiveWeapon,
     identity: ChargeIdentity,
-) -> Option<*mut PlantedExplosive> {
-    unsafe { entries(weapon) }.find(|placed| {
-        if *placed as usize != identity.charge {
+) -> Option<GamePtr<Explosive>> {
+    unsafe { entries(weapon) }.find(|&placed| {
+        if placed != identity.charge {
             return false;
         }
-        let explosive = unsafe { &*placed.cast::<Explosive>() };
+        let explosive = unsafe { &*placed.as_ptr() };
         identity.is_current(Some(ChargeIdentity {
-            charge: *placed as usize,
+            charge: placed,
             pool: explosive.m_PoolIndex,
             instance: explosive.m_InstanceUniqueId,
         }))
@@ -381,13 +384,13 @@ pub(super) unsafe fn read(weapon: &PlantedExplosiveWeapon) -> Vec<PlacedCharge> 
     unsafe { entries(weapon) }
         .filter_map(|placed| {
             // SAFETY: a charge on the live list is live.
-            let explosive = unsafe { placed.cast::<Explosive>().as_ref() }?;
+            let explosive = unsafe { &*placed.as_ptr() };
             let position = Mat4::from(explosive.m_WorldMatrixT1).w_axis.truncate();
             position.is_finite().then_some(PlacedCharge {
-                charge: placed as usize,
+                charge: placed,
                 position,
                 identity: ChargeIdentity {
-                    charge: placed as usize,
+                    charge: placed,
                     pool: explosive.m_PoolIndex,
                     instance: explosive.m_InstanceUniqueId,
                 },
@@ -404,7 +407,7 @@ pub(super) unsafe fn read(weapon: &PlantedExplosiveWeapon) -> Vec<PlacedCharge> 
 ///
 /// The weapon must be live, on the thread that updates it, and the list must not change while the
 /// iterator lives.
-unsafe fn entries(weapon: &PlantedExplosiveWeapon) -> impl Iterator<Item = *mut PlantedExplosive> {
+unsafe fn entries(weapon: &PlantedExplosiveWeapon) -> impl Iterator<Item = GamePtr<Explosive>> {
     let list = &weapon.m_ActiveExplosives;
     let entries: &[_] = if list.begin.is_null() || list.is_empty() {
         &[]
@@ -414,17 +417,20 @@ unsafe fn entries(weapon: &PlantedExplosiveWeapon) -> impl Iterator<Item = *mut 
     };
     entries
         .iter()
-        .map(|entry| entry.m_Explosive)
-        .filter(|placed| !placed.is_null())
+        // A charge starts with its explosive.
+        .filter_map(|entry| GamePtr::new(entry.m_Explosive.cast()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controllers::weapons::c4::{C4Status, detonator::Detonator};
+    use crate::{
+        controllers::weapons::c4::{C4Status, detonator::Detonator},
+        test_support::ptr_at,
+    };
 
-    const A: usize = 0x1000;
-    const B: usize = 0x2000;
+    const A: GamePtr<Explosive> = ptr_at(0x1000);
+    const B: GamePtr<Explosive> = ptr_at(0x2000);
 
     #[test]
     fn the_live_entry_must_match_the_address_pool_and_unique_instance() {
@@ -577,7 +583,7 @@ mod tests {
         assert!(!take.after_prime(true, |_, _| false));
     }
 
-    fn identity(charge: usize, pool: u32, instance: u32) -> ChargeIdentity {
+    fn identity(charge: GamePtr<Explosive>, pool: u32, instance: u32) -> ChargeIdentity {
         ChargeIdentity {
             charge,
             pool,

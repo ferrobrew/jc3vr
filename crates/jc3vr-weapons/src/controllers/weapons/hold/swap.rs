@@ -5,15 +5,14 @@
 //! weapon on the freed socket as any dock does.
 
 use glam::Vec3;
-use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::physics::{
     characters::character_position, local_player::LocalPlayer, release::ReleaseMotion,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use tracking_format::event::WorldMotion;
 
 use crate::controllers::{
-    loadout::{ObjectAddress, Socket, live},
+    loadout::{Socket, live},
     weapons::{
         docks,
         dual_wield::single,
@@ -41,8 +40,7 @@ pub(crate) fn eject(game: &GameTick<'_>, socket: Socket) -> Result<(), DockRefus
         .find(|(s, _)| *s == socket)
         .map(|(_, weapon)| weapon)
         .ok_or(DockRefusal::NothingThere)?;
-    let object = docked as *const WeaponBase as usize;
-    let address = ObjectAddress::from_address(object).ok_or(DockRefusal::NothingThere)?;
+    let address = GamePtr::from_ref(docked).into();
     // The game's pair is one weapon and cannot fall; a single pistol is a weapon alone.
     if unsafe { single::is_pair(docked) } {
         return Err(DockRefusal::Unsupported);
@@ -55,7 +53,7 @@ pub(crate) fn eject(game: &GameTick<'_>, socket: Socket) -> Result<(), DockRefus
     let strong = unsafe { strong_to(docked) }.ok_or(DockRefusal::NotDone)?;
     live::dropped(address);
     // SAFETY: the strong reference keeps the weapon alive, and the game stage serializes mutation.
-    let weapon = unsafe { &mut *weapon_of(&strong) };
+    let weapon = unsafe { &mut *weapon_of(&strong).as_ptr() };
     let motion = ReleaseMotion {
         world: WorldMotion {
             linear: away,

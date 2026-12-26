@@ -85,7 +85,7 @@ use jc3vr_body::controllers::{
     intent::{stage, stage::Spawn},
     physics::refs::{Weak, null_weak},
 };
-use jc3vr_core::published::ReentryGuard;
+use jc3vr_core::{game_ptr::GamePtr, published::ReentryGuard};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -136,8 +136,8 @@ impl Actor {
         let weak = unsafe { Weak::of(weak) };
         let explosive = explosive_of(&weak)?;
         // SAFETY: the factory owns the actor on the game thread.
-        let allocation = ai::Allocation::of(unsafe { &*explosive });
-        let upgrades = unsafe { (*explosive.cast::<Grenade>()).m_CanUseUpgrades };
+        let allocation = ai::Allocation::of(unsafe { &*explosive.as_ptr() });
+        let upgrades = unsafe { (*explosive.as_ptr().cast::<Grenade>()).m_CanUseUpgrades };
         Some(Self {
             weak,
             upgrades,
@@ -145,11 +145,12 @@ impl Actor {
         })
     }
 
-    /// The address of the actor's explosive, while the pool still holds it.
-    pub(super) fn explosive(&self) -> Option<*mut Explosive> {
+    /// The actor's explosive, while the pool still holds it.
+    pub(super) fn explosive(&self) -> Option<GamePtr<Explosive>> {
         let explosive = explosive_of(&self.weak)?;
         // SAFETY: the caller runs on the game thread while the pool is serialized.
-        (ai::Allocation::of(unsafe { &*explosive }) == self.allocation).then_some(explosive)
+        (ai::Allocation::of(unsafe { &*explosive.as_ptr() }) == self.allocation)
+            .then_some(explosive)
     }
 
     /// Whether the actor has the physics body every release path requires.
@@ -158,7 +159,7 @@ impl Actor {
             return false;
         };
         // SAFETY: the weak handle proved a strong reference to the object still exists.
-        let explosive = unsafe { &*explosive };
+        let explosive = unsafe { &*explosive.as_ptr() };
         !explosive.m_PfxInstance.is_null()
     }
 
@@ -166,7 +167,7 @@ impl Actor {
     pub(super) fn position(&self) -> Option<Vec3> {
         let explosive = self.explosive()?;
         // SAFETY: the weak handle proved a strong reference to the object still exists.
-        let explosive = unsafe { &*explosive };
+        let explosive = unsafe { &*explosive.as_ptr() };
         let world = Mat4::from(explosive.m_WorldMatrixT1);
         world.is_finite().then(|| world.w_axis.truncate())
     }
@@ -178,7 +179,7 @@ impl Actor {
 
     fn grenade(&self) -> Option<*mut Grenade> {
         self.explosive()
-            .map(|explosive| explosive.cast::<Grenade>())
+            .map(|explosive| explosive.as_ptr().cast::<Grenade>())
     }
 }
 
@@ -310,7 +311,7 @@ pub(super) fn fuse(actor: &Actor) -> Option<(f32, f32)> {
         return None;
     }
     // SAFETY: the weak handle proved a strong reference to the object still exists.
-    let explosive = unsafe { &*actor.explosive()? };
+    let explosive = unsafe { &*actor.explosive()?.as_ptr() };
     Some((
         explosive.m_DetonationTimer,
         explosive.m_StartDetonationTimer,
@@ -343,7 +344,7 @@ pub(super) unsafe fn create(weapon: &mut ThrownGrenadeWeapon, world: Mat4) -> Op
         return None;
     }
     let data = unsafe { weapon_data(&*base) }?;
-    let neutral = ReentryGuard::enter(&AMMO_NEUTRAL, Some(base as usize));
+    let neutral = ReentryGuard::enter(&AMMO_NEUTRAL, GamePtr::new(base));
     let created = unsafe { weapon.PrimeGrenade(data) };
     drop(neutral);
     if created.is_null() {
@@ -366,7 +367,7 @@ pub(super) unsafe fn create(weapon: &mut ThrownGrenadeWeapon, world: Mat4) -> Op
     let grenade = unsafe { &mut *grenade };
     grenade.m_ShouldTickDetonationTimer = false;
     set_upgrade_policy(grenade, actor.upgrades, false);
-    let explosive = unsafe { &*actor.explosive()? };
+    let explosive = unsafe { &*actor.explosive()?.as_ptr() };
     // A fuse that is already spent would still detonate despite the cleared flag, because the
     // post-simulation update dispatches on the timer alone. Refusing the draw is the only safe
     // answer to tuning this module cannot hold inert.
@@ -399,7 +400,7 @@ pub(super) unsafe fn place(actor: &Actor, previous: Mat4, world: Mat4) {
         return;
     };
     // SAFETY: the weak handle proved a strong reference to the object still exists.
-    let explosive = unsafe { &mut *explosive };
+    let explosive = unsafe { &mut *explosive.as_ptr() };
     explosive.m_WorldMatrixT1 = world.into();
     if previous.is_finite() {
         explosive.m_WorldMatrixT0 = previous.into();
@@ -418,7 +419,7 @@ pub(super) unsafe fn remove(actor: &Actor) {
     };
     // SAFETY: the weak handle proved a strong reference to the object still exists, and no reference
     // from this module outlives the call.
-    let explosive = unsafe { &mut *explosive };
+    let explosive = unsafe { &mut *explosive.as_ptr() };
     // SAFETY: the game stage, as the trail's start.
     unsafe { stop_trail(explosive) };
     // SAFETY: this is the pool removal `CancelPrimedGrenade` runs, minus its ammunition refund.
@@ -547,7 +548,7 @@ unsafe fn release(
         && let Some(explosive) = actor.explosive()
     {
         // SAFETY: the weak handle proved a strong reference to the object still exists.
-        let explosive = unsafe { &*explosive };
+        let explosive = unsafe { &*explosive.as_ptr() };
         let contact_trigger =
             unsafe { (*std::ptr::from_ref(explosive).cast::<Grenade>()).m_CanUseUpgrades };
         fuse_log::released(
@@ -637,7 +638,7 @@ unsafe fn launch_live(
     let scope = ReentryGuard::enter(
         &LAUNCH,
         Some(PlannedLaunch {
-            explosive: explosive as usize,
+            explosive,
             transform: Some(launch.world.into()),
             release: launch.release,
             catchable: true,
@@ -655,8 +656,7 @@ unsafe fn launch_live(
     // Neither launch signal is proof by itself: the hook runs around the grenade's launch entry
     // point whether or not the engine applied it, and the engine's own paths skip a grenade without
     // a body. Only the queued deferred launch shows that the body took the release.
-    let applied = hooked
-        && unsafe { explosive.as_ref() }.is_some_and(|explosive| explosive.m_DeferredPropelTowards);
+    let applied = hooked && unsafe { (*explosive.as_ptr()).m_DeferredPropelTowards };
     if !applied {
         unsafe { set_upgrade_policy(&mut *grenade, actor.upgrades, false) };
         fuse_log::contact_trigger(
@@ -689,7 +689,7 @@ unsafe fn release_inert(launch: &Launch, actor: &Actor) -> bool {
         return false;
     };
     // SAFETY: the weak handle proved a strong reference to the object still exists.
-    let explosive = unsafe { &mut *explosive };
+    let explosive = unsafe { &mut *explosive.as_ptr() };
     queue_inert(explosive, launch);
     true
 }
@@ -769,21 +769,18 @@ fn allocation_reclaim(requested: bool) -> bool {
 
 #[detour(address = jc3gi::equipment::weapon::WeaponBase::ConsumeAmmoBase_ADDRESS)]
 fn consume_ammo(weapon: *mut WeaponBase, data: *mut WeaponData, count: i32) {
-    if AMMO_NEUTRAL.get() == Some(weapon as usize) {
+    let neutral = AMMO_NEUTRAL.get();
+    if neutral.is_some() && neutral == GamePtr::new(weapon) {
         return;
     }
     CONSUME_AMMO.get().unwrap().call(weapon, data, count);
 }
 
-fn explosive_of(weak: &Weak) -> Option<*mut Explosive> {
+fn explosive_of(weak: &Weak) -> Option<GamePtr<Explosive>> {
     // SAFETY: the weak reference owns its control block; callers run on the game thread.
     let object = unsafe { weak_target(weak.raw()) }?;
-    Some(
-        object
-            .cast::<u8>()
-            .wrapping_sub(Explosive::GAME_OBJECT_BASE_OFFSET as usize)
-            .cast::<Explosive>(),
-    )
+    // SAFETY: the launches hold references to explosives alone.
+    Some(unsafe { object.explosive() })
 }
 
 unsafe fn weapon_data(weapon: &WeaponBase) -> Option<*mut WeaponData> {
@@ -808,13 +805,16 @@ static STATE: Mutex<State> = Mutex::new(State {
 });
 
 thread_local! {
-    static AMMO_NEUTRAL: Cell<Option<usize>> = const { Cell::new(None) };
+    static AMMO_NEUTRAL: Cell<Option<GamePtr<WeaponBase>>> = const { Cell::new(None) };
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controllers::loadout::{BodyLayout, Loadout, safe_items::ItemLeaseId};
+    use crate::{
+        controllers::loadout::{BodyLayout, Loadout, safe_items::ItemLeaseId},
+        test_support::ptr_at,
+    };
 
     static QUEUE_TEST: Mutex<()> = Mutex::new(());
 
@@ -970,14 +970,14 @@ mod tests {
         assert_eq!(AMMO_NEUTRAL.get(), None);
         assert!(allocation_reclaim(true));
         assert!(!allocation_reclaim(false));
-        let outer = ReentryGuard::enter(&AMMO_NEUTRAL, Some(11));
+        let outer = ReentryGuard::enter(&AMMO_NEUTRAL, Some(ptr_at(11)));
         assert!(!allocation_reclaim(true));
-        assert_eq!(AMMO_NEUTRAL.get(), Some(11));
+        assert_eq!(AMMO_NEUTRAL.get(), Some(ptr_at(11)));
         {
-            let _inner = ReentryGuard::enter(&AMMO_NEUTRAL, Some(22));
-            assert_eq!(AMMO_NEUTRAL.get(), Some(22));
+            let _inner = ReentryGuard::enter(&AMMO_NEUTRAL, Some(ptr_at(22)));
+            assert_eq!(AMMO_NEUTRAL.get(), Some(ptr_at(22)));
         }
-        assert_eq!(AMMO_NEUTRAL.get(), Some(11));
+        assert_eq!(AMMO_NEUTRAL.get(), Some(ptr_at(11)));
         assert_eq!(
             std::thread::spawn(|| AMMO_NEUTRAL.get()).join().unwrap(),
             None

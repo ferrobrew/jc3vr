@@ -84,11 +84,14 @@ impl std::error::Error for DockRefusal {}
 /// # Safety
 ///
 /// `owner` must be the live local player character, on the game thread before the world update.
-pub(crate) unsafe fn holster(owner: &Character, weapon: usize) -> Result<(), DockRefusal> {
+pub(crate) unsafe fn holster(
+    owner: &Character,
+    weapon: GamePtr<WeaponBase>,
+) -> Result<(), DockRefusal> {
     let mut handle = unsafe { wielded_mut(owner) }.ok_or(DockRefusal::NothingHeld)?;
     // SAFETY: the input phase retains the slot's source and serializes native mutation.
     let held = unsafe { handle.as_mut() };
-    if held as *mut WeaponBase as usize != weapon {
+    if GamePtr::from_ref(held) != weapon {
         return Err(DockRefusal::NothingHeld);
     }
     unsafe { held.OnUnequip() };
@@ -139,7 +142,7 @@ pub(crate) unsafe fn drop_held(
         )
     });
     let body = first.and_then(|gun| unsafe { body_of(gun) });
-    let address = weapon as *mut WeaponBase as usize;
+    let address = GamePtr::from_ref(weapon);
     let diagnostic =
         DropObservation::sampled(address, Some(slot), SampleStage::Wielded, motion, body);
     // OnDrop can unequip a heavy weapon through its slot, so retain it through the write.
@@ -230,7 +233,7 @@ unsafe fn release_loose(
         )
     });
     let body = first.and_then(|gun| unsafe { body_of(gun) });
-    let address = weapon as *mut WeaponBase as usize;
+    let address = GamePtr::from_ref(weapon);
     let diagnostic =
         DropObservation::sampled(address, None, SampleStage::OutsideInventory, motion, body);
     unsafe { throw(weapon, max_speed_mps, diagnostic, release) }
@@ -251,7 +254,7 @@ pub(crate) unsafe fn drop_carried(
     max_speed_mps: f32,
     release: ReleaseMotion,
 ) -> Thrown {
-    let object = weapon as *mut WeaponBase as usize;
+    let object = GamePtr::from_ref(weapon);
     let strong = unsafe { strong_to(weapon) };
     let carried = carry::release(object);
     let mut thrown = unsafe { release_loose(weapon, max_speed_mps, release) };

@@ -24,7 +24,7 @@ use glam::{Mat4, Vec3};
 use jc3gi::{
     character::character::Character,
     equipment::weapon::{ThrownGrenadeWeapon, WeaponBase, WeaponData, WeaponState},
-    graphics_engine::model_instance::ModelInstanceFlags,
+    graphics_engine::model_instance::{ModelCollection, ModelInstanceFlags},
 };
 use jc3vr_body::controllers::{
     grab::{Candidate, GrabVolume, resolve::nearest_within},
@@ -34,7 +34,7 @@ use jc3vr_body::controllers::{
         refs::{Strong, Weak},
     },
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -69,7 +69,7 @@ pub(super) unsafe fn observe(weapon: &WeaponBase) {
         return;
     }
     let key = WeaponKey {
-        weapon: weapon as *const WeaponBase as usize,
+        weapon: GamePtr::from_ref(weapon),
         control: weapon.m_WeakThis.pn as usize,
     };
     if key.control == 0 || weapon.m_WeakThis.px.is_null() {
@@ -80,7 +80,7 @@ pub(super) unsafe fn observe(weapon: &WeaponBase) {
     let registration = registry.register(key, || unsafe { Weak::of(&weapon.m_WeakThis) });
     drop(registry);
     if !known && let Some(registration) = registration {
-        tracing::debug!(target: "controllers", weapon = key.weapon, registration, weapon_name = weapon.m_WeaponNameHash, "grenade: observed a native world display source");
+        tracing::debug!(target: "controllers", weapon = key.weapon.address(), registration, weapon_name = weapon.m_WeaponNameHash, "grenade: observed a native world display source");
     }
 }
 
@@ -185,7 +185,7 @@ pub(super) fn take(
                 let Some(alive) = &pickup else {
                     return false;
                 };
-                let weapon = &mut *weapon_of(alive);
+                let weapon = &mut *weapon_of(alive).as_ptr();
                 if grenade::finite_world_pickup(weapon) {
                     // A finite grenade lying in the world is the grenade the hand takes.
                     grenade::take_world_pickup(game, hand, weapon, tuning)
@@ -199,7 +199,7 @@ pub(super) fn take(
     if result.is_ok()
         && let Some(source) = offered
     {
-        tracing::debug!(target: "controllers", hand = hand.label(), registration = source.identity.registration, provider = ?source.identity.provider, weapon = source.identity.weapon, data = source.identity.data, model = source.identity.model, "grenade: drew from a world display source");
+        tracing::debug!(target: "controllers", hand = hand.label(), registration = source.identity.registration, provider = ?source.identity.provider, weapon = source.identity.weapon.map_or(0, GamePtr::address), data = source.identity.data, model = source.identity.model, "grenade: drew from a world display source");
     }
     result
 }
@@ -216,18 +216,23 @@ const MAX_MODELS_PER_WEAPON: usize = 8;
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Provider {
     Weapon,
+    /// A static display of a model collection. The resource is its model's address, an identity
+    /// only.
     Collection {
-        collection: usize,
+        collection: GamePtr<ModelCollection>,
         index: usize,
         resource: usize,
     },
 }
 
+/// What makes a display the one that was offered. The control block, the gun, and the model are
+/// addresses that are only compared, zero where the display has none.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 struct Identity {
     registration: u64,
     provider: Provider,
-    weapon: usize,
+    /// The display's weapon, or `None` for a collection's.
+    weapon: Option<GamePtr<WeaponBase>>,
     control: usize,
     data: usize,
     model: usize,
@@ -245,7 +250,8 @@ static CLEANUP: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 struct WeaponKey {
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
+    /// The address of the weapon's reference-count block, an identity only.
     control: usize,
 }
 
@@ -314,11 +320,11 @@ unsafe fn sources(owner: &Character, to_cockpit: &impl Fn(Vec3) -> Vec3) -> Vec<
     let mut out = Vec::new();
     let _ = REGISTRY.lock().read(|source| {
         let alive = source.reference.lock()?;
-        let address = weapon_of(&alive) as usize;
+        let address = weapon_of(&alive);
         if address != source.key.weapon || alive.control_block() as usize != source.key.control {
             return None;
         }
-        let weapon = unsafe { &*(address as *const WeaponBase) };
+        let weapon = unsafe { &*address.as_ptr() };
         if !world_grenade(weapon) {
             return None;
         }
@@ -328,7 +334,7 @@ unsafe fn sources(owner: &Character, to_cockpit: &impl Fn(Vec3) -> Vec3) -> Vec<
                 Identity {
                     registration: source.generation,
                     provider: Provider::Weapon,
-                    weapon: address,
+                    weapon: Some(address),
                     control: source.key.control,
                     data: 0,
                     model: 0,
@@ -346,7 +352,7 @@ unsafe fn sources(owner: &Character, to_cockpit: &impl Fn(Vec3) -> Vec3) -> Vec<
 /// weapon.
 fn registered(identity: Identity) -> Option<Strong> {
     let key = WeaponKey {
-        weapon: identity.weapon,
+        weapon: identity.weapon?,
         control: identity.control,
     };
     let registry = REGISTRY.lock();
@@ -390,7 +396,7 @@ fn grenade_placement(weapon: *mut ThrownGrenadeWeapon, snow: f32, water: f32, tr
 unsafe fn seed_interactions(owner: &Character) {
     unsafe {
         entries::walk(&owner.m_InteractionUserProxy.m_ValidEntries, |alive| {
-            observe(&*weapon_of(&alive));
+            observe(&*weapon_of(&alive).as_ptr());
             false
         })
     };
@@ -509,13 +515,16 @@ mod tests {
     };
 
     use super::*;
-    use crate::controllers::loadout::{BodyLayout, Loadout, safe_items::ItemLeaseId};
+    use crate::{
+        controllers::loadout::{BodyLayout, Loadout, safe_items::ItemLeaseId},
+        test_support::ptr_at,
+    };
 
     fn identity() -> Identity {
         Identity {
             registration: 1,
             provider: Provider::Weapon,
-            weapon: 2,
+            weapon: Some(ptr_at(2)),
             control: 3,
             data: 4,
             model: 5,
@@ -527,7 +536,7 @@ mod tests {
         let mut registry = Registry::new();
         let alive = Arc::new(());
         let key = WeaponKey {
-            weapon: 1,
+            weapon: ptr_at(1),
             control: 2,
         };
         let first = registry.register(key, || Arc::downgrade(&alive)).unwrap();
@@ -554,7 +563,7 @@ mod tests {
         for index in 0..MAX_SOURCES + 1 {
             let _ = registry.register(
                 WeaponKey {
-                    weapon: index,
+                    weapon: ptr_at(index + 1),
                     control: index + 1,
                 },
                 || Arc::downgrade(&alive),
@@ -577,7 +586,7 @@ mod tests {
         let mut registry = Registry::new();
         let alive = Arc::new(Vec3::ZERO);
         let key = WeaponKey {
-            weapon: 2,
+            weapon: ptr_at(2),
             control: 3,
         };
         let registration = registry.register(key, || Arc::downgrade(&alive)).unwrap();

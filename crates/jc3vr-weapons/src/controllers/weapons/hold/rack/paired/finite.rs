@@ -14,12 +14,13 @@ use jc3gi::{
 };
 use jc3vr_body::controllers::{
     grab::models::ModelSet,
-    held::{native::object_of, pickup::Refusal},
+    held::pickup::Refusal,
     physics::{
         characters::character_object,
         refs::{Strong, Weak},
     },
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -53,7 +54,7 @@ pub(super) unsafe fn targets(
     to_cockpit: &impl Fn(glam::Vec3) -> glam::Vec3,
     out: &mut Vec<WorldTarget>,
 ) -> bool {
-    let address = weapon as *const WeaponBase as usize;
+    let address = GamePtr::from_ref(weapon);
     let busy = gives::member_pending();
     let mut state = STATE.lock();
     let at = match state.iter().position(|s| s.address == address) {
@@ -150,16 +151,16 @@ pub(super) unsafe fn targets(
     };
     drop(state);
     if let Some(member) = request {
-        let tag = unsafe { (*object_of(address as *const WeaponBase)).GetUniqueSpawnTagIndex() };
+        let tag = unsafe { (*address.game_object().as_ptr()).GetUniqueSpawnTagIndex() };
         unsafe { gives::request_member_copy(owner, member, tag) };
-        tracing::info!(target: "controllers", source = address, generation = member.generation,
+        tracing::info!(target: "controllers", source = address.address(), generation = member.generation,
             "rack: requested the finite pair's only initialized copy");
     }
     true
 }
 
 /// Whether an unowned finite source must keep its single-member designation.
-pub(crate) fn retains_single(object: usize) -> bool {
+pub(crate) fn retains_single(object: GamePtr<WeaponBase>) -> bool {
     STATE
         .lock()
         .iter()
@@ -170,7 +171,7 @@ pub(super) fn owns(member: Member) -> bool {
     STATE.lock().iter().any(|s| s.matches(member))
 }
 
-pub(super) fn member_for(source: usize, preferred: u8) -> Option<Member> {
+pub(super) fn member_for(source: GamePtr<WeaponBase>, preferred: u8) -> Option<Member> {
     let state = STATE.lock();
     let source = state.iter().find(|s| s.address == source)?;
     paired::pick(preferred, |index| source.claims.available(index)).map(|index| Member {
@@ -201,10 +202,10 @@ pub(super) fn waiting(member: Member) -> bool {
 ///
 /// The actor is live on the game thread before the world update.
 pub(super) unsafe fn staged(member: Member, actor: Strong) {
-    let weapon = unsafe { &mut *engine::weapon_of(&actor) };
+    let weapon = unsafe { &mut *engine::weapon_of(&actor).as_ptr() };
     unsafe { single::designate(weapon, "a finite rack member") };
-    if !single::is(weapon as *mut WeaponBase as usize) || !unsafe { paired::whole_pair(weapon) } {
-        single::undesignate(weapon as *mut WeaponBase as usize);
+    if !single::is(GamePtr::from_ref(weapon)) || !unsafe { paired::whole_pair(weapon) } {
+        single::undesignate(GamePtr::from_ref(weapon));
         unsafe { weapon.Despawn() };
         return;
     }
@@ -221,7 +222,7 @@ pub(super) unsafe fn staged(member: Member, actor: Strong) {
         return;
     }
     drop(state);
-    single::undesignate(weapon as *mut WeaponBase as usize);
+    single::undesignate(GamePtr::from_ref(weapon));
     unsafe { weapon.Despawn() };
 }
 
@@ -256,18 +257,18 @@ pub(super) unsafe fn claim(
         };
         (actor, first, source.pickup_started)
     };
-    let weapon = unsafe { &mut *engine::weapon_of(&actor) };
-    if !single::is(weapon as *mut WeaponBase as usize) {
+    let weapon = unsafe { &mut *engine::weapon_of(&actor).as_ptr() };
+    if !single::is(GamePtr::from_ref(weapon)) {
         unsafe { single::designate(weapon, "a finite rack member") };
     }
-    let admitted = if single::is(weapon as *mut WeaponBase as usize) {
+    let admitted = if single::is(GamePtr::from_ref(weapon)) {
         unsafe { paired::admit(owner, weapon, hand) }
     } else {
         Err(Refusal::NotTaken)
     };
     let prepared = admitted.and_then(|admitted| {
         let kind = if first {
-            unsafe { split(member, weapon, &mut *(member.source as *mut WeaponBase)) }?
+            unsafe { split(member, weapon, &mut *member.source.as_ptr()) }?
         } else {
             if pickup_started {
                 // A failed carry already sent the native source's pickup event.
@@ -299,13 +300,13 @@ pub(super) unsafe fn claim(
 ///
 /// The game thread, before the world update.
 pub(super) unsafe fn settle(member: Member, actor: Strong, kind: ClaimKind, accepted: bool) {
-    let weapon = unsafe { &mut *engine::weapon_of(&actor) };
+    let weapon = unsafe { &mut *engine::weapon_of(&actor).as_ptr() };
     let index = member.index as usize;
     if let ClaimKind::FiniteFirst { magazine, stored } = kind
         && !accepted
     {
         // Give the original its whole ammunition back, as one pair again.
-        let original = unsafe { &mut *(member.source as *mut WeaponBase) };
+        let original = unsafe { &mut *member.source.as_ptr() };
         unsafe { original.SetMagazineAmmo(magazine) };
         original.m_StoredNonMagazineAmmo = stored;
         single::undesignate(member.source);
@@ -343,7 +344,7 @@ pub(super) unsafe fn settle(member: Member, actor: Strong, kind: ClaimKind, acce
         ClaimKind::Unlimited => return,
     }
     if accepted {
-        tracing::info!(target: "controllers", source = member.source, generation = member.generation,
+        tracing::info!(target: "controllers", source = member.source.address(), generation = member.generation,
             member = member.index, original = matches!(kind, ClaimKind::FiniteFinal { .. }),
             "rack: took a finite native member");
     }
@@ -351,7 +352,7 @@ pub(super) unsafe fn settle(member: Member, actor: Strong, kind: ClaimKind, acce
 
 /// The offset the second pistol of the finite rack source `weapon` is drawn at while neither is
 /// claimed, world space, or `None`. Read by the weapon's and its parts' render updates.
-pub(crate) fn stack_offset(weapon: usize) -> Option<Vec3> {
+pub(crate) fn stack_offset(weapon: GamePtr<WeaponBase>) -> Option<Vec3> {
     STACKED
         .lock()
         .iter()
@@ -360,7 +361,7 @@ pub(crate) fn stack_offset(weapon: usize) -> Option<Vec3> {
 }
 
 /// The finite rack sources whose second pistol is drawn apart, with its offset.
-static STACKED: Mutex<Vec<(usize, Vec3)>> = Mutex::new(Vec::new());
+static STACKED: Mutex<Vec<(GamePtr<WeaponBase>, Vec3)>> = Mutex::new(Vec::new());
 
 pub(super) fn tick() {
     let tuning = &HOLD.get().hold.rack.paired;
@@ -409,7 +410,7 @@ pub(super) fn clear() {
 }
 
 struct Source<T = Strong, W = Weak> {
-    address: usize,
+    address: GamePtr<WeaponBase>,
     generation: u64,
     alive: Option<T>,
     weak: W,
@@ -548,7 +549,7 @@ unsafe fn split(
 }
 
 unsafe fn show_remaining(source: &Source, taken: usize) {
-    let weapon = unsafe { &mut *(source.address as *mut WeaponBase) };
+    let weapon = unsafe { &mut *source.address.as_ptr() };
     if taken == 0 {
         let Some(matrix) = (unsafe { gun(weapon, 1) }).map(|g| g.m_WorldMatrixT1) else {
             return;
@@ -565,7 +566,7 @@ unsafe fn show_remaining(source: &Source, taken: usize) {
 unsafe fn retire(source: Source) {
     let alive = source.weak.lock();
     if let Some(alive) = alive.as_ref() {
-        let weapon = unsafe { &mut *engine::weapon_of(alive) };
+        let weapon = unsafe { &mut *engine::weapon_of(alive).as_ptr() };
         if weapon.m_State == WeaponState::E_WS_WEAPON_RACK && !source.claims.finished {
             if let Some(taken) = source.claims.first {
                 unsafe { show_remaining(&source, taken) };
@@ -577,8 +578,8 @@ unsafe fn retire(source: Source) {
         single::undesignate(source.address);
     }
     if let Stage::Ready(actor) = source.copy {
-        single::undesignate(engine::weapon_of(&actor) as usize);
-        unsafe { (*engine::weapon_of(&actor)).Despawn() };
+        single::undesignate(engine::weapon_of(&actor));
+        unsafe { (*engine::weapon_of(&actor).as_ptr()).Despawn() };
     }
     drop(source.alive);
 }
@@ -588,6 +589,7 @@ mod tests {
     use std::sync::{Arc, Weak as TestWeak};
 
     use super::*;
+    use crate::test_support::ptr_at;
 
     #[test]
     fn partial_source_survives_clear_and_reobservation_without_another_copy() {
@@ -662,7 +664,7 @@ mod tests {
 
     fn test_source(native: &Arc<()>, copy: Stage<Arc<()>>) -> Source<Arc<()>, TestWeak<()>> {
         Source {
-            address: Arc::as_ptr(native) as usize,
+            address: ptr_at(Arc::as_ptr(native) as usize),
             generation: 17,
             alive: Some(Arc::clone(native)),
             weak: Arc::downgrade(native),

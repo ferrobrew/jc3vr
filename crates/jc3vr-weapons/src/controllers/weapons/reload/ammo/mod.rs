@@ -5,7 +5,9 @@
 //! rounds remain in the native count for the game's next reload to return to the reserve, but
 //! cannot feed the chamber or fire while the magazine is absent.
 
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::physics::refs::Strong;
+use jc3vr_core::game_ptr::GamePtr;
 use parking_lot::Mutex;
 
 use crate::controllers::weapons::{
@@ -240,7 +242,7 @@ impl Runtime {
 
 /// A live reference prevents an unrelated object at a reused address inheriting a chamber.
 pub(super) fn observe(
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     owner: Strong,
     user: usize,
     observation: Observation,
@@ -305,8 +307,8 @@ pub(super) fn observe(
 
 /// Transfer an observed pair's partition at the same point its native rounds are dealt.
 pub(super) fn split_pair(
-    pair: usize,
-    twin: usize,
+    pair: GamePtr<WeaponBase>,
+    twin: GamePtr<WeaponBase>,
     owner: Strong,
     user: usize,
     native: NativeAmmo,
@@ -341,7 +343,10 @@ pub(super) fn split_pair(
 }
 
 /// A short lock only: no engine call or reload-state lock may run inside `change`.
-pub(super) fn change<R>(weapon: usize, change: impl FnOnce(&mut Ammo) -> R) -> Option<R> {
+pub(super) fn change<R>(
+    weapon: GamePtr<WeaponBase>,
+    change: impl FnOnce(&mut Ammo) -> R,
+) -> Option<R> {
     let mut ledger = LEDGER.lock();
     Some(change(
         &mut ledger
@@ -353,7 +358,7 @@ pub(super) fn change<R>(weapon: usize, change: impl FnOnce(&mut Ammo) -> R) -> O
     ))
 }
 
-pub(super) fn active_snapshot(weapon: usize) -> Option<Ammo> {
+pub(super) fn active_snapshot(weapon: GamePtr<WeaponBase>) -> Option<Ammo> {
     LEDGER
         .lock()
         .entries
@@ -363,13 +368,13 @@ pub(super) fn active_snapshot(weapon: usize) -> Option<Ammo> {
         .map(|entry| entry.runtime.ammo)
 }
 
-pub(super) fn on_shot(weapon: usize, hand: usize, total: i32) -> Option<i32> {
+pub(super) fn on_shot(weapon: GamePtr<WeaponBase>, hand: usize, total: i32) -> Option<i32> {
     let mut ledger = LEDGER.lock();
     let entry = ledger.entries.iter_mut().find(|e| e.weapon == weapon)?;
     entry.runtime.shot(hand, total)
 }
 
-pub(super) fn holds_fire(weapon: usize, hand: usize) -> bool {
+pub(super) fn holds_fire(weapon: GamePtr<WeaponBase>, hand: usize) -> bool {
     let ledger = LEDGER.lock();
     ledger
         .entries
@@ -378,7 +383,7 @@ pub(super) fn holds_fire(weapon: usize, hand: usize) -> bool {
         .is_some_and(|entry| entry.runtime.holds_fire(hand))
 }
 
-pub(super) fn magazine_only(weapon: usize, active: bool) {
+pub(super) fn magazine_only(weapon: GamePtr<WeaponBase>, active: bool) {
     if let Some(entry) = LEDGER
         .lock()
         .entries
@@ -390,7 +395,7 @@ pub(super) fn magazine_only(weapon: usize, active: bool) {
 }
 
 /// Loaded rounds excluded from a single pistol's magazine-capacity clamp.
-pub(crate) fn protected_rounds(weapon: usize) -> i32 {
+pub(crate) fn protected_rounds(weapon: GamePtr<WeaponBase>) -> i32 {
     LEDGER
         .lock()
         .entries
@@ -419,8 +424,10 @@ fn release_for_reset<Owner>(ledger: &Mutex<Ledger<Owner>>) {
 }
 
 struct Entry<Owner = Strong> {
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     owner: Owner,
+    /// The address of the reference-count block of the weapon's user, an identity only: a weapon
+    /// that changed users is adopted afresh.
     user: usize,
     runtime: Runtime,
     magazine_only: bool,

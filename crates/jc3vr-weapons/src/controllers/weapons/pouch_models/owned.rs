@@ -21,16 +21,17 @@ use jc3gi::{
     types::{math::Matrix4, shared_ptr::SharedPtr},
 };
 use jc3vr_body::controllers::aim::gun;
+use jc3vr_core::game_ptr::GamePtr;
 
 /// One owned instance of a game model, and the weapon it was made for, if any.
 #[derive(Debug, Copy, Clone, Default)]
 pub(crate) struct OwnedModel {
-    /// The instance (a `ModelInstance` address), or `None` before one is made.
-    instance: Option<usize>,
-    /// The model the instance was made from.
+    /// The instance, or `None` before one is made.
+    instance: Option<GamePtr<ModelInstance>>,
+    /// The address of the model the instance was made from, which only tells it from another.
     model: Option<usize>,
-    /// The weapon whose model it is (a `WeaponBase` address).
-    weapon: Option<usize>,
+    /// The weapon whose model it is.
+    weapon: Option<GamePtr<WeaponBase>>,
     visible: bool,
 }
 
@@ -51,7 +52,7 @@ impl OwnedModel {
         self.model
     }
 
-    pub(crate) const fn weapon(&self) -> Option<usize> {
+    pub(crate) const fn weapon(&self) -> Option<GamePtr<WeaponBase>> {
         self.weapon
     }
 
@@ -60,7 +61,7 @@ impl OwnedModel {
     /// # Safety
     ///
     /// The game thread, before the world update.
-    pub(crate) unsafe fn retarget(&mut self, weapon: Option<usize>) {
+    pub(crate) unsafe fn retarget(&mut self, weapon: Option<GamePtr<WeaponBase>>) {
         if self.weapon != weapon {
             unsafe { self.release() };
             self.weapon = weapon;
@@ -69,16 +70,19 @@ impl OwnedModel {
 
     /// The instance's own reference to its model, for `weapon`: what the instance is shown with,
     /// and another instance of the same model made from, while the model's game object is gone.
-    pub(crate) fn kept_for(&self, weapon: Option<usize>) -> Option<*const SharedPtr<Model>> {
+    pub(crate) fn kept_for(
+        &self,
+        weapon: Option<GamePtr<WeaponBase>>,
+    ) -> Option<*const SharedPtr<Model>> {
         let instance = self.keeps(weapon)?;
         // SAFETY: the instance is the payload's own, live until it is released on the game thread,
         // which is the thread every caller is on.
-        let model = unsafe { &raw const (*(instance as *const ModelInstance)).m_spModel };
+        let model = unsafe { &raw const (*instance.as_ptr()).m_spModel };
         (!unsafe { (*model).px }.is_null()).then_some(model)
     }
 
     /// The instance, when it was made for `weapon`.
-    fn keeps(&self, weapon: Option<usize>) -> Option<usize> {
+    fn keeps(&self, weapon: Option<GamePtr<WeaponBase>>) -> Option<GamePtr<ModelInstance>> {
         self.instance.filter(|_| self.weapon == weapon)
     }
 
@@ -123,7 +127,7 @@ impl OwnedModel {
         if let Some(instance) = self.instance {
             // SAFETY: the instance is the payload's own, live until it is released on this thread,
             // and it holds its model.
-            let model = unsafe { (*(instance as *const ModelInstance)).m_spModel.px.as_ref() };
+            let model = unsafe { (*instance.as_ptr()).m_spModel.px.as_ref() };
             if model.is_some_and(|m| m.m_Id.m_Hash == name_hash) {
                 unsafe { self.unhide() };
                 return Some(false);
@@ -153,7 +157,7 @@ impl OwnedModel {
         // camera's distance, as the explosives do.
         made.m_Flags.remove(ModelInstanceFlags::FLAG_CLIPONDISTANCE);
         self.model = Some(made.m_spModel.px as usize);
-        self.instance = Some(made as *mut ModelInstance as usize);
+        self.instance = Some(GamePtr::from_ref(made));
         self.visible = false;
         Some(())
     }
@@ -168,7 +172,7 @@ impl OwnedModel {
             && let (Some(instance), Some(manager)) =
                 (self.instance, unsafe { ModelInstanceManager::get() })
         {
-            unsafe { manager.ShowModelInstance(instance as *mut ModelInstance) };
+            unsafe { manager.ShowModelInstance(instance.as_ptr()) };
             self.visible = true;
         }
         self.visible
@@ -183,7 +187,7 @@ impl OwnedModel {
         if let (Some(instance), true) = (self.instance, self.visible)
             && let Some(manager) = unsafe { ModelInstanceManager::get() }
         {
-            unsafe { manager.HideModelInstance(instance as *mut ModelInstance) };
+            unsafe { manager.HideModelInstance(instance.as_ptr()) };
         }
         self.visible = false;
     }
@@ -197,7 +201,7 @@ impl OwnedModel {
         if let Some(instance) = self.instance.take()
             && let Some(manager) = unsafe { ModelInstanceManager::get() }
         {
-            unsafe { manager.AddToDeleteQueue(instance as *mut ModelInstance, false) };
+            unsafe { manager.AddToDeleteQueue(instance.as_ptr(), false) };
         }
         *self = OwnedModel::EMPTY;
     }
@@ -212,7 +216,7 @@ impl OwnedModel {
             return false;
         };
         // SAFETY: the instance is the payload's own, live until it is released on this thread.
-        unsafe { (*(instance as *mut ModelInstance)).UpdateMatrix(&Matrix4::from(matrix)) };
+        unsafe { (*instance.as_ptr()).UpdateMatrix(&Matrix4::from(matrix)) };
         true
     }
 }
@@ -224,7 +228,7 @@ impl OwnedModel {
 ///
 /// `weapon` is a live weapon of the local player, on the game thread before the world update.
 pub(crate) unsafe fn magazine_source(
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     kept: [&OwnedModel; 2],
 ) -> Option<*const SharedPtr<Model>> {
     unsafe { spare_model(weapon) }
@@ -237,8 +241,8 @@ pub(crate) unsafe fn magazine_source(
 /// # Safety
 ///
 /// As [`magazine_source`].
-pub(crate) unsafe fn without_magazine_prop(weapon: usize) -> Option<u32> {
-    let weapon = unsafe { (weapon as *const WeaponBase).as_ref() }?;
+pub(crate) unsafe fn without_magazine_prop(weapon: GamePtr<WeaponBase>) -> Option<u32> {
+    let weapon = unsafe { &*weapon.as_ptr() };
     let first = unsafe { gun::guns(weapon) }.next().flatten()?;
     (first.m_MagazineUniqueTag == WeaponData::NO_MAGAZINE_UNIQUE_TAG)
         .then_some(weapon.m_WeaponNameHash)
@@ -250,8 +254,8 @@ pub(crate) unsafe fn without_magazine_prop(weapon: usize) -> Option<u32> {
 /// # Safety
 ///
 /// As [`magazine_source`].
-pub(crate) unsafe fn spare_model(weapon: usize) -> Option<*const SharedPtr<Model>> {
-    let weapon = unsafe { (weapon as *const WeaponBase).as_ref() }?;
+pub(crate) unsafe fn spare_model(weapon: GamePtr<WeaponBase>) -> Option<*const SharedPtr<Model>> {
+    let weapon = unsafe { &*weapon.as_ptr() };
     let first = unsafe { gun::guns(weapon) }.next().flatten()?;
     let magazine = unsafe { first.m_MagazineObject.px.as_ref() }?;
     let model: *const SharedPtr<Model> = &magazine.m_Model;
@@ -261,23 +265,24 @@ pub(crate) unsafe fn spare_model(weapon: usize) -> Option<*const SharedPtr<Model
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::ptr_at;
 
     #[test]
     fn an_instance_keeps_its_model_for_its_own_weapon_only() {
         let owned = OwnedModel {
-            instance: Some(8),
+            instance: Some(ptr_at(8)),
             model: Some(7),
-            weapon: Some(1),
+            weapon: Some(ptr_at(1)),
             visible: true,
         };
-        assert_eq!(owned.keeps(Some(1)), Some(8));
-        assert_eq!(owned.keeps(Some(2)), None);
+        assert_eq!(owned.keeps(Some(ptr_at(1))), Some(ptr_at(8)));
+        assert_eq!(owned.keeps(Some(ptr_at(2))), None);
         assert_eq!(owned.keeps(None), None);
         assert_eq!(OwnedModel::EMPTY.keeps(None), None);
         let grenade = OwnedModel {
             weapon: None,
             ..owned
         };
-        assert_eq!(grenade.keeps(None), Some(8));
+        assert_eq!(grenade.keeps(None), Some(ptr_at(8)));
     }
 }

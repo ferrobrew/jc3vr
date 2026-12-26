@@ -1,22 +1,30 @@
 //! The arguments used by both native armed-weapon update phases.
 
 use glam::Vec3;
-use jc3gi::{equipment::weapon::WeaponInputs, types::math::Vector3};
-use jc3vr_core::published::{Stamp, Window};
+use jc3gi::{
+    equipment::weapon::{WeaponBase, WeaponInputs},
+    types::math::Vector3,
+};
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{Stamp, Window},
+};
 
 use crate::controllers::weapons::hold::tuning::HOLD;
 
 #[derive(Copy, Clone)]
 pub(super) struct HandTarget {
+    /// The address of the character the target is for, compared with the updating weapon's owner.
     pub owner: usize,
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     pub point: Vec3,
     pub at: Stamp,
 }
 
 pub(super) struct UpdateFacts {
+    /// The address of the updating weapon's owner.
     pub owner: usize,
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     pub hand_target: Option<HandTarget>,
     pub(crate) native_target: Option<Vec3>,
     pub now: Stamp,

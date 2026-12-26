@@ -9,11 +9,14 @@ use jc3vr_view::controllers::{
 };
 
 use super::*;
-use crate::controllers::weapons::{
-    docks::attachments::{Attachment, Missing, Occupancy, PoseSource, max_age},
-    hold::tuning::HOLSTERS,
-    mirror::attachment_markers,
-    volumes,
+use crate::{
+    controllers::weapons::{
+        docks::attachments::{Attachment, Missing, Occupancy, PoseSource, max_age},
+        hold::tuning::HOLSTERS,
+        mirror::attachment_markers,
+        volumes,
+    },
+    test_support::{ptr_at, weapon_key},
 };
 
 fn frames(character: Mat4) -> Frames {
@@ -47,12 +50,14 @@ fn native_sample(frames: &Frames) -> Sample {
                         SocketUse::Dock
                     }),
                     occupancy: if occupied {
-                        Occupancy::Occupied { object: Some(11) }
+                        Occupancy::Occupied {
+                            object: Some(weapon_key(11)),
+                        }
                     } else {
                         Occupancy::Empty
                     },
                     item: None,
-                    source: PoseSource::VisibleGrip { object: 11 },
+                    source: PoseSource::VisibleGrip { object: ptr_at(11) },
                     pose: Ok(Pose {
                         position: frames
                             .cockpit
@@ -80,7 +85,9 @@ fn offer_sample(frames: &Frames) -> Sample {
         let base = Attachment {
             hand: None,
             usage: None,
-            occupancy: Occupancy::Occupied { object: Some(11) },
+            occupancy: Occupancy::Occupied {
+                object: Some(weapon_key(11)),
+            },
             ..base
         };
         sample.attachments.push(base);
@@ -194,7 +201,9 @@ fn restricted_draws_preserve_base_observations_and_missing_pose_diagnostics() {
     let mut native = offer_sample(&frames);
     for attachment in &mut native.attachments {
         if matches!(attachment.socket, Socket::Shoulder(_)) {
-            attachment.source = PoseSource::UnavailableWeapon { object: Some(11) };
+            attachment.source = PoseSource::UnavailableWeapon {
+                object: Some(weapon_key(11)),
+            };
             attachment.pose = Err(Missing::Weapon);
         }
     }
@@ -307,7 +316,9 @@ fn unavailable_provider_clears_published_offers_and_candidates() {
 fn missing_native_poses_stay_missing_and_no_fit_keeps_occupancy() {
     let frames = frames(Mat4::IDENTITY);
     let mut native = native_sample(&frames);
-    native.attachments[0].source = PoseSource::UnavailableWeapon { object: Some(11) };
+    native.attachments[0].source = PoseSource::UnavailableWeapon {
+        object: Some(weapon_key(11)),
+    };
     native.attachments[0].pose = Err(Missing::Weapon);
     native.attachments[1].pose = Err(Missing::Bone);
     native.attachments[2].usage = Some(SocketUse::NoFit);

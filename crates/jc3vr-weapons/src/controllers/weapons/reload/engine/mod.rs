@@ -22,7 +22,7 @@ mod detach;
 mod detours;
 mod load;
 
-use std::{ptr::NonNull, sync::OnceLock};
+use std::{ptr, ptr::NonNull, sync::OnceLock};
 
 pub(super) use detach::{DetachOutcome, borrow_spare, detach_serial};
 // The detach's pure accounting is exercised directly by the reload's tests.
@@ -35,6 +35,7 @@ use jc3gi::{
     character::character::Character,
     equipment::weapon::{
         ModelAttachementWeaponComponent, ReloadType, SniperWeapon, WeaponBase, WeaponComponentType,
+        WeaponData,
     },
 };
 use jc3vr_body::{
@@ -45,6 +46,7 @@ use jc3vr_body::{
     },
     hooks::character::acts::resolve_act_id,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 pub use load::load_full;
 pub(super) use load::{
@@ -111,7 +113,7 @@ pub unsafe fn read(weapon: &WeaponBase) -> Reading {
         name_hash: weapon.m_WeaponNameHash,
         capacity,
         magazine: weapon.m_MagazineAmmo,
-        chambers: ammo::protected_rounds(weapon as *const WeaponBase as usize),
+        chambers: ammo::protected_rounds(GamePtr::from_ref(weapon)),
         out: weapon.m_WeaponIsWithoutMagazine,
         exempt: reload_type == ReloadType::E_RELOAD_NO_ANIMATION as i32
             || unsafe { limited_ammo(weapon) }.is_none(),
@@ -145,11 +147,11 @@ pub(crate) unsafe fn bursting(weapon: &WeaponBase, index: usize) -> bool {
 ///
 /// # Safety
 ///
-/// `weapon` must be live. The local character's address is the one the input tick publishes
+/// `weapon` must be live. The local character is the one the input tick publishes
 /// ([`ik::local_character`]), so this may run on the weapon's update thread.
 pub(super) unsafe fn unlimited(weapon: &WeaponBase) -> bool {
-    let player = unsafe { (ik::local_character() as *const Character).as_ref() };
-    let player = player.is_some_and(|player| unsafe { player.HasUnlimitedAmmo() });
+    let player = ik::local_character()
+        .is_some_and(|player| unsafe { (*player.as_ptr()).HasUnlimitedAmmo() });
     player || unsafe { weapon.m_Tuning.as_ref() }.is_some_and(|tuning| tuning.m_unlimited_ammo)
 }
 
@@ -203,7 +205,7 @@ pub(crate) unsafe fn measure_gun(
 
 /// Resolve an identity to its original current native source, never to a pointer from the key.
 /// The caller's input or owner-update phase must retain that source and serialize native access.
-unsafe fn owned_handle(address: usize) -> Option<NonNull<WeaponBase>> {
+unsafe fn owned_handle(address: GamePtr<WeaponBase>) -> Option<NonNull<WeaponBase>> {
     let owner = unsafe { Character::GetLocalPlayerCharacter().as_ref() }?;
     inventory_slots::handle(&owner.m_Inventory, address)
         .or_else(|| unsafe { carry::weapon_handle(address) })
@@ -214,7 +216,7 @@ unsafe fn owned_handle(address: usize) -> Option<NonNull<WeaponBase>> {
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub(crate) unsafe fn magazine_tag(address: usize, index: usize) -> Option<i32> {
+pub(crate) unsafe fn magazine_tag(address: GamePtr<WeaponBase>, index: usize) -> Option<i32> {
     let mut source = unsafe { owned_handle(address) }?;
     let weapon = unsafe { source.as_mut() };
     let gun = unsafe { gun_at(weapon, index) }?;
@@ -237,7 +239,7 @@ pub(crate) unsafe fn local_player_matrix() -> Option<Mat4> {
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub(crate) unsafe fn cycled(address: usize, kind: ActionKind, clip: bool) {
+pub(crate) unsafe fn cycled(address: GamePtr<WeaponBase>, kind: ActionKind, clip: bool) {
     let Some(mut source) = (unsafe { owned_handle(address) }) else {
         return;
     };
@@ -245,7 +247,7 @@ pub(crate) unsafe fn cycled(address: usize, kind: ActionKind, clip: bool) {
     let act = match kind {
         ActionKind::Bolt => {
             if is_sniper(weapon) {
-                let sniper = unsafe { &mut *(weapon as *mut WeaponBase).cast::<SniperWeapon>() };
+                let sniper = unsafe { &mut *ptr::from_mut(weapon).cast::<SniperWeapon>() };
                 sniper.m_HasFiredThisInput = false;
             }
             sniper_bolt_act()
@@ -271,7 +273,11 @@ pub(crate) unsafe fn cycled(address: usize, kind: ActionKind, clip: bool) {
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub(super) unsafe fn play_sound(address: usize, index: usize, sound: GunSound) -> Option<u32> {
+pub(super) unsafe fn play_sound(
+    address: GamePtr<WeaponBase>,
+    index: usize,
+    sound: GunSound,
+) -> Option<u32> {
     let source = unsafe { owned_handle(address) }?;
     unsafe { sounds::play(source.as_ref(), index, sound) }
 }
@@ -282,7 +288,7 @@ pub(super) unsafe fn play_sound(address: usize, index: usize, sound: GunSound) -
 /// # Safety
 ///
 /// As [`play_sound`].
-pub(super) unsafe fn play_seat_sound(address: usize, index: usize) -> Option<u32> {
+pub(super) unsafe fn play_seat_sound(address: GamePtr<WeaponBase>, index: usize) -> Option<u32> {
     unsafe { play_sound(address, index, GunSound::Seat) }
 }
 
@@ -292,7 +298,7 @@ pub(super) unsafe fn play_seat_sound(address: usize, index: usize) -> Option<u32
 /// # Safety
 ///
 /// As [`play_sound`].
-pub(super) unsafe fn play_refuse_sound(address: usize, index: usize) -> Option<u32> {
+pub(super) unsafe fn play_refuse_sound(address: GamePtr<WeaponBase>, index: usize) -> Option<u32> {
     unsafe { play_sound(address, index, GunSound::Refuse) }
 }
 
@@ -303,23 +309,26 @@ pub(super) unsafe fn play_refuse_sound(address: usize, index: usize) -> Option<u
 /// # Safety
 ///
 /// As [`play_sound`].
-pub(super) unsafe fn bolt_fired(address: usize) -> bool {
+pub(super) unsafe fn bolt_fired(address: GamePtr<WeaponBase>) -> bool {
     let Some(source) = (unsafe { owned_handle(address) }) else {
         return false;
     };
     let weapon = unsafe { source.as_ref() };
     is_sniper(weapon)
-        && unsafe { &*(weapon as *const WeaponBase).cast::<SniperWeapon>() }.m_HasFiredThisInput
+        && unsafe { &*ptr::from_ref(weapon).cast::<SniperWeapon>() }.m_HasFiredThisInput
 }
 
-/// The address of gun `index` of the weapon at `address`, whose skeleton the action's bone rides.
+/// Gun `index` of the weapon at `address`, whose skeleton the action's bone rides.
 ///
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub(crate) unsafe fn gun_address(address: usize, index: usize) -> Option<usize> {
+pub(crate) unsafe fn gun_of(
+    address: GamePtr<WeaponBase>,
+    index: usize,
+) -> Option<GamePtr<WeaponData>> {
     let source = unsafe { owned_handle(address) }?;
-    unsafe { gun_ptr(source.as_ref(), index) }.map(|gun| gun.as_ptr() as usize)
+    unsafe { gun_ptr(source.as_ref(), index) }.map(GamePtr::from)
 }
 
 /// Gun `index` of the weapon at `address`'s world matrix, as of the last simulation tick.
@@ -327,7 +336,7 @@ pub(crate) unsafe fn gun_address(address: usize, index: usize) -> Option<usize> 
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub(super) unsafe fn gun_world(address: usize, index: usize) -> Option<Mat4> {
+pub(super) unsafe fn gun_world(address: GamePtr<WeaponBase>, index: usize) -> Option<Mat4> {
     let source = unsafe { owned_handle(address) }?;
     let gun = unsafe { gun_at(source.as_ref(), index) }?;
     let matrix = Mat4::from(gun.m_WorldMatrixT1);
@@ -340,7 +349,7 @@ pub(super) unsafe fn gun_world(address: usize, index: usize) -> Option<Mat4> {
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub(super) unsafe fn gun_has_bone(address: usize, index: usize, hash: u32) -> bool {
+pub(super) unsafe fn gun_has_bone(address: GamePtr<WeaponBase>, index: usize, hash: u32) -> bool {
     let Some(source) = (unsafe { owned_handle(address) }) else {
         return false;
     };
@@ -387,7 +396,7 @@ unsafe fn model_parts<'a>(
 /// # Safety
 ///
 /// The weapon must be owned and live on the input thread, outside the world update.
-pub(crate) unsafe fn show_magazine_part(address: usize, shown: bool) {
+pub(crate) unsafe fn show_magazine_part(address: GamePtr<WeaponBase>, shown: bool) {
     let Some(source) = (unsafe { owned_handle(address) }) else {
         return;
     };

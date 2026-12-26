@@ -8,7 +8,11 @@
 //! ([`publish`]), for the readers outside the tick ([`hands`]). A stand-down publishes empty hands
 //! ([`clear`]).
 
-use jc3vr_core::published::{Published, Stage};
+use jc3gi::equipment::{explosive::Explosive, weapon::WeaponBase};
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{Published, Stage},
+};
 
 use crate::controllers::loadout::item::ItemKind;
 
@@ -20,8 +24,8 @@ pub struct HandContents {
     /// Whether the hand holds a gun of the wielded weapon. The C4 the game's planting mode wields
     /// is not a gun.
     pub wielded: bool,
-    /// The weapon armed in the hand, by its address.
-    pub armed: Option<usize>,
+    /// The weapon armed in the hand.
+    pub armed: Option<GamePtr<WeaponBase>>,
     /// The grenade in the hand.
     pub grenade: Option<HeldGrenade>,
     /// The C4 throw that belongs to the hand.
@@ -30,8 +34,8 @@ pub struct HandContents {
     pub detonator: bool,
     /// Whether the hand holds a round for the reload.
     pub round: bool,
-    /// The weapon whose foregrip the hand braces, by its address, held by the other hand.
-    pub braces: Option<usize>,
+    /// The weapon whose foregrip the hand braces, held by the other hand.
+    pub braces: Option<GamePtr<WeaponBase>>,
     /// Whether the hand's fire input is on.
     pub fired: bool,
 }
@@ -52,8 +56,8 @@ pub enum HeldGrenade {
 pub enum HeldCharge {
     /// No primed charge is in the hand: the weapon has not primed it yet.
     Asked,
-    /// The primed charge at this address is in the hand.
-    Primed(usize),
+    /// This primed charge is in the hand.
+    Primed(GamePtr<Explosive>),
 }
 
 /// What a hand that opens its grip on a held thing passes to the other hand's grab.
@@ -143,7 +147,7 @@ mod tests {
                 ..Default::default()
             },
             HandContents {
-                armed: Some(1),
+                armed: GamePtr::new(std::ptr::dangling()),
                 ..Default::default()
             },
             HandContents {
@@ -177,7 +181,7 @@ mod tests {
         // The brace and the fire input are not things held.
         assert!(
             HandContents {
-                braces: Some(1),
+                braces: GamePtr::new(std::ptr::dangling()),
                 fired: true,
                 ..Default::default()
             }
@@ -187,7 +191,7 @@ mod tests {
 
     #[test]
     fn a_safe_grenade_passes_before_a_charge_and_a_charge_before_the_gun() {
-        let primed = Some(HeldCharge::Primed(7));
+        let primed = GamePtr::new(std::ptr::dangling()).map(HeldCharge::Primed);
         let contents = |grenade, charge| HandContents {
             wielded: true,
             grenade,

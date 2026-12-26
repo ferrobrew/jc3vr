@@ -59,6 +59,7 @@ use jc3vr_body::controllers::{
     },
     physics::{characters::character_object, refs::Strong},
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -70,7 +71,7 @@ use crate::controllers::{
         engine::{skip_interpolation, slot_of},
         inventory::{
             engine as inventory_engine,
-            engine::{ObjectKey, Seen, kind_of, refresh_hud, strong_to},
+            engine::{Seen, kind_of, refresh_hud, strong_to},
             lost,
             persist::Record,
             slots, sockets,
@@ -133,7 +134,7 @@ pub(crate) unsafe fn seen() -> Vec<(Seen, Socket)> {
 }
 
 /// The carried weapons' objects.
-pub(crate) fn objects() -> Vec<ObjectKey> {
+pub(crate) fn objects() -> Vec<GamePtr<WeaponBase>> {
     CARRY.lock().iter().map(|c| c.object).collect()
 }
 
@@ -151,7 +152,7 @@ pub(crate) unsafe fn each(visit: &mut WeaponVisitor<'_>) {
 }
 
 /// Whether `object` is carried.
-pub(crate) fn contains(object: ObjectKey) -> bool {
+pub(crate) fn contains(object: GamePtr<WeaponBase>) -> bool {
     CARRY.lock().iter().any(|c| c.object == object)
 }
 
@@ -161,7 +162,7 @@ pub(crate) fn contains(object: ObjectKey) -> bool {
 ///
 /// The caller's phase must prevent carry-set removal until each use ends, and serialize native
 /// mutation. The address is only a lookup key; the retained strong reference supplies the pointer.
-pub(crate) unsafe fn weapon_handle(object: ObjectKey) -> Option<NonNull<WeaponBase>> {
+pub(crate) unsafe fn weapon_handle(object: GamePtr<WeaponBase>) -> Option<NonNull<WeaponBase>> {
     CARRY
         .lock()
         .iter()
@@ -170,7 +171,7 @@ pub(crate) unsafe fn weapon_handle(object: ObjectKey) -> Option<NonNull<WeaponBa
 }
 
 /// Take `object` out of the carry set, handing over its strong reference.
-pub(crate) fn release(object: ObjectKey) -> Option<Strong> {
+pub(crate) fn release(object: GamePtr<WeaponBase>) -> Option<Strong> {
     take(object).map(|c| c.strong)
 }
 
@@ -182,7 +183,7 @@ pub(crate) fn release(object: ObjectKey) -> Option<Strong> {
 ///
 /// `weapon` must be live, on the game thread before the world update.
 pub(crate) unsafe fn keep(weapon: &WeaponBase, socket: Socket) -> bool {
-    let object = weapon as *const WeaponBase as ObjectKey;
+    let object = GamePtr::from_ref(weapon);
     if contains(object) {
         return true;
     }
@@ -245,10 +246,10 @@ pub(crate) unsafe fn carry_loose(
     owner: &mut Character,
     strong: Strong,
     socket: Socket,
-) -> Result<ObjectKey, CarryRefusal> {
-    let pointer = inventory_engine::weapon_of(&strong);
+) -> Result<GamePtr<WeaponBase>, CarryRefusal> {
+    let object = inventory_engine::weapon_of(&strong);
     // SAFETY: the strong reference keeps the weapon alive.
-    let weapon = unsafe { &mut *pointer };
+    let weapon = unsafe { &mut *object.as_ptr() };
     if unsafe { slot_of(weapon) }.is_none_or(|slot| !inventory_engine::tracks(slot)) {
         return Err(CarryRefusal::Unsupported);
     }
@@ -274,7 +275,6 @@ pub(crate) unsafe fn carry_loose(
         return Err(CarryRefusal::NotDone);
     }
     unsafe { skip_interpolation(weapon) };
-    let object = pointer as ObjectKey;
     push(Carried {
         object,
         strong,
@@ -338,8 +338,7 @@ pub(crate) unsafe fn place(
     p4: f32,
     transform_type: u32,
 ) {
-    let local = ik::local_character();
-    if local == 0 || character as usize != local {
+    if !ik::is_local_character(character) {
         return;
     }
     let (Some(inventory), Some(character)) =
@@ -347,7 +346,7 @@ pub(crate) unsafe fn place(
     else {
         return;
     };
-    if inventory.m_Character as usize != local {
+    if !ik::is_local_character(inventory.m_Character) {
         return;
     }
     let to_world = Mat4::from(character.m_WorldMatrixT1);
@@ -408,8 +407,7 @@ pub(crate) unsafe fn place_slots(inventory: *mut Inventory) {
     let Some(inventory) = (unsafe { inventory.as_ref() }) else {
         return;
     };
-    let local = ik::local_character();
-    if local == 0 || inventory.m_Character as usize != local {
+    if !ik::is_local_character(inventory.m_Character) {
         return;
     }
     for (weapon, socket) in unsafe { off_dock(inventory) } {
@@ -430,9 +428,7 @@ pub(crate) unsafe fn end_pass(inventory: *mut Inventory) {
     if COUNT.load(Ordering::Relaxed) == 0 {
         return;
     }
-    let local = ik::local_character();
-    let ours = unsafe { inventory.as_ref() }
-        .is_some_and(|i| local != 0 && i.m_Character as usize == local);
+    let ours = unsafe { inventory.as_ref() }.is_some_and(|i| ik::is_local_character(i.m_Character));
     if !ours {
         return;
     }
@@ -460,7 +456,7 @@ pub(crate) unsafe fn end_pass(inventory: *mut Inventory) {
 
 /// One carried weapon.
 struct Carried {
-    object: ObjectKey,
+    object: GamePtr<WeaponBase>,
     strong: Strong,
     /// The socket it sat on when it came into the set, kept for it while a hand holds it.
     socket: Socket,
@@ -468,7 +464,7 @@ struct Carried {
 
 impl Carried {
     fn weapon(&self) -> *mut WeaponBase {
-        inventory_engine::weapon_of(&self.strong)
+        inventory_engine::weapon_of(&self.strong).as_ptr()
     }
 }
 
@@ -487,7 +483,7 @@ fn push(carried: Carried) {
     COUNT.store(carry.len(), Ordering::Relaxed);
 }
 
-fn take(object: ObjectKey) -> Option<Carried> {
+fn take(object: GamePtr<WeaponBase>) -> Option<Carried> {
     let mut carry = CARRY.lock();
     let index = carry.iter().position(|c| c.object == object)?;
     let carried = carry.remove(index);
@@ -504,9 +500,7 @@ unsafe fn at_own_dock(weapon: &WeaponBase, socket: Socket) -> bool {
         return false;
     };
     match socket {
-        Socket::Hip(side) if single::is(weapon as *const WeaponBase as usize) => {
-            side == Hand::Right
-        }
+        Socket::Hip(side) if single::is(GamePtr::from_ref(weapon)) => side == Hand::Right,
         _ => socket.is_native(slot),
     }
 }
@@ -520,8 +514,7 @@ unsafe fn off_dock(inventory: &Inventory) -> Vec<(&'static mut WeaponBase, Socke
             if weapon.m_State != WeaponState::E_WS_HOLSTERED {
                 return None;
             }
-            let Some(Place::Socket(socket)) = live::place_of(weapon as *const WeaponBase as usize)
-            else {
+            let Some(Place::Socket(socket)) = live::place_of(GamePtr::from_ref(weapon)) else {
                 return None;
             };
             (!unsafe { at_own_dock(weapon, socket) }).then_some((weapon, socket))
@@ -552,11 +545,9 @@ unsafe fn write_bone(weapon: &mut WeaponBase, socket: Socket) {
 ///
 /// `weapon` must be live.
 unsafe fn borrows_second_offset(weapon: &WeaponBase, socket: Socket) -> bool {
-    takes_left_offset(
-        socket,
-        single::is(weapon as *const WeaponBase as usize),
-        unsafe { gun_count(weapon) },
-    )
+    takes_left_offset(socket, single::is(GamePtr::from_ref(weapon)), unsafe {
+        gun_count(weapon)
+    })
 }
 
 /// [`borrows_second_offset`] from the socket, whether the weapon is a single pistol, and its count
@@ -668,9 +659,7 @@ fn update_weapon_visibility(inventory: *mut Inventory, visible: bool) {
     if COUNT.load(Ordering::Relaxed) == 0 {
         return;
     }
-    let local = ik::local_character();
-    let ours = unsafe { inventory.as_ref() }
-        .is_some_and(|i| local != 0 && i.m_Character as usize == local);
+    let ours = unsafe { inventory.as_ref() }.is_some_and(|i| ik::is_local_character(i.m_Character));
     if !ours {
         return;
     }

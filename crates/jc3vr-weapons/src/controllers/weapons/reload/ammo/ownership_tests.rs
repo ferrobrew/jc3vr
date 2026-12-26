@@ -4,6 +4,7 @@ use std::sync::{
 };
 
 use super::*;
+use crate::test_support::ptr_at;
 
 struct Owner {
     ledger: Weak<Mutex<Ledger<Owner>>>,
@@ -29,7 +30,7 @@ fn reset_releases_every_ledger_owner_outside_lock_and_reused_address_has_no_part
     let released = Arc::new(AtomicUsize::new(0));
     for weapon in 1..=MAX_RECORDS {
         ledger.lock().entries.push(Entry {
-            weapon,
+            weapon: ptr_at(weapon),
             owner: Owner {
                 ledger: Arc::downgrade(&ledger),
                 released: released.clone(),
@@ -58,7 +59,7 @@ fn reset_releases_every_ledger_owner_outside_lock_and_reused_address_has_no_part
     release_for_reset(&ledger);
     assert_eq!(released.load(Ordering::Relaxed), MAX_RECORDS);
     ledger.lock().entries.push(Entry {
-        weapon: 1,
+        weapon: ptr_at(1),
         owner: Owner {
             ledger: Arc::downgrade(&ledger),
             released: released.clone(),

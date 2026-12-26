@@ -211,7 +211,7 @@ mod tests {
     use jc3vr_view::controllers::cockpit::CockpitTransform;
 
     use super::*;
-    use crate::controllers::weapons::reload::plan;
+    use crate::{controllers::weapons::reload::plan, test_support::ptr_at};
 
     #[test]
     fn the_rounds_stand_mouth_up_on_the_pouch() {
@@ -242,7 +242,7 @@ mod tests {
         let wanted = BeltSpeedloader {
             pouch,
             side: Hand::Right,
-            weapon: 7,
+            weapon: ptr_at(7),
             round,
         };
         let local = group_local(&wanted, &frames).expect("a usable frame places the group");

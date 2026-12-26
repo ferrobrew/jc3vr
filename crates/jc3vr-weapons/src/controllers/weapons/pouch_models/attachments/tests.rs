@@ -10,9 +10,12 @@ use jc3vr_view::controllers::{
 };
 
 use super::*;
-use crate::controllers::weapons::{
-    mirror::{PouchRenderContext, pouch_render_markers},
-    pouch_models::{render_character, render_matrix},
+use crate::{
+    controllers::weapons::{
+        mirror::{PouchRenderContext, pouch_render_markers},
+        pouch_models::{render_character, render_matrix},
+    },
+    test_support::ptr_at,
 };
 
 fn frames() -> Frames {
@@ -38,7 +41,7 @@ fn wanted(prop: Prop, side: Hand, orientation: Quat) -> ShownPouch {
             orientation,
         },
         side,
-        weapon: (prop == Prop::Magazine).then_some(13),
+        weapon: (prop == Prop::Magazine).then_some(ptr_at(13)),
     }
 }
 

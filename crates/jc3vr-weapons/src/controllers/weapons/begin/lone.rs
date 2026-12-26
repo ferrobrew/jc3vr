@@ -32,7 +32,7 @@ pub(super) fn lone_gun(_game: &GameTick<'_>, b: &mut Begin) {
     b.foregrip_hand = braced.and_then(|w| w.holder).map(Hand::other);
     let foregrip_hand = b.foregrip_hand;
     let handover_allowed =
-        b.context.modes.guns && lone.is_some_and(|w| hold::owned_holder(w.address).is_some());
+        b.context.modes.guns && lone.is_some_and(|w| hold::owned_holder(w.native).is_some());
     let on_gun = match (braced, b.braced_geometry, b.shape) {
         (Some(w), Some(g), Some(shape)) => w.holder.and_then(|holder| {
             Some(GunOnHand {
@@ -85,7 +85,7 @@ pub(super) fn lone_gun(_game: &GameTick<'_>, b: &mut Begin) {
                 }
                 _ => {}
             }
-            if let Some(h) = hold.filter(|h| braced.is_some_and(|w| w.address == h.weapon)) {
+            if let Some(h) = hold.filter(|h| braced.is_some_and(|w| w.native == h.weapon)) {
                 // A pump the reload has out sets where the hand is along the barrel.
                 if let Some((point, region)) = brace_slide(&gun, h.holder.other(), active)
                     && !foregrip::pumping(h.weapon)
@@ -115,12 +115,12 @@ pub(super) fn lone_gun(_game: &GameTick<'_>, b: &mut Begin) {
     if handover_allowed
         && hold.is_none()
         && let Some(w) = lone
-        && let Some(holder) = hold::owned_holder(w.address)
+        && let Some(holder) = hold::owned_holder(w.native)
         && let Some(current) = weighted_hands(active)[holder.index()]
     {
         // SAFETY: The owned held weapon is read on the game thread before the world update.
         let grip = unsafe {
-            hold::take::measured_handle_point(w.address, holder, &current, active.world_scale)
+            hold::take::measured_handle_point(w.native, holder, &current, active.world_scale)
         }
         .unwrap_or(current.grip.position);
         if let Some(candidate) =

@@ -17,7 +17,7 @@ use jc3vr_body::controllers::{
     held::{native::gun_count, pickup::Refusal},
     physics::{characters::character_object, refs::Strong},
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 
@@ -40,7 +40,7 @@ use crate::controllers::{
 /// One member of one observed physical source. A generation never identifies a replacement rack.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct Member {
-    pub source: usize,
+    pub source: GamePtr<WeaponBase>,
     pub generation: u64,
     pub index: u8,
 }
@@ -71,7 +71,7 @@ pub(crate) unsafe fn targets(
         return false;
     }
     let callback_busy = gives::member_pending();
-    let address = weapon as *const WeaponBase as usize;
+    let address = GamePtr::from_ref(weapon);
     let now = Instant::now();
     let mut state = STATE.lock();
     let at = match state.sources.iter().position(|s| s.address == address) {
@@ -96,7 +96,7 @@ pub(crate) unsafe fn targets(
     source.seen = now;
     for index in 0..2 {
         if matches!(source.members[index], Stage::Taken) {
-            unsafe { hide_gun(&mut *(source.address as *mut WeaponBase), index) };
+            unsafe { hide_gun(&mut *source.address.as_ptr(), index) };
         }
         let member = source.member(index);
         if !matches!(source.members[index], Stage::Ready(_)) {
@@ -144,9 +144,9 @@ pub(crate) unsafe fn targets(
     if let Some(member) = request {
         // PickupStart supplies the native ammo amount; the give detour divides it between members.
         gives::within_member_start(member, || unsafe {
-            (*(address as *mut WeaponBase)).PickupStart(character_object(owner));
+            (*address.as_ptr()).PickupStart(character_object(owner));
         });
-        tracing::info!(target: "controllers", source = address, generation = member.generation,
+        tracing::info!(target: "controllers", source = address.address(), generation = member.generation,
             member = member.index, "rack: requested a native source member");
     }
     true
@@ -165,7 +165,7 @@ pub(crate) unsafe fn prepare(owner: &Character, weapon: &WeaponBase, alive: Stro
 
 /// The member of the observed pair at `source` that a take aimed at its gun `preferred` claims:
 /// that gun's while it is still at the source, else the other gun's.
-pub(crate) fn member_for(source: usize, preferred: u8) -> Option<Member> {
+pub(crate) fn member_for(source: GamePtr<WeaponBase>, preferred: u8) -> Option<Member> {
     if let Some(member) = finite::member_for(source, preferred) {
         return Some(member);
     }
@@ -247,7 +247,7 @@ pub(crate) unsafe fn staged(game: &GameTick<'_>, member: Member, actor: Strong) 
         unsafe { finite::staged(member, actor) };
         return;
     }
-    let weapon = unsafe { &mut *engine::weapon_of(&actor) };
+    let weapon = unsafe { &mut *engine::weapon_of(&actor).as_ptr() };
     if !unsafe { whole_pair(weapon) } {
         unsafe { weapon.Despawn() };
         return;
@@ -265,16 +265,11 @@ pub(crate) unsafe fn staged(game: &GameTick<'_>, member: Member, actor: Strong) 
         unsafe { weapon.Despawn() };
         return;
     }
-    if let Some(display) = unsafe {
-        gun(
-            &*(source.address as *const WeaponBase),
-            member.index as usize,
-        )
-    } {
+    if let Some(display) = unsafe { gun(&*source.address.as_ptr(), member.index as usize) } {
         unsafe { place_guns(weapon, display.m_WorldMatrixT1) };
     }
     source.members[member.index as usize].supply(actor);
-    tracing::info!(target: "controllers", source = member.source, generation = member.generation,
+    tracing::info!(target: "controllers", source = member.source.address(), generation = member.generation,
         member = member.index, "rack: the initialized member waits at its source");
 }
 
@@ -309,7 +304,7 @@ impl Claim {
 
     /// The claimed pistol.
     pub(crate) fn weapon(&self) -> *mut WeaponBase {
-        engine::weapon_of(&self.actor)
+        engine::weapon_of(&self.actor).as_ptr()
     }
 
     /// Settle the claim after its take: `accepted` when the pistol went into the hand.
@@ -350,7 +345,7 @@ pub(crate) unsafe fn claim(
         let stage = &mut source.members[member.index as usize];
         stage.take().ok_or(SourceRefusal::CopyPending)?
     };
-    let weapon = unsafe { &mut *engine::weapon_of(&actor) };
+    let weapon = unsafe { &mut *engine::weapon_of(&actor).as_ptr() };
     // A staged actor is not in the single-pistol inventory watch until the take makes it owned.
     let admitted =
         unsafe { designate_member(weapon) }.and_then(|()| unsafe { admit(owner, weapon, hand) });
@@ -390,19 +385,14 @@ pub(super) unsafe fn admit(
 /// Settle an unlimited rack's claimed member: hide its gun at the source when it left, or put the
 /// staged actor back.
 unsafe fn settle_unlimited(member: Member, actor: Strong, accepted: bool) {
-    let weapon = unsafe { &mut *engine::weapon_of(&actor) };
+    let weapon = unsafe { &mut *engine::weapon_of(&actor).as_ptr() };
     let mut state = STATE.lock();
     let Some(source) = find_mut(&mut state, member) else {
         return;
     };
     if accepted {
         // Hide only the member that left; the other native source gun remains visible.
-        unsafe {
-            hide_gun(
-                &mut *(source.address as *mut WeaponBase),
-                member.index as usize,
-            )
-        };
+        unsafe { hide_gun(&mut *source.address.as_ptr(), member.index as usize) };
     } else {
         unsafe { weapon.SetState(WeaponState::E_WS_WEAPON_RACK, true) };
         unsafe { weapon.SetVisible(false, false, false) };
@@ -453,7 +443,7 @@ pub(crate) fn clear() {
 }
 
 unsafe fn designate_member(weapon: &mut WeaponBase) -> Result<(), Refusal> {
-    (single::is(weapon as *const WeaponBase as usize)
+    (single::is(GamePtr::from_ref(weapon))
         || unsafe { single::designate(weapon, "a paired rack member") })
     .then_some(())
     .ok_or(Refusal::NotTaken)
@@ -462,7 +452,7 @@ unsafe fn designate_member(weapon: &mut WeaponBase) -> Result<(), Refusal> {
 const MAX_SOURCES: usize = 8;
 
 struct Source {
-    address: usize,
+    address: GamePtr<WeaponBase>,
     generation: u64,
     alive: Strong,
     seen: Instant,
@@ -591,13 +581,13 @@ fn member_points(gun: &WeaponData) -> Option<([glam::Vec3; 2], Pose)> {
 }
 
 unsafe fn retire(source: Source) {
-    let weapon = unsafe { &mut *(source.address as *mut WeaponBase) };
+    let weapon = unsafe { &mut *source.address.as_ptr() };
     if weapon.m_State == WeaponState::E_WS_WEAPON_RACK {
         unsafe { weapon.SetVisible(true, true, false) };
     }
     for member in source.members {
         if let Stage::Ready(actor) = member {
-            unsafe { (*engine::weapon_of(&actor)).Despawn() };
+            unsafe { (*engine::weapon_of(&actor).as_ptr()).Despawn() };
         }
     }
     drop(source.alive);
@@ -610,7 +600,7 @@ mod tests {
     use jc3gi::equipment::weapon::WeaponClass;
 
     use super::*;
-    use crate::controllers::weapons::dual_wield::single::set;
+    use crate::{controllers::weapons::dual_wield::single::set, test_support::ptr_at};
 
     #[test]
     fn a_full_production_single_set_refuses_before_take_and_restores_ready() {
@@ -618,7 +608,7 @@ mod tests {
             .map(|index| 0x7200_0000 + index)
             .collect();
         for &object in &added {
-            assert_eq!(set::insert(object), Ok(true));
+            assert_eq!(set::insert(ptr_at(object)), Ok(true));
         }
         let mut storage = Box::new(MaybeUninit::<WeaponBase>::zeroed());
         // SAFETY: the mapped enums receive valid values before the initialized weapon is borrowed.
@@ -639,9 +629,9 @@ mod tests {
         assert_eq!(result, Err(Refusal::NotTaken));
         assert!(!taken);
         assert!(matches!(stage, Stage::Ready(17)));
-        assert!(!single::is(weapon as *const WeaponBase as usize));
+        assert!(!single::is(GamePtr::from_ref(weapon)));
         for object in added {
-            assert!(set::remove(object));
+            assert!(set::remove(ptr_at(object)));
         }
     }
 
@@ -649,7 +639,7 @@ mod tests {
     fn native_pair_allocation_is_conserved_for_both_grab_orders() {
         for ammo in 0..65 {
             let member = Member {
-                source: 17,
+                source: ptr_at(17),
                 generation: 4,
                 index: 0,
             };
@@ -736,7 +726,7 @@ mod tests {
                 find(
                     &state,
                     Member {
-                        source: 17,
+                        source: ptr_at(17),
                         generation: 4,
                         index
                     }

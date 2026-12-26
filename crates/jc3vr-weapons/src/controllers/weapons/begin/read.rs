@@ -1,7 +1,6 @@
 //! The begin half's reading stages: the local player, the guns in the hands, and their geometry.
 
 use glam::Mat4;
-use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{
     grab::{Candidate, GrabVolume, models::ModelSet, socket::Socket},
     held::guns::{self, GunHolds},
@@ -85,11 +84,11 @@ pub(super) fn player(game: &GameTick<'_>, b: &mut Begin) {
             let beside = Hand::BOTH
                 .into_iter()
                 .filter_map(|h| guns[h.index()])
-                .find(|w| weapon.is_none_or(|wielded| wielded.address != w.address));
+                .find(|w| weapon.is_none_or(|wielded| wielded.native != w.native));
             guns::publish(if capabilities.guns {
                 gun_bodies::read_holds([
-                    weapon.map(|w| (w.address, w.class)),
-                    beside.map(|w| (w.address, w.class)),
+                    weapon.map(|w| (w.native, w.class)),
+                    beside.map(|w| (w.native, w.class)),
                 ])
             } else {
                 GunHolds::default()
@@ -145,14 +144,12 @@ pub(super) fn player(game: &GameTick<'_>, b: &mut Begin) {
 pub(super) fn guns(_game: &GameTick<'_>, b: &mut Begin) {
     let capabilities = b.context.modes;
     let guns = b.ticked.guns;
-    scope::input_tick(guns.map(|g| g.map(|w| w.address)));
+    scope::input_tick(guns.map(|g| g.map(|w| w.native)));
     // SAFETY: the weapons were read this tick, on the game thread before the world update.
-    unsafe { hand_ammo::observe(guns.map(|g| g.map(|w| w.address))) };
+    unsafe { hand_ammo::observe(guns.map(|g| g.map(|w| w.native))) };
     // SAFETY: the weapon was read this tick, on the game thread before the world update.
-    if let Some(w) = b.ticked.weapon
-        && let Some(base) = unsafe { (w.address as *const WeaponBase).as_ref() }
-    {
-        unsafe { grip_watch::observe(base, w.class) };
+    if let Some(w) = b.ticked.weapon {
+        unsafe { grip_watch::observe(&*w.native.as_ptr(), w.class) };
     } else {
         // With no gun held the hold has ended, and the next one starts its own grab.
         grip_watch::clear();
@@ -163,7 +160,7 @@ pub(super) fn guns(_game: &GameTick<'_>, b: &mut Begin) {
             .map(|w| heft::HeftTarget {
                 hand,
                 class: w.class,
-                weapon: w.address,
+                weapon: w.native,
             })
     }));
     // One notion of a free hand for every target: the C4 the planting mode wields leaves its hand
@@ -208,10 +205,7 @@ pub(super) fn geometry(_game: &GameTick<'_>, b: &mut Begin) {
         .and_then(|hand| b.geometries[hand.index()]);
     // SAFETY: the weapon was read this tick, on the game thread before the world update.
     b.shape = b.braced.and_then(|w| unsafe {
-        region_engine::shape(
-            (w.address as *const WeaponBase).as_ref()?,
-            w.holder.unwrap_or(config.dominant),
-        )
+        region_engine::shape(&*w.native.as_ptr(), w.holder.unwrap_or(config.dominant))
     });
 }
 
@@ -223,9 +217,9 @@ pub(super) fn gun_observers(_game: &GameTick<'_>, b: &mut Begin) {
     regions::observe(&Observed {
         guns: guns.map(|g| {
             g.filter(|w| capabilities.guns && w.two_handed)
-                .map(|w| w.address)
+                .map(|w| w.native)
         }),
-        lone: b.braced.map(|w| (w.address, b.shape)),
+        lone: b.braced.map(|w| (w.native, b.shape)),
     });
     ads::observe(Hand::BOTH.map(|hand| {
         let w = guns[hand.index()]?;
@@ -236,10 +230,10 @@ pub(super) fn gun_observers(_game: &GameTick<'_>, b: &mut Begin) {
                 origin: g.sight,
                 direction: g.barrel,
             },
-            scoped: scope::is_scoped(w.address),
+            scoped: scope::is_scoped(w.native),
         })
     }));
-    aimed::observe(guns.map(|g| g.map(|w| w.address)), &b.active);
+    aimed::observe(guns.map(|g| g.map(|w| w.native)), &b.active);
     collide::observe(Hand::BOTH.map(|hand| {
         geometries[hand.index()].map(|g| collide::CollideWeapon {
             holder: hand,

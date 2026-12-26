@@ -1,3 +1,4 @@
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::intent::controls::ButtonControl;
 use jc3vr_core::game_ptr::GamePtr;
 
@@ -41,7 +42,7 @@ impl MagazineInsertion for FakeMagazine {
             loose::Operation::Gone
         }
     }
-    fn seat(&mut self, _: usize) -> SeatOutcome {
+    fn seat(&mut self, _: GamePtr<WeaponBase>) -> SeatOutcome {
         self.seats += 1;
         if !self.held {
             return SeatOutcome::Gone;
@@ -67,8 +68,8 @@ impl MagazineInsertion for FakeMagazine {
         self.held = false;
         self.releases += 1;
     }
-    fn seat_sound(&mut self, _: usize, _: usize) {}
-    fn refuse_sound(&mut self, _: usize, _: usize) {}
+    fn seat_sound(&mut self, _: GamePtr<WeaponBase>, _: usize) {}
+    fn refuse_sound(&mut self, _: GamePtr<WeaponBase>, _: usize) {}
 }
 
 fn inputs(held: bool) -> FinishInputs {

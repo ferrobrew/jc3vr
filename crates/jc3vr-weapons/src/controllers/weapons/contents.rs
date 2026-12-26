@@ -67,11 +67,14 @@ mod tests {
     use jc3vr_body::controllers::held::guns::HeftClass;
 
     use super::*;
-    use crate::controllers::{loadout::contents::HeldCharge, weapons::engine::Wielded};
+    use crate::{
+        controllers::{loadout::contents::HeldCharge, weapons::engine::Wielded},
+        test_support::ptr_at,
+    };
 
     fn wielding(slot: WeaponSlot) -> HeldWeapon {
         HeldWeapon {
-            address: 1,
+            native: ptr_at(1),
             wielded: Wielded {
                 slot,
                 hands: [true, false],

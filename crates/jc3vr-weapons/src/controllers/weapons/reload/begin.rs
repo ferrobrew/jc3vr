@@ -3,12 +3,14 @@
 //! pouches the rest of the weapon handling reads back.
 
 use glam::Vec3;
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{
     body::rig::frames::Frames,
     grab::{Candidate, GrabVolume, models::ModelSet},
     hands::ActiveHands,
     telemetry,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::weapons::{
@@ -199,7 +201,7 @@ pub(crate) fn begin_tick(inputs: &BeginInputs) -> Vec<Candidate> {
                 orientation: body?.pelvis,
             },
             side,
-            weapon: weapon.address,
+            weapon: weapon.native,
             round,
         })
     });
@@ -211,20 +213,19 @@ pub(crate) fn begin_tick(inputs: &BeginInputs) -> Vec<Candidate> {
         .map(|(p, weapon)| StockedPouch {
             centre: p.centre,
             side: pouch_side,
-            weapon: weapon.address,
+            weapon: weapon.native,
         });
     state.free = free;
     candidates
 }
 
 /// The magazine pouch on a tick it has a round to give: its centre in the cockpit frame, the side
-/// of the body it is on, and the weapon of the gun a round from it is for (a `WeaponBase`
-/// address).
+/// of the body it is on, and the weapon of the gun a round from it is for.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct StockedPouch {
     pub centre: Vec3,
     pub side: Hand,
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
 }
 
 /// The belt pouches a gun is being brought down onto for the belt reload, as of the last tick: the
@@ -257,12 +258,12 @@ pub(crate) fn stocked_pouch() -> Option<StockedPouch> {
 
 /// A speedloader on the belt pouch a revolver is pushed onto: the pouch's centre and the
 /// orientation of the girdle it rides, in the cockpit frame, the side of the body it is on, the
-/// revolver's weapon (a `WeaponBase` address), and the stand-in round it is drawn with.
+/// revolver's weapon, and the stand-in round it is drawn with.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct BeltSpeedloader {
     pub pouch: Pose,
     pub side: Hand,
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     pub round: plan::RoundModel,
 }
 
@@ -305,7 +306,7 @@ unsafe fn loose_sightings(
     if !wants {
         return (Vec::new(), None);
     }
-    let Some(tag) = (unsafe { engine::magazine_tag(weapon.address, gun.index) }) else {
+    let Some(tag) = (unsafe { engine::magazine_tag(weapon.native, gun.index) }) else {
         return (Vec::new(), None);
     };
     let Some(player) = (unsafe { engine::local_player_matrix() }) else {

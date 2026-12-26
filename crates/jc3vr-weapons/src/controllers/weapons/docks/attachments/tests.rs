@@ -6,7 +6,10 @@ use jc3vr_view::controllers::{
 };
 
 use super::*;
-use crate::controllers::weapons::mirror::attachment_markers;
+use crate::{
+    controllers::weapons::mirror::attachment_markers,
+    test_support::{ptr_at, weapon_key},
+};
 
 #[test]
 fn waist_relocation_moves_the_visible_grip_and_the_socket_together_without_scaling() {
@@ -22,11 +25,13 @@ fn waist_relocation_moves_the_visible_grip_and_the_socket_together_without_scali
     assert!((delta.transform_point3(nearby).distance(point) - nearby.distance(grip)).abs() < 1e-5);
     let sample = observation(
         Placement::Visible {
-            object: 13,
+            object: ptr_at(13),
             grip: Some(point),
         },
         Some(target),
-        Occupancy::Occupied { object: Some(13) },
+        Occupancy::Occupied {
+            object: Some(weapon_key(13)),
+        },
     );
     assert_docking_and_mirror(&sample, point);
 }
@@ -88,7 +93,7 @@ fn remembered_grips_follow_body_poses_in_both_production_consumers() {
         let bone = Mat4::from_rotation_translation(rotation, Vec3::new(0.2, 1.1, 0.1));
         let sample = observation(
             Placement::Free {
-                object: Some(11),
+                object: Some(ptr_at(11)),
                 remembered: Some(local),
                 native: false,
                 offset: Vec3::splat(0.3),
@@ -98,7 +103,7 @@ fn remembered_grips_follow_body_poses_in_both_production_consumers() {
         );
         assert_eq!(
             sample.attachments[0].source,
-            PoseSource::RememberedGrip { object: 11 }
+            PoseSource::RememberedGrip { object: ptr_at(11) }
         );
         assert_docking_and_mirror(&sample, bone.transform_point3(local));
     }
@@ -106,12 +111,14 @@ fn remembered_grips_follow_body_poses_in_both_production_consumers() {
 
 #[test]
 fn visible_grips_do_not_become_bone_origins_and_keep_occupancy_identity() {
-    let occupancy = Occupancy::Occupied { object: Some(13) };
+    let occupancy = Occupancy::Occupied {
+        object: Some(weapon_key(13)),
+    };
     let grip = Vec3::new(-0.2, 0.9, 0.05);
     for bone in [None, Some(Mat4::from_translation(Vec3::new(0.2, 1.2, 0.2)))] {
         let mut sample = observation(
             Placement::Visible {
-                object: 13,
+                object: ptr_at(13),
                 grip: Some(grip),
             },
             bone,
@@ -121,7 +128,7 @@ fn visible_grips_do_not_become_bone_origins_and_keep_occupancy_identity() {
         assert_eq!(sample.attachments[0].occupancy, occupancy);
         assert_eq!(
             sample.attachments[0].source,
-            PoseSource::VisibleGrip { object: 13 }
+            PoseSource::VisibleGrip { object: ptr_at(13) }
         );
         assert_docking_and_mirror(&sample, grip);
     }
@@ -132,14 +139,14 @@ fn missing_bones_and_grips_produce_neither_docking_points_nor_mirror_markers() {
     for (placement, expected) in [
         (
             Placement::Visible {
-                object: 11,
+                object: ptr_at(11),
                 grip: None,
             },
             Missing::Grip,
         ),
         (
             Placement::Free {
-                object: Some(11),
+                object: Some(ptr_at(11)),
                 remembered: None,
                 native: false,
                 offset: Vec3::ZERO,
@@ -148,7 +155,7 @@ fn missing_bones_and_grips_produce_neither_docking_points_nor_mirror_markers() {
         ),
         (
             Placement::Visible {
-                object: 11,
+                object: ptr_at(11),
                 grip: Some(Vec3::NAN),
             },
             Missing::Transform,
@@ -180,7 +187,7 @@ fn native_and_configured_fallbacks_use_the_same_character_frame_as_docking() {
             character,
             Some(bone),
             Placement::Free {
-                object: Some(11),
+                object: Some(ptr_at(11)),
                 remembered: None,
                 native,
                 offset,
@@ -188,7 +195,7 @@ fn native_and_configured_fallbacks_use_the_same_character_frame_as_docking() {
         );
         let mut sample = observation(
             Placement::Visible {
-                object: 11,
+                object: ptr_at(11),
                 grip: None,
             },
             None,
@@ -216,7 +223,7 @@ fn a_platform_move_rebases_the_same_sample_without_refreshing_its_age() {
     let local = Vec3::new(0.2, 1.1, 0.15);
     let mut sample = observation(
         Placement::Visible {
-            object: 11,
+            object: ptr_at(11),
             grip: Some(source.transform_point3(local)),
         },
         None,
@@ -273,7 +280,7 @@ fn a_platform_move_rebases_the_same_sample_without_refreshing_its_age() {
 fn mirror_prefers_actual_hand_offers_without_hiding_an_unoffered_socket() {
     let mut sample = observation(
         Placement::Visible {
-            object: 11,
+            object: ptr_at(11),
             grip: Some(Vec3::Y),
         },
         None,

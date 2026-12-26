@@ -1,13 +1,15 @@
 use glam::{Mat4, Quat};
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{
     body::rig::frames::Frames,
     grab::{Mark, MarkAt, PickupKind, RemoteKind, Tier, resolve},
     held::guns::HeftClass,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_view::controllers::cockpit::CockpitTransform;
 
 use super::*;
-use crate::controllers::weapons::engine::Wielded;
+use crate::{controllers::weapons::engine::Wielded, test_support::ptr_at};
 
 #[test]
 fn holster_intent_blocks_incidental_but_not_deliberate_transfer() {
@@ -25,7 +27,7 @@ fn holster_intent_blocks_incidental_but_not_deliberate_transfer() {
 fn target(kind: TargetKind, a: Vec3, b: Vec3) -> WorldTarget {
     WorldTarget {
         kind,
-        weapon: 0x1000,
+        weapon: ptr_at(0x1000),
         slot: WeaponSlot::E_SLOT_TWO_HANDED,
         points: [a, b],
         gun: Pose::IDENTITY,
@@ -36,12 +38,16 @@ fn target(kind: TargetKind, a: Vec3, b: Vec3) -> WorldTarget {
 #[test]
 fn a_grab_takes_the_nearest_gun_within_reach() {
     let rifle = target(
-        TargetKind::Held { character: 1 },
+        TargetKind::Held {
+            character: ptr_at(1),
+        },
         Vec3::ZERO,
         Vec3::new(0.0, 0.0, -0.6),
     );
     let pistol = target(
-        TargetKind::Held { character: 2 },
+        TargetKind::Held {
+            character: ptr_at(2),
+        },
         Vec3::new(0.5, 0.0, 0.0),
         Vec3::new(0.55, 0.0, 0.0),
     );
@@ -59,7 +65,7 @@ fn a_grab_takes_the_nearest_gun_within_reach() {
 #[test]
 fn each_free_hand_is_offered_the_point_of_the_gun_nearest_it() {
     let rifle = target(
-        TargetKind::Rack { weapon: 3 },
+        TargetKind::Rack { weapon: ptr_at(3) },
         Vec3::ZERO,
         Vec3::new(0.0, 0.0, -0.6),
     );
@@ -97,10 +103,16 @@ fn a_gun_in_a_characters_hands_reaches_farther_than_a_racks() {
         held: 0.4,
         rack: 0.3,
     };
-    let held = target(TargetKind::Held { character: 9 }, Vec3::ZERO, Vec3::NEG_Z);
+    let held = target(
+        TargetKind::Held {
+            character: ptr_at(9),
+        },
+        Vec3::ZERO,
+        Vec3::NEG_Z,
+    );
     let rack = WorldTarget {
-        kind: TargetKind::Rack { weapon: 4 },
-        weapon: 0x2000,
+        kind: TargetKind::Rack { weapon: ptr_at(4) },
+        weapon: ptr_at(0x2000),
         ..held
     };
     let point = Vec3::new(0.35, 0.0, -0.5);
@@ -127,9 +139,15 @@ fn a_gun_in_a_characters_hands_reaches_farther_than_a_racks() {
 
 #[test]
 fn the_offer_names_the_character_whose_gun_it_is() {
-    let held = target(TargetKind::Held { character: 9 }, Vec3::ZERO, Vec3::NEG_Z);
+    let held = target(
+        TargetKind::Held {
+            character: ptr_at(9),
+        },
+        Vec3::ZERO,
+        Vec3::NEG_Z,
+    );
     let rack = target(
-        TargetKind::Rack { weapon: 4 },
+        TargetKind::Rack { weapon: ptr_at(4) },
         Vec3::X,
         Vec3::X + Vec3::NEG_Z,
     );
@@ -142,7 +160,7 @@ fn the_offer_names_the_character_whose_gun_it_is() {
             Some(Vec3::new(0.9, 0.0, -0.5)),
         ],
     );
-    assert_eq!(offers.character(Hand::Left), Some(9));
+    assert_eq!(offers.character(Hand::Left), Some(ptr_at(9)));
     assert_eq!(offers.character(Hand::Right), None, "a rack's gun");
     let mut offers = offers;
     assert_eq!(
@@ -159,13 +177,15 @@ fn a_holstered_gun_reaches_as_far_as_one_in_hands_and_names_its_character() {
         rack: 0.3,
     };
     let holstered = target(
-        TargetKind::Holstered { character: 7 },
+        TargetKind::Holstered {
+            character: ptr_at(7),
+        },
         Vec3::ZERO,
         Vec3::NEG_Z * 0.2,
     );
     let rack = WorldTarget {
-        kind: TargetKind::Rack { weapon: 4 },
-        weapon: 0x2000,
+        kind: TargetKind::Rack { weapon: ptr_at(4) },
+        weapon: ptr_at(0x2000),
         ..holstered
     };
     let point = Vec3::new(0.35, 0.0, -0.1);
@@ -181,17 +201,25 @@ fn a_holstered_gun_reaches_as_far_as_one_in_hands_and_names_its_character() {
     assert_eq!(offered[0].volume, GrabVolume::WorldWeapon);
     assert_eq!(offered[0].radius, 0.4);
     let offers = Offers::gather(&[holstered], radii, [true, true], [Some(point), None]);
-    assert_eq!(offers.character(Hand::Left), Some(7));
+    assert_eq!(offers.character(Hand::Left), Some(ptr_at(7)));
     assert_eq!(offers.character(Hand::Right), None, "no point for the hand");
 }
 
 #[test]
 fn a_holstered_gun_and_the_gun_in_hands_compete_by_distance() {
-    let held = target(TargetKind::Held { character: 7 }, Vec3::ZERO, Vec3::NEG_Z);
+    let held = target(
+        TargetKind::Held {
+            character: ptr_at(7),
+        },
+        Vec3::ZERO,
+        Vec3::NEG_Z,
+    );
     let holstered = WorldTarget {
-        weapon: 0x3000,
+        weapon: ptr_at(0x3000),
         ..target(
-            TargetKind::Holstered { character: 7 },
+            TargetKind::Holstered {
+                character: ptr_at(7),
+            },
             Vec3::new(0.3, -0.4, 0.0),
             Vec3::new(0.3, -0.6, 0.0),
         )
@@ -223,7 +251,11 @@ fn a_holstered_gun_and_the_gun_in_hands_compete_by_distance() {
 
 #[test]
 fn acquisition_and_completion_share_the_capsule_boundary() {
-    let gun = target(TargetKind::Rack { weapon: 3 }, Vec3::ZERO, Vec3::NEG_Z);
+    let gun = target(
+        TargetKind::Rack { weapon: ptr_at(3) },
+        Vec3::ZERO,
+        Vec3::NEG_Z,
+    );
     let radius = HOLD.get().hold.take_radius_m;
     for (point, inside) in [
         (Vec3::new(radius - 0.001, 0.0, -0.5), true),
@@ -246,9 +278,15 @@ fn acquisition_and_completion_share_the_capsule_boundary() {
 
 #[test]
 fn adjacent_guns_keep_nearest_and_equal_distance_ordering() {
-    let a = target(TargetKind::Rack { weapon: 3 }, Vec3::ZERO, Vec3::NEG_Z);
+    let a = target(
+        TargetKind::Rack { weapon: ptr_at(3) },
+        Vec3::ZERO,
+        Vec3::NEG_Z,
+    );
     let b = target(
-        TargetKind::Held { character: 4 },
+        TargetKind::Held {
+            character: ptr_at(4),
+        },
         Vec3::X * 0.4,
         Vec3::X * 0.4 + Vec3::NEG_Z,
     );
@@ -269,7 +307,11 @@ fn adjacent_guns_keep_nearest_and_equal_distance_ordering() {
 
 #[test]
 fn a_direct_world_weapon_keeps_priority_over_a_nearer_remote_offer() {
-    let gun = target(TargetKind::Rack { weapon: 3 }, Vec3::ZERO, Vec3::NEG_Z);
+    let gun = target(
+        TargetKind::Rack { weapon: ptr_at(3) },
+        Vec3::ZERO,
+        Vec3::NEG_Z,
+    );
     let point = Vec3::new(0.2, 0.0, -0.5);
     let direct = candidates(&[gun], 0.3, [true, false], [Some(point), None])[0];
     let marker = Mark::ring(MarkAt::Cockpit(direct.centre), 0.06);
@@ -325,10 +367,18 @@ fn the_real_physical_weapon_pickup_keeps_direct_nearest_priority() {
 
 #[test]
 fn completion_keeps_offered_a_when_b_becomes_nearer() {
-    let a = target(TargetKind::Rack { weapon: 3 }, Vec3::ZERO, Vec3::ZERO);
+    let a = target(
+        TargetKind::Rack { weapon: ptr_at(3) },
+        Vec3::ZERO,
+        Vec3::ZERO,
+    );
     let b = WorldTarget {
-        weapon: 4,
-        ..target(TargetKind::Rack { weapon: 4 }, Vec3::X * 0.4, Vec3::X * 0.4)
+        weapon: ptr_at(4),
+        ..target(
+            TargetKind::Rack { weapon: ptr_at(4) },
+            Vec3::X * 0.4,
+            Vec3::X * 0.4,
+        )
     };
     let mut offers = Offers::gather(&[a, b], 0.3, [true, false], [Some(Vec3::X * 0.1), None]);
     let moved = Vec3::X * 0.25;
@@ -349,7 +399,13 @@ fn completion_rejects_invalid_source_ownership_and_state_without_reselection() {
         Ownership,
         State,
     }
-    let a = target(TargetKind::Held { character: 3 }, Vec3::ZERO, Vec3::ZERO);
+    let a = target(
+        TargetKind::Held {
+            character: ptr_at(3),
+        },
+        Vec3::ZERO,
+        Vec3::ZERO,
+    );
     for refusal in [Refusal::Gone, Refusal::Ownership, Refusal::State] {
         let mut offers = Offers::gather(&[a], 0.3, [true, false], [Some(Vec3::ZERO), None]);
         let result = complete_offer(offers.take(Hand::Left, Some(Vec3::ZERO), 0.3), |cached| {
@@ -363,7 +419,11 @@ fn completion_rejects_invalid_source_ownership_and_state_without_reselection() {
 
 #[test]
 fn cache_clear_and_completion_bounds_do_not_restore_slack_or_old_offers() {
-    let a = target(TargetKind::Rack { weapon: 3 }, Vec3::ZERO, Vec3::ZERO);
+    let a = target(
+        TargetKind::Rack { weapon: ptr_at(3) },
+        Vec3::ZERO,
+        Vec3::ZERO,
+    );
     for point in [Some(Vec3::X * 0.301), Some(Vec3::NAN), None] {
         let mut offers = Offers::gather(&[a], 0.3, [true, false], [Some(Vec3::ZERO), None]);
         let result = complete_offer(offers.take(Hand::Left, point, 0.3), |_| {
@@ -381,7 +441,11 @@ fn cache_clear_and_completion_bounds_do_not_restore_slack_or_old_offers() {
 
 #[test]
 fn only_one_hand_completes_the_same_finite_rack_offer() {
-    let a = target(TargetKind::Rack { weapon: 3 }, Vec3::ZERO, Vec3::ZERO);
+    let a = target(
+        TargetKind::Rack { weapon: ptr_at(3) },
+        Vec3::ZERO,
+        Vec3::ZERO,
+    );
     let mut offers = Offers::gather(&[a], 0.3, [true; 2], [Some(Vec3::ZERO); 2]);
     let taken = offers.take(Hand::Left, Some(Vec3::ZERO), 0.3).unwrap();
     assert_eq!(
@@ -396,7 +460,7 @@ fn only_one_hand_completes_the_same_finite_rack_offer() {
 fn completing_one_rack_member_preserves_the_neighbours_offer() {
     let first = target(
         TargetKind::RackMember {
-            weapon: 3,
+            weapon: ptr_at(3),
             generation: 1,
             member: 0,
         },
@@ -405,7 +469,7 @@ fn completing_one_rack_member_preserves_the_neighbours_offer() {
     );
     let second = WorldTarget {
         kind: TargetKind::RackMember {
-            weapon: 3,
+            weapon: ptr_at(3),
             generation: 1,
             member: 1,
         },
@@ -423,8 +487,16 @@ fn completing_one_rack_member_preserves_the_neighbours_offer() {
 
 #[test]
 fn unusable_targets_and_radii_offer_nothing() {
-    let valid = target(TargetKind::Rack { weapon: 3 }, Vec3::ZERO, Vec3::NEG_Z);
-    let invalid = target(TargetKind::Rack { weapon: 4 }, Vec3::NAN, Vec3::ZERO);
+    let valid = target(
+        TargetKind::Rack { weapon: ptr_at(3) },
+        Vec3::ZERO,
+        Vec3::NEG_Z,
+    );
+    let invalid = target(
+        TargetKind::Rack { weapon: ptr_at(4) },
+        Vec3::NAN,
+        Vec3::ZERO,
+    );
     let points = [Some(Vec3::ZERO), None];
     for radius in [0.0, -0.1, f32::NAN, f32::INFINITY] {
         assert!(candidates(&[valid], radius, [true; 2], points).is_empty());
@@ -528,9 +600,9 @@ fn transfer_needs_a_free_tracked_receiver_and_a_usable_radius() {
     assert_eq!(right.hand, Some(Hand::Right));
 }
 
-fn held_pistol(address: usize, holder: Hand, hands: [bool; 2]) -> HeldWeapon {
+fn held_pistol(address: GamePtr<WeaponBase>, holder: Hand, hands: [bool; 2]) -> HeldWeapon {
     HeldWeapon {
-        address,
+        native: address,
         wielded: Wielded {
             slot: WeaponSlot::E_SLOT_DUAL_WIELD,
             hands,
@@ -543,7 +615,10 @@ fn held_pistol(address: usize, holder: Hand, hands: [bool; 2]) -> HeldWeapon {
 
 #[test]
 fn broad_transfer_is_independent_of_region_geometry_but_respects_contact_and_foregrip() {
-    let guns = [None, Some(held_pistol(1, Hand::Right, [false, true]))];
+    let guns = [
+        None,
+        Some(held_pistol(ptr_at(1), Hand::Right, [false, true])),
+    ];
     let policy = |contact, engaged_foregrip| HandoverPolicy {
         allowed: true,
         engaged_foregrip,
@@ -577,9 +652,9 @@ fn broad_transfer_is_independent_of_region_geometry_but_respects_contact_and_for
 
 #[test]
 fn native_pairs_and_two_separate_pistols_leave_no_transfer_receiver() {
-    let pair = held_pistol(1, Hand::Right, [true; 2]);
-    let left = held_pistol(2, Hand::Left, [true, false]);
-    let right = held_pistol(3, Hand::Right, [false, true]);
+    let pair = held_pistol(ptr_at(1), Hand::Right, [true; 2]);
+    let left = held_pistol(ptr_at(2), Hand::Left, [true, false]);
+    let right = held_pistol(ptr_at(3), Hand::Right, [false, true]);
     for (guns, gun_hands, armed_hands) in [
         (
             engine::in_hands(Some(pair), [None; 2]),
@@ -666,7 +741,7 @@ fn world_acquisition_is_invariant_under_the_cockpit_transform() {
                 .cockpit
                 .point_to_cockpit(frames.cockpit.point_to_world(p))
         });
-        let gun = target(TargetKind::Rack { weapon: 3 }, points[0], points[1]);
+        let gun = target(TargetKind::Rack { weapon: ptr_at(3) }, points[0], points[1]);
         let offered = candidates(&[gun], radius, [true, false], [Some(point), None]);
         assert_eq!(resolved_index(&offered, point), Some(0));
         assert_eq!(chosen(&[gun], point, radius), Some(gun));

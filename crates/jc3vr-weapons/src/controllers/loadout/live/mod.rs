@@ -42,8 +42,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::grab::socket::Socket;
-use jc3vr_core::published::EventLog;
+use jc3vr_core::{game_ptr::GamePtr, published::EventLog};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -412,23 +413,19 @@ pub(crate) fn body_preference(weapon: WeaponType) -> Vec<Socket> {
     LIVE.lock().table.body().preference(weapon).collect()
 }
 
-/// Every live object the table's weapons are bound to, and where each is, as of now.
-pub(crate) fn bound() -> Vec<(ObjectAddress, Place)> {
+/// Every live weapon the table's weapons are bound to, and where each is, as of now.
+pub(crate) fn bound() -> Vec<(GamePtr<WeaponBase>, Place)> {
     let live = LIVE.lock();
     live.table
         .items()
-        .filter(|item| item.kind.weapon().is_some())
-        .filter_map(|item| Some((item.binding.address()?, item.place)))
+        .filter_map(|item| Some((item.weapon_ptr()?, item.place)))
         .collect()
 }
 
-/// Whether the table has the object at `address` lying in the world, where the player let go of
-/// it. The published places ([`place_of`]) hold only the body's, so this reads the table itself.
-pub(crate) fn lies_in_world(address: usize) -> bool {
-    let Some(object) = ObjectAddress::from_address(address) else {
-        return false;
-    };
-    LIVE.lock().lies_in_world(object)
+/// Whether the table has `weapon` lying in the world, where the player let go of it. The published
+/// places ([`place_of`]) hold only the body's, so this reads the table itself.
+pub(crate) fn lies_in_world(weapon: GamePtr<WeaponBase>) -> bool {
+    LIVE.lock().lies_in_world(weapon.into())
 }
 
 /// The pins left `objects`, lying in the world, to the game: they leave the table.

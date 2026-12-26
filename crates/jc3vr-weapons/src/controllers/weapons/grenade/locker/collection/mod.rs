@@ -17,7 +17,7 @@ use jc3gi::{
     location::Location,
     types::math::Matrix4,
 };
-use jc3vr_core::hash::hashlittle;
+use jc3vr_core::{game_ptr::GamePtr, hash::hashlittle};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
@@ -75,14 +75,13 @@ pub(super) unsafe fn with_sources<T>(
 /// Inside [`with_sources`]'s read, on the game thread: the registry's lock is held, which keeps
 /// the collection from being destroyed.
 pub(super) unsafe fn hide(
-    collection: usize,
+    collection: GamePtr<ModelCollection>,
     index: usize,
     instance: usize,
     resource: usize,
 ) -> bool {
-    let Some(collection) = (unsafe { (collection as *const ModelCollection).as_ref() }) else {
-        return false;
-    };
+    let native = collection;
+    let collection = unsafe { &*native.as_ptr() };
     if index >= collection.m_NumInstances as usize
         || collection.m_ModelInstances.is_null()
         || !(collection.m_ModelInstances as usize)
@@ -103,7 +102,7 @@ pub(super) unsafe fn hide(
     model
         .m_Flags
         .remove(ModelInstanceFlags::VISIBLE | ModelInstanceFlags::FLAG_ENABLED);
-    tracing::debug!(target: "controllers", collection = collection as *const ModelCollection as usize, index, model = instance, "grenade: hid the static display instance a hand took");
+    tracing::debug!(target: "controllers", collection = native.address(), index, model = instance, "grenade: hid the static display instance a hand took");
     true
 }
 
@@ -126,6 +125,8 @@ fn read_sources<T>(
 const MAX_COLLECTIONS: usize = 32;
 const MAX_PATH_BYTES: usize = 4096;
 
+/// One static display instance. The instance and its model are held as addresses, identities that
+/// an observation compares.
 struct Record {
     index: usize,
     instance: usize,
@@ -134,12 +135,12 @@ struct Record {
 }
 
 struct Observation {
-    address: usize,
+    collection: GamePtr<ModelCollection>,
     records: Vec<Record>,
 }
 
 struct Collection {
-    address: usize,
+    collection: GamePtr<ModelCollection>,
     generation: u64,
     records: Vec<Record>,
 }
@@ -159,15 +160,16 @@ impl Registry {
         }
     }
 
-    fn retire(&mut self, address: usize) {
-        self.collections.retain(|entry| entry.address != address);
+    fn retire(&mut self, collection: GamePtr<ModelCollection>) {
+        self.collections
+            .retain(|entry| entry.collection != collection);
     }
 
     fn reconcile(&mut self, observations: Vec<Observation>) {
         self.collections.retain(|entry| {
             observations
                 .iter()
-                .any(|observation| observation.address == entry.address)
+                .any(|observation| observation.collection == entry.collection)
         });
         for observation in observations {
             self.observe(observation);
@@ -179,7 +181,7 @@ impl Registry {
             return None;
         }
         if let Some(entry) = self.collections.iter_mut().find(|entry| {
-            entry.address == observation.address
+            entry.collection == observation.collection
                 && entry.records.len() == observation.records.len()
                 && entry
                     .records
@@ -194,11 +196,15 @@ impl Registry {
             entry.records = observation.records;
             return Some(entry.generation);
         }
-        self.register(observation.address, observation.records)
+        self.register(observation.collection, observation.records)
     }
 
-    fn register(&mut self, address: usize, records: Vec<Record>) -> Option<u64> {
-        self.retire(address);
+    fn register(
+        &mut self,
+        collection: GamePtr<ModelCollection>,
+        records: Vec<Record>,
+    ) -> Option<u64> {
+        self.retire(collection);
         if self.closed || records.is_empty() {
             return None;
         }
@@ -208,7 +214,7 @@ impl Registry {
             self.collections.remove(0);
         }
         self.collections.push(Collection {
-            address,
+            collection,
             generation,
             records,
         });
@@ -225,11 +231,11 @@ impl Registry {
                         identity: Identity {
                             registration: entry.generation,
                             provider: Provider::Collection {
-                                collection: entry.address,
+                                collection: entry.collection,
                                 index: record.index,
                                 resource: record.resource,
                             },
-                            weapon: 0,
+                            weapon: None,
                             control: 0,
                             data: 0,
                             model: record.instance,
@@ -290,8 +296,11 @@ fn load_model_collection(location: *mut Location, data: *const u8, size: u32, na
     if records.is_empty() {
         tracing::debug!(target: "controllers", collection = location.m_ModelCollection as usize, expected_instances = metadata.count, "grenade: verified static dictionary has no qualifying live display instances");
     }
+    let Some(collection) = GamePtr::new(location.m_ModelCollection) else {
+        return;
+    };
     if let Some(generation) = registry.observe(Observation {
-        address: location.m_ModelCollection as usize,
+        collection,
         records,
     }) {
         let entry = registry
@@ -300,7 +309,7 @@ fn load_model_collection(location: *mut Location, data: *const u8, size: u32, na
             .find(|entry| entry.generation == generation)
             .expect("observation retains its collection");
         for record in &entry.records {
-            tracing::debug!(target: "controllers", collection = entry.address, registration = generation, index = record.index, model = record.instance, resource = record.resource, "grenade: observed a verified static collection display source");
+            tracing::debug!(target: "controllers", collection = entry.collection.address(), registration = generation, index = record.index, model = record.instance, resource = record.resource, "grenade: observed a verified static collection display source");
         }
     }
 }
@@ -308,7 +317,9 @@ fn load_model_collection(location: *mut Location, data: *const u8, size: u32, na
 #[detour(address = jc3gi::graphics_engine::model_instance::ModelCollection::Destruct_ADDRESS)]
 fn collection_destruct(collection: *mut ModelCollection) {
     let _entry = Entry::enter();
-    REGISTRY.lock().retire(collection as usize);
+    if let Some(collection) = GamePtr::new(collection) {
+        REGISTRY.lock().retire(collection);
+    }
     COLLECTION_DESTRUCT.get().unwrap().call(collection);
 }
 
@@ -407,7 +418,10 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
-    use crate::controllers::weapons::grenade::locker::{Refusal, complete, nearest};
+    use crate::{
+        controllers::weapons::grenade::locker::{Refusal, complete, nearest},
+        test_support::ptr_at,
+    };
 
     fn records() -> Vec<Record> {
         [0, 1]
@@ -422,7 +436,7 @@ mod tests {
 
     fn existing() -> Vec<Observation> {
         vec![Observation {
-            address: 1,
+            collection: ptr_at(1),
             records: records(),
         }]
     }
@@ -459,7 +473,7 @@ mod tests {
             nearest(&sources, Vec3::ZERO).unwrap()
         });
         assert_ne!(replacement.identity.registration, generation);
-        registry.lock().retire(1);
+        registry.lock().retire(ptr_at(1));
         read_sources(&registry, &|point| point, existing, |sources| {
             assert_eq!(
                 complete(Some(replacement), &sources, Some(Vec3::ZERO), || {
@@ -510,10 +524,10 @@ mod tests {
     #[test]
     fn retirement_and_address_reuse_invalidate_an_exact_offer() {
         let mut registry = Registry::new();
-        let first = registry.register(1, records()).unwrap();
+        let first = registry.register(ptr_at(1), records()).unwrap();
         let current = registry.sources(&|point| point);
         let offered = nearest(&current, Vec3::ZERO);
-        registry.retire(1);
+        registry.retire(ptr_at(1));
         assert_eq!(
             complete(
                 offered,
@@ -523,7 +537,7 @@ mod tests {
             ),
             Err(Refusal::SourceChanged)
         );
-        let replacement = registry.register(1, records()).unwrap();
+        let replacement = registry.register(ptr_at(1), records()).unwrap();
         assert_ne!(first, replacement);
         assert_eq!(
             complete(
@@ -542,7 +556,7 @@ mod tests {
         let mut data = records();
         data[0].world = Mat4::from_translation(Vec3::new(4.0, 2.0, 3.0));
         data[1].world = Mat4::from_translation(Vec3::new(5.0, 2.0, 3.0));
-        registry.register(1, data).unwrap();
+        registry.register(ptr_at(1), data).unwrap();
         let current = registry.sources(&|point| point - Vec3::new(4.0, 2.0, 3.0));
         let left = nearest(&current, Vec3::ZERO).unwrap();
         let right = nearest(&current, Vec3::X).unwrap();
@@ -567,7 +581,7 @@ mod tests {
     #[test]
     fn completion_keeps_retirement_excluded_until_the_draw_returns() {
         let registry = Mutex::new(Registry::new());
-        registry.lock().register(1, records()).unwrap();
+        registry.lock().register(ptr_at(1), records()).unwrap();
         let current = registry.lock().sources(&|point| point);
         let offered = nearest(&current, Vec3::ZERO);
         assert_eq!(
@@ -577,7 +591,7 @@ mod tests {
                 || {
                     assert!(registry.try_lock().is_none());
                     vec![Observation {
-                        address: 1,
+                        collection: ptr_at(1),
                         records: records(),
                     }]
                 },
@@ -592,21 +606,21 @@ mod tests {
             Ok(())
         );
         assert!(registry.try_lock().is_some());
-        registry.lock().retire(1);
+        registry.lock().retire(ptr_at(1));
         assert!(registry.lock().sources(&|point| point).is_empty());
     }
 
     #[test]
     fn registry_is_bounded_and_shutdown_does_not_accept_late_loads() {
         let mut registry = Registry::new();
-        for address in 0..MAX_COLLECTIONS + 1 {
-            registry.register(address, records()).unwrap();
+        for address in 1..=MAX_COLLECTIONS + 1 {
+            registry.register(ptr_at(address), records()).unwrap();
         }
         assert_eq!(registry.collections.len(), MAX_COLLECTIONS);
-        assert_eq!(registry.collections[0].address, 1);
+        assert_eq!(registry.collections[0].collection, ptr_at(2));
         registry.closed = true;
         registry.collections.clear();
-        assert!(registry.register(99, records()).is_none());
+        assert!(registry.register(ptr_at(99), records()).is_none());
         assert!(registry.sources(&|point| point).is_empty());
     }
 

@@ -10,7 +10,7 @@ use jc3vr_body::controllers::{
     intent::{controls::ButtonControl, finish::FinishInputs},
     physics::tuning::PHYSICS,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::{frame::Hand, haptics::cues::Event, motion};
 
 use crate::controllers::{
@@ -210,7 +210,7 @@ fn release(
         Release::LetGo => {
             // A gun the other hand braces passes to that hand, which slides onto its grip.
             let braced = pending.is_none()
-                && weapon.is_some_and(|w| w.address == object)
+                && weapon.is_some_and(|w| w.native == object)
                 && active.is_some_and(|a| leave_in_brace(game, object, hand, a, world_scale));
             if braced {
                 return;
@@ -230,7 +230,7 @@ fn release(
 /// the gun stayed in the bracing hand.
 fn leave_in_brace(
     game: &GameTick<'_>,
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     holder: Hand,
     active: &ActiveHands,
     world_scale: f32,
@@ -285,8 +285,7 @@ fn pass_by_action(game: &GameTick<'_>, hand: Hand) -> bool {
     };
     // SAFETY: the game stage runs on the game thread before the world update, and a slot or the
     // carry set keeps the table's weapon in the hand alive.
-    let from = unsafe { (object as *const WeaponBase).as_ref() }
-        .and_then(|weapon| unsafe { engine::gun_pose(weapon) });
+    let from = unsafe { engine::gun_pose(&*object.as_ptr()) };
     let to = hand.other();
     if !hold::hand_over(game, to, object) {
         return false;
@@ -334,8 +333,7 @@ fn attraction_for(hand: Hand, reserved: Option<Socket>) -> Option<attract::Attra
 ///
 /// `object` must be a weapon a slot or the carry set keeps alive, on the game thread before the
 /// world update.
-unsafe fn droppable(object: usize) -> bool {
+unsafe fn droppable(object: GamePtr<WeaponBase>) -> bool {
     // SAFETY: forwarded from the caller.
-    unsafe { (object as *const WeaponBase).as_ref() }
-        .is_none_or(|weapon| !unsafe { single::is_pair(weapon) })
+    !unsafe { single::is_pair(&*object.as_ptr()) }
 }

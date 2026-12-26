@@ -33,7 +33,6 @@ use std::{
 
 use jc3gi::{
     character::character::Character,
-    equipment::weapon::WeaponBase,
     spawn_system::{SpawnResourceDefStatus, SpawnSystem},
     types::math::Matrix4,
     ui::locator::Locale,
@@ -660,11 +659,11 @@ unsafe fn adopt(owner: &mut Character) {
     for (token, strong) in given {
         let pending = take_pending(&mut PENDING.lock(), token, generation);
         let Some(pending) = pending else {
-            unsafe { (*inventory_engine::weapon_of(&strong)).Despawn() };
+            unsafe { (*inventory_engine::weapon_of(&strong).as_ptr()).Despawn() };
             continue;
         };
         // SAFETY: the callback's strong reference keeps the weapon alive.
-        let weapon = unsafe { &mut *inventory_engine::weapon_of(&strong) };
+        let weapon = unsafe { &mut *inventory_engine::weapon_of(&strong).as_ptr() };
         let Some(restored) = (unsafe { inventory_engine::restored(weapon, pending.socket) }) else {
             continue;
         };
@@ -672,7 +671,7 @@ unsafe fn adopt(owner: &mut Character) {
         let line = match carried {
             Some(object) => {
                 // SAFETY: the carry set keeps the weapon alive.
-                unsafe { single::designate(&mut *(object as *mut WeaponBase), "a given pistol") };
+                unsafe { single::designate(&mut *object.as_ptr(), "a given pistol") };
                 let landed = match outcome {
                     Outcome::Restored(socket) => socket,
                     _ => pending.socket,

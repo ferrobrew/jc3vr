@@ -47,7 +47,9 @@ mod seat;
 
 use body_rig::math::smooth::smoothstep_between;
 use glam::{Quat, Vec3};
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::hands::CockpitHand;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -141,8 +143,8 @@ pub struct GripGeometry {
 pub struct Hold {
     /// The hand the weapon rides.
     pub holder: Hand,
-    /// The held weapon's address, which ends the hold when it changes.
-    pub weapon: usize,
+    /// The held weapon, which ends the hold when it changes.
+    pub weapon: GamePtr<WeaponBase>,
     pub geometry: GripGeometry,
     /// The part of the gun the off-hand holds; the foregrip's point is where it closes on it.
     pub region: GunRegion,
@@ -269,13 +271,13 @@ pub(crate) fn posed_hold() -> Option<Hold> {
 
 /// How far back along the barrel the pump of the weapon at `weapon` is, cockpit metres, or `None`
 /// for no pump out. Published by the reload's input tick.
-pub(crate) fn set_pump_slide(slide: Option<(usize, f32)>) {
+pub(crate) fn set_pump_slide(slide: Option<(GamePtr<WeaponBase>, f32)>) {
     *PUMP_SLIDE.lock() = slide.filter(|(_, m)| m.is_finite());
 }
 
 /// Whether the reload has the pump of the weapon at `weapon` out, so the pump sets where the
 /// off-hand is along the barrel.
-pub(crate) fn pumping(weapon: usize) -> bool {
+pub(crate) fn pumping(weapon: GamePtr<WeaponBase>) -> bool {
     PUMP_SLIDE.lock().is_some_and(|(w, _)| w == weapon)
 }
 
@@ -443,7 +445,8 @@ pub struct Inputs {
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct TwoHandedWeapon {
     pub holder: Hand,
-    pub address: usize,
+    /// The native weapon object.
+    pub native: GamePtr<WeaponBase>,
     /// `None` until the geometry has been measured. Its foregrip is where a grab this tick closes
     /// on the gun.
     pub geometry: Option<GripGeometry>,
@@ -473,7 +476,7 @@ pub fn step(
     let hold = hold.map(|h| slid(h, inputs.slide));
     let release = match (hold.filter(|h| h.engaged), inputs.weapon) {
         (Some(_), _) if !inputs.active => Some(Release::HandsGone),
-        (Some(h), Some(w)) if w.address != h.weapon || w.holder != h.holder => {
+        (Some(h), Some(w)) if w.native != h.weapon || w.holder != h.holder => {
             Some(Release::WeaponGone)
         }
         (Some(_), None) => Some(Release::WeaponGone),
@@ -506,11 +509,11 @@ pub fn step(
         .and_then(|w| w.geometry.map(|g| (w, g)));
     if let Some((weapon, geometry)) = grab {
         let weight = hold
-            .filter(|h| h.weapon == weapon.address && h.holder == weapon.holder)
+            .filter(|h| h.weapon == weapon.native && h.holder == weapon.holder)
             .map_or(0.0, |h| h.weight);
         let hold = Hold {
             holder: weapon.holder,
-            weapon: weapon.address,
+            weapon: weapon.native,
             geometry,
             region: weapon.region,
             engaged: true,
@@ -644,7 +647,7 @@ pub(super) fn clear() {
 }
 
 /// The pump's slide back along the barrel, by weapon; a leaf slot.
-static PUMP_SLIDE: Mutex<Option<(usize, f32)>> = Mutex::new(None);
+static PUMP_SLIDE: Mutex<Option<(GamePtr<WeaponBase>, f32)>> = Mutex::new(None);
 
 static STATE: Mutex<ForegripStatus> = Mutex::new(ForegripStatus {
     hold: None,

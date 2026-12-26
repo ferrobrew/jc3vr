@@ -138,7 +138,7 @@ impl State {
             let (weapon, gun) = tick.gun(holder)?;
             Some(GunMagazine {
                 id: MagazineId {
-                    weapon: weapon.address,
+                    weapon: weapon.native,
                     gun: gun.index,
                     holder,
                 },

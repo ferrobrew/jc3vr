@@ -36,8 +36,7 @@ use crate::controllers::weapons::{grenade::tuning::CatchTuning, in_hand, in_hand
 /// A live grenade the input tick saw, in the cockpit frame.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Sighting {
-    /// The grenade's address.
-    pub explosive: usize,
+    pub explosive: GamePtr<Explosive>,
     pub body: u32,
     pub owner: GamePtr<PhysicsGameObject>,
     /// The body's centre, cockpit frame.
@@ -50,7 +49,7 @@ pub struct Sighting {
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Caught {
     pub hand: Hand,
-    pub explosive: usize,
+    pub explosive: GamePtr<Explosive>,
     pub body: u32,
     pub owner: GamePtr<PhysicsGameObject>,
     /// When the hand caught it, display time: the throw reads the hand's motion from here.
@@ -78,14 +77,14 @@ pub struct CatchCounts {
 ///
 /// `explosive` must be live, as it is for its own launch.
 pub(crate) unsafe fn register(explosive: *const Explosive, own: bool) {
-    let Some(e) = (unsafe { explosive.as_ref() }) else {
+    let Some(explosive) = GamePtr::new(explosive) else {
         return;
     };
-    let Some((body, owner)) = (unsafe { body_of(e) }) else {
+    let Some((body, owner)) = (unsafe { body_of(&*explosive.as_ptr()) }) else {
         return;
     };
     let entry = Tracked {
-        explosive: explosive as usize,
+        explosive,
         body,
         owner,
         launched: Instant::now(),
@@ -150,9 +149,7 @@ pub(crate) unsafe fn sightings(
                 cockpit: to_cockpit(centre),
                 // SAFETY: the grenade's body still has the owner it was launched with, so the grenade is
                 // still there.
-                models: unsafe {
-                    ModelSet::one((*(t.explosive as *const Explosive)).m_ModelInstance)
-                },
+                models: unsafe { ModelSet::one((*t.explosive.as_ptr()).m_ModelInstance) },
             });
         }
         true
@@ -237,7 +234,7 @@ const MAX_AGE_S: f32 = 30.0;
 
 #[derive(Debug, Copy, Clone)]
 struct Tracked {
-    explosive: usize,
+    explosive: GamePtr<Explosive>,
     body: u32,
     owner: GamePtr<PhysicsGameObject>,
     launched: Instant,
@@ -268,11 +265,12 @@ static STATE: Mutex<State> = Mutex::new(State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::ptr_at;
 
     fn sighting(x: f32) -> Sighting {
         Sighting {
             models: ModelSet::EMPTY,
-            explosive: 0x1000 + x.to_bits() as usize,
+            explosive: ptr_at(0x1000 + x.to_bits() as usize),
             body: 1,
             owner: GamePtr::new(0x2000 as *const _).unwrap(),
             cockpit: Vec3::new(x, 0.0, 0.0),

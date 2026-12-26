@@ -42,6 +42,7 @@
 
 use std::{
     collections::BTreeSet,
+    ptr,
     sync::atomic::{AtomicBool, Ordering},
     time::Instant,
 };
@@ -64,7 +65,7 @@ use jc3vr_body::controllers::{
     },
     physics::local_player::LocalPlayer,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -173,15 +174,15 @@ pub(crate) struct ShownPouch {
     pub prop: Prop,
     pub pouch: Pose,
     pub side: Hand,
-    /// The weapon whose magazine the magazine pouch holds (a `WeaponBase` address).
-    pub weapon: Option<usize>,
+    /// The weapon whose magazine the magazine pouch holds.
+    pub weapon: Option<GamePtr<WeaponBase>>,
 }
 
 /// The round in the hand to draw this tick: the weapon it is for, and the model that draws it.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct HandRequest {
-    /// The weapon whose round the hand holds (a `WeaponBase` address).
-    pub weapon: usize,
+    /// The weapon whose round the hand holds.
+    pub weapon: GamePtr<WeaponBase>,
     pub model: HandModel,
 }
 
@@ -420,7 +421,7 @@ pub(crate) unsafe fn hand_tick(game: &GameTick<'_>, request: Option<HandRequest>
 /// # Safety
 ///
 /// As [`hand_tick`].
-pub(crate) unsafe fn hand_draws(weapon: usize) -> bool {
+pub(crate) unsafe fn hand_draws(weapon: GamePtr<WeaponBase>) -> bool {
     let state = STATE.lock();
     state.owner.is_some()
         && unsafe {
@@ -620,6 +621,7 @@ struct State {
     speedloaders: Speedloaders,
     status: PouchModelsStatus,
     attachments: Option<Sample>,
+    /// The address of the character the instances were made for, an identity only.
     owner: Option<usize>,
     epoch: u64,
     input_sequence: u64,
@@ -660,7 +662,7 @@ impl State {
     /// # Safety
     ///
     /// The game thread, before the world update; `weapon` is a live weapon of the local player.
-    unsafe fn show_spare(&mut self, weapon: usize, world: Mat4) -> Option<bool> {
+    unsafe fn show_spare(&mut self, weapon: GamePtr<WeaponBase>, world: Mat4) -> Option<bool> {
         let belt = self.slots[Prop::Magazine.index()].owned;
         let model = unsafe { magazine_source(weapon, [&self.hand[0], &belt]) }?;
         let created = unsafe { self.hand[0].show(model, world) }?;
@@ -681,7 +683,7 @@ impl State {
     /// The game thread, before the world update; `weapon` is a live weapon of the local player.
     unsafe fn show_rounds(
         &mut self,
-        weapon: usize,
+        weapon: GamePtr<WeaponBase>,
         round: RoundModel,
         world: Mat4,
     ) -> Option<bool> {
@@ -781,7 +783,7 @@ fn ensure_cleanup() {
 unsafe fn source_model(
     owner: &Character,
     prop: Prop,
-    weapon: Option<usize>,
+    weapon: Option<GamePtr<WeaponBase>>,
     own: &OwnedModel,
     hand: &OwnedModel,
 ) -> Option<*const SharedPtr<Model>> {
@@ -801,12 +803,12 @@ unsafe fn game_model(owner: &Character, prop: Prop) -> Option<*const SharedPtr<M
     let model: *const SharedPtr<Model> = match prop {
         Prop::Grenade => {
             let weapon = unsafe { slot_weapon(owner, WeaponSlot::E_SLOT_HAND_GRENADE) }?;
-            let grenade = unsafe { &*(weapon as *const WeaponBase).cast::<ThrownGrenadeWeapon>() };
+            let grenade = unsafe { &*ptr::from_ref(weapon).cast::<ThrownGrenadeWeapon>() };
             &grenade.m_PhysicalProjectileModel
         }
         Prop::Charge => {
             let weapon = unsafe { slot_weapon(owner, WeaponSlot::E_SLOT_PLANTED_EXPLOSIVE) }?;
-            let c4 = unsafe { &*(weapon as *const WeaponBase).cast::<PlantedExplosiveWeapon>() };
+            let c4 = unsafe { &*ptr::from_ref(weapon).cast::<PlantedExplosiveWeapon>() };
             &c4.m_InactiveModelInstance
         }
         Prop::Detonator => {
@@ -828,6 +830,7 @@ mod tests {
     use jc3vr_view::controllers::cockpit::CockpitTransform;
 
     use super::*;
+    use crate::test_support::ptr_at;
 
     const PLACEMENT: ModelPlacement = ModelPlacement {
         offset_m: Vec3::new(0.03, 0.01, -0.02),
@@ -899,7 +902,7 @@ mod tests {
                     prop: Prop::Magazine,
                     pouch,
                     side,
-                    weapon: Some(1),
+                    weapon: Some(ptr_at(1)),
                 };
                 let placed = placement(Prop::Magazine, Some(&shown), Some(7), &frames, &PLACEMENT);
                 let visible_origin = placed.local.unwrap().w_axis.truncate();

@@ -21,6 +21,7 @@
 use std::time::{Duration, Instant};
 
 use jc3gi::{character::character::Character, equipment::weapon::WeaponBase};
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -54,7 +55,7 @@ pub(crate) unsafe fn refill_armed(owner: &Character, config: &WeaponSettings, re
             *slot = None;
             continue;
         };
-        let address = handle.as_ptr() as usize;
+        let address = GamePtr::from(handle);
         // SAFETY: the armed weapon's slot or carry-set source keeps it alive for this borrow.
         let weapon = unsafe { handle.as_mut() };
         let facts = unsafe { facts_of(weapon, &reload, reload_acts) };
@@ -97,7 +98,7 @@ struct ArmedFacts {
 /// A weapon whose magazine ran empty, waiting out the refill delay.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 struct Pending {
-    address: usize,
+    address: GamePtr<WeaponBase>,
     since: Instant,
 }
 
@@ -149,7 +150,7 @@ fn wants_refill(facts: ArmedFacts) -> bool {
 /// no longer wanting a refill, starts over. Returns the next state and whether the refill is due.
 fn step(
     pending: Option<Pending>,
-    address: usize,
+    address: GamePtr<WeaponBase>,
     wants: bool,
     now: Instant,
     delay: Duration,
@@ -191,7 +192,7 @@ unsafe fn refill(weapon: &mut WeaponBase) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controllers::weapons::reload::tuning::RELOAD;
+    use crate::{controllers::weapons::reload::tuning::RELOAD, test_support::ptr_at};
 
     fn refill_delay() -> Duration {
         Duration::from_millis(RELOAD.get().refill_delay_ms)
@@ -252,12 +253,24 @@ mod tests {
     #[test]
     fn the_refill_waits_out_the_delay_for_the_same_weapon() {
         let start = Instant::now();
-        let (pending, due) = step(None, 1, true, start, refill_delay());
+        let (pending, due) = step(None, ptr_at(1), true, start, refill_delay());
         assert!(!due);
-        let (pending, due) = step(pending, 1, true, start + refill_delay() / 2, refill_delay());
+        let (pending, due) = step(
+            pending,
+            ptr_at(1),
+            true,
+            start + refill_delay() / 2,
+            refill_delay(),
+        );
         assert!(!due);
         assert!(pending.is_some());
-        let (pending, due) = step(pending, 1, true, start + refill_delay(), refill_delay());
+        let (pending, due) = step(
+            pending,
+            ptr_at(1),
+            true,
+            start + refill_delay(),
+            refill_delay(),
+        );
         assert!(due);
         assert_eq!(pending, None);
     }
@@ -265,20 +278,32 @@ mod tests {
     #[test]
     fn another_weapon_or_a_lapse_starts_the_wait_over() {
         let start = Instant::now();
-        let (pending, _) = step(None, 1, true, start, refill_delay());
-        let (pending, due) = step(pending, 2, true, start + refill_delay(), refill_delay());
-        assert!(!due, "a different weapon in the hand waits on its own");
-        assert_eq!(pending.map(|p| p.address), Some(2));
+        let (pending, _) = step(None, ptr_at(1), true, start, refill_delay());
         let (pending, due) = step(
             pending,
-            2,
+            ptr_at(2),
+            true,
+            start + refill_delay(),
+            refill_delay(),
+        );
+        assert!(!due, "a different weapon in the hand waits on its own");
+        assert_eq!(pending.map(|p| p.address), Some(ptr_at(2)));
+        let (pending, due) = step(
+            pending,
+            ptr_at(2),
             false,
             start + refill_delay() * 2,
             refill_delay(),
         );
         assert!(!due);
         assert_eq!(pending, None);
-        let (_, due) = step(pending, 2, true, start + refill_delay() * 3, refill_delay());
+        let (_, due) = step(
+            pending,
+            ptr_at(2),
+            true,
+            start + refill_delay() * 3,
+            refill_delay(),
+        );
         assert!(!due, "a weapon that wants a refill again waits again");
     }
 }

@@ -22,13 +22,13 @@
 //! this says what the mod did to the object to hold it there.
 //!
 //! The detours run on the simulation's worker threads for every character, so the armed weapons
-//! are published as one address per hand, compared before any lock. Arming and disarming run on
+//! are published as one pointer per hand, compared before any lock. Arming and disarming run on
 //! the input tick, on the game thread before the world update.
 
 use std::{
-    fmt,
+    fmt, ptr,
     ptr::NonNull,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::atomic::{AtomicPtr, Ordering},
 };
 
 use jc3gi::{
@@ -46,7 +46,7 @@ use jc3vr_body::controllers::{
     },
     physics::local_player::LocalPlayer,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -92,27 +92,21 @@ pub fn status() -> [Option<ArmedReadout>; 2] {
     *READOUTS.lock()
 }
 
-/// The hand the weapon at `address` is armed in.
-pub(crate) fn hand_of(address: usize) -> Option<Hand> {
-    if address == 0 {
-        return None;
-    }
+/// The hand `weapon` is armed in.
+pub(crate) fn hand_of(weapon: GamePtr<WeaponBase>) -> Option<Hand> {
     Hand::BOTH
         .into_iter()
-        .find(|hand| ARMED[hand.index()].load(Ordering::Relaxed) == address)
+        .find(|&hand| in_hand(hand) == Some(weapon))
 }
 
-/// Whether the weapon at `address` is armed in a hand.
-pub(crate) fn is(address: usize) -> bool {
-    hand_of(address).is_some()
+/// Whether `weapon` is armed in a hand.
+pub(crate) fn is(weapon: GamePtr<WeaponBase>) -> bool {
+    hand_of(weapon).is_some()
 }
 
 /// The weapon armed in `hand`.
-pub(crate) fn in_hand(hand: Hand) -> Option<usize> {
-    match ARMED[hand.index()].load(Ordering::Relaxed) {
-        0 => None,
-        address => Some(address),
-    }
+pub(crate) fn in_hand(hand: Hand) -> Option<GamePtr<WeaponBase>> {
+    GamePtr::new(ARMED[hand.index()].load(Ordering::Relaxed))
 }
 
 /// Arm the holstered `weapon` in `hand` for `owner`: its holstered entries name the hand's bone,
@@ -135,12 +129,12 @@ pub(crate) unsafe fn arm(
         return Err(ArmRefusal::Occupied);
     }
     let saved = unsafe { arm_layout(weapon, hand) };
-    let address = weapon as *mut WeaponBase as usize;
+    let address = GamePtr::from_ref(weapon);
     hands[hand.index()] = Some(Armed {
         weapon: address,
         saved,
     });
-    ARMED[hand.index()].store(address, Ordering::Relaxed);
+    ARMED[hand.index()].store(weapon, Ordering::Relaxed);
     drop(hands);
     unsafe { skip_interpolation(weapon) };
     unsafe { weapon.StartUsing(owner) };
@@ -165,7 +159,7 @@ pub(crate) unsafe fn disarm(
     let Some(armed) = forget(hand) else {
         return;
     };
-    let Some(mut weapon) = weapon.filter(|w| w.as_ptr() as usize == armed.weapon) else {
+    let Some(mut weapon) = weapon.filter(|&w| GamePtr::from(w) == armed.weapon) else {
         return;
     };
     // SAFETY: the caller serializes native mutation and keeps the validated weapon alive.
@@ -182,7 +176,7 @@ pub(crate) unsafe fn disarm(
 /// Returns what was armed.
 pub(crate) fn forget(hand: Hand) -> Option<Armed> {
     let armed = HANDS.lock()[hand.index()].take();
-    ARMED[hand.index()].store(0, Ordering::Relaxed);
+    ARMED[hand.index()].store(ptr::null_mut(), Ordering::Relaxed);
     armed
 }
 
@@ -249,8 +243,7 @@ unsafe fn release_fire_with(
 /// The inventory must belong to the live local owner. Its update phase must retain the carry-set
 /// sources without replacement or removal for the returned borrow.
 pub(crate) unsafe fn carried_for(inventory: &Inventory) -> Vec<&WeaponBase> {
-    let local = ik::local_character();
-    if local == 0 || inventory.m_Character as usize != local {
+    if !ik::is_local_character(inventory.m_Character) {
         return Vec::new();
     }
     Hand::BOTH
@@ -260,7 +253,7 @@ pub(crate) unsafe fn carried_for(inventory: &Inventory) -> Vec<&WeaponBase> {
             !inventory_slots::contains(inventory, address) && carry::contains(address)
         })
         // SAFETY: the carry set keeps a carried weapon alive.
-        .filter_map(|address| unsafe { (address as *const WeaponBase).as_ref() })
+        .map(|address| unsafe { &*address.as_ptr() })
         .collect()
 }
 
@@ -278,7 +271,7 @@ pub(crate) unsafe fn held_weapon(owner: &Character, hand: Hand) -> Option<HeldWe
     // Held in the hand rather than mounted, a long gun is held in both hands' reach.
     let two_handed = engine::long_slot(slot);
     Some(HeldWeapon {
-        address: weapon as *const WeaponBase as usize,
+        native: GamePtr::from_ref(weapon),
         wielded: Wielded {
             slot,
             hands: Hand::BOTH.map(|h| h == hand),
@@ -328,7 +321,7 @@ pub(crate) fn stand_down(game: &GameTick<'_>) {
 /// One armed weapon.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct Armed {
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     /// Each gun's holstered bone and holstered scale before it came into the hand.
     saved: [Option<SavedGun>; MAX_ARMED_GUNS],
 }
@@ -337,15 +330,15 @@ const MAX_ARMED_GUNS: usize = 2;
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct SavedGun {
-    address: usize,
+    gun: GamePtr<WeaponData>,
     bone: u32,
     scale: f32,
 }
 
 /// The armed weapons, by [`Hand::index`].
 static HANDS: Mutex<[Option<Armed>; 2]> = Mutex::new([None; 2]);
-/// The armed weapons' addresses, or zero, by [`Hand::index`]: the detours' check before any lock.
-static ARMED: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+/// The armed weapons, or null, by [`Hand::index`]: the detours' check before any lock.
+static ARMED: [AtomicPtr<WeaponBase>; 2] = [const { AtomicPtr::new(ptr::null_mut()) }; 2];
 static READOUTS: Mutex<[Option<ArmedReadout>; 2]> = Mutex::new([None; 2]);
 
 #[cfg(test)]
@@ -383,11 +376,10 @@ pub(crate) unsafe fn weapon_handle(owner: &Character, hand: Hand) -> Option<NonN
 /// `inventory` must be null or live, on the thread updating its owner.
 pub(crate) unsafe fn weapon_in(
     inventory: *mut Inventory,
-    address: usize,
+    address: GamePtr<WeaponBase>,
 ) -> Option<NonNull<WeaponBase>> {
     let inventory = unsafe { inventory.as_ref() }?;
-    let local = ik::local_character();
-    if local == 0 || inventory.m_Character as usize != local {
+    if !ik::is_local_character(inventory.m_Character) {
         return None;
     }
     inventory_slots::handle(inventory, address).or_else(|| unsafe { carry::weapon_handle(address) })
@@ -413,7 +405,7 @@ unsafe fn arm_layout(weapon: &mut WeaponBase, hand: Hand) -> [Option<SavedGun>; 
     let mut saved = [None; MAX_ARMED_GUNS];
     unsafe {
         for_each_gun_mut(weapon, |index, gun| {
-            let address = gun as *mut WeaponData as usize;
+            let native = GamePtr::from_ref(gun);
             let Some(entry) = gun
                 .m_lBoneAttachementPerWeaponState
                 .get_mut(WeaponState::E_WS_HOLSTERED as usize)
@@ -421,7 +413,7 @@ unsafe fn arm_layout(weapon: &mut WeaponBase, hand: Hand) -> [Option<SavedGun>; 
                 return;
             };
             saved[index] = Some(SavedGun {
-                address,
+                gun: native,
                 bone: *entry,
                 scale: gun.m_HolsteredScaleValue,
             });
@@ -438,7 +430,7 @@ unsafe fn restore_layout(weapon: &mut WeaponBase, saved: [Option<SavedGun>; MAX_
             let Some(saved) = saved
                 .into_iter()
                 .flatten()
-                .find(|saved| saved.address == gun as *mut WeaponData as usize)
+                .find(|saved| saved.gun.as_ptr().cast_const() == ptr::from_ref(gun))
             else {
                 return;
             };

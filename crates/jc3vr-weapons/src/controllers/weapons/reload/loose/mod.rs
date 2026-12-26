@@ -173,7 +173,10 @@ pub(super) struct Retention {
 }
 
 impl Retention {
-    pub(super) fn reserve(gun: usize, spare: usize) -> Option<Self> {
+    pub(super) fn reserve(
+        gun: GamePtr<WeaponData>,
+        spare: Option<GamePtr<RigidObject>>,
+    ) -> Option<Self> {
         let key = DropKey { gun, spare };
         let mut state = STATE.lock();
         let held = state.held.map(|held| held.magazine.handle);
@@ -181,7 +184,11 @@ impl Retention {
         Some(Self { token, key })
     }
 
-    pub(super) fn matches(&self, gun: usize, spare: usize) -> bool {
+    pub(super) fn matches(
+        &self,
+        gun: GamePtr<WeaponData>,
+        spare: Option<GamePtr<RigidObject>>,
+    ) -> bool {
         self.key == DropKey { gun, spare } && STATE.lock().records.matches(self.token, self.key)
     }
 }
@@ -507,14 +514,15 @@ fn throw_away_magazine_object(
             .call(gun, character, model_name_hash)
     };
     let expected = EJECT_ROUNDS.get();
-    let admitted = if expected.is_none_or(|e| e.key.gun != gun as usize) {
+    let native = GamePtr::new(gun);
+    let admitted = if expected.is_none_or(|e| Some(e.key.gun) != native) {
         // A nonempty NPC magazine's rounds stay in native accounting, so importing them would
         // duplicate them. Only a local automatic drop or an already empty NPC magazine is safe.
         unsafe { gun.as_ref() }.and_then(|g| {
             let local = unsafe { character.as_ref() }.is_some_and(|c| c.m_IsLocalCharacter);
             let rounds = unsafe { g.m_Owner.as_ref() }.map(|w| w.m_MagazineAmmo.max(0));
             automatic_rounds(local, rounds).and_then(|rounds| {
-                Retention::reserve(gun as usize, g.m_MagazineObject.px as usize)
+                Retention::reserve(GamePtr::from_ref(g), GamePtr::new(g.m_MagazineObject.px))
                     .map(|lease| (lease, rounds))
             })
         })
@@ -527,15 +535,15 @@ fn throw_away_magazine_object(
         rounds: *rounds,
     });
     let (thrown, retained) = dispatch_drop(
-        expected.filter(|e| e.key.gun == gun as usize).or(automatic),
+        expected.filter(|e| Some(e.key.gun) == native).or(automatic),
         automatic.is_some(),
         || {
             // No gun reference crosses the original, which may re-enter its owner.
             unsafe { gun.as_ref() }.map(|g| {
                 (
                     DropKey {
-                        gun: gun as usize,
-                        spare: g.m_MagazineObject.px as usize,
+                        gun: GamePtr::from_ref(g),
+                        spare: GamePtr::new(g.m_MagazineObject.px),
                     },
                     g.m_MagazineUniqueTag,
                 )
@@ -544,9 +552,7 @@ fn throw_away_magazine_object(
         |expected, key| STATE.lock().records.begin(expected.token, key),
         original,
         |expected, tag| {
-            // The key's spare is the address `read` took from the gun's magazine object, a rigid
-            // object ([`WeaponData::m_MagazineObject`]).
-            let object = GamePtr::new(expected.key.spare as *const RigidObject)?;
+            let object = expected.key.spare?;
             // SAFETY: the native drop just enabled this prop and put it into the update.
             let (body, owner) = unsafe { body_of(object) }?;
             let captured = Captured {
@@ -623,7 +629,7 @@ mod tests {
     use std::f32::consts::FRAC_PI_2;
 
     use super::*;
-    use crate::controllers::weapons::reload::tuning::RELOAD;
+    use crate::{controllers::weapons::reload::tuning::RELOAD, test_support::ptr_at};
 
     fn magazine(tag: i32) -> Loose {
         Loose {
@@ -646,8 +652,8 @@ mod tests {
             rounds: 3,
             ..magazine(8)
         };
-        let a = Retention::reserve(9001, 9002).unwrap();
-        let b = Retention::reserve(9003, 9004).unwrap();
+        let a = Retention::reserve(ptr_at(9001), Some(ptr_at(9002))).unwrap();
+        let b = Retention::reserve(ptr_at(9003), Some(ptr_at(9004))).unwrap();
         let (result, retained) = EjectRounds::with(&a, outer.rounds, || {
             assert_eq!(EJECT_ROUNDS.get().unwrap().key, a.key);
             EJECT_PROP.set(Some(outer));

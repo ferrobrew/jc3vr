@@ -2,12 +2,12 @@ use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 use super::*;
-use crate::controllers::weapons::reload::loose::Loose;
+use crate::{controllers::weapons::reload::loose::Loose, test_support::ptr_at};
 
 fn request(generation: u64) -> DetachRequest {
     DetachRequest {
         id: MagazineId {
-            weapon: 1,
+            weapon: ptr_at(1),
             gun: 0,
             holder: Hand::Right,
         },
@@ -161,7 +161,7 @@ fn each_hand_has_one_independent_slot_and_a_duplicate_callback_cannot_repeat_a_r
     let left = DetachRequest {
         id: MagazineId {
             holder: Hand::Left,
-            weapon: 2,
+            weapon: ptr_at(2),
             ..right.id
         },
         ..right
@@ -183,7 +183,7 @@ fn each_hand_has_one_independent_slot_and_a_duplicate_callback_cannot_repeat_a_r
 fn completion_identity_allows_only_the_native_spare_replacement() {
     let before = Identity::test();
     let after = Identity {
-        spare: 0,
+        spare: None,
         spare_control: 0,
         ..before
     };
@@ -197,7 +197,7 @@ fn completion_identity_allows_only_the_native_spare_replacement() {
         ..after
     }));
     assert!(!before.same_gun(Identity {
-        gun: after.gun + 1,
+        gun: ptr_at(after.gun.address() + 1),
         ..after
     }));
     assert!(!before.same_gun(Identity {
@@ -210,7 +210,7 @@ fn completion_identity_allows_only_the_native_spare_replacement() {
 fn the_exact_acquired_spare_is_part_of_request_identity() {
     let r = request(1);
     let mut replaced = r;
-    replaced.expected.spare += 1;
+    replaced.expected.spare = Some(ptr_at(9));
     assert_ne!(r, replaced);
     replaced = r;
     replaced.expected.spare_control += 1;

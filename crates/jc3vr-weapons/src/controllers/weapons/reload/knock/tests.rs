@@ -2,7 +2,10 @@ use glam::{Quat, Vec3};
 use jc3vr_body::controllers::physics::rigid::BodyPose;
 
 use super::*;
-use crate::controllers::weapons::reload::wells::{RoundEntry, TableAction, WellGrade, WellKind};
+use crate::{
+    controllers::weapons::reload::wells::{RoundEntry, TableAction, WellGrade, WellKind},
+    test_support::ptr_at,
+};
 
 /// A rifle's magazine hanging 12 cm out of a well pushed up (+Y) into the gun at the origin.
 fn rifle() -> KnockZone {
@@ -209,7 +212,7 @@ fn gun_magazines(source_base: Vec3) -> [Option<GunMagazine>; 2] {
         };
         Some(GunMagazine {
             id: MagazineId {
-                weapon: holder.index() + 1,
+                weapon: ptr_at(holder.index() + 1),
                 gun: 0,
                 holder,
             },
@@ -263,7 +266,7 @@ fn changed_gun_ownership_scale_or_magazine_shape_resets_the_approach() {
         knocks.gun_strikes(gun_magazines(Vec3::new(0.08, -0.06, 0.0)), 0.02, 1.0);
         let mut after = gun_magazines(Vec3::new(0.03, -0.06, 0.0));
         match change {
-            0 => after[Hand::Left.index()].as_mut().unwrap().id.weapon += 10,
+            0 => after[Hand::Left.index()].as_mut().unwrap().id.weapon = ptr_at(11),
             1 => after[Hand::Right.index()].as_mut().unwrap().id.gun += 1,
             2 => after[Hand::Left.index()].as_mut().unwrap().world_scale = 2.0,
             3 => after[Hand::Right.index()].as_mut().unwrap().zone.below += 0.01,
@@ -362,7 +365,7 @@ fn a_hard_strike_drops_the_magazine_clear_without_launching_it() {
 #[test]
 fn the_knocked_part_lingers_until_the_impulse_lands_and_a_few_ticks_after() {
     let mut linger = Linger {
-        weapon: 1,
+        weapon: ptr_at(1),
         ticks_left: 2,
     };
     assert!(!linger.step(true));

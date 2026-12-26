@@ -19,8 +19,9 @@
 use std::time::Instant;
 
 use glam::Vec3;
-use jc3gi::character::character::Character;
+use jc3gi::{character::character::Character, equipment::weapon::WeaponBase};
 use jc3vr_body::controllers::physics::{refs::Strong, release::ReleaseMotion};
+use jc3vr_core::game_ptr::GamePtr;
 use parking_lot::Mutex;
 use serde::Deserialize;
 
@@ -28,7 +29,7 @@ use crate::controllers::{
     loadout::{Departure, LostWhy, ObjectAddress, Place, live},
     weapons::{
         hold::equip,
-        inventory::{carry, engine as inventory_engine, engine::ObjectKey},
+        inventory::{carry, engine as inventory_engine},
     },
 };
 
@@ -144,12 +145,8 @@ pub(crate) fn clear() {
 
 /// Whether `object` is a weapon brought to the feet, carried for the tick it takes to be placed on
 /// the body before it falls: the carry set places it on its own socket meanwhile.
-pub(crate) fn falling(object: ObjectKey) -> bool {
-    STATE
-        .lock()
-        .falling
-        .iter()
-        .any(|falling| falling.get() == object)
+pub(crate) fn falling(object: GamePtr<WeaponBase>) -> bool {
+    STATE.lock().falling.contains(&object)
 }
 
 /// The height of the world's sea, metres: the game's water plane is at the world's zero height
@@ -160,7 +157,7 @@ struct State {
     last: Option<(Vec3, f32)>,
     last_at: Option<Instant>,
     /// The weapons brought to the feet, carried until the next tick lets them fall.
-    falling: Vec<ObjectAddress>,
+    falling: Vec<GamePtr<WeaponBase>>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -174,9 +171,7 @@ static STATE: Mutex<State> = Mutex::new(State {
 /// at the feet.
 unsafe fn bring_back(owner: &mut Character, object: ObjectAddress, why: LostWhy, strong: Strong) {
     // SAFETY: the strong reference keeps the weapon alive.
-    let Some(weapon) = (unsafe { inventory_engine::weapon_of(&strong).as_ref() }) else {
-        return;
-    };
+    let weapon = unsafe { &*inventory_engine::weapon_of(&strong).as_ptr() };
     let Some(weapon_type) = (unsafe { inventory_engine::weapon_type(weapon) }) else {
         return;
     };
@@ -195,12 +190,15 @@ unsafe fn bring_back(owner: &mut Character, object: ObjectAddress, why: LostWhy,
         }
         Place::Hand(_) | Place::World(_) => return,
     };
-    if let Err(refusal) = unsafe { carry::carry_loose(owner, strong, socket) } {
-        tracing::info!(target: "controllers", %refusal, "inventory: a lost weapon could not be brought back");
-        return;
-    }
+    let carried = match unsafe { carry::carry_loose(owner, strong, socket) } {
+        Ok(carried) => carried,
+        Err(refusal) => {
+            tracing::info!(target: "controllers", %refusal, "inventory: a lost weapon could not be brought back");
+            return;
+        }
+    };
     if matches!(place, Place::World(_)) {
-        STATE.lock().falling.push(object);
+        STATE.lock().falling.push(carried);
     }
     tracing::info!(
         target: "controllers",
@@ -210,15 +208,13 @@ unsafe fn bring_back(owner: &mut Character, object: ObjectAddress, why: LostWhy,
     );
 }
 
-/// Let the weapon at `object`, carried on the body since the last tick, fall from it.
-unsafe fn let_fall(owner: &mut Character, object: ObjectAddress) {
-    let Some(strong) = carry::release(object.get()) else {
+/// Let the weapon `object`, carried on the body since the last tick, fall from it.
+unsafe fn let_fall(owner: &mut Character, object: GamePtr<WeaponBase>) {
+    let Some(strong) = carry::release(object) else {
         return;
     };
     // SAFETY: the strong reference keeps the weapon alive while it falls.
-    let Some(weapon) = (unsafe { inventory_engine::weapon_of(&strong).as_mut() }) else {
-        return;
-    };
+    let weapon = unsafe { &mut *inventory_engine::weapon_of(&strong).as_ptr() };
     unsafe { equip::drop_carried(owner, weapon, 0.0, ReleaseMotion::REST) };
 }
 

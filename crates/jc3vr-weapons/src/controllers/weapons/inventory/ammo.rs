@@ -23,11 +23,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use detours_macro::detour;
 use jc3gi::{
-    character::{character::Character, inventory::Inventory},
+    character::inventory::Inventory,
     equipment::weapon::{AmmunitionType, WeaponBase},
     game::GameObject,
 };
-use jc3vr_body::controllers::{hands::ik, physics::characters::character_object};
+use jc3vr_body::controllers::hands::ik;
+use jc3vr_core::game_ptr::GamePtr;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
@@ -52,16 +53,15 @@ pub(super) fn hook_library() -> HookLibrary {
 ///
 /// `slots` must be the local player's live slot weapons, on the game thread before the world
 /// update.
-pub(crate) unsafe fn publish(slots: &[usize]) {
+pub(crate) unsafe fn publish(slots: &[GamePtr<WeaponBase>]) {
     let mut mask = 0;
     for (object, place) in live::bound() {
-        let object = object.get();
         if matches!(place, Place::World(_)) || !(carry::contains(object) || slots.contains(&object))
         {
             continue;
         }
         // SAFETY: a slot or the carry set keeps the weapon alive.
-        let weapon = unsafe { &*(object as *const WeaponBase) };
+        let weapon = unsafe { &*object.as_ptr() };
         // Read as the raw value: an unset type is out of the enum's range.
         let raw = unsafe { (&raw const weapon.m_AmmunitionType).cast::<i32>().read() };
         if let Some(bit) = bit(raw) {
@@ -118,10 +118,9 @@ fn has_weapon_with_ammo_type(inventory: *const Inventory, ammo_type: i32) -> boo
     {
         return true;
     }
-    let local = ik::local_character();
     // SAFETY: the check is given a live inventory.
-    let is_local = local != 0
-        && unsafe { inventory.as_ref() }.is_some_and(|i| i.m_Character as usize == local);
+    let is_local =
+        unsafe { inventory.as_ref() }.is_some_and(|i| ik::is_local_character(i.m_Character));
     is_local && bit(ammo_type).is_some_and(|bit| MASK.load(Ordering::Relaxed) & bit != 0)
 }
 
@@ -130,10 +129,7 @@ fn has_weapon_with_ammo_type(inventory: *const Inventory, ammo_type: i32) -> boo
 fn set_ammo_count(inventory: *mut Inventory, ammo_type: i32, count: i32, save_game: bool) {
     // SAFETY: the setter is given a live inventory.
     let before = unsafe { inventory.as_ref() }
-        .filter(|i| {
-            let local = ik::local_character();
-            local != 0 && i.m_Character as usize == local
-        })
+        .filter(|i| ik::is_local_character(i.m_Character))
         .and_then(|i| {
             usize::try_from(ammo_type)
                 .ok()
@@ -167,10 +163,7 @@ fn set_ammo_count(inventory: *mut Inventory, ammo_type: i32, count: i32, save_ga
 fn give_max_ammo(inventory: *mut Inventory) {
     // SAFETY: the refill is given a live inventory.
     let before = unsafe { inventory.as_ref() }
-        .filter(|i| {
-            let local = ik::local_character();
-            local != 0 && i.m_Character as usize == local
-        })
+        .filter(|i| ik::is_local_character(i.m_Character))
         .map(|i| i.m_Ammunition);
     GIVE_MAX_AMMO.get().unwrap().call(inventory);
     if let Some(before) = before {
@@ -206,8 +199,9 @@ fn should_auto_pickup(weapon: *mut WeaponBase, activator: *mut GameObject) -> bo
     // SAFETY: the interaction passes a live weapon.
     let stored = unsafe { weapon.as_ref() }.map(|w| w.m_StoredNonMagazineAmmo);
     let credits = SHOULD_AUTO_PICKUP.get().unwrap().call(weapon, activator);
-    let local = ik::local_character();
-    if local != 0 && activator == character_object(local as *const Character) && credits {
+    if ik::local_character().is_some_and(|local| activator == local.game_object().as_ptr())
+        && credits
+    {
         tracing::info!(
             target: "controllers",
             stored = stored.unwrap_or(0),

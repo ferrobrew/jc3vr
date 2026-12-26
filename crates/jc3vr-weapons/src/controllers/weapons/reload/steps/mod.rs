@@ -14,7 +14,7 @@ use jc3vr_body::controllers::{
     haptics, mode,
     mode::Mode,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::{
     frame::{Hand, Pose},
     haptics::cues::Event,
@@ -56,13 +56,13 @@ trait MagazineInsertion {
         dt: f32,
         config: &LooseTuning,
     ) -> loose::Operation<()>;
-    fn seat(&mut self, weapon: usize) -> SeatOutcome;
+    fn seat(&mut self, weapon: GamePtr<WeaponBase>) -> SeatOutcome;
     fn release(&mut self);
     /// Play the magazine-in sound on gun `gun` of the weapon at `weapon`, where a round seated.
-    fn seat_sound(&mut self, weapon: usize, gun: usize);
+    fn seat_sound(&mut self, weapon: GamePtr<WeaponBase>, gun: usize);
     /// Play the refusal sound on gun `gun` of the weapon at `weapon`, whose well turned the round
     /// away.
-    fn refuse_sound(&mut self, weapon: usize, gun: usize);
+    fn refuse_sound(&mut self, weapon: GamePtr<WeaponBase>, gun: usize);
 }
 
 struct NativeMagazine;
@@ -83,13 +83,11 @@ impl MagazineInsertion for NativeMagazine {
     ) -> loose::Operation<()> {
         unsafe { loose::carry(top, axis, dt, config) }
     }
-    fn seat(&mut self, address: usize) -> SeatOutcome {
+    fn seat(&mut self, address: GamePtr<WeaponBase>) -> SeatOutcome {
         let Some(magazine) = loose::held() else {
             return SeatOutcome::Gone;
         };
-        let Some(weapon) = (unsafe { (address as *const WeaponBase).as_ref() }) else {
-            return SeatOutcome::Gone;
-        };
+        let weapon = unsafe { &*address.as_ptr() };
         let capacity =
             unsafe { crate::controllers::weapons::dual_wield::single::magazine_size(weapon) };
         retained::seat(
@@ -102,12 +100,12 @@ impl MagazineInsertion for NativeMagazine {
     fn release(&mut self) {
         loose::let_go();
     }
-    fn seat_sound(&mut self, weapon: usize, gun: usize) {
+    fn seat_sound(&mut self, weapon: GamePtr<WeaponBase>, gun: usize) {
         // SAFETY: the insertion's seat runs on the game thread before the world update, with the
         // weapon read this tick.
         unsafe { seat_sound(weapon, gun) };
     }
-    fn refuse_sound(&mut self, weapon: usize, gun: usize) {
+    fn refuse_sound(&mut self, weapon: GamePtr<WeaponBase>, gun: usize) {
         // SAFETY: as `seat_sound`.
         unsafe { refuse_sound(weapon, gun) };
     }
@@ -128,7 +126,7 @@ impl State {
         } else {
             0.0
         };
-        let drawn = Hand::BOTH.map(|hand| tick.gun(hand).map(|(weapon, _)| weapon.address));
+        let drawn = Hand::BOTH.map(|hand| tick.gun(hand).map(|(weapon, _)| weapon.native));
         if self.drawn != Some(drawn) {
             self.drawn = Some(drawn);
             self.since_draw_s = 0.0;
@@ -180,7 +178,7 @@ impl State {
         let record = *self.records.get(weapon.key);
         let e = gun.entry();
         Some(WeaponReadout {
-            address: weapon.address,
+            native: weapon.native,
             name_hash: weapon.reading.name_hash,
             plan: weapon.plan,
             from_table: weapon.from_table,
@@ -232,7 +230,7 @@ impl State {
             };
             let entry = tick
                 .gun(shot.hand)
-                .filter(|(w, _)| w.address == shot.weapon)
+                .filter(|(w, _)| w.native == shot.weapon)
                 .map(|(_, gun)| gun.entry());
             let record = self.records.get(weapon.key);
             if chambering(&weapon.plan)
@@ -277,7 +275,7 @@ impl State {
     fn sync_owned(&mut self, tick: &Tick) {
         for weapon in tick.weapons.iter().flatten() {
             if weapon.ammo_owned
-                && let Some(ammo) = ammo::active_snapshot(weapon.address)
+                && let Some(ammo) = ammo::active_snapshot(weapon.native)
             {
                 self.records.get(weapon.key).chambers = ammo.chambers;
             }
@@ -344,7 +342,7 @@ impl State {
             ));
             haptics::play(hand, Event::PouchRefused);
             // SAFETY: the game stage, on the game thread; the weapon was read this tick.
-            unsafe { refuse_sound(weapon.address, gun.index) };
+            unsafe { refuse_sound(weapon.native, gun.index) };
         }
     }
 
@@ -508,16 +506,16 @@ impl State {
             && !world_magazine
             // SAFETY: game thread before the world update; the weapon was read this tick.
             && !(weapon.plan.spare_top_m.is_some()
-                && unsafe { pouch_models::hand_draws(weapon.address) })
+                && unsafe { pouch_models::hand_draws(weapon.native) })
         {
             match event {
                 // SAFETY (both): game thread before the world update; the weapon was read this
                 // tick.
                 Some(InsertEvent::Taken) => unsafe {
-                    engine::show_magazine_part(weapon.address, true)
+                    engine::show_magazine_part(weapon.native, true)
                 },
                 Some(InsertEvent::Dropped) => unsafe {
-                    engine::show_magazine_part(weapon.address, weapon.part_shown())
+                    engine::show_magazine_part(weapon.native, weapon.part_shown())
                 },
                 _ => {}
             }
@@ -531,7 +529,7 @@ impl State {
                 let loaded = match target {
                     // SAFETY (both): game thread before the world update; the weapon was read
                     // this tick.
-                    Some((weapon, gun)) if world_magazine => match adapter.seat(weapon.address) {
+                    Some((weapon, gun)) if world_magazine => match adapter.seat(weapon.native) {
                         SeatOutcome::Loaded => {
                             if weapon.plan.action == ActionKind::None {
                                 self.records.get(weapon.key).chambers[gun.entry()] =
@@ -581,7 +579,7 @@ impl State {
                     self.status.counts.seats += 1;
                     self.event(format!("{gun_hand:?} seated"));
                     if let Some((weapon, gun)) = target {
-                        adapter.seat_sound(weapon.address, gun.index);
+                        adapter.seat_sound(weapon.native, gun.index);
                         self.seated(weapon, gun, gun_hand, Event::MagazineSeat, reload);
                     }
                 } else if !world_magazine && let Some((weapon, _)) = target {
@@ -590,7 +588,7 @@ impl State {
                         weapon.reading.magazine, weapon.reading.out
                     ));
                     // SAFETY: the weapon is this tick's verified target; failed seating transfers no round.
-                    unsafe { engine::show_magazine_part(weapon.address, weapon.part_shown()) };
+                    unsafe { engine::show_magazine_part(weapon.native, weapon.part_shown()) };
                 }
             }
             Some(InsertEvent::Pushed { speed_mps })
@@ -602,7 +600,7 @@ impl State {
                 ));
                 haptics::play(hand, Event::PouchRefused);
                 if let Some((weapon, gun)) = target {
-                    adapter.refuse_sound(weapon.address, gun.index);
+                    adapter.refuse_sound(weapon.native, gun.index);
                 }
             }
             Some(InsertEvent::Dropped) => {
@@ -657,8 +655,8 @@ impl State {
         // SAFETY (each engine call): game thread before the world update; the weapon was read
         // this tick.
         let loaded = match weapon.plan.load {
-            LoadKind::Shell => unsafe { engine::load_one(weapon.address) },
-            _ => unsafe { engine::load_full(weapon.address, weapon.replaces_spent()) },
+            LoadKind::Shell => unsafe { engine::load_one(weapon.native) },
+            _ => unsafe { engine::load_full(weapon.native, weapon.replaces_spent()) },
         };
         if loaded && weapon.plan.action == ActionKind::None {
             record.chambers[gun.entry()] = Chamber::Chambered;
@@ -751,7 +749,7 @@ fn log_magazine_change(hand: Hand, before: Option<WeaponReadout>, after: Option<
     let (Some(before), Some(after)) = (before, after) else {
         return;
     };
-    if before.address != after.address
+    if before.native != after.native
         || (before.out == after.out
             && before.reserve == after.reserve
             && after.magazine <= before.magazine)
@@ -777,11 +775,11 @@ fn log_magazine_change(hand: Hand, before: Option<WeaponReadout>, after: Option<
 /// # Safety
 ///
 /// As [`engine::play_seat_sound`].
-pub(super) unsafe fn seat_sound(weapon: usize, gun: usize) {
+pub(super) unsafe fn seat_sound(weapon: GamePtr<WeaponBase>, gun: usize) {
     let usage = unsafe { engine::play_seat_sound(weapon, gun) };
     tracing::info!(
         target: "controllers",
-        weapon = format_args!("{weapon:#x}"),
+        weapon = format_args!("{:#x}", weapon.address()),
         gun,
         ?usage,
         "reload: seat sound request"
@@ -794,11 +792,11 @@ pub(super) unsafe fn seat_sound(weapon: usize, gun: usize) {
 /// # Safety
 ///
 /// As [`engine::play_refuse_sound`].
-pub(super) unsafe fn refuse_sound(weapon: usize, gun: usize) {
+pub(super) unsafe fn refuse_sound(weapon: GamePtr<WeaponBase>, gun: usize) {
     let usage = unsafe { engine::play_refuse_sound(weapon, gun) };
     tracing::info!(
         target: "controllers",
-        weapon = format_args!("{weapon:#x}"),
+        weapon = format_args!("{:#x}", weapon.address()),
         gun,
         ?usage,
         "reload: refusal sound request"
@@ -811,11 +809,11 @@ pub(super) unsafe fn refuse_sound(weapon: usize, gun: usize) {
 /// # Safety
 ///
 /// As [`engine::play_sound`].
-pub(super) unsafe fn gun_sound(weapon: usize, gun: usize, sound: GunSound) {
+pub(super) unsafe fn gun_sound(weapon: GamePtr<WeaponBase>, gun: usize, sound: GunSound) {
     let usage = unsafe { engine::play_sound(weapon, gun, sound) };
     tracing::info!(
         target: "controllers",
-        weapon = format_args!("{weapon:#x}"),
+        weapon = format_args!("{:#x}", weapon.address()),
         gun,
         ?sound,
         ?usage,

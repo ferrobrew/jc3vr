@@ -5,18 +5,21 @@ use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 use super::*;
-use crate::controllers::weapons::reload::loose::{LooseCounts, State, body_status};
+use crate::{
+    controllers::weapons::reload::loose::{LooseCounts, State, body_status},
+    test_support::ptr_at,
+};
 
 fn key(index: usize) -> DropKey {
     DropKey {
-        gun: index + 1,
-        spare: index + 100,
+        gun: ptr_at(index + 1),
+        spare: Some(ptr_at(index + 100)),
     }
 }
 
 fn captured(index: usize, rounds: i32) -> Captured {
     Captured {
-        object: GamePtr::new(key(index).spare as *const _).unwrap(),
+        object: key(index).spare.unwrap(),
         body: index as u32,
         owner: GamePtr::new((index + 1000) as *const _).unwrap(),
         tag: 1,
@@ -287,7 +290,7 @@ fn capacity_pressure_does_not_bypass_duplicate_spare_identity() {
     assert!(
         records
             .reserve(DropKey {
-                gun: CAPACITY + 1,
+                gun: ptr_at(CAPACITY + 1),
                 spare: key(0).spare
             })
             .is_none()

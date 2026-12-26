@@ -9,6 +9,7 @@ use jc3gi::{
     types::math::{Matrix4, Vector3},
 };
 use jc3vr_body::controllers::aim::gun;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::{
@@ -84,7 +85,7 @@ pub(crate) unsafe fn model_box(weapon: &WeaponBase) -> Option<(Vec3, Vec3)> {
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct DockedLongGun {
     pub site: Socket,
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     /// The gun's pose in the world.
     pub pose: Pose,
     pub shape: GunShape,
@@ -113,7 +114,7 @@ pub(crate) unsafe fn docked_long_guns(
         };
         out.push(DockedLongGun {
             site,
-            weapon: weapon as *const WeaponBase as usize,
+            weapon: GamePtr::from_ref(weapon),
             pose,
             shape,
         });

@@ -91,7 +91,7 @@ enum Replacement {
 /// one, in the input tick's game stage.
 fn replace(game: &GameTick<'_>, alive: &Strong) -> Replacement {
     // SAFETY: the strong reference keeps the weapon alive.
-    let weapon = unsafe { &mut *weapon_of(alive) };
+    let weapon = unsafe { &mut *weapon_of(alive).as_ptr() };
     if !finite_world_pickup(weapon) {
         return Replacement::NotAPickup;
     }

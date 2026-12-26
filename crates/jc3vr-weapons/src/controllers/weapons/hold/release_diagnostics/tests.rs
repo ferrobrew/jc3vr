@@ -3,12 +3,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::clock::TimeScale;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{ActionSetKind, ControllerFrame, HandFrame, TrackedPose};
 
 use super::*;
+use crate::test_support::ptr_at;
 
-fn record(hand: Hand, weapon: usize) -> ReleaseRecord {
+fn record(hand: Hand, weapon: GamePtr<WeaponBase>) -> ReleaseRecord {
     ReleaseRecord {
         sequence: 0,
         hand,
@@ -26,7 +29,7 @@ fn record(hand: Hand, weapon: usize) -> ReleaseRecord {
 
 fn observation(stage: SampleStage, motion: Option<(Vec3, Vec3)>) -> DropObservation {
     DropObservation::sampled(
-        42,
+        ptr_at(42),
         Some(WeaponSlot::E_SLOT_TWO_HANDED),
         stage,
         motion,
@@ -130,7 +133,7 @@ fn initial_stages_do_not_claim_disarm_drop_or_readback() {
 
 #[test]
 fn setter_completion_preserves_requested_values_without_claiming_readback() {
-    let mut attempt = record(Hand::Right, 42);
+    let mut attempt = record(Hand::Right, ptr_at(42));
     let mut sample = observation(
         SampleStage::Wielded,
         Some((Vec3::splat(f32::INFINITY), Vec3::Y)),
@@ -170,14 +173,14 @@ fn setter_completion_preserves_requested_values_without_claiming_readback() {
 #[test]
 fn a_refused_other_hand_attempt_replaces_the_previous_complete_release() {
     let mut status = ReleaseStatus::EMPTY;
-    let mut first = record(Hand::Left, 42);
+    let mut first = record(Hand::Left, ptr_at(42));
     first.drop = Some(observation(SampleStage::Wielded, None));
     first.stages.slot_clear_returned = true;
     first.stages.reconcile_returned = true;
     status.record(first);
     let previous_copy = status.latest.unwrap();
 
-    let mut second = record(Hand::Right, 99);
+    let mut second = record(Hand::Right, ptr_at(99));
     second.route = ReleaseRoute::ArmedInHand;
     second.stages.before_disarm = true;
     second.stages.disarm_returned = true;
@@ -186,26 +189,26 @@ fn a_refused_other_hand_attempt_replaces_the_previous_complete_release() {
     let latest = status.latest.unwrap();
     assert_eq!(latest.sequence, 2);
     assert_eq!(latest.hand, Hand::Right);
-    assert_eq!(latest.weapon, Some(99));
+    assert_eq!(latest.weapon, Some(ptr_at(99)));
     assert_eq!(latest.route, ReleaseRoute::ArmedInHand);
     assert_eq!(latest.refusal, Some(DockRefusal::NotHolstered));
     assert!(latest.stages.before_disarm && latest.stages.disarm_returned);
     assert!(!latest.stages.slot_clear_returned && !latest.stages.reconcile_returned);
     assert_eq!(latest.drop, None);
-    assert_eq!(previous_copy.weapon, Some(42));
+    assert_eq!(previous_copy.weapon, Some(ptr_at(42)));
     assert_eq!(previous_copy.hand, Hand::Left);
     assert_eq!(previous_copy.sequence, 1);
 }
 
 #[test]
 fn copied_native_and_loadout_identities_remain_distinct() {
-    let mut attempt = record(Hand::Left, 99);
+    let mut attempt = record(Hand::Left, ptr_at(99));
     attempt.drop = Some(observation(SampleStage::Wielded, None));
     let mut status = ReleaseStatus::EMPTY;
     status.record(attempt);
     let latest = status.latest.unwrap();
-    assert_eq!(latest.weapon, Some(99));
-    assert_eq!(latest.drop.unwrap().weapon, 42);
+    assert_eq!(latest.weapon, Some(ptr_at(99)));
+    assert_eq!(latest.drop.unwrap().weapon, ptr_at(42));
     assert_eq!(latest.drop.unwrap().native_body_id, Some(7));
 }
 
@@ -217,17 +220,17 @@ fn latest_record_storage_is_fixed_size_across_many_attempts() {
     assert!(!mem::needs_drop::<ReleaseStatus>());
     let mut status = ReleaseStatus::EMPTY;
     for weapon in 1..=10_000 {
-        status.record(record(Hand::Left, weapon));
+        status.record(record(Hand::Left, ptr_at(weapon)));
     }
     assert_eq!(status.attempts, 10_000);
-    assert_eq!(status.latest.unwrap().weapon, Some(10_000));
+    assert_eq!(status.latest.unwrap().weapon, Some(ptr_at(10_000)));
     assert_eq!(status.latest.unwrap().sequence, 10_000);
 }
 
 #[test]
 fn heavy_write_rejection_remains_distinct_from_a_zero_request() {
     let mut status = ReleaseStatus::EMPTY;
-    let mut attempt = record(Hand::Left, 42);
+    let mut attempt = record(Hand::Left, ptr_at(42));
     let mut sample = observation(SampleStage::Wielded, Some((Vec3::ZERO, Vec3::ZERO)));
     sample.slot = Some(WeaponSlot::E_SLOT_HEAVY);
     sample.slot_clear_returned = true;
@@ -258,11 +261,11 @@ fn the_attempt_counter_saturates_without_preventing_replacement() {
         attempts: u64::MAX,
         latest: None,
     };
-    status.record(record(Hand::Right, 42));
-    status.record(record(Hand::Left, 99));
+    status.record(record(Hand::Right, ptr_at(42)));
+    status.record(record(Hand::Left, ptr_at(99)));
     assert_eq!(status.attempts, u64::MAX);
     assert_eq!(status.latest.unwrap().sequence, u64::MAX);
-    assert_eq!(status.latest.unwrap().weapon, Some(99));
+    assert_eq!(status.latest.unwrap().weapon, Some(ptr_at(99)));
 }
 
 #[test]

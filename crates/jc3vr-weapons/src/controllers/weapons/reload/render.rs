@@ -20,13 +20,18 @@
 //! share the game holds the slide at with an empty magazine, so the game's own kick after a shot
 //! still shows.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{
+    ptr,
+    sync::atomic::{AtomicPtr, Ordering},
+};
 
 use glam::{Mat3, Mat4, Quat, Vec3};
 use jc3gi::equipment::weapon::{
-    BarrelRecoilWeaponComponent, ModelAttachementWeaponComponent, WeaponComponentType,
+    BarrelRecoilWeaponComponent, ModelAttachementWeaponComponent, WeaponBase, WeaponComponentType,
+    WeaponData,
 };
 use jc3vr_body::controllers::hands::late;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 
@@ -35,12 +40,12 @@ use crate::controllers::weapons::{in_hand::away_from_palm, reload::chamber::Acti
 /// Gun `gun`'s action part where the reload has it.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(super) struct ActionPart {
-    /// The address of the weapon the gun belongs to.
-    pub weapon: usize,
+    /// The weapon the gun belongs to.
+    pub weapon: GamePtr<WeaponBase>,
     /// The gun's index in the weapon, which a separate part names as its own.
     pub gun: u32,
-    /// The gun's address, whose skeleton carries a pump or a bolt bone.
-    pub(crate) gun_address: usize,
+    /// The gun, whose skeleton carries a pump or a bolt bone.
+    pub(crate) native_gun: Option<GamePtr<WeaponData>>,
     pub kind: ActionKind,
     /// How far back the part is, as a share of its travel, `0..=1`.
     pub share: f32,
@@ -59,10 +64,10 @@ pub(super) struct ActionPart {
 /// skeleton.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(super) struct CylinderPart {
-    /// The address of the weapon the gun belongs to.
-    pub weapon: usize,
-    /// The gun's address, whose skeleton carries the crane and the cylinder.
-    pub(crate) gun_address: usize,
+    /// The weapon the gun belongs to.
+    pub weapon: GamePtr<WeaponBase>,
+    /// The gun, whose skeleton carries the crane and the cylinder.
+    pub(crate) native_gun: GamePtr<WeaponData>,
     /// The crane's turn about the model's +Z, radians.
     pub(crate) crane_rad: f32,
     /// The crane's slide along the model's X, metres.
@@ -74,8 +79,8 @@ pub(super) struct CylinderPart {
 /// A round part carried in a hand.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(super) struct HeldPart {
-    /// The address of the weapon the held round is for.
-    pub weapon: usize,
+    /// The weapon the held round is for.
+    pub weapon: GamePtr<WeaponBase>,
     pub hand: Hand,
     /// How far ahead of the grip the top of the held round is, in the world's metres.
     pub(crate) top_world_m: f32,
@@ -106,8 +111,8 @@ pub(super) enum HeldDraw {
 /// render time so the magazine keeps up with the hand between input ticks.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(super) struct PulledPart {
-    /// The address of the weapon the gun belongs to.
-    pub weapon: usize,
+    /// The weapon the gun belongs to.
+    pub weapon: GamePtr<WeaponBase>,
     /// The gun's index in the weapon, which a separate part names as its own.
     pub gun: u32,
     /// The hand that holds the gun, whose wrist frame the grab and the axis are in.
@@ -125,8 +130,8 @@ pub(super) struct PulledPart {
 /// What the input tick publishes for the render thread.
 #[derive(Debug, Copy, Clone, PartialEq, Default)]
 pub(super) struct Published {
-    /// The weapons the parts may belong to, or zero, for the check before the lock.
-    pub weapons: [usize; 2],
+    /// The weapons the parts may belong to, for the check before the lock.
+    pub weapons: [Option<GamePtr<WeaponBase>>; 2],
     /// Each hand's gun's action part, by [`Hand::index`].
     pub actions: [Option<ActionPart>; 2],
     pub held: Option<HeldPart>,
@@ -139,21 +144,26 @@ pub(super) struct Published {
 pub(super) fn publish(published: Published) {
     *RENDER.lock() = Some(published);
     for (stored, weapon) in PUBLISHED_WEAPONS.iter().zip(published.weapons) {
-        stored.store(weapon, Ordering::Relaxed);
+        stored.store(
+            weapon.map_or(ptr::null_mut(), GamePtr::as_ptr),
+            Ordering::Relaxed,
+        );
     }
 }
 
 pub(super) fn clear() {
     *RENDER.lock() = None;
     for stored in &PUBLISHED_WEAPONS {
-        stored.store(0, Ordering::Relaxed);
+        stored.store(ptr::null_mut(), Ordering::Relaxed);
     }
 }
 
-/// The action part of the gun at `gun_address` of the weapon at `weapon`, for its skeleton. Every
-/// character's guns ask, on the simulation's workers, so any weapon but the published ones is
-/// turned away before the lock.
-pub(super) fn bone_part(weapon: usize, gun_address: usize) -> Option<ActionPart> {
+/// The action part of the gun `gun` of `weapon`, for its skeleton. Every character's guns ask, on
+/// the simulation's workers, so any weapon but the published ones is turned away before the lock.
+pub(super) fn bone_part(
+    weapon: GamePtr<WeaponBase>,
+    gun: GamePtr<WeaponData>,
+) -> Option<ActionPart> {
     if !published(weapon) {
         return None;
     }
@@ -161,12 +171,15 @@ pub(super) fn bone_part(weapon: usize, gun_address: usize) -> Option<ActionPart>
         .actions
         .into_iter()
         .flatten()
-        .find(|a| a.weapon == weapon && a.gun_address == gun_address)
+        .find(|a| a.weapon == weapon && a.native_gun == Some(gun))
 }
 
-/// The cylinder of the gun at `gun_address` of the weapon at `weapon`, for its skeleton, turned
-/// away before the lock as [`bone_part`] is.
-pub(super) fn cylinder_part(weapon: usize, gun_address: usize) -> Option<CylinderPart> {
+/// The cylinder of the gun `gun` of `weapon`, for its skeleton, turned away before the lock as
+/// [`bone_part`] is.
+pub(super) fn cylinder_part(
+    weapon: GamePtr<WeaponBase>,
+    gun: GamePtr<WeaponData>,
+) -> Option<CylinderPart> {
     if !published(weapon) {
         return None;
     }
@@ -174,7 +187,7 @@ pub(super) fn cylinder_part(weapon: usize, gun_address: usize) -> Option<Cylinde
         .cylinders
         .into_iter()
         .flatten()
-        .find(|c| c.weapon == weapon && c.gun_address == gun_address)
+        .find(|c| c.weapon == weapon && c.native_gun == gun)
 }
 
 /// The matrix to push for `part` of the weapon at `weapon` in place of `matrix` (the engine's
@@ -182,7 +195,7 @@ pub(super) fn cylinder_part(weapon: usize, gun_address: usize) -> Option<Cylinde
 /// `None` leaves the part as it is.
 pub(crate) fn adjust(
     part: &ModelAttachementWeaponComponent,
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     matrix: Mat4,
     dtf: f32,
 ) -> Option<Mat4> {
@@ -229,7 +242,7 @@ pub(crate) fn adjust(
 /// The world matrix of the round in the hand for the weapon at `weapon`, drawn by an instance of
 /// its magazine model, at the render interpolation fraction `dtf`, or `None` while there is none
 /// or the hand is not drawn.
-pub(super) fn held_round_matrix(weapon: usize, dtf: f32) -> Option<Mat4> {
+pub(super) fn held_round_matrix(weapon: GamePtr<WeaponBase>, dtf: f32) -> Option<Mat4> {
     if !published(weapon) {
         return None;
     }
@@ -337,20 +350,21 @@ pub(super) fn bone_joint(position: Vec3, orientation: Quat, part: ActionPart) ->
 }
 
 /// Whether `weapon` is one [`RENDER`] may hold parts of, checked without the lock.
-fn published(weapon: usize) -> bool {
-    weapon != 0
-        && PUBLISHED_WEAPONS
-            .iter()
-            .any(|w| w.load(Ordering::Relaxed) == weapon)
+fn published(weapon: GamePtr<WeaponBase>) -> bool {
+    PUBLISHED_WEAPONS
+        .iter()
+        .any(|w| w.load(Ordering::Relaxed) == weapon.as_ptr())
 }
 
 static RENDER: Mutex<Option<Published>> = Mutex::new(None);
-/// The weapons [`RENDER`] holds parts of, or zero, for the checks before the lock.
-static PUBLISHED_WEAPONS: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+/// The weapons [`RENDER`] holds parts of, or null, for the checks before the lock.
+static PUBLISHED_WEAPONS: [AtomicPtr<WeaponBase>; 2] =
+    [const { AtomicPtr::new(ptr::null_mut()) }; 2];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::ptr_at;
 
     #[test]
     fn a_slide_moves_by_the_share_the_game_does_not_already_hold() {
@@ -365,9 +379,9 @@ mod tests {
     #[test]
     fn a_bone_moves_back_by_its_share_and_turns_by_its_lift() {
         let part = ActionPart {
-            weapon: 1,
+            weapon: ptr_at(1),
             gun: 0,
-            gun_address: 1,
+            native_gun: None,
             kind: ActionKind::Bolt,
             share: 0.5,
             lift: 1.0,
@@ -392,7 +406,7 @@ mod tests {
     fn a_held_magazine_points_the_way_the_hand_does_with_its_top_ahead() {
         for hand in Hand::BOTH {
             let held = HeldPart {
-                weapon: 1,
+                weapon: ptr_at(1),
                 hand,
                 top_world_m: 0.07,
                 palm_gap_world_m: 0.03,
@@ -418,7 +432,7 @@ mod tests {
         // from the model's origin.
         let top = Vec3::new(0.0, 0.056, -0.025);
         let held = HeldPart {
-            weapon: 1,
+            weapon: ptr_at(1),
             hand: Hand::Left,
             top_world_m: 0.07,
             palm_gap_world_m: 0.03,
@@ -441,7 +455,7 @@ mod tests {
     fn a_held_rocket_points_its_feed_end_out_of_the_hand() {
         // A rocket goes into the tube along the model's +Z, its rear end first.
         let held = HeldPart {
-            weapon: 1,
+            weapon: ptr_at(1),
             hand: Hand::Right,
             top_world_m: 0.07,
             palm_gap_world_m: 0.0,
@@ -467,7 +481,7 @@ mod tests {
         let top = Vec3::Z * 0.035;
         for hand in Hand::BOTH {
             let held = HeldPart {
-                weapon: 1,
+                weapon: ptr_at(1),
                 hand,
                 top_world_m: 0.07,
                 palm_gap_world_m: 0.009,
@@ -511,7 +525,7 @@ mod tests {
 
     fn pulled() -> PulledPart {
         PulledPart {
-            weapon: 1,
+            weapon: ptr_at(1),
             gun: 0,
             holder: Hand::Right,
             puller: Hand::Left,

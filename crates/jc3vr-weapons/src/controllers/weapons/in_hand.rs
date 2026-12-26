@@ -28,11 +28,14 @@ use detours_macro::detour;
 use glam::{Mat3, Mat4, Quat, Vec3};
 use jc3gi::{
     equipment::explosive::{Explosive, PlantedExplosive},
-    game::GameObjectRenderContext,
+    game::{GameObject, GameObjectRenderContext},
     types::math::Matrix4,
 };
 use jc3vr_body::controllers::hands::late;
-use jc3vr_core::published::{Counter, Stamp};
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{Counter, Stamp},
+};
 use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -72,8 +75,7 @@ impl Slot {
 /// An explosive in a hand: where it sits in the hand's grip frame.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Held {
-    /// The explosive's address: the start of the `Explosive`, not its game-object subobject.
-    pub explosive: usize,
+    pub explosive: GamePtr<Explosive>,
     pub hand: Hand,
     /// The explosive's model in the hand's grip frame ([`HoldPlacement::in_hand`]), metres.
     pub local: Pose,
@@ -165,7 +167,7 @@ fn explosive_update_render(game_object: *mut c_void, context: *const GameObjectR
         return;
     };
     // SAFETY: the explosive is live for its own render update.
-    let explosive = unsafe { &*(explosive as *const Explosive) };
+    let explosive = unsafe { &*explosive.as_ptr() };
     if let Some(model) = unsafe { explosive.m_ModelInstance.as_mut() } {
         unsafe { model.UpdateMatrix(&Matrix4::from(matrix)) };
         UPDATED.bump();
@@ -189,7 +191,7 @@ fn planted_explosive_update_render(
         return;
     };
     // SAFETY: the charge is live for its own render update.
-    let charge = unsafe { &*(charge as *const PlantedExplosive) };
+    let charge = unsafe { &*charge.as_ptr().cast::<PlantedExplosive>() };
     if let Some(model) = unsafe { charge.m_InactiveModelInstance.as_mut() } {
         unsafe { model.UpdateMatrix(&Matrix4::from(matrix)) };
         UPDATED.bump();
@@ -206,19 +208,19 @@ fn planted_explosive_update_render(
 unsafe fn target(
     game_object: *mut c_void,
     context: *const GameObjectRenderContext,
-) -> Option<(usize, f32)> {
+) -> Option<(GamePtr<Explosive>, f32)> {
     let context = unsafe { context.as_ref() }?;
-    if game_object.is_null() || HELD.lock().iter().all(Option::is_none) {
+    let game_object = GamePtr::<GameObject>::new(game_object.cast())?;
+    if HELD.lock().iter().all(Option::is_none) {
         return None;
     }
-    let explosive =
-        (game_object as usize).checked_sub(Explosive::GAME_OBJECT_BASE_OFFSET as usize)?;
-    Some((explosive, context.m_Dtf))
+    // SAFETY: the caller's contract: the subobject is an explosive's.
+    Some((unsafe { game_object.explosive() }, context.m_Dtf))
 }
 
 /// The matrix to draw `explosive` with at `dtf`, when one of `slots` holds it and its hand has a
 /// render-time grip.
-fn render_matrix(explosive: usize, slots: [Slot; 2], dtf: f32) -> Option<Mat4> {
+fn render_matrix(explosive: GamePtr<Explosive>, slots: [Slot; 2], dtf: f32) -> Option<Mat4> {
     let held = current(explosive, slots, Stamp::now())?;
     let grip = late::drawn_hands(dtf)[held.hand.index()]?.grip;
     let matrix = held_matrix(grip, held.local);
@@ -226,7 +228,7 @@ fn render_matrix(explosive: usize, slots: [Slot; 2], dtf: f32) -> Option<Mat4> {
 }
 
 /// The registration of `slots` that holds `explosive` and has not lapsed by `now`.
-fn current(explosive: usize, slots: [Slot; 2], now: Stamp) -> Option<Held> {
+fn current(explosive: GamePtr<Explosive>, slots: [Slot; 2], now: Stamp) -> Option<Held> {
     let held = HELD.lock();
     slots.into_iter().find_map(|slot| {
         held[slot.index()]
@@ -244,6 +246,7 @@ static UPDATED: Counter = Counter::new();
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::ptr_at;
 
     #[test]
     fn the_held_matrix_puts_the_placement_in_the_grips_frame() {
@@ -310,25 +313,25 @@ mod tests {
     #[test]
     fn a_registration_names_its_explosive_and_lapses() {
         let held = Held {
-            explosive: 0x4000,
+            explosive: ptr_at(0x4000),
             hand: Hand::Left,
             local: Pose::IDENTITY,
         };
         hold(Slot::CaughtGrenade, Some(held));
         let now = Stamp::now();
         let slots = [Slot::Grenade, Slot::CaughtGrenade];
-        assert_eq!(current(0x4000, slots, now), Some(held));
-        assert_eq!(current(0x5000, slots, now), None);
-        assert_eq!(current(0x4000, [Slot::Charge; 2], now), None);
+        assert_eq!(current(ptr_at(0x4000), slots, now), Some(held));
+        assert_eq!(current(ptr_at(0x5000), slots, now), None);
+        assert_eq!(current(ptr_at(0x4000), [Slot::Charge; 2], now), None);
         assert_eq!(
             current(
-                0x4000,
+                ptr_at(0x4000),
                 slots,
                 now + GRENADE.get().held.registration_ms.duration() * 2
             ),
             None
         );
         hold(Slot::CaughtGrenade, None);
-        assert_eq!(current(0x4000, slots, now), None);
+        assert_eq!(current(ptr_at(0x4000), slots, now), None);
     }
 }

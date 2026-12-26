@@ -19,6 +19,7 @@ use std::fmt;
 
 use glam::{Mat4, Vec3};
 use jc3gi::{
+    character::character::Character,
     equipment::weapon::{WeaponBase, WeaponGripHand},
     types::math::Matrix4,
 };
@@ -29,7 +30,7 @@ use jc3vr_body::controllers::{
     held::HandlePlacement,
     physics::local_player::LocalPlayer,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -106,13 +107,11 @@ pub(crate) unsafe fn record_handle_placement(input: HandlePlacement) {
     HANDLE_PLACEMENTS
         .lock()
         .invalidate_hand(input.generation, input.holder);
-    let Some(base) = (unsafe { (input.weapon as *const WeaponBase).as_ref() }) else {
-        return;
-    };
+    let base = unsafe { &*input.weapon.as_ptr() };
     let Some(first) = (unsafe { gun::guns(base) }).next().flatten() else {
         return;
     };
-    if first as *const _ as usize != input.primary_gun {
+    if GamePtr::from_ref(first) != input.primary_gun {
         return;
     }
     let mut grip = Matrix4::from(Mat4::IDENTITY);
@@ -146,7 +145,7 @@ pub(crate) unsafe fn record_handle_placement(input: HandlePlacement) {
 /// `weapon` must be live on the input thread outside the world update. `current` is its weighted
 /// drawn hand. Ownership changes must invalidate the capture before another measurement.
 pub(crate) unsafe fn measured_handle_point(
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     holder: Hand,
     current: &CockpitHand,
     world_scale: f32,
@@ -155,12 +154,12 @@ pub(crate) unsafe fn measured_handle_point(
         invalidate_handle_placements();
         return None;
     }
-    let base = unsafe { (weapon as *const WeaponBase).as_ref() }?;
+    let base = unsafe { &*weapon.as_ptr() };
     let first = (unsafe { gun::guns(base) }).next().flatten()?;
     HANDLE_PLACEMENTS.lock().point(
         Identity {
             weapon,
-            primary_gun: first as *const _ as usize,
+            primary_gun: GamePtr::from_ref(first),
             holder,
             state: base.m_State,
             gun_world: Mat4::from(first.m_WorldMatrixT1),
@@ -273,10 +272,10 @@ pub(crate) fn stand_down() {
     state.status.rack_targets = 0;
 }
 
-/// The character whose gun the last input tick offered `hand`, as an address: the hand is within
-/// its steal reach of a gun in its hands or holstered on its body. `None` when no gun on a
-/// character was offered to it, or once a grab consumed the offer.
-pub(crate) fn steal_offer(hand: Hand) -> Option<usize> {
+/// The character whose gun the last input tick offered `hand`: the hand is within its steal reach
+/// of a gun in its hands or holstered on its body. `None` when no gun on a character was offered to
+/// it, or once a grab consumed the offer.
+pub(crate) fn steal_offer(hand: Hand) -> Option<GamePtr<Character>> {
     STATE.lock().offered.character(hand)
 }
 

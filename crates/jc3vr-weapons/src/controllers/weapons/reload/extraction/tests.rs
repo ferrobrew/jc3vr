@@ -3,7 +3,10 @@ use jc3vr_body::controllers::grab::{Mark, MarkAt, resolve::resolve};
 use test_case::test_case;
 
 use super::*;
-use crate::controllers::weapons::reload::{extraction::pull::CancelReason, tuning::RELOAD};
+use crate::{
+    controllers::weapons::reload::{extraction::pull::CancelReason, tuning::RELOAD},
+    test_support::ptr_at,
+};
 
 fn config() -> &'static ExtractionTuning {
     &RELOAD.get().extraction
@@ -12,7 +15,7 @@ fn config() -> &'static ExtractionTuning {
 fn sample(holder: Hand, outward_m: f32) -> Sample {
     Sample {
         id: MagazineId {
-            weapon: 1,
+            weapon: ptr_at(1),
             gun: 0,
             holder,
         },
@@ -231,7 +234,7 @@ fn a_cancelled_pull_reports_the_hand_the_travel_and_the_time() {
 fn hand_loss_removal_identity_scale_and_mode_changes_require_a_new_claim() {
     let start = sample(Hand::Right, 0.0);
     let mut replacement = start;
-    replacement.id.weapon += 1;
+    replacement.id.weapon = ptr_at(2);
     let mut gun_change = start;
     gun_change.id.gun += 1;
     let mut hand_change = start;

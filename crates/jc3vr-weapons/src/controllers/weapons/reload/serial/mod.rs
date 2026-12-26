@@ -7,11 +7,13 @@ use std::time::Instant;
 
 use jc3gi::{
     character::character::Character,
-    equipment::weapon::{WeaponBase, WeaponData, WeaponState},
+    equipment::weapon::{WeaponData, WeaponState},
     game::GameObjectUpdateContext,
     game_world::GameWorld,
+    physics::RigidObject,
 };
 use jc3vr_body::controllers::{aim::gun, hands::late, intent, mode, physics::refs::Strong, scheme};
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{self, Hand};
 use parking_lot::Mutex;
 
@@ -31,7 +33,9 @@ use crate::controllers::{
     },
 };
 
-/// Object identities sampled while the magazine is still inserted. These values confer no access.
+/// Object identities sampled while the magazine is still inserted. These values confer no access:
+/// all but the gun and its spare, which the retention is made for, are addresses that are only
+/// compared.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(super) struct Identity {
     character: usize,
@@ -41,15 +45,15 @@ pub(super) struct Identity {
     slot: usize,
     weapon_control: usize,
     weapon_name: u32,
-    gun: usize,
-    spare: usize,
+    gun: GamePtr<WeaponData>,
+    spare: Option<GamePtr<RigidObject>>,
     spare_control: usize,
     tag: i32,
 }
 
 impl Identity {
     pub(super) fn has_spare(self) -> bool {
-        self.spare != 0 && self.spare_control != 0
+        self.spare.is_some() && self.spare_control != 0
     }
 
     /// The weapon and gun remain the same after their spare has been dropped and replaced.
@@ -64,7 +68,9 @@ impl Identity {
 
 #[cfg(test)]
 impl Identity {
-    pub(super) const fn test() -> Self {
+    pub(super) fn test() -> Self {
+        use crate::test_support::ptr_at;
+
         Self {
             character: 1,
             character_control: 2,
@@ -73,8 +79,8 @@ impl Identity {
             slot: 0,
             weapon_control: 5,
             weapon_name: 6,
-            gun: 7,
-            spare: 8,
+            gun: ptr_at(7),
+            spare: Some(ptr_at(8)),
             spare_control: 9,
             tag: 10,
         }
@@ -191,7 +197,7 @@ pub(super) fn submit(request: DetachRequest) -> bool {
     if retention.is_none() {
         tracing::info!(
             target: "controllers",
-            spare = request.expected.spare != 0,
+            spare = request.expected.spare.is_some(),
             "reload: the magazine's prop cannot be kept, so it drops unretained"
         );
     }
@@ -334,7 +340,7 @@ unsafe fn resolve(character: *mut Character, id: MagazineId) -> Option<(Identity
         return None;
     }
     let inventory = slots::entries(&owner.m_Inventory)
-        .find(|(_, p)| p.px as usize == id.weapon && !p.px.is_null() && !p.pn.is_null());
+        .find(|(_, p)| GamePtr::new(p.px) == Some(id.weapon) && !p.pn.is_null());
     let (slot, weapon, weapon_control) = if let Some((slot, shared)) = inventory {
         (
             slot as usize,
@@ -343,7 +349,7 @@ unsafe fn resolve(character: *mut Character, id: MagazineId) -> Option<(Identity
         )
     } else {
         let weapon = unsafe { armed::weapon_of(owner, id.holder) }?;
-        if weapon as *const WeaponBase as usize != id.weapon {
+        if GamePtr::from_ref(weapon) != id.weapon {
             return None;
         }
         // The carry set owns this non-slot weapon throughout the character update.
@@ -368,7 +374,7 @@ unsafe fn resolve(character: *mut Character, id: MagazineId) -> Option<(Identity
         .m_lBoneAttachementPerWeaponState
         .get(usize::try_from(state).ok()?)?;
     if late::attach_hand(*bone) != Some(id.holder)
-        || gun.m_Owner as usize != id.weapon
+        || GamePtr::new(gun.m_Owner) != Some(id.weapon)
         || gun.m_MagazineUniqueTag == WeaponData::NO_MAGAZINE_UNIQUE_TAG
     {
         return None;
@@ -388,8 +394,8 @@ unsafe fn resolve(character: *mut Character, id: MagazineId) -> Option<(Identity
             slot,
             weapon_control,
             weapon_name: weapon.m_WeaponNameHash,
-            gun: gun as *const WeaponData as usize,
-            spare: gun.m_MagazineObject.px as usize,
+            gun: GamePtr::from_ref(gun),
+            spare: GamePtr::new(gun.m_MagazineObject.px),
             spare_control: gun.m_MagazineObject.pn as usize,
             tag: gun.m_MagazineUniqueTag,
         },

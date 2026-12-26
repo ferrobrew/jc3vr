@@ -4,6 +4,7 @@ use std::sync::{
 };
 
 use super::*;
+use crate::test_support::ptr_at;
 
 struct Owner(Arc<AtomicUsize>);
 impl Drop for Owner {
@@ -70,7 +71,7 @@ fn overwritten_member_keeps_closure_evidence_and_late_callback_runs_original() {
             source: GiveSource::RackCopy,
             member: Some(CopyRequest {
                 member: Member {
-                    source: 33,
+                    source: ptr_at(33),
                     generation: 1,
                     index: 0,
                 },
@@ -126,7 +127,7 @@ fn reset_cannot_claim_a_normal_same_slot_tag_arrival_as_a_member() {
         source: GiveSource::RackCopy,
         member: Some(CopyRequest {
             member: Member {
-                source: 33,
+                source: ptr_at(33),
                 generation: 1,
                 index: 0,
             },

@@ -87,7 +87,7 @@ impl WeaponSource {
             TargetKind::Rack { weapon } => {
                 let alive = rack::find(game, weapon).ok_or(SourceRefusal::Gone)?;
                 // The live weapon itself, which `rack::find` found at the target's address.
-                let weapon = GamePtr::new(weapon_of(&alive)).ok_or(SourceRefusal::Gone)?;
+                let weapon = weapon_of(&alive);
                 // SAFETY: the strong reference keeps the weapon alive.
                 let weak = unsafe { weak_to(&*weapon.as_ptr()) };
                 Ok(WeaponSource::Rack {
@@ -187,17 +187,11 @@ pub(crate) fn take(
         WeaponSource::Ground { weak } => {
             let alive = weak.lock().ok_or(SourceRefusal::Gone)?;
             let weapon = weapon_of(&alive);
-            if !unsafe {
-                grapple_weapons::is_dropped_weapon(
-                    GamePtr::new(weapon)
-                        .ok_or(SourceRefusal::Gone)?
-                        .physics_object(),
-                )
-            } {
+            if !unsafe { grapple_weapons::is_dropped_weapon(weapon.physics_object()) } {
                 return Err(SourceRefusal::Gone);
             }
             // SAFETY: the strong reference keeps the weapon alive.
-            let weapon = unsafe { &mut *weapon };
+            let weapon = unsafe { &mut *weapon.as_ptr() };
             unsafe { pickup::take(game, hand, weapon, options(TakeSource::World)) }
                 .map_err(SourceRefusal::Take)
         }
@@ -310,18 +304,12 @@ pub fn free(
             let alive = weak.lock().ok_or(SourceRefusal::Gone)?;
             let weapon = weapon_of(&alive);
             // SAFETY: the strong reference keeps the weapon alive.
-            if !unsafe {
-                grapple_weapons::is_dropped_weapon(
-                    GamePtr::new(weapon)
-                        .ok_or(SourceRefusal::Gone)?
-                        .physics_object(),
-                )
-            } {
+            if !unsafe { grapple_weapons::is_dropped_weapon(weapon.physics_object()) } {
                 return Err(SourceRefusal::Gone);
             }
-            admit(unsafe { &*weapon }, false)?;
+            admit(unsafe { &*weapon.as_ptr() }, false)?;
             Ok(Yield::Ready(Freed {
-                weapon,
+                weapon: weapon.as_ptr(),
                 alive,
                 source: TakeSource::World,
             }))
@@ -329,7 +317,7 @@ pub fn free(
         WeaponSource::Rack { weapon, weak, gun } => {
             let alive = weak.lock().ok_or(SourceRefusal::Gone)?;
             // SAFETY: the strong reference keeps the weapon alive.
-            let display = unsafe { &mut *weapon_of(&alive) };
+            let display = unsafe { &mut *weapon_of(&alive).as_ptr() };
             if !unsafe { rack::remote::waiting(display) } {
                 return Err(SourceRefusal::Gone);
             }
@@ -338,8 +326,7 @@ pub fn free(
                 racked && unsafe { slot_of(display) } == Some(WeaponSlot::E_SLOT_DUAL_WIELD);
             if pistols && unsafe { rack::paired::prepare(player, display, alive) } {
                 admit(display, true)?;
-                let member =
-                    rack::paired::member_for(weapon.address(), *gun).ok_or(SourceRefusal::Gone)?;
+                let member = rack::paired::member_for(*weapon, *gun).ok_or(SourceRefusal::Gone)?;
                 tracing::info!(target: "controllers", hand = hand.label(), member = member.index,
                     "snatch: claiming a pistol of a rack's pair for the {} hand", hand.label());
                 return Ok(Yield::Pending(Ticket::Member {
@@ -392,7 +379,7 @@ unsafe fn claim_remote(
     let owner = local_player.character_mut();
     let alive = source.lock().ok_or(SourceRefusal::Gone)?;
     // SAFETY: the strong reference keeps the weapon alive.
-    let display = unsafe { &*weapon_of(&alive) };
+    let display = unsafe { &*weapon_of(&alive).as_ptr() };
     if !unsafe { rack::paired::prepare(owner, display, alive) } {
         return Err(SourceRefusal::Gone);
     }

@@ -2,16 +2,18 @@
 //! throws it, its retention as a loose magazine, and the spare props a gun borrows from another
 //! weapon.
 
-use std::ffi::CString;
+use std::{ffi::CString, ptr::NonNull};
 
 use glam::{Mat4, Vec3};
 use jc3gi::{
     character::character::Character,
     equipment::weapon::{WeaponBase, WeaponData},
+    physics::RigidObject,
     spawn_system::SpawnSystem,
     types::math::Matrix4,
 };
 use jc3vr_body::controllers::held::native::{gun_count, gun_ptr};
+use jc3vr_core::game_ptr::GamePtr;
 use parking_lot::Mutex;
 
 use crate::controllers::weapons::reload::{
@@ -32,7 +34,7 @@ use crate::controllers::weapons::reload::{
 /// `address` must have just been resolved from the current character's owned inventory, and this
 /// call must execute inside the native serial post-physics character callback.
 pub(crate) unsafe fn detach_serial(
-    address: usize,
+    address: GamePtr<WeaponBase>,
     index: usize,
     retention: Option<&Retention>,
 ) -> DetachOutcome {
@@ -49,7 +51,7 @@ pub(crate) enum DetachOutcome {
 }
 
 unsafe fn detach_magazine(
-    address: usize,
+    address: GamePtr<WeaponBase>,
     index: usize,
     retain: bool,
     reserved: Option<&Retention>,
@@ -58,7 +60,13 @@ unsafe fn detach_magazine(
         return DetachOutcome::NoThrow;
     };
     let weapon = source.as_ptr();
-    let Some((character, part, rounds, gun, spare)) = (unsafe { detach_inputs(weapon, index) })
+    let Some(DetachInputs {
+        character,
+        part,
+        rounds,
+        gun,
+        spare,
+    }) = (unsafe { detach_inputs(weapon, index) })
     else {
         return DetachOutcome::NoThrow;
     };
@@ -77,7 +85,7 @@ unsafe fn detach_magazine(
     let magazine_rounds =
         dropped_magazine_rounds(unlimited, partition.map_or(rounds, |ammo| ammo.magazine));
     let execute = |retention: Option<&Retention>| {
-        if retention.is_some_and(|r| !r.matches(gun as usize, spare)) {
+        if retention.is_some_and(|r| !r.matches(GamePtr::from(gun), spare)) {
             return DetachOutcome::NoThrow;
         }
         // No owner borrow crosses either engine call: both can re-enter the owner through old pointers.
@@ -85,11 +93,11 @@ unsafe fn detach_magazine(
         // its part hidden as the throw would hide it, and the spawn after it requests the next
         // spare.
         let throw = || {
-            if spare == 0 {
+            if spare.is_none() {
                 unsafe { show_magazine_part(address, false) };
                 true
             } else {
-                unsafe { throw_spare(gun, character, part, origin) }
+                unsafe { throw_spare(gun.as_ptr(), character, part, origin) }
             }
         };
         let (thrown, retained) = if let Some(retention) = retention {
@@ -99,7 +107,7 @@ unsafe fn detach_magazine(
         };
         finish_detach(
             (thrown, retained),
-            || unsafe { (*gun).SpawnMagazineObject() },
+            || unsafe { (*gun.as_ptr()).SpawnMagazineObject() },
             |retained| unsafe {
                 (&raw mut (*weapon).m_WeaponIsWithoutMagazine).write(true);
                 if let Some(total) = ammo::change(address, |ammo| {
@@ -113,23 +121,29 @@ unsafe fn detach_magazine(
             },
         )
     };
-    if !retain || spare == 0 {
+    if !retain || spare.is_none() {
         execute(None)
     } else if let Some(reserved) = reserved {
         execute(Some(reserved))
     } else {
         loose::with_admission(
-            || Retention::reserve(gun as usize, spare),
+            || Retention::reserve(GamePtr::from(gun), spare),
             DetachOutcome::NoThrow,
             |reservation| execute(Some(reservation)),
         )
     }
 }
 
-unsafe fn detach_inputs(
-    weapon: *mut WeaponBase,
-    index: usize,
-) -> Option<(*mut Character, u32, i32, *mut WeaponData, usize)> {
+/// What a detach reads from the weapon before any engine call can change it.
+struct DetachInputs {
+    character: *mut Character,
+    part: u32,
+    rounds: i32,
+    gun: NonNull<WeaponData>,
+    spare: Option<GamePtr<RigidObject>>,
+}
+
+unsafe fn detach_inputs(weapon: *mut WeaponBase, index: usize) -> Option<DetachInputs> {
     let (character, rounds) = {
         let base = unsafe { weapon.as_ref() }?;
         if base.m_WeaponIsWithoutMagazine {
@@ -139,9 +153,15 @@ unsafe fn detach_inputs(
     };
     let part = unsafe { magazine_part(weapon) }
         .map_or(WeaponData::NO_MAGAZINE_MODEL_NAME_HASH, |p| p.m_NameHash);
-    let gun = unsafe { gun_ptr(weapon.as_ref()?, index) }?.as_ptr();
-    let spare = unsafe { (*gun).m_MagazineObject.px as usize };
-    Some((character, part, rounds, gun, spare))
+    let gun = unsafe { gun_ptr(weapon.as_ref()?, index) }?;
+    let spare = GamePtr::new(unsafe { gun.as_ref() }.m_MagazineObject.px);
+    Some(DetachInputs {
+        character,
+        part,
+        rounds,
+        gun,
+        spare,
+    })
 }
 
 /// Drop `gun`'s spare magazine for `character` from the part `part`. A gun with no magazine part
@@ -179,7 +199,7 @@ unsafe fn throw_spare(
 /// # Safety
 ///
 /// The game thread, before the world update; the weapon is the local player's, read this tick.
-pub(crate) unsafe fn borrow_spare(address: usize, name_hash: u32) -> bool {
+pub(crate) unsafe fn borrow_spare(address: GamePtr<WeaponBase>, name_hash: u32) -> bool {
     let Some(tag) = wells::lookup(name_hash).and_then(|e| e.spare_from.as_deref()) else {
         return false;
     };

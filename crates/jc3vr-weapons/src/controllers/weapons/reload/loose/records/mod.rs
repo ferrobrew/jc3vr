@@ -5,14 +5,18 @@
 
 use std::time::Instant;
 
+use jc3gi::{equipment::weapon::WeaponData, physics::RigidObject};
+use jc3vr_core::game_ptr::GamePtr;
+
 use crate::controllers::weapons::reload::loose::{Captured, Loose, Maintenance, Operation};
 
 pub(super) const CAPACITY: usize = 32;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(super) struct DropKey {
-    pub gun: usize,
-    pub spare: usize,
+    pub gun: GamePtr<WeaponData>,
+    /// The gun's magazine object, or `None` while it has none, which no reservation is made for.
+    pub spare: Option<GamePtr<RigidObject>>,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -59,11 +63,10 @@ impl Records {
         key: DropKey,
         held: Option<WorldHandle>,
     ) -> Option<Token> {
-        if key.gun == 0
-            || key.spare == 0
+        if key.spare.is_none()
             || self.slots.iter().flatten().any(|entry| match entry {
                 Entry::Reserved { key: old, .. } => old.spare == key.spare,
-                Entry::World { magazine, .. } => magazine.object.address() == key.spare,
+                Entry::World { magazine, .. } => Some(magazine.object) == key.spare,
             })
         {
             return None;
@@ -118,7 +121,7 @@ impl Records {
         else {
             return None;
         };
-        if actual != token || key.spare != captured.object.address() {
+        if actual != token || key.spare != Some(captured.object) {
             return None;
         }
         let Captured {

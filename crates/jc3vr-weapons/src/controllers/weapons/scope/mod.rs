@@ -65,7 +65,10 @@ use jc3vr_body::{
     },
     tuning::Millis,
 };
-use jc3vr_core::published::{Published, Stage, Window};
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{Published, Stage, Window},
+};
 use jc3vr_input::frame::{Hand, Pose};
 use jc3vr_view::controllers::lens_frame::{self, LensFrame, LensSource, LensView};
 use parking_lot::Mutex;
@@ -170,25 +173,27 @@ pub fn status() -> ScopeStatus {
 
 /// Identify the gun in each hand, by [`Hand::index`], as scoped or not. Called in the game stage,
 /// on the game thread before the world update, while the bindings inject.
-pub(crate) fn input_tick(guns: [Option<usize>; 2]) {
-    // SAFETY: each address is a local player's weapon in a hand, read on the game thread before
-    // the world update; the class is read as its raw value.
+pub(crate) fn input_tick(guns: [Option<GamePtr<WeaponBase>>; 2]) {
+    // SAFETY: each gun is a local player's weapon in a hand, read on the game thread before the
+    // world update; the class is read as its raw value.
     let scoped = guns.map(|gun| {
         gun.filter(|&address| {
-            unsafe { (address as *const WeaponBase).as_ref() }.is_some_and(|w| {
-                let class = unsafe { (&raw const w.m_Class).cast::<i32>().read() };
-                class == WeaponClass::E_WEAPON_CLASS_SNIPER as i32
-            })
+            let class = unsafe {
+                (&raw const (*address.as_ptr()).m_Class)
+                    .cast::<i32>()
+                    .read()
+            };
+            class == WeaponClass::E_WEAPON_CLASS_SNIPER as i32
         })
     });
     SCOPED.publish(scoped);
 }
 
-/// Whether the weapon at `address` is a scoped weapon in a hand, as the last input tick identified.
-pub(crate) fn is_scoped(address: usize) -> bool {
+/// Whether `weapon` is a scoped weapon in a hand, as the last input tick identified.
+pub(crate) fn is_scoped(weapon: GamePtr<WeaponBase>) -> bool {
     SCOPED
         .latest()
-        .is_some_and(|scoped| scoped.value.contains(&Some(address)))
+        .is_some_and(|scoped| scoped.value.contains(&Some(weapon)))
 }
 
 /// Plan the frame's lens. Called once per render dispatch at the end of `RenderEngine::PostDraw`,
@@ -253,7 +258,7 @@ static STATUS: Mutex<ScopeStatus> = Mutex::new(ScopeStatus {
 });
 
 /// The gun in each hand the last input tick found scoped, by [`Hand::index`].
-static SCOPED: Published<[Option<usize>; 2]> = Published::new(Stage::InputGame);
+static SCOPED: Published<[Option<GamePtr<WeaponBase>>; 2]> = Published::new(Stage::InputGame);
 
 /// Plan the frame's lens, re-anchoring each scoped gun's sight line to its wrist when the aim has
 /// run since its anchor was taken, and taking the lens of the scope raised to the eye.
@@ -314,13 +319,13 @@ struct FrameInputs<'a> {
     config: &'a LensTuning,
 }
 
-/// The aim's view of the scoped gun at `address` in `hand`: the wielded weapon when its first gun
-/// rides that hand, or the weapon armed there.
-fn scoped_weapon(aim: &AimStatus, hand: Hand, address: usize) -> Option<HeldWeapon> {
+/// The aim's view of the scoped `weapon` in `hand`: the wielded weapon when its first gun rides
+/// that hand, or the weapon armed there.
+fn scoped_weapon(aim: &AimStatus, hand: Hand, weapon: GamePtr<WeaponBase>) -> Option<HeldWeapon> {
     let wielded = aim
         .weapon
-        .filter(|w| w.address == address && w.gun_hands.iter().flatten().next() == Some(&hand));
-    wielded.or(aim.armed[hand.index()].filter(|w| w.address == address))
+        .filter(|w| w.native == weapon && w.gun_hands.iter().flatten().next() == Some(&hand));
+    wielded.or(aim.armed[hand.index()].filter(|w| w.native == weapon))
 }
 
 /// The lens of the scoped `weapon` in `hand`, re-anchoring its sight line in `anchor`.

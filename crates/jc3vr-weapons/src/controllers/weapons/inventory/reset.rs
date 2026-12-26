@@ -70,8 +70,7 @@ enum ResetEvent {
 /// `inventory` must be null or live, and `event` the event its handler was given.
 unsafe fn reset_event(inventory: *mut Inventory, event: *const EventImpl) -> Option<ResetEvent> {
     let inventory = unsafe { inventory.as_ref() }?;
-    let local = ik::local_character();
-    if local == 0 || inventory.m_Character as usize != local {
+    if !ik::is_local_character(inventory.m_Character) {
         return None;
     }
     if unsafe { EventMatches(event, &inventory.m_SpawnSystemPreReset) } {

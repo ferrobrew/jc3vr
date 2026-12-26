@@ -3,10 +3,13 @@
 //!
 //! A weapon is remembered by its loadout item ([`ItemId`]) while the loadout table holds it, so a
 //! record survives the spawn reset's replacement of the weapon object with a new one of the same
-//! type; a weapon the table does not hold is remembered by its object's address. A gun's entries
+//! type; a weapon the table does not hold is remembered by its object. A gun's entries
 //! are indexed by the gun's index within its weapon, not by the hand holding it, so a weapon handed
 //! to the other hand keeps its chambers. The records are bounded: past [`MAX_RECORDS`], the one
 //! least recently in the hands is forgotten.
+
+use jc3gi::equipment::weapon::WeaponBase;
+use jc3vr_core::game_ptr::GamePtr;
 
 use crate::controllers::{
     loadout::ItemId,
@@ -18,13 +21,13 @@ use crate::controllers::{
 pub(super) enum RecordKey<I = ItemId> {
     /// The loadout table's item.
     Item(I),
-    /// The weapon object's address, for a weapon the table does not hold.
-    Object(usize),
+    /// The weapon object, for a weapon the table does not hold.
+    Object(GamePtr<WeaponBase>),
 }
 
 impl<I> RecordKey<I> {
     /// The key of the weapon at `address`, which the table holds as `item`, when it does.
-    pub(super) fn new(item: Option<I>, address: usize) -> Self {
+    pub(super) fn new(item: Option<I>, address: GamePtr<WeaponBase>) -> Self {
         match item {
             Some(item) => RecordKey::Item(item),
             None => RecordKey::Object(address),
@@ -109,32 +112,39 @@ const GUN_ENTRIES: usize = 2;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::ptr_at;
 
     #[test]
     fn reset_discards_address_only_values_but_keeps_durable_item_state() {
         let mut records = Records::<RecordKey<u32>>::new();
         records.get(RecordKey::Item(7)).last_magazine = Some(9);
-        records.get(RecordKey::Object(100)).last_magazine = Some(5);
+        records.get(RecordKey::Object(ptr_at(100))).last_magazine = Some(5);
         records.on_pre_reset();
         assert_eq!(records.entries.len(), 1);
         assert_eq!(records.get(RecordKey::Item(7)).last_magazine, Some(9));
-        assert_eq!(records.get(RecordKey::Object(100)).last_magazine, None);
+        assert_eq!(
+            records.get(RecordKey::Object(ptr_at(100))).last_magazine,
+            None
+        );
     }
 
     #[test]
     fn a_weapon_the_table_holds_is_keyed_by_its_item_across_objects() {
-        assert_eq!(RecordKey::new(Some(7u32), 0x1000), RecordKey::Item(7));
         assert_eq!(
-            RecordKey::new(Some(7u32), 0x1000),
-            RecordKey::new(Some(7u32), 0x2000)
+            RecordKey::new(Some(7u32), ptr_at(0x1000)),
+            RecordKey::Item(7)
         );
         assert_eq!(
-            RecordKey::<u32>::new(None, 0x1000),
-            RecordKey::Object(0x1000)
+            RecordKey::new(Some(7u32), ptr_at(0x1000)),
+            RecordKey::new(Some(7u32), ptr_at(0x2000))
+        );
+        assert_eq!(
+            RecordKey::<u32>::new(None, ptr_at(0x1000)),
+            RecordKey::Object(ptr_at(0x1000))
         );
         assert_ne!(
-            RecordKey::<u32>::new(None, 0x1000),
-            RecordKey::<u32>::new(None, 0x2000)
+            RecordKey::<u32>::new(None, ptr_at(0x1000)),
+            RecordKey::<u32>::new(None, ptr_at(0x2000))
         );
     }
 

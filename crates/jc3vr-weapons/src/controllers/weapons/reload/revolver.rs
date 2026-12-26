@@ -17,6 +17,8 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use body_rig::math::smooth::smoothstep;
 use glam::{Quat, Vec3};
+use jc3gi::equipment::weapon::WeaponBase;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::weapons::reload::tuning::RevolverTuning;
@@ -61,8 +63,8 @@ pub(super) enum CylinderEvent {
 /// One gun hand's revolver cylinder.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(super) struct Cylinder {
-    /// The weapon whose cylinder it is (a `WeaponBase` address).
-    pub weapon: usize,
+    /// The weapon whose cylinder it is.
+    pub weapon: GamePtr<WeaponBase>,
     pub hand: Hand,
     /// How far out the cylinder is, `0..=1`.
     pub open: f32,
@@ -85,7 +87,7 @@ pub(super) struct CylinderInputs {
 }
 
 impl Cylinder {
-    pub(super) fn new(weapon: usize, hand: Hand) -> Self {
+    pub(super) fn new(weapon: GamePtr<WeaponBase>, hand: Hand) -> Self {
         Self {
             weapon,
             hand,
@@ -221,7 +223,7 @@ fn muzzle_up(orientation: Quat, elevation_deg: f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controllers::weapons::reload::tuning::RELOAD;
+    use crate::{controllers::weapons::reload::tuning::RELOAD, test_support::ptr_at};
 
     const DT: f32 = 1.0 / 30.0;
 
@@ -262,7 +264,7 @@ mod tests {
     #[test]
     fn a_flick_away_from_the_swing_opens_and_one_back_closes_with_a_spin() {
         for hand in Hand::BOTH {
-            let mut c = Cylinder::new(1, hand);
+            let mut c = Cylinder::new(ptr_at(1), hand);
             let level = Quat::IDENTITY;
             assert!(hold(&mut c, level, 2).is_empty());
             // 30 degrees in a tick is 900 degrees per second.
@@ -289,7 +291,7 @@ mod tests {
 
     #[test]
     fn a_slow_roll_is_no_flick() {
-        let mut c = Cylinder::new(1, Hand::Right);
+        let mut c = Cylinder::new(ptr_at(1), Hand::Right);
         let mut at = Quat::IDENTITY;
         for _ in 0..20 {
             // 10 degrees a tick is 300 degrees per second.
@@ -301,7 +303,7 @@ mod tests {
 
     #[test]
     fn tipping_the_muzzle_up_with_the_cylinder_out_dumps_it_once() {
-        let mut c = Cylinder::new(1, Hand::Right);
+        let mut c = Cylinder::new(ptr_at(1), Hand::Right);
         let level = Quat::IDENTITY;
         let up = Quat::from_rotation_x(60_f32.to_radians());
         assert!((up * Vec3::NEG_Z).y > 0.8);
@@ -323,7 +325,7 @@ mod tests {
     #[test]
     fn the_cylinder_s_rear_face_swings_out_to_the_side_of_its_clip() {
         let mouth = Vec3::new(0.0, 0.1067, -0.0553);
-        let mut c = Cylinder::new(1, Hand::Left);
+        let mut c = Cylinder::new(ptr_at(1), Hand::Left);
         assert!(c.carried(mouth).distance(mouth) < 1e-6);
         c.opening = true;
         c.open = 1.0;

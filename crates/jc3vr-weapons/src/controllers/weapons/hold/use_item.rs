@@ -79,7 +79,7 @@ pub(crate) unsafe fn own_pickup(weapon: &mut WeaponBase, activator: *mut GameObj
 pub(crate) unsafe fn input_tick(owner: &mut Character) {
     let queued = QUEUED.take();
     for strong in queued {
-        let weapon = unsafe { &mut *weapon_of(&strong) };
+        let weapon = unsafe { &mut *weapon_of(&strong).as_ptr() };
         unsafe { take(owner, weapon) };
     }
 }
@@ -92,7 +92,7 @@ pub(crate) unsafe fn input_tick(owner: &mut Character) {
 pub(crate) unsafe fn stand_down() {
     let queued = QUEUED.take();
     for strong in queued {
-        unsafe { (*weapon_of(&strong)).OnDrop() };
+        unsafe { (*weapon_of(&strong).as_ptr()).OnDrop() };
     }
 }
 
@@ -176,8 +176,7 @@ pub unsafe fn before_weapon_handling(owner: &mut Character) {
 
 /// Whether `activator` is the local player's `CGameObject` subobject.
 fn is_local_player(activator: *mut GameObject) -> bool {
-    let local = ik::local_character();
-    local != 0 && activator == character_object(local as *const Character)
+    ik::local_character().is_some_and(|local| activator == local.game_object().as_ptr())
 }
 
 /// Whether the table takes the local player's pickup of `weapon` rather than the game: it runs,

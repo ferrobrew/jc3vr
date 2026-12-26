@@ -60,22 +60,20 @@ impl State {
             let Some(weapon) = weapon else {
                 continue;
             };
-            let Some(base) = (unsafe { (weapon.address as *const WeaponBase).as_ref() }) else {
-                continue;
-            };
+            let base = unsafe { &*weapon.native.as_ptr() };
             let Some(mut weapon_tick) = (unsafe { weapon_tick(weapon, base, config) }) else {
                 continue;
             };
             // SAFETY: tick construction runs on the input thread with this weapon read this tick.
-            unsafe { engine::borrow_spare(weapon.address, weapon_tick.reading.name_hash) };
+            unsafe { engine::borrow_spare(weapon.native, weapon_tick.reading.name_hash) };
             // Before the partition adopts the native total, so a gun first seen short, such as one
             // taken from a character, is adopted full with its chamber loaded.
             // A revolver's swung-out cylinder stays as dumped until a speedloader fills it.
-            if !self.cylinder_out(weapon.address) {
+            if !self.cylinder_out(weapon.native) {
                 // SAFETY: tick construction runs on the input thread with this weapon read this
                 // tick.
                 weapon_tick.reading =
-                    unsafe { infinite::top_up(weapon.address, weapon_tick.reading) };
+                    unsafe { infinite::top_up(weapon.native, weapon_tick.reading) };
             }
             let mut cylinder_tick = None;
             for hand in Hand::BOTH {
@@ -95,15 +93,15 @@ impl State {
                     engine::measure_gun(base, index, target, active.world_scale)
                 });
                 if let Some(fresh) = fresh {
-                    self.measured[i] = Some((weapon.address, fresh));
+                    self.measured[i] = Some((weapon.native, fresh));
                 }
                 let in_wrist = self.measured[i]
-                    .filter(|(address, _)| *address == weapon.address)
+                    .filter(|(address, _)| *address == weapon.native)
                     .map(|(_, pose)| pose);
                 let plan = &weapon_tick.plan;
                 // SAFETY: tick construction runs on the input thread with this weapon read this
                 // tick.
-                let cylinder = unsafe { self.cylinder_for(hand, plan, weapon.address, index) };
+                let cylinder = unsafe { self.cylinder_for(hand, plan, weapon.native, index) };
                 cylinder_tick = cylinder.as_ref().map(cylinders::reading).or(cylinder_tick);
                 let frame = in_wrist.map(|p| GunFrame::of(cockpit.wrist, p, active.world_scale));
                 let well = frames::well(
@@ -122,7 +120,7 @@ impl State {
                     // SAFETY: tick construction reads the live inventory on the input thread.
                     magazine: unsafe {
                         serial::capture(MagazineId {
-                            weapon: weapon.address,
+                            weapon: weapon.native,
                             gun: index,
                             holder: hand,
                         })
@@ -144,7 +142,7 @@ impl State {
                     Some((gun.entry(), weapon_tick.plan.action.manual()))
                 });
                 let partition = ammo::observe(
-                    weapon.address,
+                    weapon.native,
                     owner,
                     base.m_User[1] as usize,
                     Observation {
@@ -162,7 +160,7 @@ impl State {
                 if let Some(partition) = partition {
                     record.chambers = partition.chambers;
                 }
-                weapon_tick.reading.chambers = ammo::protected_rounds(weapon.address);
+                weapon_tick.reading.chambers = ammo::protected_rounds(weapon.native);
             }
             read[slot] = Some(weapon_tick);
         }
@@ -253,9 +251,9 @@ unsafe fn weapon_tick(
     )?
     .with_action_switch(config.weapons.reload.hand_worked_action);
     Some(WeaponTick {
-        address: weapon.address,
+        native: weapon.native,
         ammo_owned: false,
-        key: RecordKey::new(item_of(weapon.address), weapon.address),
+        key: RecordKey::new(item_of(weapon.native), weapon.native),
         plan,
         cylinder: None,
         from_table: entry.is_some(),

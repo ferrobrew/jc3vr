@@ -45,7 +45,7 @@ use jc3vr_body::{
     },
     hooks::character::acts::resolve_act_id,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 
 use crate::controllers::{
@@ -54,7 +54,7 @@ use crate::controllers::{
         hold::armed,
         inventory::{
             carry, engine as inventory_engine,
-            engine::{ObjectKey, refresh_hud, shared_view},
+            engine::{refresh_hud, shared_view},
             slots as inventory_slots, traversal,
         },
     },
@@ -104,7 +104,7 @@ pub(crate) unsafe fn vacate(owner: &mut Character, slot: WeaponSlot) -> bool {
     };
     // SAFETY: the slot's strong reference keeps the weapon alive; forwarded from the caller.
     let current = unsafe { current.as_mut() };
-    let object = current as *mut WeaponBase as usize;
+    let object = GamePtr::from_ref(current);
     let Some(socket) = home_of(&snapshot, object) else {
         return false;
     };
@@ -172,17 +172,16 @@ unsafe fn slots(
                 .items
                 .iter()
                 .find(|i| i.id == item)
-                .and_then(|i| i.binding.address())
-                .map(|a| a.get()),
+                .and_then(|i| i.weapon_ptr()),
             SlotContent::Empty => None,
             SlotContent::Game => continue,
         };
         let current_source = inventory_slots::weapon(&owner.m_Inventory, slot);
-        let current = current_source.map_or(0, |handle| handle.as_ptr() as ObjectKey);
-        if (current != 0 && Some(current) == desired) || (current == 0 && desired.is_none()) {
+        let current = current_source.map(GamePtr::from);
+        if current == desired {
             continue;
         }
-        if let Some(mut source) = current_source {
+        if let Some((mut source, current)) = current_source.zip(current) {
             // A weapon the table does not have on the body is the game's to keep there.
             let Some(socket) = home_of(snapshot, current) else {
                 continue;
@@ -205,14 +204,14 @@ unsafe fn slots(
     changed
 }
 
-/// Where the table has the object at `object` on the body, as the carry set keeps it while no slot
+/// Where the table has the weapon `object` on the body, as the carry set keeps it while no slot
 /// holds it: its socket, or for a hand's weapon the socket the body prefers for it. `None` for an
 /// object the table does not have on the body.
-fn home_of(snapshot: &LoadoutSnapshot, object: ObjectKey) -> Option<Socket> {
+fn home_of(snapshot: &LoadoutSnapshot, object: GamePtr<WeaponBase>) -> Option<Socket> {
     let item = snapshot
         .items
         .iter()
-        .find(|i| i.binding.address().is_some_and(|a| a.get() == object))?;
+        .find(|i| i.binding.address() == Some(object.into()))?;
     match item.place {
         Place::Socket(socket) => Some(socket),
         Place::Hand(_) => {
@@ -232,7 +231,7 @@ unsafe fn take_out(
     weapon: &mut WeaponBase,
     socket: Socket,
 ) -> bool {
-    let object = weapon as *mut WeaponBase as usize;
+    let object = GamePtr::from_ref(weapon);
     // A heavy weapon's unequip drops it, so a wielded one stays the game's.
     if slot == WeaponSlot::E_SLOT_HEAVY && is_wielded(weapon) {
         return false;
@@ -259,10 +258,15 @@ unsafe fn take_out(
     empty
 }
 
-/// Put the table's weapon at `object`, which the carry set keeps, into the empty `slot` without
+/// Put the table's weapon `object`, which the carry set keeps, into the empty `slot` without
 /// equipping it, or keep it on `home` when the slot does not take it. Returns whether the slot
 /// holds it after.
-unsafe fn put_in(owner: &mut Character, slot: WeaponSlot, object: ObjectKey, home: Socket) -> bool {
+unsafe fn put_in(
+    owner: &mut Character,
+    slot: WeaponSlot,
+    object: GamePtr<WeaponBase>,
+    home: Socket,
+) -> bool {
     if inventory_slots::weapon(&owner.m_Inventory, slot).is_some() || !carry::contains(object) {
         return false;
     }
@@ -279,7 +283,7 @@ unsafe fn put_in(owner: &mut Character, slot: WeaponSlot, object: ObjectKey, hom
     let in_slot = inventory_slots::holds(&owner.m_Inventory, slot, object);
     if !in_slot {
         // SAFETY: the strong reference keeps the weapon alive.
-        let weapon = unsafe { &*inventory_engine::weapon_of(&strong) };
+        let weapon = unsafe { &*inventory_engine::weapon_of(&strong).as_ptr() };
         unsafe { carry::keep(weapon, home) };
         return false;
     }
@@ -292,7 +296,7 @@ unsafe fn put_in(owner: &mut Character, slot: WeaponSlot, object: ObjectKey, hom
 /// the game wields that the table does not have on the body (a grenade, the planted explosive, a
 /// mounted gun) is left to the game.
 unsafe fn primary(owner: &mut Character, snapshot: &LoadoutSnapshot) {
-    let wielded = unsafe { gun::held_weapon(owner) }.map(|w| w as *const WeaponBase as usize);
+    let wielded = unsafe { gun::held_weapon(owner) }.map(GamePtr::from_ref);
     if wielded.is_some_and(|w| home_of(snapshot, w).is_none()) {
         return;
     }
@@ -363,7 +367,7 @@ unsafe fn primary(owner: &mut Character, snapshot: &LoadoutSnapshot) {
 /// Arm each hand's weapon that the game does not wield, and disarm a hand's weapon it no longer
 /// holds there or that the game now wields.
 unsafe fn hands(owner: &mut Character, snapshot: &LoadoutSnapshot) {
-    let wielded = unsafe { gun::held_weapon(owner) }.map(|w| w as *const WeaponBase as usize);
+    let wielded = unsafe { gun::held_weapon(owner) }.map(GamePtr::from_ref);
     for hand in Hand::BOTH {
         let want = hand_weapon(snapshot, hand).filter(|&w| Some(w) != wielded);
         let current = armed::in_hand(hand);
@@ -402,13 +406,12 @@ unsafe fn hands(owner: &mut Character, snapshot: &LoadoutSnapshot) {
 }
 
 /// The weapon the table holds in `hand`, by its object.
-fn hand_weapon(snapshot: &LoadoutSnapshot, hand: Hand) -> Option<ObjectKey> {
+fn hand_weapon(snapshot: &LoadoutSnapshot, hand: Hand) -> Option<GamePtr<WeaponBase>> {
     snapshot
         .items
         .iter()
         .find(|i| i.place == Place::Hand(hand) && i.kind.weapon().is_some())
-        .and_then(|i| i.binding.address())
-        .map(|a| a.get())
+        .and_then(|i| i.weapon_ptr())
 }
 
 fn is_wielded(weapon: &WeaponBase) -> bool {

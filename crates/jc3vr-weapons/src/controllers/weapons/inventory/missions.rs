@@ -106,9 +106,8 @@ pub(super) fn ask_give_back() {
 
 /// Whether `inventory` is the local player's.
 fn is_local(inventory: *const Inventory) -> bool {
-    let local = ik::local_character();
     // SAFETY: the game's callers hand a live inventory.
-    unsafe { inventory.as_ref() }.is_some_and(|i| local != 0 && i.m_Character as usize == local)
+    unsafe { inventory.as_ref() }.is_some_and(|i| ik::is_local_character(i.m_Character))
 }
 
 /// Set by the detour for the next input tick.

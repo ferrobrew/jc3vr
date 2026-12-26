@@ -33,7 +33,7 @@ mod authority;
 #[cfg(test)]
 mod tests;
 
-use std::cell::Cell;
+use std::{cell::Cell, ptr};
 
 use detours_macro::detour;
 use jc3gi::{
@@ -44,12 +44,8 @@ use jc3gi::{
     equipment::weapon::WeaponBase,
     types::shared_ptr::SharedPtr,
 };
-use jc3vr_body::controllers::{
-    hands::ik,
-    held::native::{object_of, weapon_at},
-    physics::refs::Strong,
-};
-use jc3vr_core::{game_tick::GameTick, published::ReentryGuard};
+use jc3vr_body::controllers::{hands::ik, physics::refs::Strong};
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick, published::ReentryGuard};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
@@ -191,7 +187,7 @@ pub(crate) unsafe fn stand_down(owner: &mut Character) {
             continue;
         }
         if arrival.member.is_some() {
-            unsafe { (*engine::weapon_of(&arrival.weapon)).Despawn() };
+            unsafe { (*engine::weapon_of(&arrival.weapon).as_ptr()).Despawn() };
         } else {
             let mut shared = shared_weapon(arrival.weapon);
             unsafe { call_original(inventory, &mut shared) };
@@ -296,9 +292,8 @@ thread_local! {
 
 /// Whether `inventory` is the local player's.
 fn is_local(inventory: *const Inventory) -> bool {
-    let local = ik::local_character();
     // SAFETY: the detours are given live inventories.
-    local != 0 && unsafe { inventory.as_ref() }.is_some_and(|i| i.m_Character as usize == local)
+    unsafe { inventory.as_ref() }.is_some_and(|i| ik::is_local_character(i.m_Character))
 }
 
 /// Whether the table places the gives now: it runs, no reset is under way, and no mission holds
@@ -312,7 +307,10 @@ fn table_places() -> bool {
 fn shared_weapon(strong: Strong) -> SharedPtr<WeaponBase> {
     let shared = strong.into_raw();
     SharedPtr {
-        px: weapon_at(shared.px),
+        // SAFETY: the caller's reference is a weapon's.
+        px: GamePtr::new(shared.px).map_or(ptr::null_mut(), |object| {
+            unsafe { object.downcast_unchecked::<WeaponBase>() }.as_ptr()
+        }),
         pn: shared.pn,
     }
 }
@@ -337,7 +335,7 @@ unsafe fn hand_over(game: &GameTick<'_>, owner: &mut Character, arrival: Arrival
         unsafe { stage_member(game, owner, inventory, weapon, slot, request) };
         return;
     }
-    let object = engine::weapon_of(&weapon) as usize;
+    let object = engine::weapon_of(&weapon);
     let occupant = slots::object(&owner.m_Inventory, slot);
     if occupant.is_some_and(|occupant| occupant != object) {
         // The give's add would drop or despawn it; it stays where the table has it.
@@ -391,21 +389,22 @@ unsafe fn stage_member(
     slot: WeaponSlot,
     request: CopyRequest,
 ) {
-    let object = engine::weapon_of(&weapon) as usize;
+    let object = engine::weapon_of(&weapon);
     if inventory != &raw mut owner.m_Inventory || !rack::paired::waiting(request.member) {
-        unsafe { (*engine::weapon_of(&weapon)).Despawn() };
+        unsafe { (*engine::weapon_of(&weapon).as_ptr()).Despawn() };
         return;
     }
     let occupant = slots::object(&owner.m_Inventory, slot);
     if occupant.is_some_and(|occupant| occupant != object)
         && !unsafe { reconcile::vacate(owner, slot) }
     {
-        unsafe { (*engine::weapon_of(&weapon)).Despawn() };
+        unsafe { (*engine::weapon_of(&weapon).as_ptr()).Despawn() };
         tracing::warn!(target: "controllers", "rack: cannot preserve the slot occupant while staging a source member");
         return;
     }
     // A second reference, since the arrival consumes the shared pointer it is handed by value.
-    let Some(retained) = (unsafe { engine::strong_to(&*engine::weapon_of(&weapon)) }) else {
+    let Some(retained) = (unsafe { engine::strong_to(&*engine::weapon_of(&weapon).as_ptr()) })
+    else {
         unsafe { reconcile::apply(owner) };
         return;
     };
@@ -426,7 +425,7 @@ unsafe fn stage_member(
     if initialized {
         unsafe { rack::paired::staged(game, request.member, retained) };
     } else {
-        unsafe { (*engine::weapon_of(&retained)).Despawn() };
+        unsafe { (*engine::weapon_of(&retained).as_ptr()).Despawn() };
         tracing::warn!(target: "controllers", "rack: the native give did not initialize its source member");
     }
 }
@@ -492,7 +491,8 @@ unsafe fn queue(inventory: *mut Inventory, weapon: *mut SharedPtr<WeaponBase>) -
     let Some(slot) = (unsafe { slot_of(w) }).filter(|&slot| engine::tracks(slot)) else {
         return false;
     };
-    let tag_index = unsafe { (*object_of(w)).GetUniqueSpawnTagIndex() };
+    let tag_index =
+        unsafe { (*GamePtr::from_ref(w).game_object().as_ptr()).GetUniqueSpawnTagIndex() };
     if !table_places() {
         return false;
     }
@@ -501,7 +501,7 @@ unsafe fn queue(inventory: *mut Inventory, weapon: *mut SharedPtr<WeaponBase>) -
         return false;
     };
     let object = SharedPtr {
-        px: object_of(shared.px),
+        px: GamePtr::from_ref(w).game_object().as_ptr(),
         pn: shared.pn,
     };
     // SAFETY: the arrival owns the reference it is handed, which now falls to the queue.

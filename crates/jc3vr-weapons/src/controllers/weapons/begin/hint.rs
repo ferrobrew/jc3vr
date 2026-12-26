@@ -102,10 +102,9 @@ unsafe fn hint(
 ///
 /// As [`publish`].
 unsafe fn item_icon(item: &ItemView) -> Option<IconId> {
-    item.kind.weapon()?;
-    let address = item.binding.address()?.get();
+    let weapon = item.weapon_ptr()?;
     // SAFETY: the table keeps its live weapons alive; forwarded from the caller.
-    unsafe { weapon_icon(address as *const WeaponBase) }
+    unsafe { weapon_icon(weapon.as_ptr()) }
 }
 
 /// The icon of the weapon in `owner`'s `slot`.

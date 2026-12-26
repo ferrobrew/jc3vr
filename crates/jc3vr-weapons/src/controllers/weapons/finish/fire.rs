@@ -41,7 +41,7 @@ pub(super) fn fire(game: &GameTick<'_>, f: &mut Finish<'_>) {
     // SAFETY: the local player, in the game tick.
     let current =
         unsafe { LocalPlayer::get(game).and_then(|owner| engine::held_weapon(owner.character())) }
-            .map(|weapon| with_holder(weapon, hold::owned_holder(weapon.address)));
+            .map(|weapon| with_holder(weapon, hold::owned_holder(weapon.native)));
     let held = sample(current.as_ref());
     let gun_hands = held.map(|hand| hand.wielded);
     // A gun the reload holds cannot fire. The dual-wield split keeps a held pistol's trigger from

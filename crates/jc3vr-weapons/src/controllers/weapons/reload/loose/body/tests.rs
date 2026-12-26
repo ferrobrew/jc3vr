@@ -4,12 +4,15 @@ use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 use super::*;
-use crate::controllers::weapons::reload::{
-    loose::{
-        Captured, LooseCounts,
-        records::{DropKey, Records},
+use crate::{
+    controllers::weapons::reload::{
+        loose::{
+            Captured, LooseCounts,
+            records::{DropKey, Records},
+        },
+        tuning::RELOAD,
     },
-    tuning::RELOAD,
+    test_support::ptr_at,
 };
 
 struct FakeBodies {
@@ -37,7 +40,10 @@ fn state() -> (State, Loose) {
         held: None,
         counts: LooseCounts::default(),
     };
-    let key = DropKey { gun: 1, spare: 100 };
+    let key = DropKey {
+        gun: ptr_at(1),
+        spare: Some(ptr_at(100)),
+    };
     let token = state.records.reserve(key).unwrap();
     assert!(state.records.begin(token, key));
     let magazine = state
@@ -157,7 +163,10 @@ fn a_late_observation_cannot_quarantine_the_replacement_generation() {
     let (mut state, old) = state();
     assert!(state.records.remove(old));
     state.held = None;
-    let key = DropKey { gun: 1, spare: 100 };
+    let key = DropKey {
+        gun: ptr_at(1),
+        spare: Some(ptr_at(100)),
+    };
     let token = state.records.reserve(key).unwrap();
     assert!(state.records.begin(token, key));
     let replacement = state

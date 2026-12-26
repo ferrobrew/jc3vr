@@ -56,7 +56,7 @@ pub(super) unsafe fn reconcile() {
     owned.reconcile(|actor| {
         let explosive = actor.explosive()?;
         // SAFETY: the weak handle and allocation generation match on the game thread.
-        let explosive = unsafe { &*explosive };
+        let explosive = unsafe { &*explosive.as_ptr() };
         (!pin_out(actor)
             && inert_fuse(
                 explosive.m_StartDetonationTimer,

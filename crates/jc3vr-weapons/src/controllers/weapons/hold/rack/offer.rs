@@ -24,10 +24,11 @@ use jc3gi::{
     character::{character::Character, inventory::WeaponSlot},
     interaction::{InteractionGraphParentWeaponNotInInventory, InteractionUserProxy},
 };
-use jc3vr_body::controllers::held::native::weapon_at;
 use re_utilities::hook_library::HookLibrary;
 
-use crate::controllers::weapons::{dual_wield::single, engine::slot_of, hold::rack::entries};
+use crate::controllers::weapons::{
+    dual_wield::single, engine::slot_of, hold::rack::entries, inventory::engine::weapon_of,
+};
 
 pub(crate) fn hook_library() -> HookLibrary {
     HookLibrary::new().with_static_binder(&PARENT_WEAPON_NOT_IN_INVENTORY_EVALUATE_BINDER)
@@ -90,7 +91,7 @@ unsafe fn first_offered_slot(user: &InteractionUserProxy) -> Option<WeaponSlot> 
     let mut slot = None;
     unsafe {
         entries::walk(entries, |strong| {
-            slot = weapon_at(strong.object()).as_ref().and_then(|w| slot_of(w));
+            slot = slot_of(&*weapon_of(&strong).as_ptr());
             true
         })
     };

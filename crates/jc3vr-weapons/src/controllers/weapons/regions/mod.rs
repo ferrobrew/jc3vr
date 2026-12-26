@@ -34,7 +34,9 @@ use std::time::{Duration, Instant};
 
 use body_rig::math::smooth::smoothstep;
 use glam::{Quat, Vec3};
+use jc3gi::equipment::weapon::WeaponBase;
 pub use jc3vr_body::controllers::held::{GripSlide, slide_offset, slide_on_bone};
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -94,7 +96,7 @@ pub(crate) fn hands_on_guns(
 /// The lone long gun's shape as read on the last tick, for the readout.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct ShapeRead {
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     /// The model box's length along the bore, metres.
     pub length_m: f32,
     pub foregrip: bool,
@@ -125,7 +127,7 @@ pub fn status() -> RegionsStatus {
 /// Where `weapon` is on its way onto `hand`'s grip, for the rigid grip's placement of `hand`'s gun:
 /// the anchor and the turn where the slide has them now. A leaf lock, so the placement may read it
 /// from the thread that runs it.
-pub(crate) fn slide_for(weapon: usize, hand: Hand) -> Option<GripSlide> {
+pub(crate) fn slide_for(weapon: GamePtr<WeaponBase>, hand: Hand) -> Option<GripSlide> {
     let now = Instant::now();
     STATE.lock().slides[hand.index()]
         .filter(|s| s.weapon == weapon)
@@ -135,7 +137,7 @@ pub(crate) fn slide_for(weapon: usize, hand: Hand) -> Option<GripSlide> {
 /// Which slide of `weapon` onto `hand`'s grip is under way, when one is: each slide has its own
 /// mark, so a gun body seated for one is not kept for another, or for the gun at rest on its grip.
 /// A leaf lock.
-pub(crate) fn slide_mark(weapon: usize, hand: Hand) -> Option<u32> {
+pub(crate) fn slide_mark(weapon: GamePtr<WeaponBase>, hand: Hand) -> Option<u32> {
     let now = Instant::now();
     STATE.lock().slides[hand.index()]
         .filter(|s| s.weapon == weapon)
@@ -148,7 +150,7 @@ pub(crate) fn slide_mark(weapon: usize, hand: Hand) -> Option<u32> {
 /// wrist as the hand braced it, onto the canonical grip over the same slide, so it ends aligned to
 /// shoot.
 pub(crate) fn grip_from_brace(
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     hand: Hand,
     region: GunRegion,
     turn: Quat,
@@ -219,9 +221,9 @@ pub(crate) fn slid() {
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct Observed {
     /// The long gun the regions act on in each hand, by [`Hand::index`].
-    pub guns: [Option<usize>; 2],
+    pub guns: [Option<GamePtr<WeaponBase>>; 2],
     /// The lone long gun and its shape, when the shape was read.
-    pub lone: Option<(usize, Option<GunShape>)>,
+    pub lone: Option<(GamePtr<WeaponBase>, Option<GunShape>)>,
 }
 
 /// Follow the guns in the hands: end a slide whose gun left its hand, and note the lone long gun's
@@ -248,7 +250,7 @@ pub(crate) fn observe(observed: &Observed) {
 }
 
 /// Whether a slide of `weapon` ends, with `gun` the long gun its hand now holds.
-pub(crate) fn slide_gone(weapon: usize, gun: Option<usize>) -> bool {
+pub(crate) fn slide_gone(weapon: GamePtr<WeaponBase>, gun: Option<GamePtr<WeaponBase>>) -> bool {
     gun != Some(weapon)
 }
 
@@ -277,7 +279,7 @@ fn eased_share(elapsed: Duration, over: Duration) -> f32 {
 /// A gun sliding through a hand onto its grip.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct SlideHold {
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     /// The anchor it started from, in the gun's frame.
     from: Vec3,
     /// The gun's rotation on the wrist when it started.

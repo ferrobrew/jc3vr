@@ -21,6 +21,7 @@ use jc3gi::{
     equipment::explosive::{Explosive, Grenade},
     physics::Collision,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
@@ -40,7 +41,7 @@ pub(super) fn lit(hand: Hand, by: PinSource) {
         return;
     };
     // SAFETY: the item's actor is live on the game thread for this call.
-    let explosive = unsafe { &*explosive };
+    let explosive = unsafe { &*explosive.as_ptr() };
     tracing::info!(
         target: "controllers",
         hand = hand.label(),
@@ -68,7 +69,7 @@ pub(super) fn lit(hand: Hand, by: PinSource) {
 /// Note which hand holds each followed grenade, and where the hands and the head are, for a
 /// detonation to measure against. Runs every input tick.
 pub(super) fn observe(grips: [Option<Pose>; 2]) {
-    let held = Hand::BOTH.map(|hand| safe::explosive_in_hand(hand).map(|e| e as usize));
+    let held = Hand::BOTH.map(safe::explosive_in_hand);
     let head = jc3vr_view::hud::render_camera_pose().map(|(position, _)| position);
     let mut log = LOG.lock();
     log.grips = grips.map(|grip| grip.map(|grip| grip.position));
@@ -82,7 +83,7 @@ pub(super) fn observe(grips: [Option<Pose>; 2]) {
         }
         tracked.holder = Hand::BOTH
             .into_iter()
-            .find(|hand| held[hand.index()] == Some(tracked.identity.address));
+            .find(|hand| held[hand.index()] == Some(tracked.identity.explosive));
     }
 }
 
@@ -141,11 +142,11 @@ const MAX_LOGGED_CONTACTS: u32 = 4;
 /// second. It labels the line only.
 const THROW_MIN_MPS: f32 = 2.0;
 
-/// A pooled grenade's identity: its address and its allocation, so a recycled slot is not taken
-/// for the grenade that held it before.
+/// A pooled grenade's identity: its pointer, which is only compared, and its allocation, so a
+/// recycled slot is not taken for the grenade that held it before.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 struct Identity {
-    address: usize,
+    explosive: GamePtr<Explosive>,
     pool_index: u32,
     instance: u32,
 }
@@ -153,7 +154,7 @@ struct Identity {
 impl Identity {
     fn of(explosive: &Explosive) -> Self {
         Self {
-            address: std::ptr::from_ref(explosive) as usize,
+            explosive: GamePtr::from_ref(explosive),
             pool_index: explosive.m_PoolIndex,
             instance: explosive.m_InstanceUniqueId,
         }

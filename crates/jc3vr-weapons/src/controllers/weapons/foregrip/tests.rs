@@ -1,5 +1,5 @@
 use super::*;
-use crate::controllers::weapons::handling_tuning::HANDLING;
+use crate::{controllers::weapons::handling_tuning::HANDLING, test_support::ptr_at};
 
 const DT: f32 = 1.0 / 30.0;
 
@@ -51,7 +51,7 @@ fn config() -> ForegripTuning {
 fn held(geometry: GripGeometry, region: GunRegion, weight: f32) -> Hold {
     Hold {
         holder: Hand::Right,
-        weapon: 0x1000,
+        weapon: ptr_at(0x1000),
         geometry,
         region,
         engaged: true,
@@ -72,7 +72,7 @@ fn inputs(off: Vec3, grab: bool) -> Inputs {
         hands,
         weapon: Some(TwoHandedWeapon {
             holder: Hand::Right,
-            address: 0x1000,
+            native: ptr_at(0x1000),
             geometry: Some(RIFLE),
             region: GunRegion::Handguard,
         }),
@@ -267,7 +267,7 @@ fn a_new_weapon_or_a_lost_hand_releases() {
     let (hold, _) = step(None, &inputs(near, true), DT, &config);
 
     let mut other = inputs(near, false);
-    other.weapon.as_mut().unwrap().address = 0x2000;
+    other.weapon.as_mut().unwrap().native = ptr_at(0x2000);
     assert_eq!(
         step(hold, &other, DT, &config).1,
         Some(Transition::Released(Release::WeaponGone))
@@ -360,7 +360,7 @@ fn engaged_contact_tracks_the_selected_region_for_either_holder() {
             };
             let hold = Hold {
                 holder,
-                weapon: 1,
+                weapon: ptr_at(1),
                 geometry,
                 region,
                 engaged: true,
@@ -406,7 +406,7 @@ fn a_hand_on_the_stock_holds_the_gun_without_steering_it() {
     };
     let hold = Hold {
         holder: Hand::Right,
-        weapon: 0x1000,
+        weapon: ptr_at(0x1000),
         geometry,
         region: GunRegion::Stock,
         engaged: true,

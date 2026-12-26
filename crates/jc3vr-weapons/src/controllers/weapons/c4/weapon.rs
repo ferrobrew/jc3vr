@@ -19,11 +19,9 @@ use jc3gi::{
     types::math::{Matrix4, Vector3},
 };
 use jc3vr_body::controllers::{
-    aim::targets::weak_target,
-    haptics,
-    held::{native, native::object_of},
-    physics, scheme, telemetry,
+    aim::targets::weak_target, haptics, held::native, physics, scheme, telemetry,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::{
     frame::{Hand, Pose},
     haptics::cues::Event,
@@ -144,7 +142,7 @@ fn update_from_user_serial(
             } else {
                 primed
             };
-            let charge = primed_charge(w).map(|charge| charge as usize);
+            let charge = primed_charge(w);
             let (next, outcome) = stage::after_action(next, action, primed);
             state.stage = next;
             state.status.stage = next;
@@ -316,7 +314,7 @@ fn update_attachment_transforms(
     in_hand::hold(
         Slot::Charge,
         charge.map(|charge| Held {
-            explosive: charge as usize,
+            explosive: charge,
             hand,
             local,
         }),
@@ -424,9 +422,8 @@ struct WeaponReading {
 /// The weapon and its user must be live, on the thread that updates the weapon.
 unsafe fn read_weapon(weapon: &mut PlantedExplosiveWeapon, user: &Character) -> WeaponReading {
     let primed = unsafe { primed_charge(weapon) };
-    let physics_ready = primed
-        .and_then(|c| unsafe { c.cast::<Explosive>().as_ref() })
-        .is_some_and(|e| !e.m_PfxInstance.is_null());
+    let physics_ready =
+        primed.is_some_and(|charge| unsafe { !(*charge.as_ptr()).m_PfxInstance.is_null() });
     let live = unsafe { weapon.NumActiveExplosives() };
     let max = unsafe { weapon.MaxActiveExplosives() };
     let may_plant = unsafe { user.m_Inventory.GetAnimationAllowsPlantingExplosives() };
@@ -514,19 +511,17 @@ unsafe fn throw(
     let carried = Vec3::from_array(user.m_MeasuredWorldVelocity.data);
     unsafe { weapon.Fire_Projectile(data) };
     // The weapon made this charge live only if it moved it to the last placed one.
-    let placed = unsafe { weak_target(&weapon.m_LastPlantedExplosive) }.is_some_and(|object| {
-        object.cast::<u8>().wrapping_sub(GAME_OBJECT_OFFSET) == charge.cast::<u8>()
-    });
-    if !placed {
+    let placed = unsafe { weak_target(&weapon.m_LastPlantedExplosive) };
+    if placed != Some(charge.game_object()) {
         return;
     }
     // SAFETY: the charge is live: the weapon's last placed charge, on this thread.
-    let explosive = unsafe { &mut *charge.cast::<Explosive>() };
+    let explosive = unsafe { &mut *charge.as_ptr() };
     if let Some(grip) = grip {
         explosive.m_WorldMatrixT1 = grip;
         unsafe { explosive.SetPhysicsTransform(&grip) };
     }
-    let charge = unsafe { &mut *charge };
+    let charge = unsafe { &mut *charge.as_ptr().cast::<PlantedExplosive>() };
     if !parachute {
         unsafe { charge.DropExplosive() };
     }
@@ -570,31 +565,22 @@ fn with_translation(matrix: Matrix4, position: Vec3) -> Matrix4 {
 /// # Safety
 ///
 /// `charge` must be live, on the thread that updates its weapon.
-unsafe fn place(charge: *mut PlantedExplosive, matrix: &Matrix4) {
+unsafe fn place(charge: GamePtr<Explosive>, matrix: &Matrix4) {
+    let charge = charge.as_ptr();
     unsafe {
-        (*charge).SetInactiveModelMatrix(matrix);
-        (*charge.cast::<Explosive>()).m_WorldMatrixT1 = *matrix;
+        (*charge.cast::<PlantedExplosive>()).SetInactiveModelMatrix(matrix);
+        (*charge).m_WorldMatrixT1 = *matrix;
     }
 }
-
-/// The offset of a charge's `CGameObject` subobject, which the weapon's weak references point at.
-const GAME_OBJECT_OFFSET: usize = Explosive::GAME_OBJECT_BASE_OFFSET as usize;
 
 /// The weapon's primed charge, while its weak reference is live.
 ///
 /// # Safety
 ///
 /// `weapon` must be a live C4 weapon, on the thread that updates it.
-pub(super) unsafe fn primed_charge(
-    weapon: &PlantedExplosiveWeapon,
-) -> Option<*mut PlantedExplosive> {
-    let object = unsafe { weak_target(&weapon.m_PrimedExplosive) }?;
-    Some(
-        object
-            .cast::<u8>()
-            .wrapping_sub(GAME_OBJECT_OFFSET)
-            .cast::<PlantedExplosive>(),
-    )
+pub(super) unsafe fn primed_charge(weapon: &PlantedExplosiveWeapon) -> Option<GamePtr<Explosive>> {
+    // SAFETY: the reference holds only charges.
+    unsafe { weak_target(&weapon.m_PrimedExplosive) }.map(|object| unsafe { object.explosive() })
 }
 
 /// The C4 weapon in `owner`'s planted-explosive slot, when the slot holds one.
@@ -605,7 +591,9 @@ pub(super) unsafe fn primed_charge(
 pub(super) unsafe fn slot_c4(owner: &mut Character) -> Option<&mut PlantedExplosiveWeapon> {
     let mut weapon = slots::weapon(&owner.m_Inventory, WeaponSlot::E_SLOT_PLANTED_EXPLOSIVE)?;
     let weapon = unsafe { weapon.as_mut() };
-    if !unsafe { (*object_of(weapon)).IsType(PlantedExplosiveWeapon::TYPE_ID()) } {
+    if !unsafe {
+        GamePtr::<WeaponBase>::from_ref(weapon).is_type(PlantedExplosiveWeapon::TYPE_ID())
+    } {
         return None;
     }
     Some(unsafe { &mut *std::ptr::from_mut(weapon).cast::<PlantedExplosiveWeapon>() })

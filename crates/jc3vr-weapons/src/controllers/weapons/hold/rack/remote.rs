@@ -26,7 +26,7 @@ use jc3gi::{
     graphics_engine::model_instance::ModelInstanceFlags,
 };
 use jc3vr_body::controllers::{
-    held::{native::object_of, pickup::Refusal},
+    held::pickup::Refusal,
     physics::{characters::character_object, local_player::LocalPlayer, refs::Weak},
 };
 use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
@@ -96,7 +96,7 @@ pub unsafe fn near(near: impl Fn(Vec3) -> bool) -> Vec<RemoteRack> {
         };
         // SAFETY: the strong reference keeps the weapon alive.
         let weapon = unsafe { &*seen.weapon.as_ptr() };
-        if alive.object() != object_of(weapon) || !unsafe { waiting(weapon) } {
+        if alive.object() != seen.weapon.game_object().as_ptr() || !unsafe { waiting(weapon) } {
             return false;
         }
         for gun in 0..unsafe { shown_guns(weapon) } {
@@ -214,7 +214,7 @@ pub(crate) unsafe fn waiting(weapon: &WeaponBase) -> bool {
 unsafe fn shown_guns(weapon: &WeaponBase) -> u8 {
     let pair = unsafe { slot_of(weapon) } == Some(WeaponSlot::E_SLOT_DUAL_WIELD)
         && unsafe { paired::whole_pair(weapon) }
-        && !single::is(weapon as *const WeaponBase as usize);
+        && !single::is(GamePtr::from_ref(weapon));
     if pair { 2 } else { 1 }
 }
 

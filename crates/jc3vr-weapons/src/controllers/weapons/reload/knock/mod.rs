@@ -19,8 +19,9 @@
 use std::time::Duration;
 
 use glam::{Quat, Vec3};
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::physics::rigid::{RigidBody, Velocities};
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::frame::Hand;
 use parking_lot::Mutex;
 
@@ -144,7 +145,7 @@ struct GunApproach {
 /// input ticks once the prop's impulse has landed.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(super) struct Linger {
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     pub(crate) ticks_left: u32,
 }
 

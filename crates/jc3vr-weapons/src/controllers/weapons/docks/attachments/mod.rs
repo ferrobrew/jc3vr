@@ -6,10 +6,12 @@
 use std::time::{Duration, Instant};
 
 use glam::{Mat4, Quat, Vec3};
+use jc3gi::equipment::weapon::WeaponBase;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::{
-    loadout::{ItemId, Socket},
+    loadout::{ItemId, ObjectAddress, Socket},
     weapons::{
         docks::{SocketPoint, SocketUse},
         hold::tuning::HOLSTERS,
@@ -20,17 +22,17 @@ use crate::controllers::{
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(crate) enum Occupancy {
     Empty,
-    Occupied { object: Option<usize> },
+    Occupied { object: Option<ObjectAddress> },
 }
 
 /// The observation that places a socket's marker. Object addresses are diagnostic identity only.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(crate) enum PoseSource {
-    VisibleGrip { object: usize },
-    RememberedGrip { object: usize },
-    NativeBone { object: usize },
-    OffsetBone { object: Option<usize> },
-    UnavailableWeapon { object: Option<usize> },
+    VisibleGrip { object: GamePtr<WeaponBase> },
+    RememberedGrip { object: GamePtr<WeaponBase> },
+    NativeBone { object: GamePtr<WeaponBase> },
+    OffsetBone { object: Option<GamePtr<WeaponBase>> },
+    UnavailableWeapon { object: Option<ObjectAddress> },
 }
 
 /// Why an existing socket has no pose in this observation.
@@ -58,6 +60,7 @@ pub(crate) struct Attachment {
 /// One input-thread observation, with its owner, age, and source character transform.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Sample {
+    /// The address of the character the sample is of, an identity only.
     pub owner: usize,
     pub at: Instant,
     pub character: Mat4,
@@ -124,11 +127,11 @@ impl Sample {
 #[derive(Debug, Copy, Clone)]
 pub(crate) enum Placement {
     Visible {
-        object: usize,
+        object: GamePtr<WeaponBase>,
         grip: Option<Vec3>,
     },
     Free {
-        object: Option<usize>,
+        object: Option<GamePtr<WeaponBase>>,
         remembered: Option<Vec3>,
         native: bool,
         offset: Vec3,

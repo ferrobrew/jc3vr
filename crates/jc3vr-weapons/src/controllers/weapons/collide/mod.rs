@@ -155,7 +155,7 @@ pub fn apply(hands: &mut [Option<CockpitHand>; 2], head: Pose, world_scale: f32)
 pub unsafe fn probe() {
     let probes = STATE.lock().hands.map(|h| h.probe);
     // SAFETY: forwarded from the caller.
-    let options = unsafe { CastOptions::ignoring_player(0) }.seeing_through();
+    let options = unsafe { CastOptions::ignoring_player(None) }.seeing_through();
     for hand in Hand::BOTH {
         let Some(probe) = probes[hand.index()] else {
             continue;

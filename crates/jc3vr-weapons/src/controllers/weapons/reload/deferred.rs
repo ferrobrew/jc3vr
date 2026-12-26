@@ -50,7 +50,7 @@ impl State {
         self.detach_generation = generation;
         let request = DetachRequest {
             id: MagazineId {
-                weapon: weapon.address,
+                weapon: weapon.native,
                 gun: gun.index,
                 holder: hand,
             },
@@ -71,7 +71,7 @@ impl State {
                 continue;
             };
             let target = tick.gun(hand).filter(|(weapon, gun)| {
-                weapon.address == request.id.weapon
+                weapon.native == request.id.weapon
                     && gun.index == request.id.gun
                     && gun.magazine.is_some_and(|id| request.expected.same_gun(id))
             });
@@ -95,7 +95,7 @@ impl State {
                 }
                 haptics::play(hand, Event::PouchRefused);
                 // SAFETY: game thread before the world update; the weapon was read this tick.
-                unsafe { steps::refuse_sound(weapon.address, gun.index) };
+                unsafe { steps::refuse_sound(weapon.native, gun.index) };
                 continue;
             }
             self.status.counts.ejects += 1;
@@ -106,11 +106,11 @@ impl State {
                 self.status.counts.belt_reloads += 1;
                 let record = self.records.get(weapon.key);
                 record.chambers[gun.entry()] =
-                    engine::feed_chamber(weapon.address, gun.entry()).unwrap_or(Chamber::Chambered);
+                    engine::feed_chamber(weapon.native, gun.entry()).unwrap_or(Chamber::Chambered);
                 record.travels[gun.entry()].close();
                 self.event(format!("{hand:?} belt reload"));
                 // SAFETY: game thread before the world update; the weapon was read this tick.
-                unsafe { steps::seat_sound(weapon.address, gun.index) };
+                unsafe { steps::seat_sound(weapon.native, gun.index) };
                 self.seated(
                     weapon,
                     gun,
@@ -134,11 +134,10 @@ impl State {
         let tuning = &RELOAD.get().knock;
         self.event(format!("{hand:?} magazine knocked out"));
         // SAFETY (both): game thread before the world update; the weapon was read this tick.
-        if weapon.plan.spare_top_m.is_some() && unsafe { pouch_models::hand_draws(weapon.address) }
-        {
-            unsafe { engine::show_magazine_part(weapon.address, true) };
+        if weapon.plan.spare_top_m.is_some() && unsafe { pouch_models::hand_draws(weapon.native) } {
+            unsafe { engine::show_magazine_part(weapon.native, true) };
             self.knocks.linger = Some(Linger {
-                weapon: weapon.address,
+                weapon: weapon.native,
                 ticks_left: tuning.linger_ticks,
             });
         }

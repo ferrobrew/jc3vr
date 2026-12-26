@@ -207,7 +207,7 @@ pub fn status() -> GrenadeStatus {
 }
 
 /// Native caught grenades only: the loadout table already owns the safe items.
-pub(crate) fn held() -> Option<(Hand, usize, TakeSource)> {
+pub(crate) fn held() -> Option<(Hand, GamePtr<Explosive>, TakeSource)> {
     catch::caught().map(|caught| (caught.hand, caught.explosive, TakeSource::Catch))
 }
 
@@ -284,7 +284,7 @@ unsafe fn consume_world_pickup(weapon: &mut WeaponBase) {
     weapon.m_StoredNonMagazineAmmo = 0;
     unsafe { weapon.Despawn() };
     unsafe { weapon.RemoveFromWorld() };
-    tracing::info!(target: "controllers", weapon = weapon as *mut WeaponBase as usize, "grenade: a hand took a native grenade lying in the world");
+    tracing::info!(target: "controllers", weapon = GamePtr::from_ref(weapon).address(), "grenade: a hand took a native grenade lying in the world");
 }
 
 /// Whether the physics game object `owner`'s body `body` is an inert grenade lying in the world,
@@ -492,7 +492,8 @@ pub(super) fn input_tick(game: &GameTick<'_>, inputs: &TickInputs, desired: &mut
             continue;
         };
         // SAFETY: the strong reference keeps the weapon alive.
-        let took = unsafe { take_world_pickup(game, hand, &mut *weapon_of(&alive), tuning) };
+        let took =
+            unsafe { take_world_pickup(game, hand, &mut *weapon_of(&alive).as_ptr(), tuning) };
         if took {
             haptics::play(hand, Event::GrenadeCatch);
         } else {
@@ -754,7 +755,7 @@ static STATE: Mutex<State> = Mutex::new(State {
 
 #[derive(Copy, Clone)]
 struct PlannedLaunch {
-    explosive: usize,
+    explosive: GamePtr<Explosive>,
     transform: Option<Matrix4>,
     release: Release,
     catchable: bool,
@@ -890,9 +891,9 @@ fn grenade_propel_toward(
     );
     let launch = LAUNCH
         .get()
-        .filter(|launch| launch.explosive == grenade as usize);
+        .filter(|launch| launch.explosive.as_ptr() == grenade.cast());
     // SAFETY: the grenade is live for its launch.
-    if launch.is_none_or(|launch| launch.catchable) && !beacon::propelling(grenade as usize) {
+    if launch.is_none_or(|launch| launch.catchable) && !beacon::propelling(grenade) {
         unsafe { catch::register(grenade.cast::<Explosive>(), launch.is_some()) };
     }
     let Some(launch) = launch else {
@@ -917,14 +918,9 @@ fn grenade_propel_toward(
     };
 }
 
-unsafe fn primed_explosive(weapon: &ThrownGrenadeWeapon) -> Option<*mut Explosive> {
-    let object = unsafe { weak_target(&weapon.m_PrimedGrenade) }?;
-    Some(
-        object
-            .cast::<u8>()
-            .wrapping_sub(Explosive::GAME_OBJECT_BASE_OFFSET as usize)
-            .cast::<Explosive>(),
-    )
+unsafe fn primed_explosive(weapon: &ThrownGrenadeWeapon) -> Option<GamePtr<Explosive>> {
+    // SAFETY: the reference holds only grenades.
+    unsafe { weak_target(&weapon.m_PrimedGrenade) }.map(|object| unsafe { object.explosive() })
 }
 
 fn catch_one(hand: Hand, grip: Vec3, seen: &[Sighting], tuning: &GrenadeTuning) {
@@ -975,7 +971,7 @@ unsafe fn carry_caught(inputs: &TickInputs, tuning: &GrenadeTuning) -> Option<(H
         };
     }
     // SAFETY: body_pose proved the native grenade live on the game thread before the world update.
-    let explosive = unsafe { &*(caught.explosive as *const Explosive) };
+    let explosive = unsafe { &*caught.explosive.as_ptr() };
     Some((
         hand,
         Fuse {

@@ -1,10 +1,13 @@
 use super::*;
-use crate::controllers::weapons::{
-    reload::{
-        chamber::ActionKind,
-        travel::{ActionTravel, TravelGrip},
+use crate::{
+    controllers::weapons::{
+        reload::{
+            chamber::ActionKind,
+            travel::{ActionTravel, TravelGrip},
+        },
+        stand_down::pause,
     },
-    stand_down::pause,
+    test_support::ptr_at,
 };
 
 fn grips(hand: Hand, gun: bool, off: bool) -> [bool; 2] {
@@ -26,7 +29,13 @@ fn held_action(kind: ActionKind, position: f32) -> [bool; 2] {
 fn arm(hand: Hand) -> Watch {
     let mut watch = Watch::new();
     watch.pending = true;
-    assert!(!watch.observe_release(hand, Some(1), grips(hand, true, true), [false; 2], None));
+    assert!(!watch.observe_release(
+        hand,
+        Some(ptr_at(1)),
+        grips(hand, true, true),
+        [false; 2],
+        None
+    ));
     watch
 }
 
@@ -39,14 +48,14 @@ fn gun_open_during_held_slide_or_bolt_releases_once_after_action_exit() {
             for _ in 0..3 {
                 assert!(!watch.observe_release(
                     hand,
-                    Some(1),
+                    Some(ptr_at(1)),
                     grips(hand, false, true),
                     active,
                     None
                 ));
             }
-            assert!(watch.observe_release(hand, Some(1), [false; 2], [false; 2], None));
-            assert!(!watch.observe_release(hand, Some(1), [false; 2], [false; 2], None));
+            assert!(watch.observe_release(hand, Some(ptr_at(1)), [false; 2], [false; 2], None));
+            assert!(!watch.observe_release(hand, Some(ptr_at(1)), [false; 2], [false; 2], None));
         }
     }
 }
@@ -56,10 +65,28 @@ fn regrip_cancels_deferred_intent_until_another_opening() {
     for hand in Hand::BOTH {
         let mut watch = arm(hand);
         let active = held_action(ActionKind::Slide, 1.0);
-        assert!(!watch.observe_release(hand, Some(1), grips(hand, false, true), active, None));
-        assert!(!watch.observe_release(hand, Some(1), grips(hand, true, true), active, None));
-        assert!(!watch.observe_release(hand, Some(1), grips(hand, true, false), [false; 2], None));
-        assert!(watch.observe_release(hand, Some(1), [false; 2], [false; 2], None));
+        assert!(!watch.observe_release(
+            hand,
+            Some(ptr_at(1)),
+            grips(hand, false, true),
+            active,
+            None
+        ));
+        assert!(!watch.observe_release(
+            hand,
+            Some(ptr_at(1)),
+            grips(hand, true, true),
+            active,
+            None
+        ));
+        assert!(!watch.observe_release(
+            hand,
+            Some(ptr_at(1)),
+            grips(hand, true, false),
+            [false; 2],
+            None
+        ));
+        assert!(watch.observe_release(hand, Some(ptr_at(1)), [false; 2], [false; 2], None));
     }
 }
 
@@ -67,31 +94,37 @@ fn regrip_cancels_deferred_intent_until_another_opening() {
 fn opening_both_hands_releases_without_an_extra_edge() {
     for hand in Hand::BOTH {
         let mut watch = arm(hand);
-        assert!(watch.observe_release(hand, Some(1), [false; 2], [false; 2], None));
-        assert!(!watch.observe_release(hand, Some(1), [false; 2], [false; 2], None));
+        assert!(watch.observe_release(hand, Some(ptr_at(1)), [false; 2], [false; 2], None));
+        assert!(!watch.observe_release(hand, Some(ptr_at(1)), [false; 2], [false; 2], None));
     }
 }
 
 #[test]
 fn ownership_change_and_standdown_cancel_the_exact_weapons_deferred_release() {
     for hand in Hand::BOTH {
-        for replacement in [None, Some(2)] {
+        for replacement in [None, Some(ptr_at(2))] {
             let mut watch = arm(hand);
             assert!(!watch.observe_release(
                 hand,
-                Some(1),
+                Some(ptr_at(1)),
                 grips(hand, false, true),
                 [true; 2],
                 None
             ));
             assert!(!watch.observe_release(hand, replacement, [false; 2], [false; 2], None));
-            assert!(!watch.observe_release(hand, Some(1), [false; 2], [false; 2], None));
+            assert!(!watch.observe_release(hand, Some(ptr_at(1)), [false; 2], [false; 2], None));
         }
         let mut watch = arm(hand);
-        assert!(!watch.observe_release(hand, Some(1), grips(hand, false, true), [true; 2], None));
+        assert!(!watch.observe_release(
+            hand,
+            Some(ptr_at(1)),
+            grips(hand, false, true),
+            [true; 2],
+            None
+        ));
         watch.release.disarm();
         watch.weapon = None;
-        assert!(!watch.observe_release(hand, Some(1), [false; 2], [false; 2], None));
+        assert!(!watch.observe_release(hand, Some(ptr_at(1)), [false; 2], [false; 2], None));
     }
 }
 
@@ -101,12 +134,18 @@ fn ready_pump_foregrip_at_home_uses_normal_brace_or_drop_release() {
         let mut watch = arm(hand);
         let home = held_action(ActionKind::Pump, 0.0);
         assert_eq!(home, [false; 2]);
-        assert!(watch.observe_release(hand, Some(1), grips(hand, false, true), home, None));
+        assert!(watch.observe_release(hand, Some(ptr_at(1)), grips(hand, false, true), home, None));
         let mut watch = arm(hand);
         let moving = held_action(ActionKind::Pump, 0.2);
         assert_eq!(moving, [true; 2]);
-        assert!(!watch.observe_release(hand, Some(1), grips(hand, false, true), moving, None));
-        assert!(watch.observe_release(hand, Some(1), [false; 2], [false; 2], None));
+        assert!(!watch.observe_release(
+            hand,
+            Some(ptr_at(1)),
+            grips(hand, false, true),
+            moving,
+            None
+        ));
+        assert!(watch.observe_release(hand, Some(ptr_at(1)), [false; 2], [false; 2], None));
     }
 }
 
@@ -120,43 +159,49 @@ fn a_stand_down_ends_with_the_grip_as_it_is_then() {
             let mut watch = route.through(hand, arm(hand));
             let closed = grips(hand, true, false);
             assert_eq!(
-                watch.observe(hand, Some(1), masked(closed), [false; 2], None),
+                watch.observe(hand, Some(ptr_at(1)), masked(closed), [false; 2], None),
                 GripRelease::Kept
             );
             assert_eq!(
-                watch.observe(hand, Some(1), masked(closed), [false; 2], None),
+                watch.observe(hand, Some(ptr_at(1)), masked(closed), [false; 2], None),
                 GripRelease::Kept
             );
             assert_eq!(
-                watch.observe(hand, Some(1), masked([false; 2]), [false; 2], None),
+                watch.observe(hand, Some(ptr_at(1)), masked([false; 2]), [false; 2], None),
                 GripRelease::LetGo
             );
             assert_eq!(
-                watch.observe(hand, Some(1), masked([false; 2]), [false; 2], None),
+                watch.observe(hand, Some(ptr_at(1)), masked([false; 2]), [false; 2], None),
                 GripRelease::Kept
             );
             // Held through, and the hold's grip reads the hand again: the ordinary watch takes over.
             let mut watch = route.through(hand, arm(hand));
             assert_eq!(
-                watch.observe(hand, Some(1), masked(closed), [false; 2], None),
+                watch.observe(hand, Some(ptr_at(1)), masked(closed), [false; 2], None),
                 GripRelease::Kept
             );
             assert_eq!(
-                watch.observe(hand, Some(1), unmasked(closed), [false; 2], None),
+                watch.observe(hand, Some(ptr_at(1)), unmasked(closed), [false; 2], None),
                 GripRelease::Kept
             );
             assert_eq!(
-                watch.observe(hand, Some(1), unmasked([false; 2]), [false; 2], None),
+                watch.observe(
+                    hand,
+                    Some(ptr_at(1)),
+                    unmasked([false; 2]),
+                    [false; 2],
+                    None
+                ),
                 GripRelease::LetGo
             );
             // Opened during the stand-down: the gun goes back on the body, once.
             let mut watch = route.through(hand, arm(hand));
             assert_eq!(
-                watch.observe(hand, Some(1), masked([false; 2]), [false; 2], None),
+                watch.observe(hand, Some(ptr_at(1)), masked([false; 2]), [false; 2], None),
                 GripRelease::Stow
             );
             assert_eq!(
-                watch.observe(hand, Some(1), masked([false; 2]), [false; 2], None),
+                watch.observe(hand, Some(ptr_at(1)), masked([false; 2]), [false; 2], None),
                 GripRelease::Kept
             );
             // A stand-down with nothing in the hand changes nothing.
@@ -166,7 +211,7 @@ fn a_stand_down_ends_with_the_grip_as_it_is_then() {
                 GripRelease::Kept
             );
             assert_eq!(
-                watch.observe(hand, Some(1), masked([false; 2]), [false; 2], None),
+                watch.observe(hand, Some(ptr_at(1)), masked([false; 2]), [false; 2], None),
                 GripRelease::Kept
             );
         }
@@ -200,12 +245,12 @@ fn a_grip_not_known_after_a_stand_down_keeps_the_gun_until_it_reads_open() {
         };
         for _ in 0..2 {
             assert_eq!(
-                watch.observe(hand, Some(1), unknown, [false; 2], None),
+                watch.observe(hand, Some(ptr_at(1)), unknown, [false; 2], None),
                 GripRelease::Kept
             );
         }
         assert_eq!(
-            watch.observe(hand, Some(1), masked([false; 2]), [false; 2], None),
+            watch.observe(hand, Some(ptr_at(1)), masked([false; 2]), [false; 2], None),
             GripRelease::LetGo
         );
     }
@@ -217,8 +262,14 @@ fn a_grab_waits_for_its_weapon_to_reach_the_hand() {
         let mut watch = Watch::new();
         watch.pending = true;
         assert!(!watch.observe_release(hand, None, grips(hand, true, false), [false; 2], None));
-        assert!(!watch.observe_release(hand, Some(1), grips(hand, true, false), [false; 2], None));
-        assert!(watch.observe_release(hand, Some(1), [false; 2], [false; 2], None));
+        assert!(!watch.observe_release(
+            hand,
+            Some(ptr_at(1)),
+            grips(hand, true, false),
+            [false; 2],
+            None
+        ));
+        assert!(watch.observe_release(hand, Some(ptr_at(1)), [false; 2], [false; 2], None));
     }
 }
 
