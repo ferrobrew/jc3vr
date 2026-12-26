@@ -4,7 +4,7 @@
 use glam::Vec3;
 use jc3gi::{
     character::character::Character,
-    equipment::{explosive::Explosive, weapon::WeaponBase},
+    equipment::weapon::WeaponBase,
     physics::{PfxLayer, PhysicsGameObject, PhysicsSystem},
 };
 use jc3vr_body::controllers::{
@@ -183,7 +183,7 @@ pub(super) unsafe fn refresh(offer: &mut Offer, ray: &Ray) -> bool {
             else {
                 return false;
             };
-            if !unsafe { in_sight(ray, current.position, start_as_owner(identity.charge)) } {
+            if !unsafe { in_sight(ray, current.position, Some(identity.charge.body_owner())) } {
                 return false;
             }
             current.position
@@ -404,7 +404,7 @@ impl OfferKind {
                 _ => None,
             },
             Self::Holstered(target) => Some(target.character.physics_object()),
-            Self::PlacedCharge { identity } => start_as_owner(identity.charge),
+            Self::PlacedCharge { identity } => Some(identity.charge.body_owner()),
             _ => self.object(),
         }
     }
@@ -644,7 +644,7 @@ pub(super) unsafe fn choose(ray: &Ray) -> Option<Offer> {
         }
         Kind::Charge(i) => {
             let identity = charges[i].identity;
-            if !unsafe { in_sight(ray, point, start_as_owner(identity.charge)) } {
+            if !unsafe { in_sight(ray, point, Some(identity.charge.body_owner())) } {
                 return None;
             }
             OfferKind::PlacedCharge { identity }
@@ -965,19 +965,11 @@ pub(super) unsafe fn weak_of(object: GamePtr<PhysicsGameObject>) -> Weak {
     unsafe { Weak::of(&(*object.game_object().as_ptr()).m_WeakThis) }
 }
 
-/// A placed charge's own start under the type of a body's owner, which it is not: a cast meets the
-/// charge under its [`GamePtr::<Explosive>::body_owner`], so a sight line given this one does not
-/// pass through the charge, and the sight tolerance alone lets it end there.
-fn start_as_owner(charge: GamePtr<Explosive>) -> Option<GamePtr<PhysicsGameObject>> {
-    GamePtr::new(charge.as_ptr().cast())
-}
-
 /// Whether `point`, on the snatch's target, is in sight from `ray`'s origin: a ghost hook flies
 /// through walls, so the snatch checks the sight line itself. `object` is what the line passes
 /// through besides the player and what the game's aim ray sees through: the character holding or
-/// wearing a gun, or else the target itself (but see [`start_as_owner`] for a placed charge). With
-/// `None` it passes through nothing more, as for a door, whose own vehicle must block the line from
-/// its far side.
+/// wearing a gun, or else the target itself. With `None` it passes through nothing more, as for a
+/// door, whose own vehicle must block the line from its far side.
 ///
 /// # Safety
 ///
