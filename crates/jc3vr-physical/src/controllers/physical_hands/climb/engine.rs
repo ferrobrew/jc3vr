@@ -175,7 +175,7 @@ pub(crate) fn climbable(frame: &BodyFrame, min_mass_kg: f32) -> bool {
 /// The thread that steps the physics world, outside the step.
 pub(super) unsafe fn ground_past(mantle: &Mantle, climb: &HandClimbTuning) -> bool {
     // SAFETY: forwarded from the caller; the only ignored object is the live player.
-    let options = unsafe { CastOptions::ignoring_player(0) };
+    let options = unsafe { CastOptions::ignoring_player(None) };
     let length = climb.mantle_ground_rise_m + climb.mantle_ground_drop_m;
     [climb.mantle_land_past_m, climb.mantle_forward_m]
         .into_iter()

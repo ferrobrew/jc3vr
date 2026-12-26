@@ -15,7 +15,6 @@
 
 use glam::Vec3;
 use jc3gi::{
-    game::GameObject,
     physics::{GameMaterialId, PhysicsGameObject},
     vehicle::vehicle::{DoorSlot, Vehicle},
 };
@@ -55,9 +54,7 @@ pub(crate) unsafe fn near(palms: &[Vec3], world_scale: f32) -> Vec<GamePtr<Vehic
         let Some(game_object) = (unsafe { targets::game_object(target) }) else {
             continue;
         };
-        let Some(vehicle) = GamePtr::<GameObject>::new(game_object.cast())
-            .and_then(|object| unsafe { object.downcast::<Vehicle>() })
-        else {
+        let Some(vehicle) = (unsafe { game_object.downcast::<Vehicle>() }) else {
             continue;
         };
         if out.contains(&vehicle) {

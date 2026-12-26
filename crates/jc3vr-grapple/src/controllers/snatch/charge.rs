@@ -11,12 +11,9 @@ use jc3gi::{
         explosive::{Explosive, PlantedExplosive},
         weapon::PlantedExplosiveWeapon,
     },
-    game::GameObject,
     physics::PhysicsGameObject,
 };
-use jc3vr_body::controllers::{
-    aim::targets::weak_target, held::native::object_of, physics::refs::Weak,
-};
+use jc3vr_body::controllers::{aim::targets::weak_target, physics::refs::Weak};
 use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_weapons::controllers::weapons::{
     c4::placed::ChargeIdentity as Identity, grenade::catch::body_of,
@@ -51,7 +48,7 @@ impl FlightCharge {
         let placed = unsafe { self.placed() }?;
         let explosive = unsafe { &*placed.cast::<Explosive>() };
         let (body, owner) = unsafe { body_of(explosive) }?;
-        if !owner_matches(self.identity.charge, owner) {
+        if self.identity.charge.body_owner() != owner {
             return None;
         }
         // DropExplosive restores the native body to the simulation. The charge remains live, so
@@ -61,8 +58,8 @@ impl FlightCharge {
     }
 
     unsafe fn placed(&self) -> Option<*mut PlantedExplosive> {
-        let game_object = unsafe { weak_target(self.weak.raw()) }? as usize;
-        if game_object != game_object_address(self.identity.charge)? {
+        let game_object = unsafe { weak_target(self.weak.raw()) }?;
+        if game_object != self.identity.charge.game_object() {
             return None;
         }
         let placed = unsafe { active(self.identity.charge) }?;
@@ -86,8 +83,8 @@ pub(super) unsafe fn flight(identity: Identity) -> Option<FlightCharge> {
         explosive.m_PoolIndex,
         explosive.m_InstanceUniqueId,
         || {
-            let object = game_object_address(identity.charge)? as *const GameObject;
-            Some(unsafe { Weak::of(&(*object).m_WeakThis) })
+            let object = identity.charge.game_object();
+            Some(unsafe { Weak::of(&(*object.as_ptr()).m_WeakThis) })
         },
     )
 }
@@ -107,20 +104,13 @@ fn flight_with(
     })
 }
 
-fn game_object_address(charge: usize) -> Option<usize> {
-    charge.checked_add(Explosive::GAME_OBJECT_BASE_OFFSET as usize)
-}
-
-fn owner_matches(charge: usize, owner: GamePtr<PhysicsGameObject>) -> bool {
-    game_object_address(charge) == Some(owner.game_object().address())
-}
-
-unsafe fn active(charge: usize) -> Option<*mut PlantedExplosive> {
+/// The entry of the local C4 weapon's active list that `charge` is, while it is on it. A planted
+/// charge starts with its explosive, so the two addresses compare.
+unsafe fn active(charge: GamePtr<Explosive>) -> Option<*mut PlantedExplosive> {
     let player = unsafe { Character::GetLocalPlayerCharacter().as_ref() }?;
     let slot = WeaponSlot::E_SLOT_PLANTED_EXPLOSIVE as usize;
     let base = unsafe { player.m_Inventory.m_Weapons.get(slot)?.px.as_ref() }?;
-    let object = object_of(base);
-    if !unsafe { (*object).IsType(PlantedExplosiveWeapon::TYPE_ID()) } {
+    if !unsafe { GamePtr::from_ref(base).is_type(PlantedExplosiveWeapon::TYPE_ID()) } {
         return None;
     }
     let weapon = unsafe { &*std::ptr::from_ref(base).cast::<PlantedExplosiveWeapon>() };
@@ -131,7 +121,7 @@ unsafe fn active(charge: usize) -> Option<*mut PlantedExplosive> {
     unsafe { std::slice::from_raw_parts(list.begin, list.len()) }
         .iter()
         .map(|entry| entry.m_Explosive)
-        .find(|placed| !placed.is_null() && *placed as usize == charge)
+        .find(|placed| GamePtr::new(placed.cast::<Explosive>()) == Some(charge))
 }
 
 #[cfg(test)]
@@ -149,7 +139,7 @@ mod tests {
     #[test]
     fn a_recycled_pool_slot_is_not_the_original_charge() {
         let identity = Identity {
-            charge: 1,
+            charge: GamePtr::new(std::ptr::dangling()).unwrap(),
             pool: 7,
             instance: 19,
         };
@@ -161,7 +151,7 @@ mod tests {
     #[test]
     fn a_published_charge_offer_rejects_a_recycled_address_before_obtaining_a_weak_handle() {
         let original = Identity {
-            charge: 1,
+            charge: GamePtr::new(std::ptr::dangling()).unwrap(),
             pool: 7,
             instance: 19,
         };
@@ -187,16 +177,6 @@ mod tests {
             .is_none()
         );
         assert!(obtained);
-    }
-
-    #[test]
-    fn the_hook_owner_and_the_explosive_reference_reach_the_same_game_object() {
-        let charge = 0x1000;
-        let object = game_object_address(charge).unwrap();
-        let owner = object - PhysicsGameObject::GAME_OBJECT_BASE_OFFSET as usize;
-        assert!(owner_matches(charge, at(owner)));
-        assert!(!owner_matches(charge, at(charge)));
-        assert!(!owner_matches(charge, at(owner + 1)));
     }
 
     #[test]
@@ -288,18 +268,5 @@ mod tests {
             ),
             Verdict::Missed
         );
-    }
-
-    #[test]
-    fn invalid_object_address_arithmetic_is_rejected() {
-        assert_eq!(game_object_address(usize::MAX), None);
-        assert!(!owner_matches(usize::MAX, at(1)));
-        assert!(!owner_matches(1, at(usize::MAX)));
-        assert!(!owner_matches(usize::MAX, at(usize::MAX)));
-    }
-
-    /// A pointer to no object, which nothing here dereferences.
-    fn at(owner: usize) -> GamePtr<PhysicsGameObject> {
-        GamePtr::new(owner as *const _).unwrap()
     }
 }

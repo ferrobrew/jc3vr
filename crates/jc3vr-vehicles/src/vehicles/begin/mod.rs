@@ -3,9 +3,10 @@
 //! the driver's controls, the cockpit's buttons, the parachute's handles, the ripcord, and the
 //! mounted gun's handles.
 
-use std::{sync::atomic::Ordering, time::Instant};
+use std::{ptr, sync::atomic::Ordering, time::Instant};
 
 use glam::Vec3;
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{
     body,
     body::BodyDimensions,
@@ -23,7 +24,7 @@ use jc3vr_body::controllers::{
     hands::tiers,
     mode::{Mode, VehicleSeat},
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 use jc3vr_view::{controllers::cockpit::CockpitTransform, headpose};
 use jc3vr_weapons::controllers::loadout::live;
@@ -343,7 +344,10 @@ pub fn begin_tick(game: &GameTick<'_>, mode: Mode) -> TickVolumes {
         Some(target) => MOUNTED_TARGET.publish(target),
         None => MOUNTED_TARGET.clear(),
     }
-    MOUNTED_WEAPON.store(mounted.weapon.unwrap_or(0), Ordering::Relaxed);
+    MOUNTED_WEAPON.store(
+        mounted.weapon.map_or(ptr::null_mut(), GamePtr::as_ptr),
+        Ordering::Relaxed,
+    );
     state.mounted_handles = mounted.handles.or(state.mounted_handles);
     state.mounted_handle_points = mounted.handle_points;
     state.mounted_barrel = mounted.barrel;
@@ -415,13 +419,16 @@ fn gunner_view_target(
         );
     }
     entry.mean().map(|mean| driving::view::Target {
-        vehicle: gun,
+        entry: gun.address(),
         correction: driving::view::derive_handles(mean),
     })
 }
 
-/// The gunner seat's measurement: the gun, when the seat began, and the handles' entry.
-static GUNNER_VIEW: Mutex<Option<(usize, Instant, driving::view::Entry)>> = Mutex::new(None);
+/// The gunner seat's measurement.
+static GUNNER_VIEW: Mutex<Option<GunnerView>> = Mutex::new(None);
+
+/// The gun, when the seat began, and the handles' entry.
+type GunnerView = (GamePtr<WeaponBase>, Instant, driving::view::Entry);
 
 #[cfg(test)]
 mod tests;

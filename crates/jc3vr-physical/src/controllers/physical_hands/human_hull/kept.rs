@@ -18,7 +18,8 @@ use windows::{
 };
 
 /// A settings slot's authored shape and the replacement installed for it, both kept alive by the
-/// references an earlier payload left behind.
+/// references an earlier payload left behind. Both are addresses, as they are handed from one
+/// payload to the next as text.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(super) struct KeptPair {
     /// The settings slot, a [`jc3gi::physics::ProxyState`] index.

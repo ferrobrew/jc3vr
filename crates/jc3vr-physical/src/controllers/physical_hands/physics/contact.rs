@@ -93,9 +93,10 @@ pub struct Contact {
     pub(crate) impulse_ns: f32,
     /// The other body's id.
     pub(crate) other_body: u32,
-    /// The other body's engine instance, as an address; zero for a body without one.
+    /// The address of the other body's engine instance, zero for a body without one: an identity,
+    /// as the contact is read after the step and the instance may be gone by then.
     pub(crate) other_instance: usize,
-    /// The other instance's owner, as an address; zero for none.
+    /// The address of the other instance's owner, zero for none, an identity likewise.
     pub(crate) other_object: usize,
     /// Where the body was before the step, game space.
     pub(crate) hand_position: Vec3,
@@ -229,7 +230,7 @@ static TABLE: OnceLock<HookedTable> = OnceLock::new();
 /// How many bodies' contacts are listened for: each hand's own and its gun's.
 const SOURCES: usize = 4;
 
-/// Each source's wrapper, as an address; zero for none.
+/// Each source's wrapper, by its address, which is only compared; zero for none.
 static WRAPPERS: [AtomicUsize; SOURCES] = [const { AtomicUsize::new(0) }; SOURCES];
 
 /// Each listening source's body id; [`NO_BODY`] for none.

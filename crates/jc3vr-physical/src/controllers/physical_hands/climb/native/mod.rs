@@ -29,7 +29,8 @@ use crate::controllers::physical_hands::climb::{
 };
 
 /// The player and world a claim belongs to, copied on the game thread by the input tick or the
-/// pre-simulation step, never looked up by a worker.
+/// pre-simulation step, never looked up by a worker. All but the epoch are addresses that are only
+/// compared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Context {
     pub character: usize,
@@ -147,9 +148,11 @@ impl Drop for Restore {
 }
 
 thread_local! {
+    /// The address of the character [`deliberate`] runs for, an identity only, or zero.
     static DELIBERATE: Cell<usize> = const { Cell::new(0) };
 }
 
+/// The character asking, by the addresses a claim's [`Context`] is compared with.
 #[derive(Clone, Copy)]
 struct Caller {
     character: usize,

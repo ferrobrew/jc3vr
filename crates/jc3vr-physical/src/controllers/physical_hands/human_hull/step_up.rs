@@ -293,7 +293,7 @@ unsafe fn clear(from: Vec3, to: Vec3) -> bool {
         return false;
     };
     // SAFETY: forwarded from the caller; the player is live.
-    let options = unsafe { CastOptions::ignoring_player(0) };
+    let options = unsafe { CastOptions::ignoring_player(None) };
     matches!(
         unsafe { raycast::cast(&ray, from.distance(to), &options) },
         Ok(None)
@@ -308,7 +308,7 @@ unsafe fn clear(from: Vec3, to: Vec3) -> bool {
 unsafe fn cast(from: Vec3, to: Vec3) -> Option<raycast::RayHit> {
     let ray = Ray::new(from, to - from)?;
     // SAFETY: forwarded from the caller; the player is live.
-    let options = unsafe { CastOptions::ignoring_player(0) };
+    let options = unsafe { CastOptions::ignoring_player(None) };
     unsafe { raycast::cast(&ray, from.distance(to), &options) }.ok()?
 }
 

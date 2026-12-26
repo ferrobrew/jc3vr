@@ -33,7 +33,7 @@ pub(super) struct Gunner {
 /// The gun and the hand on one tick, in the hull's space.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub(super) struct Aim {
-    /// The vehicle's address.
+    /// The vehicle's address, which only tells it from another.
     pub(super) vehicle: usize,
     /// Where the gun is mounted.
     pub(super) mount: Vec3,

@@ -4,7 +4,7 @@
 use std::{fmt, ptr::NonNull};
 
 use glam::{Mat4, Vec3};
-use jc3gi::{equipment::weapon::WeaponData, havok::hknpShape, physics::PfxRigidBody};
+use jc3gi::havok::hknpShape;
 use jc3vr_body::controllers::{
     aim::gun,
     held::guns::HeldGun,
@@ -88,9 +88,9 @@ pub(super) unsafe fn read_source(held: &HeldGun) -> Result<GunSource, GunError> 
     let world = world.world();
     let slot = unsafe { &*world.m_bodies.add(held.body as usize) };
     // SAFETY: the body's instance is the gun's wrapper, so the gun that owns it is alive.
-    let data = unsafe { &*(held.gun.get() as *const WeaponData) };
-    if data.m_PfxInstance as usize != held.wrapper.get()
-        || data.m_Owner as usize != held.weapon.get()
+    let data = unsafe { &*held.gun.as_ptr() };
+    if GamePtr::new(data.m_PfxInstance) != Some(held.wrapper)
+        || GamePtr::new(data.m_Owner) != Some(held.weapon)
     {
         return Err(GunError::GunGone);
     }
@@ -131,12 +131,12 @@ pub(super) unsafe fn check_own_body(held: &HeldGun) -> Result<(), GunError> {
     if world.m_motions.is_null()
         || unsafe { bodies::slot(world, held.body) }.is_none()
         || unsafe { bodies::instance_of(world, held.body) }.map(GamePtr::address)
-            != Some(held.wrapper.get())
+            != Some(held.wrapper.address())
     {
         return Err(GunError::GunGone);
     }
     // SAFETY: the body's instance is the gun's live wrapper.
-    let wrapper = unsafe { &*(held.wrapper.get() as *const PfxRigidBody) };
+    let wrapper = unsafe { &*held.wrapper.as_ptr() };
     if unsafe { wrapper.IsAddedToWorld() } {
         return Err(GunError::OwnBodyInWorld);
     }

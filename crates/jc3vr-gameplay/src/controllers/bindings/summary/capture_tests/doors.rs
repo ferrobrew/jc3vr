@@ -11,7 +11,7 @@ use jc3vr_body::controllers::{
 use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 
 use super::*;
-use crate::controllers::config::ControllersConfig;
+use crate::{controllers::config::ControllersConfig, test_support::ptr_at};
 
 /// A door provider standing in for the physical hands: the reach targets it offers, and whether a
 /// selected target still carries an offer it made. The physical crate's own tests cover when the
@@ -234,7 +234,7 @@ fn final_capture_revokes_door_offers_after_release_consumption_and_unready_hands
         }
         let changed = owner_state(Hand::BOTH.map(|h| {
             (h == hand).then_some(GunOwner {
-                weapon: 3,
+                weapon: ptr_at(3),
                 role: GunHand::Grip,
             })
         }));

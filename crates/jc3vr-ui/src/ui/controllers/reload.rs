@@ -46,7 +46,7 @@ pub(super) fn reload_readout(ui: &mut Ui, r: &ReloadStatus) {
             // The dual-wield pair's weapon is in both hands, and is shown once.
             let first = Hand::BOTH
                 .into_iter()
-                .find(|h| r.weapons[h.index()].is_some_and(|o| o.address == w.address));
+                .find(|h| r.weapons[h.index()].is_some_and(|o| o.native == w.native));
             if first == Some(hand) {
                 weapon_lines(ui, w);
             }

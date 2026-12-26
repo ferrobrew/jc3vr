@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use detours_macro::detour;
 use jc3gi::equipment::weapon::WeaponBase;
+use jc3vr_core::game_ptr::GamePtr;
 use re_utilities::hook_library::HookLibrary;
 
 use crate::vehicles::{
@@ -43,18 +44,19 @@ fn update_mounted_input(
     horizontal_angle: *mut f32,
     vertical_angle: *mut f32,
 ) -> bool {
-    let address = weapon as usize;
     // SAFETY: the weapon's own pre-simulation update passes it live.
     let blending_out = unsafe { weapon.as_ref() }.is_none_or(|w| w.m_BlendOutMotors);
-    let manned = is_mounted_weapon(address) && mounted_target(address).is_some();
-    let aimed = if blending_out {
-        None
-    } else if manned {
-        Some(address)
-    } else {
-        // SAFETY: the pre-simulation update runs on the game thread, outside the parallel phases.
-        unsafe { hand_aimed_vehicle(address) }
-    };
+    let native = GamePtr::new(weapon);
+    let manned = native.is_some_and(|w| is_mounted_weapon(w) && mounted_target(w).is_some());
+    let aimed = native.filter(|_| !blending_out).and_then(|native| {
+        if manned {
+            Some(native.address())
+        } else {
+            // SAFETY: the pre-simulation update runs on the game thread, outside the parallel
+            // phases.
+            unsafe { hand_aimed_vehicle(native) }.map(GamePtr::address)
+        }
+    });
     if let Some(aimed) = aimed {
         HAND_AIMED.fetch_add(1, Ordering::Relaxed);
         if LAST_AIMED.swap(aimed, Ordering::Relaxed) != aimed {
@@ -78,6 +80,6 @@ fn update_mounted_input(
 
 static HAND_AIMED: AtomicU64 = AtomicU64::new(0);
 
-/// The manned gun, or the driven vehicle, whose guns the hands last aimed, so that only a change is
-/// logged.
+/// The address of the manned gun, or of the driven vehicle, whose guns the hands last aimed, so
+/// that only a change is logged. It mixes the two and is only compared.
 static LAST_AIMED: AtomicUsize = AtomicUsize::new(0);

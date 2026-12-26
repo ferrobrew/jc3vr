@@ -253,7 +253,7 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
     // The palms pass through what a hand holds, so that a free palm never pushes off it; the reach
     // rays do not, so that the other hand can take hold of it too.
     let held_objects = state.pickup.held_objects();
-    let held = held_objects.into_iter().find(|&o| o != 0).unwrap_or(0);
+    let held = held_objects.into_iter().flatten().next();
     let probe_options = CastOptions {
         // The impact sounds play against the surface's material.
         material: true,
@@ -261,7 +261,7 @@ fn run(player: &LocalPlayer<'_>, dt: f32) {
     };
     let reach_options = CastOptions {
         material: true,
-        ..CastOptions::ignoring(player, 0)
+        ..CastOptions::ignoring(player, None)
     };
     let mut casts = 0;
     let mut error = None;

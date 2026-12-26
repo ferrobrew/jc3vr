@@ -5,13 +5,16 @@ use jc3vr_body::controllers::{
 };
 
 use super::*;
-use crate::controllers::{
-    config::ControllersConfig,
-    summary::{
-        current,
-        current::{CellKind, CurrentSummary, Source},
-        labels::Text,
+use crate::{
+    controllers::{
+        config::ControllersConfig,
+        summary::{
+            current,
+            current::{CellKind, CurrentSummary, Source},
+            labels::Text,
+        },
     },
+    test_support::ptr_at,
 };
 
 const MODE: Mode = Mode::OnFoot(OnFootVariant::Ground);
@@ -205,7 +208,7 @@ fn climb_capture_and_projection_reject_incomplete_or_invalidated_copied_offers()
                 InvalidOffer::Replaced => capture.grabs[i] = Some(GrabVolume::StuntHold),
                 InvalidOffer::OwnerChanged => {
                     capture.guns[hand.other().index()] = Some(GunOwner {
-                        weapon: 3,
+                        weapon: ptr_at(3),
                         role: GunHand::Grip,
                     });
                 }

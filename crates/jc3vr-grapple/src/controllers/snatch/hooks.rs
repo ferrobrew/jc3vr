@@ -135,7 +135,7 @@ unsafe fn reel_in_weapon(hook: *mut GrapplingHook) {
         return;
     };
     // SAFETY: the strong reference keeps the weapon, and its weak reference to itself, alive.
-    let weak = unsafe { Weak::of(&(*weapon_of(&weapon)).m_WeakThis) };
+    let weak = unsafe { Weak::of(&(*weapon_of(&weapon).as_ptr()).m_WeakThis) };
     unsafe { hook.CancelActiveWire() };
     *TOSS.lock() = Some(weak);
     tracing::info!(target: "controllers", "snatch: a tap of the grapple reeled a weapon in");

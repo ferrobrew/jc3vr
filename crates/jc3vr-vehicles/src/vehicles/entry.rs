@@ -6,6 +6,7 @@ use jc3vr_core::game_tick::GameTick;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(crate) struct VehicleEntryIdentity {
+    /// The vehicle's address and its reference-count block's, which are only compared.
     vehicle: usize,
     owner: usize,
 }
@@ -37,6 +38,8 @@ impl VehicleEntry {
     }
 
     pub(super) fn vehicle(&self) -> &Vehicle {
+        // The reference is the engine's own to a `CVehicle`, so it names the vehicle's start and
+        // not, as a game object's reference does, its `CGameObject` subobject.
         // SAFETY: GetVehicle supplies the typed vehicle and the retained owner keeps it alive.
         unsafe { &*self.owner.object().cast::<Vehicle>() }
     }

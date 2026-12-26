@@ -24,7 +24,10 @@ use jc3gi::{
     types::math::Matrix4,
 };
 use jc3vr_body::controllers::hands::ik;
-use jc3vr_core::published::{Counter, Published, Stage, Stamp, Window};
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{Counter, Published, Stage, Stamp, Window},
+};
 use jc3vr_input::frame::Hand;
 use jc3vr_view::controllers::cockpit::CockpitTransform;
 use parking_lot::Mutex;
@@ -60,7 +63,7 @@ pub(crate) fn publish(props: Option<Props>) {
 /// Request native positions and copy the latest positions into the current cockpit frame.
 /// A missing or stale native position supplies nothing.
 pub(crate) fn centres(active: bool, cockpit: &CockpitTransform) -> [Option<Vec3>; 2] {
-    let owner = active.then(ik::local_character).filter(|owner| *owner != 0);
+    let owner = active.then(ik::local_character).flatten();
     let now = Stamp::now();
     let mut native = NATIVE.lock();
     if native.owner != owner {
@@ -105,18 +108,15 @@ fn sync_bones(
     owner: *mut Character,
     props: *mut c_void,
 ) {
-    let local = ik::local_character();
-    let ours = local != 0 && owner as usize == local;
+    let ours = GamePtr::new(owner).filter(|owner| ik::is_local_character(owner.as_ptr()));
     let now = Stamp::now();
-    let wanted = ours.then(|| PROPS.fresh_at(now, stale_after())).flatten();
+    let wanted = ours.and_then(|_| PROPS.fresh_at(now, stale_after()));
     let unplace = unplaced(wanted.map(|wanted| wanted.held));
-    let request = ours
-        .then(|| {
-            let native = NATIVE.lock();
-            (native.owner == Some(local) && stale_after().holds(native.requested_at, now))
-                .then_some(native.generation)
-        })
-        .flatten();
+    let request = ours.and_then(|local| {
+        let native = NATIVE.lock();
+        (native.owner == Some(local) && stale_after().holds(native.requested_at, now))
+            .then_some((local, native.generation))
+    });
     if request.is_none() && !unplace.contains(&true) {
         SYNC_BONES.get().unwrap().call(parachute, am, owner, props);
         return;
@@ -187,7 +187,7 @@ fn sync_bones(
             UNPLACED.bump();
         }
     }
-    if let (Some(generation), Some(world)) = (request, world) {
+    if let (Some((local, generation)), Some(world)) = (request, world) {
         // The handle is published at its attach bone, the toggle's far end from its cord, which
         // follows the handle and its rotation bone once they are placed (or put back on the link
         // above); without it, at the link, the top of the toggle, which sits at the top of the
@@ -432,6 +432,7 @@ impl CapturedJoints {
 }
 
 struct Capture {
+    /// The rig's animation controller, by its address, an identity only.
     controller: usize,
     bones: [Option<HandleBones>; 2],
     joints: [CapturedJoints; 2],
@@ -482,16 +483,17 @@ impl Drop for CaptureScope {
 
 #[derive(Copy, Clone)]
 struct NativeSample {
-    owner: usize,
+    owner: GamePtr<Character>,
     generation: u64,
     sequence: u64,
     sampled_at: Stamp,
+    /// The addresses of the parachute, its model, and its controller, identities only.
     rig: (usize, usize, usize),
     world: [Option<Vec3>; 2],
 }
 
 struct NativeState {
-    owner: Option<usize>,
+    owner: Option<GamePtr<Character>>,
     generation: u64,
     requested_at: Option<Stamp>,
     sample: Option<NativeSample>,

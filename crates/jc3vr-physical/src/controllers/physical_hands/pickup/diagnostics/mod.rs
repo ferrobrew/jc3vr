@@ -121,6 +121,7 @@ pub enum ConsumerResult {
 /// The last observed carried-body write or joined-body report for an accepted request.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct DriveRecord {
+    /// The object's address, for the readout and the recording.
     pub object: usize,
     pub body: u32,
     pub before: BodyState,

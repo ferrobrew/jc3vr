@@ -82,6 +82,7 @@ pub struct Landing {
     pub body: u32,
     /// The body and owner that completed the mantle.
     pub identity: BodyIdentity,
+    /// The addresses of the player's character and its proxy, identities only.
     pub character: usize,
     pub proxy: usize,
     pub epoch: u64,

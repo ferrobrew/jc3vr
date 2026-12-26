@@ -199,7 +199,7 @@ pub(super) fn deliver(game: &GameTick<'_>) -> Delivered {
             Vec3::from_array(victim.m_MeasuredWorldVelocity.data),
             toward,
         );
-        let intent = intent(contact.hand, victim as *mut Character as usize);
+        let intent = intent(contact.hand, GamePtr::from_ref(victim));
         // A hand that did not swing into the character, resting on it, met by it, or carried into
         // it by the player's own motion, strikes nothing; nor does one closing on its gun.
         let Some(impulse_ns) = blow_impulse(closing, intent, time_scale, hits) else {
@@ -534,10 +534,9 @@ unsafe fn contact_victim(contact: &Contact, attacker: &Character) -> Option<*mut
     unsafe { object.downcast() }.map(GamePtr::as_ptr)
 }
 
-/// What `hand` means by meeting the character at `character`: its grip as the last input tick
-/// latched it, whether it holds a gun, and whether that tick offered it the gun in the character's
-/// hands.
-fn intent(hand: Hand, character: usize) -> Intent {
+/// What `hand` means by meeting `character`: its grip as the last input tick latched it, whether it
+/// holds a gun, and whether that tick offered it the gun in the character's hands.
+fn intent(hand: Hand, character: GamePtr<Character>) -> Intent {
     let status = grab::tick::status();
     let latch = if status.live {
         status.hands[hand.index()].latch

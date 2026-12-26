@@ -160,6 +160,7 @@ static FLOOR_SCAN: Mutex<FloorScan> = Mutex::new(FloorScan {
 });
 
 struct FloorScan {
+    /// The address of the world scanned, an identity only.
     world: usize,
     next: u32,
     bodies: Vec<u32>,
@@ -386,7 +387,7 @@ fn palm_surface_distance(palm: &PalmBox, point: Vec3) -> f32 {
 /// bodies: the palm's ordinary query layer passes through them.
 unsafe fn floor_cast(from: Vec3, to: Vec3) -> Option<SurfaceHit> {
     let ray = Ray::new(from, to - from)?;
-    let options = unsafe { CastOptions::ignoring_player(0) };
+    let options = unsafe { CastOptions::ignoring_player(None) };
     let hit = unsafe {
         raycast::cast_on(
             &ray,

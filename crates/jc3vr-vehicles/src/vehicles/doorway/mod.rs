@@ -239,7 +239,8 @@ struct Visit {
 }
 
 struct State {
-    /// The physics world the walk's cursor and the vehicles belong to.
+    /// The address of the physics world the walk's cursor and the vehicles belong to, an identity
+    /// only.
     world: usize,
     /// The body slot the next walk starts at.
     next: u32,

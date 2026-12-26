@@ -276,7 +276,7 @@ unsafe fn fit_vehicle(
     let view = correction
         .filter(|_| class_corrected)
         .map(|correction| Target {
-            vehicle: vehicle as *const Vehicle as usize,
+            entry: vehicle as *const Vehicle as usize,
             correction,
         });
     if closed {
@@ -468,7 +468,8 @@ fn log_driving_position(p: &DrivingPosition) {
 #[derive(Debug, Clone)]
 struct PartRead {
     index: u32,
-    /// The part's [`PartInstance::m_PartProperties`], which identifies it across ticks.
+    /// The part's [`PartInstance::m_PartProperties`], which identifies it across ticks. An
+    /// address that is only compared.
     properties: usize,
     name: SmolStr,
     bounds: Option<(Vec3, Vec3)>,

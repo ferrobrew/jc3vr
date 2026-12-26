@@ -94,7 +94,7 @@ pub struct Joint {
     /// The object that owns the other body, which must still own it; `None` for a body of the
     /// mod's own, a held gun's.
     object: Option<GamePtr<PhysicsGameObject>>,
-    /// The constraint's data, as an address, which the world's slot must still hold.
+    /// The address of the constraint's data, an identity: the world's slot must still hold it.
     data: usize,
     kind: JointKind,
     /// The hand body's frame in the object body's space where the constraint holds no error: the

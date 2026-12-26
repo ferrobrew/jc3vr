@@ -1,7 +1,10 @@
 use jc3vr_body::controllers::mode::OnFootVariant;
 
 use super::*;
-use crate::controllers::{config::ControllersConfig, summary::eligibility};
+use crate::{
+    controllers::{config::ControllersConfig, summary::eligibility},
+    test_support::ptr_at,
+};
 
 mod climb;
 mod doors;
@@ -23,7 +26,7 @@ fn capture_revalidates_belt_against_physical_guns_without_per_hand_trigger_subst
     let mode = Mode::OnFoot(OnFootVariant::Ground);
     let guns = Hand::BOTH.map(|physical| {
         (physical == hand).then_some(GunOwner {
-            weapon: 1,
+            weapon: ptr_at(1),
             role: GunHand::Grip,
         })
     });
@@ -80,7 +83,7 @@ fn capture_revalidates_belt_against_physical_guns_without_per_hand_trigger_subst
     );
 
     let mut changed = guns;
-    changed[hand.index()].as_mut().unwrap().weapon = 2;
+    changed[hand.index()].as_mut().unwrap().weapon = ptr_at(2);
     let mut supported = guns;
     supported[hand.index()].as_mut().unwrap().role = GunHand::Support;
     for physical in [changed, supported, [None; 2]] {

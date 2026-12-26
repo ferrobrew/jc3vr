@@ -82,6 +82,7 @@ pub(super) struct Feedback {
 /// One original world flag call, including the caller's cache-rebuild mode.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(super) struct FlagCall {
+    /// The world's address, an identity only.
     pub world: usize,
     pub body: u32,
     pub flags: u32,

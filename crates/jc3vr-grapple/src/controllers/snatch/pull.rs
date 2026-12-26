@@ -137,8 +137,11 @@ pub(super) unsafe fn attached(grabbed: &Grabbed, swing_mps: f32) -> Result<Attac
 
 /// How a pulled thing arrived.
 pub(super) enum Arrival {
-    /// The weapon (a `WeaponBase` address) went into the hand, to this slot.
-    Weapon { slot: WeaponSlot, weapon: usize },
+    /// The weapon went into the hand, to this slot.
+    Weapon {
+        slot: WeaponSlot,
+        weapon: GamePtr<WeaponBase>,
+    },
     /// The object went into the hand's hold.
     Prop,
     /// The grenade came to the hand, which takes it at the next input tick.
@@ -827,11 +830,11 @@ fn arrive(
         Pulled::Weapon { source } => {
             let weapon = grabbed.weapon().ok_or(Refusal::Gone)?;
             let (weapon, _) = unsafe { engine::dropped(weapon) }?;
-            let address = weapon as *mut WeaponBase as usize;
+            let taken = GamePtr::from_ref(weapon);
             unsafe { hold_source::deliver(game, hand, weapon, source, slide_s) }
                 .map(|slot| Arrival::Weapon {
                     slot,
-                    weapon: address,
+                    weapon: taken,
                 })
                 .map_err(Refusal::Take)
         }
@@ -883,7 +886,7 @@ fn arrive(
 ///
 /// The game thread, before the world update.
 unsafe fn surface_toward(object: GamePtr<PhysicsGameObject>, centre: Vec3, palm: Vec3) -> Vec3 {
-    let options = unsafe { CastOptions::ignoring_player(0) };
+    let options = unsafe { CastOptions::ignoring_player(None) };
     let distance = palm.distance(centre);
     Ray::new(palm, centre - palm)
         .and_then(|ray| {
@@ -909,7 +912,7 @@ unsafe fn body_centre(body: u32, object: GamePtr<PhysicsGameObject>) -> Result<V
 /// Toss the weapon a tap of the grapple reeled in to land in front of the player.
 pub(super) fn toss(game: &GameTick<'_>, weak: &Weak) -> Result<(), Refusal> {
     let alive = weak.lock().ok_or(Refusal::Gone)?;
-    let weapon = GamePtr::new(weapon_of(&alive)).ok_or(Refusal::Gone)?;
+    let weapon = weapon_of(&alive);
     let (_, body) = unsafe { engine::dropped(weapon) }?;
     let from = unsafe { body_centre(body, weapon.physics_object()) }?;
     let player = engine::player_position(game).ok_or(Refusal::NoPlayer)?;

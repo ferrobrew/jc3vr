@@ -41,6 +41,7 @@ use jc3gi::{
         shared_ptr::{ReleaseSharedPtrGameObject, SharedPtr},
     },
 };
+use jc3vr_core::game_ptr::GamePtr;
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
@@ -135,7 +136,7 @@ unsafe fn pass_through(bullet: *mut Bullet, info: *mut CastRayInfoBase) -> bool 
     bullet.m_Position = hit;
     bullet.m_PreviousPosition = hit;
     bullet.m_HasPenetratedOneObject = true;
-    bullet.m_RayIgnoreList = [object, ptr::null_mut()];
+    bullet.m_RayIgnoreList = [object.as_ptr().cast(), ptr::null_mut()];
     if PASSES.fetch_add(1, Ordering::Relaxed) == 0 {
         tracing::info!(
             target: "controllers",
@@ -185,20 +186,16 @@ pub(crate) unsafe fn names_hidden_pane(info: &mut CastRayInfoBase) -> bool {
 /// # Safety
 ///
 /// The bullet's worker, as the bullet's hit handling looks its hit object up.
-unsafe fn physics_object(id: u64) -> Option<*mut core::ffi::c_void> {
+unsafe fn physics_object(id: u64) -> Option<GamePtr<PhysicsGameObject>> {
     let mut found = SharedPtr::<GameObject> {
         px: ptr::null_mut(),
         pn: ptr::null_mut(),
     };
     // SAFETY: a plain id and a reference the call fills.
     unsafe { FindOptionalInternal(id, &mut found) };
-    let object = found.px;
     // SAFETY: the reference keeps the object alive for the type check.
-    let physics = (!object.is_null() && unsafe { (*object).IsType(PhysicsGameObject::TYPE_ID()) })
-        .then(|| {
-            (object as usize - PhysicsGameObject::GAME_OBJECT_BASE_OFFSET as usize)
-                as *mut core::ffi::c_void
-        });
+    let physics =
+        GamePtr::new(found.px).and_then(|object| unsafe { object.owning_physics_object() });
     if !found.pn.is_null() {
         // SAFETY: the strong reference the lookup took. The world keeps its own, so the object
         // outlives this release, as it outlives the bullet's.
@@ -229,7 +226,7 @@ fn note_collide_factor() {
     );
 }
 
-/// The panes the glass brought down, by instance address.
+/// The panes the glass brought down, by instance address, which is only compared.
 static HIDDEN: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
 /// Whether any pane has been brought down, read without the lock on every glass hit.

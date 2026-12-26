@@ -14,14 +14,17 @@ use jc3vr_weapons::controllers::{
 };
 
 use super::*;
-use crate::controllers::{
-    bindings::{
-        summary::grapple_routes,
-        tables::Bindings,
-        trigger_ownership,
-        trigger_ownership::{Owner, TriggerMask},
+use crate::{
+    controllers::{
+        bindings::{
+            summary::grapple_routes,
+            tables::Bindings,
+            trigger_ownership,
+            trigger_ownership::{Owner, TriggerMask},
+        },
+        summary::{current::CurrentContext, eligibility::SnatchHint, snatch},
     },
-    summary::{current::CurrentContext, eligibility::SnatchHint, snatch},
+    test_support::ptr_at,
 };
 
 pub(super) const MODE: Mode = Mode::OnFoot(OnFootVariant::Ground);
@@ -203,7 +206,7 @@ fn snatch_mixed_face_trigger_uses_whole_action_mask_and_keeps_other_hand_alterna
         Owner {
             mode: MODE,
             gun: Some(GunOwner {
-                weapon: 1,
+                weapon: ptr_at(1),
                 role: GunHand::Grip,
             }),
         },

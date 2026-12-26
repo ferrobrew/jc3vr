@@ -75,7 +75,7 @@ pub(super) unsafe fn impact(
     let Some(ray) = Ray::new(from, at - from) else {
         return;
     };
-    let options = unsafe { CastOptions::ignoring_player(0) }.seeing_through();
+    let options = unsafe { CastOptions::ignoring_player(None) }.seeing_through();
     let end: *mut WireEnd = end;
     let play = |hit: RayHit, info: &mut CastRayInfo| {
         if hit.object != Some(object) {
@@ -130,7 +130,8 @@ pub(super) unsafe fn fire() {
     }
 }
 
-/// The local player's hook the reel's loop is held on, by address, or zero.
+/// The hook the reel's loop is held on, or zero: an address the detour compares its own hook with,
+/// and never reads through.
 static REELING: AtomicUsize = AtomicUsize::new(0);
 
 /// Play `usage` once on `hook`'s container, unless it loops, as the hook's own message playback

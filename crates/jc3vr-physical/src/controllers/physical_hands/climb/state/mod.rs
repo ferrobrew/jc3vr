@@ -473,6 +473,7 @@ pub(super) struct State {
     /// The least way the mantle has had left to go, metres, and the step it got there on.
     pub(super) mantle_headway: (f32, u32),
     pub(super) mantle_frame: Option<MantleFrame>,
+    /// The addresses of the player's character and its proxy, identities only.
     pub(super) player: Option<(usize, usize)>,
     pub(super) smoothed: Vec3,
     pub(super) smoothed_carry: Vec3,

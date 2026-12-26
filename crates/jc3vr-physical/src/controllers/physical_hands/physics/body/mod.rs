@@ -129,6 +129,7 @@ pub(crate) struct HandBody {
     body_id: u32,
     spec: BodySpec,
     source: Source,
+    /// The address of the world the body was made in, an identity only.
     world: usize,
 }
 

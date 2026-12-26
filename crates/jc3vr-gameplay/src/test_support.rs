@@ -3,6 +3,7 @@
 //! [`HISTORY_LOCK`], and the policy runtime holds it while it records an evaluation, so a capture
 //! sees only its own test's records.
 
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_view::vr::input::flight_pose;
 use parking_lot::{ReentrantMutex, ReentrantMutexGuard};
 
@@ -28,5 +29,14 @@ pub(crate) struct FlightGuard {
 impl Drop for FlightGuard {
     fn drop(&mut self) {
         flight_pose::unavailable();
+    }
+}
+
+/// A pointer to no object at `address`, for the logic that only compares one. Nothing may
+/// dereference it.
+pub(crate) const fn ptr_at<T>(address: usize) -> GamePtr<T> {
+    match GamePtr::new(std::ptr::without_provenance(address)) {
+        Some(ptr) => ptr,
+        None => panic!("a game pointer is never null"),
     }
 }

@@ -301,16 +301,16 @@ const NO_ENTRY: i32 = -1;
 /// The ground under each of `columns` (the distance along the swing's heading and the level
 /// position, [`crate::grapple::physical::lock::clearance::ArcPlane::columns`]): the first surface a
 /// ray straight down from `from_y` meets within `depth_m`, passing through the local player and
-/// `ignore` (the hooked object, or zero). A column whose cast fails reads as no ground.
+/// `ignore` (the hooked object, if any). A column whose cast fails reads as no ground.
 ///
 /// # Safety
 ///
-/// The game thread outside the physics step; `ignore` is zero or a live game object.
+/// The game thread outside the physics step; `ignore` is a live object.
 pub(super) unsafe fn ground_profile(
     columns: &[(f32, Vec2)],
     from_y: f32,
     depth_m: f32,
-    ignore: usize,
+    ignore: Option<GamePtr<PhysicsGameObject>>,
 ) -> Vec<Column> {
     let options = unsafe { CastOptions::ignoring_player(ignore) };
     columns
@@ -324,14 +324,14 @@ pub(super) unsafe fn ground_profile(
         .collect()
 }
 
-/// The game object the line's far end holds, for the ground probe to pass through, or zero for
+/// The object the line's far end holds, for the ground probe to pass through, or `None` for
 /// static geometry.
 ///
 /// # Safety
 ///
 /// The game thread, outside the physics step; `proxy` must be live.
-pub(super) unsafe fn far_object(proxy: &GrapplePointProxy) -> usize {
-    unsafe { far_body(proxy) }.map_or(0, |(_, owner, _)| owner.address())
+pub(super) unsafe fn far_object(proxy: &GrapplePointProxy) -> Option<GamePtr<PhysicsGameObject>> {
+    unsafe { far_body(proxy) }.map(|(_, owner, _)| owner)
 }
 
 /// The character's mass: its proxy body's.
@@ -456,6 +456,8 @@ pub(super) unsafe fn forget_dual_tether_fire(hook: &mut GrapplingHook) {
 /// A burst of the boost wingsuit's thrusters playing on a character.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(super) struct Thruster {
+    /// The character it plays on, by address: the stop compares it with the live one, and never
+    /// reads through it.
     character: usize,
     usage: NonNull<AttachedEffectUsage>,
 }

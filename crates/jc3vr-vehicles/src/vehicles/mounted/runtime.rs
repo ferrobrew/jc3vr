@@ -11,19 +11,16 @@ use glam::Vec3;
 use jc3gi::{
     character::{character::Character, inventory::WeaponSlot},
     equipment::weapon::{WeaponBase, WeaponState},
+    game::GameObject,
     input::input_action_map::Action,
 };
 use jc3vr_body::controllers::{
     hands,
-    held::native::{object_of, weapon_at},
     intent::{
         finish::FinishInputs,
         hold::{Desired, MapKind, Target, Want},
     },
-    physics::{
-        characters::character_object, local_player::LocalPlayer, refs::Weak,
-        vehicles::vehicle_of as resolve_vehicle,
-    },
+    physics::{local_player::LocalPlayer, refs::Weak, vehicles::vehicle_of as resolve_vehicle},
     scheme,
 };
 use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
@@ -32,7 +29,10 @@ use jc3vr_physical::controllers::physical_hands;
 use jc3vr_view::controllers::cockpit::CockpitTransform;
 use jc3vr_weapons::controllers::{
     loadout::{Delivery, TakeSource},
-    weapons::hold::{armed, pickup},
+    weapons::{
+        hold::{armed, pickup},
+        inventory::engine::weapon_of,
+    },
 };
 use parking_lot::Mutex;
 
@@ -58,7 +58,7 @@ pub unsafe fn observe(weapon: &WeaponBase) {
     if weapon.m_State != WeaponState::E_WS_MOUNTED || weapon.m_WeakThis.pn.is_null() {
         return;
     }
-    let object = object_of(weapon) as usize;
+    let object = GamePtr::from_ref(weapon).game_object();
     let control = weapon.m_WeakThis.pn as usize;
     let mut seen = SEEN.lock();
     if seen
@@ -106,12 +106,12 @@ pub unsafe fn tick(game: &GameTick<'_>, inputs: &FinishInputs, desired: &mut Vec
         .as_ref()
         .map(|active| CockpitTransform::current(active.head.position, active.world_scale));
     let resolve = |object| unsafe { resolve_vehicle(object) };
-    let seen: Vec<(usize, usize, Weak)> = SEEN
+    let seen: Vec<(GamePtr<GameObject>, usize, Weak)> = SEEN
         .lock()
         .iter()
         .map(|record| (record.object, record.control, record.weak.clone()))
         .collect();
-    let guns: Vec<(usize, Weak)> = seen
+    let guns: Vec<(GamePtr<GameObject>, Weak)> = seen
         .iter()
         .map(|(object, _, weak)| (*object, weak.clone()))
         .collect();
@@ -132,12 +132,12 @@ pub unsafe fn tick(game: &GameTick<'_>, inputs: &FinishInputs, desired: &mut Vec
     for (object, control, weak) in seen {
         let Some(alive) = weak
             .lock()
-            .filter(|alive| alive.object() as usize == object)
+            .filter(|alive| alive.object() == object.as_ptr())
         else {
             continue;
         };
-        let weapon_ptr = weapon_at(alive.object());
-        let weapon = unsafe { &mut *weapon_ptr };
+        let native_weapon = weapon_of(&alive);
+        let weapon = unsafe { &mut *native_weapon.as_ptr() };
         if weapon.m_State != WeaponState::E_WS_MOUNTED || native::lifecycle_pending(weapon) {
             continue;
         }
@@ -153,7 +153,7 @@ pub unsafe fn tick(game: &GameTick<'_>, inputs: &FinishInputs, desired: &mut Vec
             .as_ref()
             .and_then(|alive| unsafe { GamePtr::new(alive.object())?.owning_physics_object() });
         let mount = Mount {
-            object: GamePtr::from_ref(weapon).physics_object(),
+            object: native_weapon.physics_object(),
             holder,
             centre: pivot,
         };
@@ -176,25 +176,25 @@ pub unsafe fn tick(game: &GameTick<'_>, inputs: &FinishInputs, desired: &mut Vec
         }
         // A native use places both hands on the gun's handles; the virtual handles hold only the
         // hands that took them, and only for the gun the input tick selected.
-        let selected = is_mounted_weapon(weapon_ptr as usize);
+        let selected = is_mounted_weapon(native_weapon);
         let native_hands = if selected { handle_holds } else { [false; 2] };
         let physical_body = physical.iter().flatten().next().copied();
         let identity = match physical_body {
             Some(body) => Identity {
-                weapon: weapon_ptr as usize,
+                weapon: native_weapon,
                 control,
-                object: body.object.address(),
+                object: body.object,
                 body: body.body,
             },
             None => Identity {
-                weapon: weapon_ptr as usize,
+                weapon: native_weapon,
                 control,
-                object: weapon_ptr as usize,
+                object: native_weapon.physics_object(),
                 body: NATIVE_HANDLE_BODY,
             },
         };
         let existing = previous.iter().position(|record| {
-            record.identity.weapon == weapon_ptr as usize && record.identity.control == control
+            record.identity.weapon == native_weapon && record.identity.control == control
         });
         let previous_takeover = existing.and_then(|index| previous[index].takeover);
         let grips = grip_state(
@@ -319,7 +319,7 @@ pub unsafe fn tick(game: &GameTick<'_>, inputs: &FinishInputs, desired: &mut Vec
         }
         if !weapon.m_RequiresPostSimUpdates {
             weapon.m_RequiresPostSimUpdates = true;
-            unsafe { (*object_of(weapon)).AddToUpdate() };
+            unsafe { (*native_weapon.game_object().as_ptr()).AddToUpdate() };
         }
         next.push(record);
     }
@@ -328,11 +328,11 @@ pub unsafe fn tick(game: &GameTick<'_>, inputs: &FinishInputs, desired: &mut Vec
         let alive = record
             .weak
             .lock()
-            .filter(|alive| alive.object() as usize == record.weapon_object);
+            .filter(|alive| alive.object() == record.weapon_object.as_ptr());
         if record.input.take().is_some() {
             unsafe { record.restore() };
             if alive.is_some() {
-                let weapon = unsafe { &mut *(record.identity.weapon as *mut WeaponBase) };
+                let weapon = unsafe { &mut *record.identity.weapon.as_ptr() };
                 if weapon.m_User[0].is_null() {
                     unsafe { armed::release_fire(weapon) };
                 }
@@ -344,7 +344,7 @@ pub unsafe fn tick(game: &GameTick<'_>, inputs: &FinishInputs, desired: &mut Vec
             );
         }
         if alive.is_some() {
-            let weapon = unsafe { &*(record.identity.weapon as *const WeaponBase) };
+            let weapon = unsafe { &*record.identity.weapon.as_ptr() };
             if weapon.m_DeferredPhysicalRecoil || weapon.m_DeferredAwarenessBroadcast {
                 next.push(record);
             }
@@ -368,7 +368,7 @@ unsafe fn hide_standalone_prompts(hidden: bool) {
         let Some(alive) = record
             .weak
             .lock()
-            .filter(|alive| alive.object() as usize == record.object)
+            .filter(|alive| alive.object() == record.object.as_ptr())
         else {
             continue;
         };
@@ -378,7 +378,7 @@ unsafe fn hide_standalone_prompts(hidden: bool) {
             }
             continue;
         }
-        let weapon = unsafe { &mut *weapon_at(alive.object()) };
+        let weapon = unsafe { &mut *weapon_of(&alive).as_ptr() };
         if unsafe { native::mounted_vehicle(weapon) }.is_some() {
             continue;
         }
@@ -465,7 +465,7 @@ unsafe fn tear_off(
 /// A tear from a vehicle's gunner seat in progress: the pull that leaves the seat, and once the
 /// player has left it, the gun to tear off.
 struct SeatTear {
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     weak: Weak,
     pulls: [Tear; 2],
     /// When the exit was asked for, the hand that tore, and whether the exit was asked again.
@@ -486,11 +486,14 @@ unsafe fn seat_tear(
     if unsafe { VehicleHold::of(weapon) }.is_none() {
         return;
     }
-    let address = weapon as *const WeaponBase as usize;
+    let native_weapon = GamePtr::from_ref(weapon);
     let mut slot = SEAT_TEAR.lock();
-    if slot.as_ref().is_none_or(|tear| tear.weapon != address) {
+    if slot
+        .as_ref()
+        .is_none_or(|tear| tear.weapon != native_weapon)
+    {
         *slot = Some(SeatTear {
-            weapon: address,
+            weapon: native_weapon,
             weak: weak.clone(),
             pulls: [Tear::default(); 2],
             exit: None,
@@ -570,11 +573,11 @@ unsafe fn finish_seat_tear(local: &mut Character, desired: &mut Vec<Desired>) {
     let Some(alive) = tear
         .weak
         .lock()
-        .filter(|alive| weapon_at(alive.object()) as usize == tear.weapon)
+        .filter(|alive| weapon_of(alive) == tear.weapon)
     else {
         return;
     };
-    let weapon = unsafe { &mut *weapon_at(alive.object()) };
+    let weapon = unsafe { &mut *weapon_of(&alive).as_ptr() };
     if weapon.m_State != WeaponState::E_WS_MOUNTED || !weapon.m_User[0].is_null() {
         tracing::info!(
             target: "controllers",
@@ -627,24 +630,28 @@ pub unsafe fn stand_down() {
 /// The retained grips on `weapon`, if this module controls it.
 #[inline]
 pub fn input(weapon: &WeaponBase) -> Option<Input> {
-    let address = weapon as *const WeaponBase as usize;
+    let native_weapon = GamePtr::from_ref(weapon);
     let control = weapon.m_WeakThis.pn as usize;
     CONTROLLED
         .lock()
         .iter()
-        .find(|record| record.identity.weapon == address && record.identity.control == control)
+        .find(|record| {
+            record.identity.weapon == native_weapon && record.identity.control == control
+        })
         .and_then(|record| record.input)
 }
 
 /// The temporary shooter for `weapon`, and whether the hands still grip it.
 #[inline]
 pub fn shooter(weapon: &WeaponBase) -> Option<(Weak, bool)> {
-    let address = weapon as *const WeaponBase as usize;
+    let native_weapon = GamePtr::from_ref(weapon);
     let control = weapon.m_WeakThis.pn as usize;
     CONTROLLED
         .lock()
         .iter()
-        .find(|record| record.identity.weapon == address && record.identity.control == control)
+        .find(|record| {
+            record.identity.weapon == native_weapon && record.identity.control == control
+        })
         .map(|record| (record.shooter.clone(), record.input.is_some()))
 }
 
@@ -660,7 +667,7 @@ pub(crate) unsafe fn nearby(hands: [Option<Vec3>; 2], reach_m: f32) -> Option<Mo
     if !reach_m.is_finite() {
         return None;
     }
-    let seen: Vec<(usize, Weak)> = SEEN
+    let seen: Vec<(GamePtr<GameObject>, Weak)> = SEEN
         .lock()
         .iter()
         .map(|record| (record.object, record.weak.clone()))
@@ -669,11 +676,12 @@ pub(crate) unsafe fn nearby(hands: [Option<Vec3>; 2], reach_m: f32) -> Option<Mo
     for (object, weak) in seen {
         let Some(alive) = weak
             .lock()
-            .filter(|alive| alive.object() as usize == object)
+            .filter(|alive| alive.object() == object.as_ptr())
         else {
             continue;
         };
-        let weapon = unsafe { &*(weapon_at(alive.object())) };
+        let native_weapon = weapon_of(&alive);
+        let weapon = unsafe { &*native_weapon.as_ptr() };
         if weapon.m_State != WeaponState::E_WS_MOUNTED || native::lifecycle_pending(weapon) {
             continue;
         }
@@ -696,7 +704,7 @@ pub(crate) unsafe fn nearby(hands: [Option<Vec3>; 2], reach_m: f32) -> Option<Mo
             best = Some((
                 distance,
                 MountedGun {
-                    address: weapon as *const WeaponBase as usize,
+                    weapon: native_weapon,
                     pivot,
                     barrel,
                     handles,
@@ -717,13 +725,13 @@ pub fn suppress_start_using(weapon: &WeaponBase) -> bool {
     {
         return false;
     }
-    let address = weapon as *const WeaponBase as usize;
+    let native_weapon = GamePtr::from_ref(weapon);
     let control = weapon.m_WeakThis.pn as usize;
     // The gun the input tick selected is the one the hands are on: the use prompt must not start
     // the native state the runtime would only take over. A retained gun is refused as well.
-    is_mounted_weapon(address)
+    is_mounted_weapon(native_weapon)
         || CONTROLLED.lock().iter().any(|record| {
-            record.identity.weapon == address
+            record.identity.weapon == native_weapon
                 && record.identity.control == control
                 && record.input.is_some()
         })
@@ -736,21 +744,16 @@ pub fn suppress_start_using(weapon: &WeaponBase) -> bool {
 /// # Safety
 /// The weapon is live on the game thread, and `run` may act on it.
 pub unsafe fn with_shooter<R>(
-    weapon: *mut WeaponBase,
+    weapon: GamePtr<WeaponBase>,
     shooter: &Weak,
     run: impl FnOnce() -> R,
 ) -> Option<R> {
     let alive = shooter.lock()?;
-    let character = alive
-        .object()
-        .cast::<u8>()
-        .wrapping_sub(Character::GAME_OBJECT_BASE_OFFSET as usize)
-        .cast::<Character>();
-    if character_object(character) != alive.object()
-        || character != unsafe { Character::GetLocalPlayerCharacter() }
-    {
+    let character = GamePtr::new(unsafe { Character::GetLocalPlayerCharacter() })?;
+    if character.game_object().as_ptr() != alive.object() {
         return None;
     }
+    let weapon = weapon.as_ptr();
     let weapon_ref = unsafe { &mut *weapon };
     if !weapon_ref.m_User[0].is_null() || native::lifecycle_pending(weapon_ref) {
         return None;
@@ -758,7 +761,7 @@ pub unsafe fn with_shooter<R>(
     let saved_user = weapon_ref.m_User;
     let saved_local = weapon_ref.m_IsUserLocalPlayer;
     let saved_player = weapon_ref.m_IsUserPlayer;
-    weapon_ref.m_User = [character.cast::<c_void>(), shooter.raw().pn];
+    weapon_ref.m_User = [character.as_ptr().cast::<c_void>(), shooter.raw().pn];
     weapon_ref.m_IsUserLocalPlayer = true;
     weapon_ref.m_IsUserPlayer = true;
     let result = run();
@@ -807,11 +810,11 @@ unsafe fn release_all(records: Vec<Controlled>) {
         let alive = record
             .weak
             .lock()
-            .filter(|alive| alive.object() as usize == record.weapon_object);
+            .filter(|alive| alive.object() == record.weapon_object.as_ptr());
         if alive.is_none() {
             continue;
         }
-        let weapon = unsafe { &mut *(record.identity.weapon as *mut WeaponBase) };
+        let weapon = unsafe { &mut *record.identity.weapon.as_ptr() };
         if weapon.m_User[0].is_null() {
             unsafe { armed::release_fire(weapon) };
         }
@@ -832,7 +835,10 @@ static SEEN: Mutex<Vec<Seen>> = Mutex::new(Vec::new());
 static CONTROLLED: Mutex<Vec<Controlled>> = Mutex::new(Vec::new());
 
 struct Seen {
-    object: usize,
+    /// The gun's `CGameObject` subobject, as its weak reference names it. The physics helpers want
+    /// the weapon, or its holder, instead.
+    object: GamePtr<GameObject>,
+    /// The address of the gun's reference-count block, an identity only.
     control: usize,
     weak: Weak,
     /// The use prompt, once looked up: a standalone gun's is hidden under the controllers.
@@ -843,7 +849,7 @@ struct Controlled {
     identity: Identity,
     /// The weapon's own game object, which its weak reference names. A held body of its holder
     /// must not be mistaken for a dead weapon.
-    weapon_object: usize,
+    weapon_object: GamePtr<GameObject>,
     weak: Weak,
     shooter: Weak,
     input: Option<Input>,
@@ -951,9 +957,9 @@ mod tests {
                 released
                     .input(
                         Identity {
-                            weapon: 1,
+                            weapon: GamePtr::new(std::ptr::dangling()).unwrap(),
                             control: 2,
-                            object: 3,
+                            object: GamePtr::new(std::ptr::dangling()).unwrap(),
                             body: 4
                         },
                         [true; 2],

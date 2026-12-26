@@ -13,12 +13,18 @@ use jc3vr_weapons::controllers::weapons::capabilities::{
 };
 
 use super::*;
-use crate::controllers::bindings::{intents::simulate::simulate, tables::Bindings};
+use crate::{
+    controllers::bindings::{intents::simulate::simulate, tables::Bindings},
+    test_support::ptr_at,
+};
 
 fn owner(weapon: Option<usize>, role: GunHand) -> Owner {
     Owner {
         mode: Mode::OnFoot(OnFootVariant::Ground),
-        gun: weapon.map(|weapon| GunOwner { weapon, role }),
+        gun: weapon.map(|weapon| GunOwner {
+            weapon: ptr_at(weapon),
+            role,
+        }),
     }
 }
 fn raw(down: bool) -> RawTrigger {
@@ -286,7 +292,10 @@ fn wingsuit_gun_claim_is_per_hand_and_release_waits_for_real_neutral() {
                 let held = wingsuit_controls(dominant, [raw(true); 2]);
                 let unclaimed = wingsuit_tick(&mut gate, &mut bindings, held, owners);
                 assert_wingsuit_routes(&unclaimed.desired, [true; 2]);
-                owners[hand.index()].gun = Some(GunOwner { weapon: 1, role });
+                owners[hand.index()].gun = Some(GunOwner {
+                    weapon: ptr_at(1),
+                    role,
+                });
                 let pickup = wingsuit_tick(&mut gate, &mut bindings, held, owners);
                 assert_eq!(pickup.blocked, Hand::BOTH.map(|h| h == hand));
                 assert_eq!(
@@ -360,7 +369,7 @@ fn late_wingsuit_owner_change_removes_only_its_trigger_pulse() {
             for starts_with_gun in [false, true] {
                 let mut owners = WINGSUIT_EMPTY;
                 let gun = Some(GunOwner {
-                    weapon: 1,
+                    weapon: ptr_at(1),
                     role: GunHand::Grip,
                 });
                 owners[hand.index()].gun = if starts_with_gun { gun } else { None };
@@ -499,7 +508,7 @@ fn a_gun_in_the_drivers_seat_leaves_the_pedals_alone() {
         for hand in Hand::BOTH {
             let mut picked_up = owners;
             picked_up[hand.index()].gun = Some(GunOwner {
-                weapon: 2,
+                weapon: ptr_at(2),
                 role: GunHand::Grip,
             });
             // Taking a gun with a pedal held neither cuts the pedal nor waits for neutral.
@@ -523,7 +532,7 @@ fn a_gun_in_the_drivers_seat_leaves_the_pedals_alone() {
             gun: None,
         }; 2];
         moved[Hand::Right.index()].gun = Some(GunOwner {
-            weapon: 2,
+            weapon: ptr_at(2),
             role: GunHand::Grip,
         });
         assert_eq!(gate.after_finish(moved), [true; 2]);
@@ -594,7 +603,7 @@ fn ownership_change_cancels_delayed_trigger_grapple_but_preserves_independent_ta
                             ..Default::default()
                         };
                     owners[hand.index()].gun = Some(GunOwner {
-                        weapon: 1,
+                        weapon: ptr_at(1),
                         role: GunHand::Grip,
                     });
                     if after_table {

@@ -2,6 +2,8 @@
 
 use std::time::Instant;
 
+use jc3gi::{equipment::weapon::WeaponBase, physics::PhysicsGameObject};
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_physical::controllers::physical_hands::pickup::HeldReport;
 
 use crate::vehicles::tuning::MOUNTED;
@@ -10,9 +12,11 @@ use crate::vehicles::tuning::MOUNTED;
 /// the record was made for.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(crate) struct Identity {
-    pub(super) weapon: usize,
+    pub(super) weapon: GamePtr<WeaponBase>,
+    /// The address of the weapon's reference-count block, an identity only.
     pub(super) control: usize,
-    pub(super) object: usize,
+    /// The gripped body's object: the weapon itself, or what it is mounted on.
+    pub(super) object: GamePtr<PhysicsGameObject>,
     pub(super) body: u32,
 }
 
@@ -174,9 +178,9 @@ mod tests {
     fn only_a_gripping_hand_can_pull_the_trigger() {
         let input = |hands, fire| Input {
             identity: Identity {
-                weapon: 1,
+                weapon: GamePtr::new(std::ptr::dangling()).unwrap(),
                 control: 2,
-                object: 3,
+                object: GamePtr::new(std::ptr::dangling()).unwrap(),
                 body: 4,
             },
             hands,

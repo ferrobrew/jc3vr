@@ -41,11 +41,11 @@ pub(crate) fn hook_library() -> HookLibrary {
 /// The wheel part of the vehicle the player drives, as the input tick found it.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct RenderWheel {
-    /// The vehicle's address.
+    /// The vehicle's address, an identity only.
     pub vehicle: usize,
     /// The wheel part's index.
     pub part_index: u32,
-    /// The wheel part's properties' address, which identifies the part.
+    /// The wheel part's properties' address, which identifies the part and is only compared.
     pub properties: usize,
     /// The hub, in the part's own space.
     pub hub: Vec3,
@@ -85,7 +85,7 @@ pub fn turned() -> u64 {
     TURNED.get()
 }
 
-/// The published wheel's vehicle, or zero: the detour's lock-free first test.
+/// The published wheel's vehicle, by its address, or zero: the detour's lock-free first test.
 static VEHICLE: AtomicUsize = AtomicUsize::new(0);
 
 /// The published wheel and its angle. Only [`publish`] and the detour take it, each for a copy.

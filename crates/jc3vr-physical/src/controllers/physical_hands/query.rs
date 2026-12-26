@@ -22,7 +22,8 @@ use crate::controllers::{
 ///
 /// # Safety
 ///
-/// Run on the simulation thread outside the physics step. Ignored objects must be live or zero.
+/// Run on the simulation thread outside the physics step. Each ignored object, if any, must be
+/// live.
 pub(crate) unsafe fn cast(
     from: Vec3,
     to: Vec3,
@@ -35,7 +36,8 @@ pub(crate) unsafe fn cast(
 ///
 /// # Safety
 ///
-/// Run on the simulation thread outside the physics step. Ignored objects must be live or zero.
+/// Run on the simulation thread outside the physics step. Each ignored object, if any, must be
+/// live.
 pub(crate) unsafe fn cast_solid(
     from: Vec3,
     to: Vec3,
@@ -49,7 +51,8 @@ pub(crate) unsafe fn cast_solid(
 ///
 /// # Safety
 ///
-/// Run on the simulation thread outside the physics step. Ignored objects must be live or zero.
+/// Run on the simulation thread outside the physics step. Each ignored object, if any, must be
+/// live.
 pub(crate) unsafe fn crosses_hidden_pane(
     from: Vec3,
     to: Vec3,
@@ -262,7 +265,7 @@ mod tests {
         let near = hit(1.0, Some(GLASS));
         let far = hit(2.0, Some(GLASS));
         let options = CastOptions {
-            ignore: [10, 20],
+            ignore: [GamePtr::new(10 as *const _), GamePtr::new(20 as *const _)],
             ..CastOptions::default()
         };
         let (result, origins) = scene(&[(near, true), (far, false)], GlassPolicy::Hidden, &options);

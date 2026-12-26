@@ -16,15 +16,19 @@ use std::time::Instant;
 
 use glam::{Vec2, Vec3};
 use jc3gi::{
-    character::character::Character, equipment::weapon::WeaponState,
-    input::input_action_map::Action, vehicle::vehicle::NStateTask_InputVehicleEnterTask,
+    character::character::Character,
+    equipment::weapon::{WeaponBase, WeaponState},
+    game::GameObject,
+    input::input_action_map::Action,
+    vehicle::vehicle::NStateTask_InputVehicleEnterTask,
 };
 use jc3vr_body::controllers::{
-    held::native::weapon_at,
     intent::hold::{Desired, MapKind, Target, Want},
     physics::refs::Weak,
 };
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
+use jc3vr_weapons::controllers::weapons::inventory::engine::weapon_of;
 use parking_lot::Mutex;
 
 use crate::vehicles::{
@@ -36,7 +40,7 @@ use crate::vehicles::{
 /// barrel's level direction.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(super) struct GunnerSpot {
-    pub(super) weapon: usize,
+    pub(super) weapon: GamePtr<WeaponBase>,
     pub(super) handles_mid: Vec3,
     /// The barrel's direction on the level, a unit vector.
     pub(super) forward: Vec2,
@@ -61,7 +65,7 @@ impl GunnerSpot {
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(super) struct Observation {
     /// The unmanned vehicle gun whose spot the head stands at, if any.
-    pub(super) spot: Option<usize>,
+    pub(super) spot: Option<GamePtr<WeaponBase>>,
     /// Whether the game offers the gunner seat from where the player is.
     pub(super) offered: bool,
     /// Whether the player already mans a mounted gun.
@@ -74,11 +78,17 @@ pub(super) enum Entry {
     #[default]
     Idle,
     /// The head has stood at a gun's spot since `since`.
-    Standing { weapon: usize, since: Instant },
+    Standing {
+        weapon: GamePtr<WeaponBase>,
+        since: Instant,
+    },
     /// The entry action is held for the gun since `since`.
-    Holding { weapon: usize, since: Instant },
+    Holding {
+        weapon: GamePtr<WeaponBase>,
+        since: Instant,
+    },
     /// The hold ended; nothing starts again until the head leaves the spot.
-    Spent { weapon: usize },
+    Spent { weapon: GamePtr<WeaponBase> },
 }
 
 /// What the entry does on a tick: whether the entry action is held, and what to log.
@@ -136,7 +146,7 @@ pub(super) fn decide(entry: &mut Entry, seen: Observation, now: Instant) -> (boo
 pub(super) unsafe fn step(
     local: &Character,
     head: Option<Vec3>,
-    seen: &[(usize, Weak)],
+    seen: &[(GamePtr<GameObject>, Weak)],
     desired: &mut Vec<Desired>,
 ) {
     let manning = unsafe { local.IsInMountedGunState() };
@@ -196,18 +206,18 @@ pub(super) fn reset() {
     *ENTRY.lock() = Entry::Idle;
 }
 
-/// The gunner spot of the mounted gun at `object` when it is on a vehicle, has no user, and has
-/// both handles.
+/// The gunner spot of the mounted gun whose `CGameObject` subobject is `object` when it is on a
+/// vehicle, has no user, and has both handles.
 ///
 /// # Safety
 ///
 /// The game thread; `weak` is the weapon's own weak pointer.
-unsafe fn unmanned_vehicle_gun(object: usize, weak: &Weak) -> Option<GunnerSpot> {
+unsafe fn unmanned_vehicle_gun(object: GamePtr<GameObject>, weak: &Weak) -> Option<GunnerSpot> {
     let alive = weak
         .lock()
-        .filter(|alive| alive.object() as usize == object)?;
-    let weapon_ptr = weapon_at(alive.object());
-    let weapon = unsafe { &*weapon_ptr };
+        .filter(|alive| alive.object() == object.as_ptr())?;
+    let native_weapon = weapon_of(&alive);
+    let weapon = unsafe { &*native_weapon.as_ptr() };
     if weapon.m_State != WeaponState::E_WS_MOUNTED || !weapon.m_User[0].is_null() {
         return None;
     }
@@ -217,7 +227,7 @@ unsafe fn unmanned_vehicle_gun(object: usize, weak: &Weak) -> Option<GunnerSpot>
     let handles_mid = (left? + right?) * 0.5;
     let forward = Vec2::new(barrel.x, barrel.z).try_normalize()?;
     handles_mid.is_finite().then_some(GunnerSpot {
-        weapon: weapon_ptr as usize,
+        weapon: native_weapon,
         handles_mid,
         forward,
     })
@@ -234,7 +244,12 @@ mod tests {
         &MOUNTED.get().gunner_seat
     }
 
-    fn seen(spot: Option<usize>, offered: bool, manning: bool) -> Observation {
+    /// A pointer to no gun, which nothing here dereferences.
+    fn gun() -> GamePtr<WeaponBase> {
+        GamePtr::new(std::ptr::dangling()).unwrap()
+    }
+
+    fn seen(spot: Option<GamePtr<WeaponBase>>, offered: bool, manning: bool) -> Observation {
         Observation {
             spot,
             offered,
@@ -247,13 +262,13 @@ mod tests {
         let start = Instant::now();
         let mut entry = Entry::Idle;
         assert_eq!(
-            decide(&mut entry, seen(Some(1), true, false), start),
+            decide(&mut entry, seen(Some(gun()), true, false), start),
             (false, Change::None)
         );
         assert_eq!(
             decide(
                 &mut entry,
-                seen(Some(1), true, false),
+                seen(Some(gun()), true, false),
                 start + seat().dwell() / 2
             ),
             (false, Change::None)
@@ -261,7 +276,7 @@ mod tests {
         assert_eq!(
             decide(
                 &mut entry,
-                seen(Some(1), true, false),
+                seen(Some(gun()), true, false),
                 start + seat().dwell()
             ),
             (true, Change::Started)
@@ -288,7 +303,7 @@ mod tests {
     fn walking_across_or_without_the_offer_enters_nothing() {
         let start = Instant::now();
         let mut entry = Entry::Idle;
-        decide(&mut entry, seen(Some(1), true, false), start);
+        decide(&mut entry, seen(Some(gun()), true, false), start);
         decide(
             &mut entry,
             seen(None, false, false),
@@ -297,17 +312,17 @@ mod tests {
         assert_eq!(
             decide(
                 &mut entry,
-                seen(Some(1), true, false),
+                seen(Some(gun()), true, false),
                 start + seat().dwell()
             ),
             (false, Change::None)
         );
         let mut entry = Entry::Idle;
-        decide(&mut entry, seen(Some(1), false, false), start);
+        decide(&mut entry, seen(Some(gun()), false, false), start);
         assert_eq!(
             decide(
                 &mut entry,
-                seen(Some(1), false, false),
+                seen(Some(gun()), false, false),
                 start + seat().dwell() * 2
             ),
             (false, Change::None)
@@ -318,13 +333,13 @@ mod tests {
     fn a_failed_entry_waits_for_the_head_to_leave_the_spot() {
         let start = Instant::now();
         let mut entry = Entry::Holding {
-            weapon: 1,
+            weapon: gun(),
             since: start,
         };
         assert_eq!(
             decide(
                 &mut entry,
-                seen(Some(1), true, false),
+                seen(Some(gun()), true, false),
                 start + seat().hold_timeout()
             ),
             (false, Change::TimedOut)
@@ -332,7 +347,7 @@ mod tests {
         assert_eq!(
             decide(
                 &mut entry,
-                seen(Some(1), true, false),
+                seen(Some(gun()), true, false),
                 start + seat().hold_timeout() * 3
             ),
             (false, Change::None)
@@ -348,7 +363,7 @@ mod tests {
     #[test]
     fn the_spot_is_behind_the_handles() {
         let spot = GunnerSpot {
-            weapon: 1,
+            weapon: gun(),
             handles_mid: Vec3::new(0.0, 2.0, 0.0),
             forward: Vec2::new(0.0, -1.0),
         };

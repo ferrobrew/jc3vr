@@ -2,11 +2,12 @@
 //! and which physical controls a seat offers.
 
 use glam::Vec3;
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{
     aim::ray_length_m, grab::cockpit::ControlKind, hands::ActiveHands, mode::VehicleSeat,
     physics::local_player::LocalPlayer,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::Hand;
 use jc3vr_view::controllers::cockpit::CockpitTransform;
 
@@ -18,7 +19,7 @@ use crate::vehicles::{
 pub(crate) struct MountedTick {
     pub(crate) readout: Option<MountedReadout>,
     /// The gun the input tick selected, whether or not the hands are aiming it.
-    pub(crate) weapon: Option<usize>,
+    pub(crate) weapon: Option<GamePtr<WeaponBase>>,
     pub(crate) target: Option<MountedTarget>,
     pub(crate) handles: Option<[Option<Vec3>; 2]>,
     /// The gun's handles in the cockpit frame, where it places them, for their grab volumes.
@@ -70,14 +71,14 @@ pub(crate) fn mounted_tick(
         let mut state = STATE.lock();
         let current = state
             .mounted_reference
-            .filter(|r| r.weapon == gun.address && r.hands == tracked);
+            .filter(|r| r.weapon == gun.weapon && r.hands == tracked);
         let reference = current.or_else(|| {
             let handles_mid = match handles {
                 [Some(l), Some(r)] => Some((l + r) * 0.5),
                 [one, other] => one.or(other),
             };
             mounted::take_reference(
-                gun.address,
+                gun.weapon,
                 tracked,
                 mid,
                 to_cockpit(gun.pivot),
@@ -94,17 +95,17 @@ pub(crate) fn mounted_tick(
         let mut state = STATE.lock();
         match from_hands {
             Some(d) => {
-                state.mounted_last = Some((gun.address, body.inverse() * d));
+                state.mounted_last = Some((gun.weapon, body.inverse() * d));
                 Some(d)
             }
             None => state
                 .mounted_last
-                .filter(|(weapon, _)| *weapon == gun.address)
+                .filter(|(weapon, _)| *weapon == gun.weapon)
                 .map(|(_, d)| body * d),
         }
     };
     let target = direction.map(|d| MountedTarget {
-        weapon: gun.address,
+        weapon: gun.weapon,
         point: gun.pivot + d * ray_length_m(),
     });
     MountedTick {
@@ -113,7 +114,7 @@ pub(crate) fn mounted_tick(
             direction,
             target: target.map(|t| t.point),
         }),
-        weapon: Some(gun.address),
+        weapon: Some(gun.weapon),
         target,
         handles: Some(handles),
         handle_points: handles,

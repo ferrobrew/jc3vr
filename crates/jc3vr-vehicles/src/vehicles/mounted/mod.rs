@@ -42,6 +42,7 @@ use jc3gi::{
     types::math::Matrix4,
 };
 use jc3vr_body::controllers::aim::gun;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_input::frame::Hand;
 
 mod control;
@@ -62,7 +63,7 @@ pub use runtime::{input, observe, shooter, stand_down, suppress_start_using, tic
 /// The mounted gun the local player mans, as read on the input tick.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct MountedGun {
-    pub address: usize,
+    pub weapon: GamePtr<WeaponBase>,
     /// The gun's origin in the world, which it turns about.
     pub pivot: Vec3,
     /// The barrel's direction in the world, a unit vector.
@@ -76,7 +77,7 @@ pub struct MountedGun {
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Reference {
     /// The gun it was taken on.
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     /// Which hands held it: a change re-takes the reference.
     pub hands: [bool; 2],
     /// The hands' midpoint in the cockpit frame.
@@ -90,7 +91,7 @@ pub struct Reference {
 /// Take the reference for hands at `hands_mid` on a gun whose pivot, handle midpoint (if placed),
 /// and barrel are given in the cockpit frame. `None` for a degenerate barrel.
 pub(crate) fn take_reference(
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     hands: [bool; 2],
     hands_mid: Vec3,
     pivot: Vec3,
@@ -131,7 +132,7 @@ pub(crate) fn hands_midpoint(grips: [Option<Vec3>; 2]) -> Option<(Vec3, [bool; 2
 /// The aim point published for the per-weapon update.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(crate) struct MountedTarget {
-    pub weapon: usize,
+    pub weapon: GamePtr<WeaponBase>,
     pub point: Vec3,
 }
 
@@ -163,7 +164,7 @@ pub unsafe fn read(owner: &Character) -> Option<MountedGun> {
     let (pivot, barrel) = unsafe { pivot_and_barrel(weapon) }?;
     let handles = Hand::BOTH.map(|hand| unsafe { handle(weapon, hand) });
     Some(MountedGun {
-        address: weapon as *const WeaponBase as usize,
+        weapon: GamePtr::from_ref(weapon),
         pivot,
         barrel,
         handles,
@@ -205,6 +206,11 @@ pub(super) unsafe fn handle(weapon: &WeaponBase, hand: Hand) -> Option<Vec3> {
 mod tests {
     use super::*;
 
+    /// A pointer to no gun, which nothing here dereferences.
+    fn gun_ptr() -> GamePtr<WeaponBase> {
+        GamePtr::new(std::ptr::dangling()).unwrap()
+    }
+
     fn close(a: Vec3, b: Vec3) -> bool {
         a.distance(b) < 1e-4
     }
@@ -212,7 +218,7 @@ mod tests {
     fn reference() -> Reference {
         // Handles 0.5 m behind and 0.2 m below a pivot; the barrel level and forward.
         take_reference(
-            1,
+            gun_ptr(),
             [true; 2],
             Vec3::new(0.0, -0.4, -0.3),
             Vec3::new(0.0, -0.2, -0.8),
@@ -241,7 +247,7 @@ mod tests {
     #[test]
     fn a_gun_without_handles_pivots_ahead_of_the_hands() {
         let r = take_reference(
-            1,
+            gun_ptr(),
             [true, false],
             Vec3::ZERO,
             Vec3::ZERO,
@@ -252,7 +258,15 @@ mod tests {
         .unwrap();
         assert!(close(r.lever, Vec3::new(0.0, 0.0, -0.4)));
         assert_eq!(
-            take_reference(1, [true; 2], Vec3::ZERO, Vec3::ZERO, None, Vec3::ZERO, 0.4),
+            take_reference(
+                gun_ptr(),
+                [true; 2],
+                Vec3::ZERO,
+                Vec3::ZERO,
+                None,
+                Vec3::ZERO,
+                0.4
+            ),
             None
         );
     }

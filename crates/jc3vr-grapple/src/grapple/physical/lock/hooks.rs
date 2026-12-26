@@ -108,9 +108,9 @@ fn update_motion(
         return;
     }
     *LAST_MOTION.lock() = Some(Motion {
-        character: character as usize,
-        instance: instance as usize,
-        properties: properties as usize,
+        character,
+        instance,
+        properties,
         layer,
         dt,
     });
@@ -146,12 +146,16 @@ fn update_motion(
 /// holds.
 #[derive(Debug, Copy, Clone)]
 struct Motion {
-    character: usize,
-    instance: usize,
-    properties: usize,
+    character: *mut Character,
+    instance: *mut c_void,
+    properties: *mut c_void,
     layer: i32,
     dt: f32,
 }
+
+// SAFETY: the motion only holds the pointers for the arrival of the same reel, which compares the
+// character with its own and hands the rest back to the engine on the same character update.
+unsafe impl Send for Motion {}
 
 static LAST_MOTION: Mutex<Option<Motion>> = Mutex::new(None);
 
@@ -169,7 +173,7 @@ pub(super) fn forget_motion() {
 /// The direction a reel steeper than the tuning's pitch limit turns the character toward: the
 /// line's level direction ([`level_direction`]) pitched up or down by the limit, or `None` for a
 /// reel within it, which the game's own turn keeps. Notes every steep tick of the reel task's
-/// instance `instance` ([`STEEP_REEL`]).
+/// instance at the address `instance` ([`STEEP_REEL`]).
 fn steep_reel_direction(character: &Character, target: Vec3, instance: usize) -> Option<Vec3> {
     let max_deg = GRAPPLE.get().lock.reel_pitch_max_deg;
     let level = level_direction(character, Some(target))?;
@@ -220,7 +224,7 @@ static STEEP_REEL: Stream = Stream::new();
 /// moving vehicle, so the landing would face back along the vehicle and the view's release would
 /// hand that turn back to the view. On the held heading the landing faces where the view does, and
 /// the release has nothing to hand back. Logs the first such tick of the reel task's instance
-/// `instance`.
+/// at the address `instance`.
 ///
 /// # Safety
 ///
@@ -258,7 +262,7 @@ pub(super) fn toward_heading(yaw: f32, target: Vec3) -> Option<Vec3> {
         .then(|| direction(yaw) * elevation.cos() + Vec3::Y * elevation.sin())
 }
 
-/// The reel task's instance whose reel onto a stunt area was last logged.
+/// The reel task's instance whose reel onto a stunt area was last logged, by address.
 static STUNT_AREA_REEL: Mutex<Option<usize>> = Mutex::new(None);
 
 /// The direction a held line turns the character toward: the level part of `target` (the reel's
@@ -312,7 +316,7 @@ fn finish_reel(
             };
             let motion = LAST_MOTION
                 .lock()
-                .filter(|m| m.character == std::ptr::from_mut(character) as usize);
+                .filter(|m| std::ptr::eq(m.character, character));
             let direction = held_direction().or_else(|| level_direction(character, None));
             let path = match (motion, direction) {
                 (Some(motion), Some(direction)) => {
@@ -326,8 +330,8 @@ fn finish_reel(
                         character,
                         &raw const direction,
                         &raw const wanted,
-                        motion.instance as *mut c_void,
-                        motion.properties as *mut c_void,
+                        motion.instance,
+                        motion.properties,
                         motion.layer,
                         motion.dt,
                     );

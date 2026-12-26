@@ -22,7 +22,7 @@ use jc3vr_body::controllers::{
     physics::{local_player::LocalPlayer, rigid::BodyPose},
     telemetry::Stream,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_input::frame::{Hand, Pose};
 use jc3vr_weapons::controllers::{
     loadout::live,
@@ -184,7 +184,7 @@ static CAUGHT: Stream = Stream::new();
 /// The watch over a snatched gun's first ticks in the catching hand.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(super) struct ArrivalWatch {
-    weapon: usize,
+    weapon: GamePtr<WeaponBase>,
     hand: Hand,
     since: Instant,
     /// Ticks the weapon's model was found hidden in the hand and shown again.
@@ -192,7 +192,7 @@ pub(super) struct ArrivalWatch {
 }
 
 impl ArrivalWatch {
-    pub(super) fn new(weapon: usize, hand: Hand) -> Self {
+    pub(super) fn new(weapon: GamePtr<WeaponBase>, hand: Hand) -> Self {
         Self {
             weapon,
             hand,
@@ -221,9 +221,7 @@ impl ArrivalWatch {
             return false;
         }
         // SAFETY: the table holds the weapon in the hand, which keeps it alive.
-        let Some(weapon) = (unsafe { (self.weapon as *mut WeaponBase).as_mut() }) else {
-            return false;
-        };
+        let weapon = unsafe { &mut *self.weapon.as_ptr() };
         let drawn = unsafe { gun::guns(weapon) }.next().flatten().map(|first| {
             unsafe { first.m_BaseModelInstance.as_ref() }
                 .is_some_and(|model| model.m_Flags.contains(ModelInstanceFlags::VISIBLE))

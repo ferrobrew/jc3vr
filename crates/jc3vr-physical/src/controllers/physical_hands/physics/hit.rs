@@ -305,7 +305,7 @@ pub(crate) fn contact_impulse(impulses: [f32; 4], points: i32) -> f32 {
 /// hand passes through, is one hit.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct HitGate {
-    /// The hand, the character's address, and when it was struck, seconds.
+    /// The hand, the character's address, an identity only, and when it was struck, seconds.
     recent: Vec<(usize, usize, f64)>,
 }
 

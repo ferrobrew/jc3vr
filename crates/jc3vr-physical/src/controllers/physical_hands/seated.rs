@@ -74,7 +74,7 @@ pub(super) unsafe fn run(owner: &Character, dt: f32) {
     let glass_stops = GLASS_CONFIG.query(|glass| glass.stops_hands);
     let options = CastOptions {
         material: true,
-        ..unsafe { CastOptions::ignoring_player(0) }
+        ..unsafe { CastOptions::ignoring_player(None) }
     };
     let mut casts = 0;
     let mut error = None;

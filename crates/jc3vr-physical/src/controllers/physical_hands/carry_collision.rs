@@ -410,7 +410,8 @@ pub(super) unsafe fn destroying(world: *mut hknpWorld, ids: *const u32, count: i
     });
 }
 
-/// The world and the pair filter a pair was disabled in.
+/// The world and the pair filter a pair was disabled in, by their addresses, which are only
+/// compared.
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub(super) struct Context {
     pub(super) world: usize,

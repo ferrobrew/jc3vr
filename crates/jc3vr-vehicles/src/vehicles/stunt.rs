@@ -22,9 +22,10 @@ use detours_macro::detour;
 use jc3gi::{
     animation::rule_system::{GraphParentVehicleSpeedCondition, StateMachineInstance, Transition},
     character::character::Character,
+    game::GameObject,
 };
 use jc3vr_body::controllers::scheme;
-use jc3vr_core::hash::hashlittle;
+use jc3vr_core::{game_ptr::GamePtr, hash::hashlittle};
 use re_utilities::hook_library::HookLibrary;
 
 pub(crate) fn hook_library() -> HookLibrary {
@@ -75,15 +76,11 @@ unsafe fn standing_on_stunt_area(machine: *const StateMachineInstance) -> bool {
     let Some(machine) = (unsafe { machine.as_ref() }) else {
         return false;
     };
-    let game_object = machine.m_UserData as usize;
-    let Some(address) = game_object.checked_sub(Character::GAME_OBJECT_BASE_OFFSET as usize) else {
+    let Some(game_object) = GamePtr::<GameObject>::new(machine.m_UserData.cast()) else {
         return false;
     };
-    if address == 0 {
-        return false;
-    }
     // SAFETY: the machine's user data is its character's game-object subobject while it runs.
-    let character = unsafe { &*(address as *const Character) };
+    let character = unsafe { &*game_object.downcast_unchecked::<Character>().as_ptr() };
     character.m_IsLocalCharacter && unsafe { character.IsInStuntArea() }
 }
 

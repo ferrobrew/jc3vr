@@ -159,7 +159,7 @@ struct Plan {
 }
 
 static PLAN: Mutex<Option<Plan>> = Mutex::new(None);
-/// The plan's vehicle, or zero.
+/// The address of the plan's vehicle, or zero: only compared with an updating vehicle's.
 static VEHICLE: AtomicUsize = AtomicUsize::new(0);
 
 fn set(plan: Option<Plan>) {

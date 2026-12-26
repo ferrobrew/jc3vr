@@ -7,10 +7,11 @@ use detours_macro::detour;
 use jc3gi::{
     character::character::Character,
     equipment::weapon::{ProjectileFireDirectionMode, WeaponBase, WeaponInputs, WeaponState},
-    game::GameObjectUpdateContext,
+    game::{GameObject, GameObjectUpdateContext},
     types::math::Vector3,
 };
-use jc3vr_body::controllers::{aim::gun, held::native::weapon_at};
+use jc3vr_body::controllers::aim::gun;
+use jc3vr_core::game_ptr::GamePtr;
 use jc3vr_weapons::controllers::weapons::hold::armed;
 use re_utilities::hook_library::HookLibrary;
 
@@ -23,13 +24,20 @@ pub(crate) fn hook_library() -> HookLibrary {
         .with_static_binder(&WEAPON_START_USING_DEFERRED_BINDER)
 }
 
+/// The weapon whose update runs on its `CGameObject` subobject `object`.
+fn weapon_at(object: *mut c_void) -> Option<GamePtr<WeaponBase>> {
+    let object = GamePtr::<GameObject>::new(object.cast())?;
+    // SAFETY: the detours below are of the weapon's own updates, which run on a weapon.
+    Some(unsafe { object.downcast_unchecked() })
+}
+
 #[detour(address = WeaponBase::UpdatePreSim_ADDRESS)]
 fn weapon_pre_sim(object: *mut c_void, context: *mut GameObjectUpdateContext) {
-    let weapon = weapon_at(object.cast());
-    let Some(base) = (unsafe { weapon.as_ref() }) else {
+    let Some(weapon) = weapon_at(object) else {
         WEAPON_PRE_SIM.get().unwrap().call(object, context);
         return;
     };
+    let base = unsafe { &*weapon.as_ptr() };
     unsafe { mounted::observe(base) };
     let Some((shooter, _)) = mounted::shooter(base) else {
         WEAPON_PRE_SIM.get().unwrap().call(object, context);
@@ -60,11 +68,11 @@ fn weapon_start_using_deferred(weapon: *mut WeaponBase, character: *mut Characte
 
 #[detour(address = WeaponBase::UpdatePostSim_ADDRESS)]
 fn weapon_post_sim(object: *mut c_void, context: *mut GameObjectUpdateContext) {
-    let weapon = weapon_at(object.cast());
-    let Some(base) = (unsafe { weapon.as_ref() }) else {
+    let Some(weapon) = weapon_at(object) else {
         WEAPON_POST_SIM.get().unwrap().call(object, context);
         return;
     };
+    let base = unsafe { &*weapon.as_ptr() };
     unsafe { mounted::observe(base) };
     let Some((shooter, physical)) = mounted::shooter(base) else {
         WEAPON_POST_SIM.get().unwrap().call(object, context);
@@ -75,7 +83,7 @@ fn weapon_post_sim(object: *mut c_void, context: *mut GameObjectUpdateContext) {
     let result = unsafe {
         mounted::with_shooter(weapon, &shooter, || {
             if physical && mounted_state {
-                let weapon = &mut *weapon;
+                let weapon = &mut *weapon.as_ptr();
                 if !trigger {
                     armed::release_fire(weapon);
                 }
@@ -110,7 +118,7 @@ fn weapon_post_sim(object: *mut c_void, context: *mut GameObjectUpdateContext) {
     if physical {
         // Keep the weapon registered while the hands hold it. The native update clears this flag
         // when it has no attached-effect work left, which would otherwise stop the firing path.
-        let weapon = unsafe { &mut *weapon };
+        let weapon = unsafe { &mut *weapon.as_ptr() };
         if weapon.m_State == WeaponState::E_WS_MOUNTED && weapon.m_User[0].is_null() {
             weapon.m_RequiresPostSimUpdates = true;
         }

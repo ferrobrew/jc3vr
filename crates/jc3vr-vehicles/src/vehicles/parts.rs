@@ -9,7 +9,8 @@ use jc3gi::vehicle::parts::{AdfHashString, PartInstance, PfxBreakable};
 pub(crate) struct NamedPart<'a> {
     pub(crate) index: u32,
     pub(crate) instance: &'a PartInstance,
-    /// The address of the part's [`PartInstance::m_PartProperties`], which identifies it across ticks.
+    /// The address of the part's [`PartInstance::m_PartProperties`], which identifies it across
+    /// ticks and is only compared.
     pub(crate) properties: usize,
     pub(crate) name: &'a str,
     pub(crate) behavior: &'a str,

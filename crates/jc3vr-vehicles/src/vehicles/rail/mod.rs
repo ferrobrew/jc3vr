@@ -398,6 +398,7 @@ unsafe fn on_door_side(character: &Character) -> bool {
 /// The rail holding Rico.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct Active {
+    /// The character's address, an identity only.
     character: usize,
     body: u32,
     line: RailLine,
@@ -437,7 +438,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     },
 });
 
-/// The character the rail holds, or zero.
+/// The address of the character the rail holds, or zero: only compared.
 static HELD: AtomicUsize = AtomicUsize::new(0);
 
 /// Set when the door-side arrival's drop into the hang was refused: its clip has ended.

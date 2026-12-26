@@ -128,13 +128,15 @@ const FIGURES: &str = "0123456789";
 
 #[cfg(test)]
 mod tests {
+    use jc3vr_core::game_ptr::GamePtr;
+
     use super::*;
     use crate::hud::palette::premultiply;
 
     #[test]
     fn an_out_magazine_reads_as_empty() {
         let ammo = HandAmmo {
-            weapon: 1,
+            weapon: GamePtr::new(std::ptr::dangling()).unwrap(),
             magazine: 12,
             out: true,
             reserve: 90,
@@ -150,7 +152,7 @@ mod tests {
     #[test]
     fn the_key_clamps_the_counts() {
         let key = CountKey::new(&HandAmmo {
-            weapon: 1,
+            weapon: GamePtr::new(std::ptr::dangling()).unwrap(),
             magazine: -3,
             out: false,
             reserve: 123_456,

@@ -11,14 +11,17 @@ use jc3vr_vehicles::vehicles::{
 use jc3vr_view::vr::input::semantic::bound::SourceTable;
 
 use super::*;
-use crate::controllers::{
-    bindings::tables::{declare::TableCtx, describe::DescribeCtx},
-    config::ControllersConfig,
-    summary::{
-        current,
-        current::{CellKind, CurrentSummary, Source},
-        labels::{ModText, Text},
+use crate::{
+    controllers::{
+        bindings::tables::{declare::TableCtx, describe::DescribeCtx},
+        config::ControllersConfig,
+        summary::{
+            current,
+            current::{CellKind, CurrentSummary, Source},
+            labels::{ModText, Text},
+        },
     },
+    test_support::ptr_at,
 };
 
 const MODE: Mode = Mode::Airborne(AirborneVariant::Parachute);
@@ -254,7 +257,7 @@ fn held_handle_capture_omits_release_consumption_late_owner_and_source_changes()
                 12 => capture.after.holds[hand.other().index()] = capture.after.holds[i],
                 _ => {
                     capture.guns[i] = Some(GunOwner {
-                        weapon: 3,
+                        weapon: ptr_at(3),
                         role: GunHand::Grip,
                     })
                 }

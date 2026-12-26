@@ -1,9 +1,13 @@
 //! The vehicle handling's tick-to-tick state: the readout the debug UI and the status rows read,
 //! the held controls and handles, the mounted gun's hold, and the arm panel the headset reads.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{
+    ptr,
+    sync::atomic::{AtomicPtr, Ordering},
+};
 
 use glam::Vec3;
+use jc3gi::equipment::weapon::WeaponBase;
 use jc3vr_body::controllers::{
     body_frame, facts,
     grab::cockpit::ControlKind,
@@ -12,7 +16,10 @@ use jc3vr_body::controllers::{
     mode::VehicleSeat,
     physics::refs::Strong,
 };
-use jc3vr_core::published::{EventLog, Published, Stage};
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{EventLog, Published, Stage},
+};
 use jc3vr_input::frame::{Hand, Pose};
 use jc3vr_view::controllers::overlay::{primitive::Source, store};
 use parking_lot::Mutex;
@@ -72,12 +79,12 @@ pub(super) fn publish_mounted_holds(holds: [bool; 2]) {
 
 /// Whether `weapon` is the mounted gun the hands last aimed. Lock-free, for the per-weapon update
 /// of every character's weapons to rule a weapon out before taking any lock.
-pub fn is_mounted_weapon(weapon: usize) -> bool {
-    weapon != 0 && MOUNTED_WEAPON.load(Ordering::Relaxed) == weapon
+pub fn is_mounted_weapon(weapon: GamePtr<WeaponBase>) -> bool {
+    MOUNTED_WEAPON.load(Ordering::Relaxed) == weapon.as_ptr()
 }
 
 /// The mounted gun's aim point for the per-weapon update, when `weapon` is the gun the hands aim.
-pub fn mounted_target(weapon: usize) -> Option<Vec3> {
+pub fn mounted_target(weapon: GamePtr<WeaponBase>) -> Option<Vec3> {
     fresh_mounted_target()
         .filter(|t| t.weapon == weapon)
         .map(|t| t.point)
@@ -113,7 +120,7 @@ pub fn stand_down() {
     state.mounted_barrel = None;
     state.mounted_handle_points = [None; 2];
     mounted::recoil::set_holds([false; 2]);
-    MOUNTED_WEAPON.store(0, Ordering::Relaxed);
+    MOUNTED_WEAPON.store(ptr::null_mut(), Ordering::Relaxed);
     publish_mounted_holds([false; 2]);
     state.mounted_handles = None;
     state.placement = None;
@@ -260,7 +267,7 @@ pub(super) struct State {
     pub(super) mounted_reference: Option<Reference>,
     /// The gun the hands last aimed and the direction they gave it, in the body frame, which it
     /// keeps while no hand holds a handle.
-    pub(super) mounted_last: Option<(usize, Vec3)>,
+    pub(super) mounted_last: Option<(GamePtr<WeaponBase>, Vec3)>,
     /// The hands' hold on the mounted gun's handles.
     pub(super) mounted_grip: MountedGrip,
     /// The mounted gun's barrel in the cockpit frame, for the recoil's kick.
@@ -364,9 +371,8 @@ impl State {
 
 pub(super) static STATE: Mutex<State> = Mutex::new(State::new());
 
-/// The address of the mounted gun the hands aim, or zero: a lock-free copy for
-/// [`is_mounted_weapon`].
-pub(super) static MOUNTED_WEAPON: AtomicUsize = AtomicUsize::new(0);
+/// The mounted gun the hands aim, or null: a lock-free copy for [`is_mounted_weapon`].
+pub(super) static MOUNTED_WEAPON: AtomicPtr<WeaponBase> = AtomicPtr::new(ptr::null_mut());
 
 /// The mounted gun's aim point for the per-weapon update. An old one belongs to a gun the player
 /// has left or a paused game.

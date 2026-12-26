@@ -302,9 +302,9 @@ impl PickupState {
         })
     }
 
-    /// The objects the hands hold, as addresses, zero for none.
-    pub(crate) fn held_objects(&self) -> [usize; 2] {
-        self.held.map(|h| h.map_or(0, |h| h.object.address()))
+    /// The objects the hands hold.
+    pub(crate) fn held_objects(&self) -> [Option<GamePtr<PhysicsGameObject>>; 2] {
+        self.held.map(|h| h.map(|h| h.object))
     }
 
     /// Let go of everything without throwing, and forget the requests.
@@ -460,6 +460,7 @@ impl HeldKind {
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(crate) struct GripSubject {
     pub(crate) held: &'static str,
+    /// The object's address, a value for the recording.
     pub(crate) object: Option<usize>,
     pub(crate) body: Option<u32>,
 }

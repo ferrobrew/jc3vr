@@ -35,10 +35,9 @@ fn retain_gun_targets(
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroUsize;
-
     use glam::Quat;
     use jc3vr_body::controllers::held::guns::{HeftClass, HeldGun};
+    use jc3vr_core::game_ptr::GamePtr;
     use jc3vr_input::frame::Pose;
 
     use super::*;
@@ -93,9 +92,9 @@ mod tests {
             let adjusted = [Some(hand(Vec3::Y)), Some(hand(Vec3::NEG_Y))];
             let mut holds = GunHolds::default();
             holds.guns[holder.index()] = Some(HeldGun {
-                weapon: NonZeroUsize::new(1).unwrap(),
-                gun: NonZeroUsize::new(2).unwrap(),
-                wrapper: NonZeroUsize::new(3).unwrap(),
+                weapon: GamePtr::new(std::ptr::dangling()).unwrap(),
+                gun: GamePtr::new(std::ptr::dangling()).unwrap(),
+                wrapper: GamePtr::new(std::ptr::dangling()).unwrap(),
                 body: 4,
                 class: HeftClass::Heavy,
                 guns: 1,

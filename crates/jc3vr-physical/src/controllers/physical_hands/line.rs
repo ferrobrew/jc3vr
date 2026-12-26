@@ -74,7 +74,7 @@ pub(super) unsafe fn run(player: &LocalPlayer<'_>) {
     let velocity = Vec3::from(player.character().m_MeasuredWorldVelocity);
     let options = CastOptions {
         material: true,
-        ..CastOptions::ignoring(player, 0)
+        ..CastOptions::ignoring(player, None)
     };
     let free = free_hands();
     let mut observed = climb::Observed {

@@ -83,10 +83,8 @@ pub(super) fn grapple_state(character: &Character) -> Option<GrappleState> {
         max_length_m: wire.m_MaxLength,
         hook: wire_end(hook_end),
         device: wire_end(hook::device_end(wire)),
-        target_object: std::num::NonZeroUsize::new(
-            hook_end.m_TargetInfo.m_TargetGameObject.px as usize,
-        )
-        .map(|object| object.get() as u64),
+        target_object: GamePtr::new(hook_end.m_TargetInfo.m_TargetGameObject.px)
+            .map(|object| object.address() as u64),
         sling: snatch::status().swing.map(|swing| SlingState {
             length_m: swing.length_m,
             tension_n: swing.tension_n,

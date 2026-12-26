@@ -126,12 +126,16 @@ fn wielded_disagrees(
 
 #[cfg(test)]
 mod tests {
+    use jc3gi::equipment::weapon::WeaponBase;
+    use jc3vr_core::game_ptr::GamePtr;
     use test_case::test_case;
 
     use super::*;
 
     fn object(address: usize) -> ObjectAddress {
-        ObjectAddress::from_address(address).unwrap()
+        GamePtr::<WeaponBase>::new(std::ptr::without_provenance(address))
+            .unwrap()
+            .into()
     }
 
     #[test_case(Expected::Game, Actual::Weapon(object(1)), false; "the game's slot")]

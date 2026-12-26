@@ -63,6 +63,7 @@ pub(super) fn exclude(wire: Option<usize>) {
 }
 
 static SNAPSHOT: Mutex<Option<Snapshot>> = Mutex::new(None);
+/// The address of the wire [`exclude`] names, or zero.
 static EXCLUDED: AtomicUsize = AtomicUsize::new(0);
 
 /// Whether the native rope of `wire` is excluded, by the sling or the tether.

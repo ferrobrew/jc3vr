@@ -13,11 +13,15 @@ use detours_macro::detour;
 use glam::{Mat4, Vec3};
 use jc3gi::{
     character::character::Character,
+    equipment::weapon::WeaponBase,
     types::math::Vector3,
     vehicle::vehicle::{Seat, Vehicle},
 };
 use jc3vr_body::controllers::{body_frame, scheme};
-use jc3vr_core::published::{Counter, Stamp};
+use jc3vr_core::{
+    game_ptr::GamePtr,
+    published::{Counter, Stamp},
+};
 use parking_lot::Mutex;
 use re_utilities::hook_library::HookLibrary;
 
@@ -32,15 +36,14 @@ pub(crate) fn hook_library() -> HookLibrary {
     HookLibrary::new().with_static_binder(&SET_AIM_TARGET_POSITION_BINDER)
 }
 
-/// The vehicle the local player drives, by address, when `weapon` (a primary weapon pointer) is built
-/// into it and the hand aims it. A hand that steers or works a lever does not, and the turret stays where
-/// it is. A mech's gun turns the mech's whole upper body with it, so its turning stays with the look
-/// stick.
+/// The vehicle the local player drives, when `weapon` is built into it and the hand aims it. A hand
+/// that steers or works a lever does not, and the turret stays where it is. A mech's gun turns the
+/// mech's whole upper body with it, so its turning stays with the look stick.
 ///
 /// # Safety
 ///
 /// The game thread, outside the parallel phases.
-pub(crate) unsafe fn hand_aimed_vehicle(weapon: usize) -> Option<usize> {
+pub(crate) unsafe fn hand_aimed_vehicle(weapon: GamePtr<WeaponBase>) -> Option<GamePtr<Vehicle>> {
     if holds_control() {
         return None;
     }
@@ -54,11 +57,11 @@ pub(crate) unsafe fn hand_aimed_vehicle(weapon: usize) -> Option<usize> {
     // SAFETY: the list is the live vehicle's, which changes only on this thread.
     let built_in = unsafe { vehicle.m_BuiltInWeapons.as_slice() }
         .iter()
-        .any(|built_in| built_in.px as usize == weapon);
+        .any(|built_in| GamePtr::new(built_in.px) == Some(weapon));
     // SAFETY: a live vehicle.
     let aimed =
         built_in && vehicle.m_LocalPlayerSeat == Seat::EDriverSeat && !unsafe { vehicle.IsMech() };
-    aimed.then_some(std::ptr::from_ref(vehicle) as usize)
+    aimed.then_some(GamePtr::from_ref(vehicle))
 }
 
 /// How many vehicle aim points the hand replaced, for the debug UI.

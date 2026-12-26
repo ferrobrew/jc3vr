@@ -3,7 +3,7 @@
 
 use body_rig::math::constants::GRAVITY_MPS2;
 use glam::{Quat, Vec2, Vec3};
-use jc3gi::physics::PhysicsSystem;
+use jc3gi::physics::{PhysicsGameObject, PhysicsSystem};
 use jc3vr_body::controllers::{
     aim::{ray::Ray, raycast, raycast::CastOptions},
     clock::TimeScale,
@@ -11,7 +11,7 @@ use jc3vr_body::controllers::{
     mode,
     physics::steps,
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::frame::{Hand, Pose};
 
 use crate::controllers::physical_hands::{
@@ -273,7 +273,7 @@ pub unsafe fn step() {
                     },
                     None => goal,
                 };
-                let held = holds[i].map_or(0, |h| h.object.address());
+                let held = holds[i].map(|h| h.object);
                 let mut clear = |from: Vec3, to: Vec3| unsafe { path_clear(from, to, held) };
                 let joined_hold = holding.filter(|_| !on_gun[i]);
                 let slack_m = b.constrained_slack_m * scale;
@@ -546,18 +546,18 @@ pub const fn step_seconds() -> f32 {
 }
 
 /// Whether nothing solid lies between `from` and `to`, game space, for the aim's ray filter, which
-/// never hits the player or the hand bodies; `held` is an object a hand holds, also passed
-/// through, or zero. A cast that fails counts as blocked.
+/// never hits the player or the hand bodies; `held` is an object a hand holds, if any, also passed
+/// through. A cast that fails counts as blocked.
 ///
 /// # Safety
 ///
 /// The thread that steps the physics world, outside the step.
-unsafe fn path_clear(from: Vec3, to: Vec3, held: usize) -> bool {
+unsafe fn path_clear(from: Vec3, to: Vec3, held: Option<GamePtr<PhysicsGameObject>>) -> bool {
     let Some(ray) = Ray::new(from, to - from) else {
         return true;
     };
     // SAFETY: the ignored objects are the live player and a held object the pickups checked this
-    // tick, or zero.
+    // tick, if any.
     let options = unsafe { CastOptions::ignoring_player(held) };
     // SAFETY: forwarded from the caller.
     matches!(

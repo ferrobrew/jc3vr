@@ -19,7 +19,7 @@ use jc3vr_body::controllers::{
     mode::{AirborneVariant, Detection, Mode},
     physics::local_player::LocalPlayer,
 };
-use jc3vr_core::game_tick::GameTick;
+use jc3vr_core::{game_ptr::GamePtr, game_tick::GameTick};
 use jc3vr_grapple::controllers::{
     grapple_button::{GrapplePermissions, grapple_press},
     snatch,
@@ -70,7 +70,7 @@ pub(super) struct BeforeFinish {
 /// to it, and whether it holds the detonator.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
 struct HeldParts {
-    braces: Option<usize>,
+    braces: Option<GamePtr<WeaponBase>>,
     grenade: bool,
     charge: bool,
     detonator: bool,
@@ -419,10 +419,9 @@ fn trigger_use(owner: Owner, blocked: bool, fire: bool) -> TriggerUse {
 
 fn current_reload(guns: [Option<GunOwner>; 2]) -> ReloadStatus {
     let mut reload = weapons::reload::status();
-    refresh_magazine_out(&mut reload, guns, |address| {
+    refresh_magazine_out(&mut reload, guns, |weapon| {
         // SAFETY: matching the current gun owner proves this weapon is live on the input thread.
-        unsafe { (address as *const WeaponBase).as_ref() }
-            .map(|weapon| weapon.m_WeaponIsWithoutMagazine)
+        Some(unsafe { (*weapon.as_ptr()).m_WeaponIsWithoutMagazine })
     });
     reload
 }
@@ -430,15 +429,15 @@ fn current_reload(guns: [Option<GunOwner>; 2]) -> ReloadStatus {
 fn refresh_magazine_out(
     reload: &mut ReloadStatus,
     guns: [Option<GunOwner>; 2],
-    mut read: impl FnMut(usize) -> Option<bool>,
+    mut read: impl FnMut(GamePtr<WeaponBase>) -> Option<bool>,
 ) {
     for hand in Hand::BOTH {
         let i = hand.index();
         let Some(weapon) = reload.weapons[i].as_mut() else {
             continue;
         };
-        if guns[i].is_some_and(|gun| gun.weapon == weapon.address)
-            && let Some(out) = read(weapon.address)
+        if guns[i].is_some_and(|gun| gun.weapon == weapon.native)
+            && let Some(out) = read(weapon.native)
         {
             weapon.out = out;
             weapon.occupied &= !out;
@@ -552,7 +551,7 @@ fn fire_ready(game: &GameTick<'_>, ready: [bool; 2], guns: [Option<GunOwner>; 2]
     let weapon = local_player
         .as_ref()
         .and_then(|owner| unsafe { gun::held_weapon(owner.character()) });
-    let primary = weapon.map(|weapon| weapon as *const _ as usize);
+    let primary = weapon.map(GamePtr::from_ref);
     let holder = primary.and_then(weapons::hold::owned_holder).or_else(|| {
         let weapon = weapon?;
         // SAFETY: the live wielded weapon owns this gun array on the input thread.
@@ -576,7 +575,7 @@ struct FirePermission {
     base: [bool; 2],
     guns: [Option<GunOwner>; 2],
     docking: [bool; 2],
-    primary: Option<usize>,
+    primary: Option<GamePtr<WeaponBase>>,
     holder: Option<Hand>,
     action_running: [bool; 2],
 }
@@ -620,6 +619,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::test_support::ptr_at;
 
     fn reload_read() -> ReloadPermissionRead {
         ReloadPermissionRead {
@@ -699,7 +699,7 @@ mod tests {
             let owner = Owner {
                 mode,
                 gun: Some(GunOwner {
-                    weapon: 1,
+                    weapon: ptr_at(1),
                     role: GunHand::Grip,
                 }),
             };
@@ -708,7 +708,7 @@ mod tests {
             assert_eq!(trigger_use(owner, false, false), TriggerUse::Reserved);
             let pair = Owner {
                 gun: Some(GunOwner {
-                    weapon: 1,
+                    weapon: ptr_at(1),
                     role: GunHand::NativePair(NativePair {
                         first_hand: Hand::Right,
                     }),
@@ -785,7 +785,7 @@ mod tests {
         };
         reload.insertion.stage = InsertStage::Holding { elapsed_s: 0.0 };
         let readout = |occupied: bool| WeaponReadout {
-            address: 1,
+            native: ptr_at(1),
             name_hash: 0,
             plan: ReloadPlan {
                 load: LoadKind::Magazine,
@@ -828,7 +828,7 @@ mod tests {
         let i = hand.index();
         let mut stale = ReloadStatus::default();
         stale.weapons[i] = Some(WeaponReadout {
-            address: 1,
+            native: ptr_at(1),
             name_hash: 0,
             plan: ReloadPlan {
                 load: LoadKind::Magazine,
@@ -855,7 +855,7 @@ mod tests {
         });
         let guns = Hand::BOTH.map(|h| {
             (h == hand).then_some(GunOwner {
-                weapon: 1,
+                weapon: ptr_at(1),
                 role: GunHand::Grip,
             })
         });
@@ -865,8 +865,8 @@ mod tests {
         let chosen = Hand::BOTH.map(|h| (h == hand).then_some(GrabVolume::InsertedMagazine));
         for successful in [false, true] {
             let mut after = stale.clone();
-            refresh_magazine_out(&mut after, guns, |address| {
-                assert_eq!(address, 1);
+            refresh_magazine_out(&mut after, guns, |weapon| {
+                assert_eq!(weapon, ptr_at(1));
                 Some(successful)
             });
             assert_eq!(
@@ -924,13 +924,13 @@ mod tests {
         FirePermission {
             base: [true; 2],
             guns: [Some(GunOwner {
-                weapon: 1,
+                weapon: ptr_at(1),
                 role: GunHand::NativePair(NativePair {
                     first_hand: Hand::Right,
                 }),
             }); 2],
             docking: [false; 2],
-            primary: Some(1),
+            primary: Some(ptr_at(1)),
             holder: Some(Hand::Right),
             action_running: [false; 2],
         }

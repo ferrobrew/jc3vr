@@ -22,7 +22,7 @@ use jc3gi::{
     types::math::Matrix4,
 };
 use jc3vr_body::controllers::{hands::late, physics::grapple_hook as hook};
-use jc3vr_core::render_frame::RenderFrameSlot;
+use jc3vr_core::{game_ptr::GamePtr, render_frame::RenderFrameSlot};
 use jc3vr_input::frame::Hand;
 use re_utilities::hook_library::HookLibrary;
 
@@ -86,14 +86,9 @@ unsafe fn place_device(game_object: *mut c_void, context: *const GameObjectRende
     if parent.cast_const() != std::ptr::from_ref(hook).cast::<c_void>() {
         return;
     }
-    // The rigid object starts a pointer before its `CGameObject` subobject.
-    let rigid = unsafe {
-        game_object
-            .byte_sub(GAME_OBJECT_OFFSET)
-            .cast::<RigidObject>()
-            .as_mut()
-    };
-    let Some(instance) = rigid.and_then(|rigid| unsafe { rigid.m_ModelInstance.as_mut() }) else {
+    // SAFETY: a rigid object's own render update, so the subobject is a rigid object's.
+    let rigid = unsafe { GamePtr::from_ref(object).downcast_unchecked::<RigidObject>() };
+    let Some(instance) = (unsafe { (*rigid.as_ptr()).m_ModelInstance.as_mut() }) else {
         return;
     };
     let mut drawn = Matrix4::default();
@@ -113,7 +108,3 @@ unsafe fn place_device(game_object: *mut c_void, context: *const GameObjectRende
         });
     }
 }
-
-/// Where a rigid object's `CGameObject` subobject sits in it, bytes: after the physics interface's
-/// vtable pointer.
-const GAME_OBJECT_OFFSET: usize = 8;

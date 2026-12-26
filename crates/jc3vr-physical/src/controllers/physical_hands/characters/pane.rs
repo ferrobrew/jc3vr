@@ -33,7 +33,7 @@ pub(crate) unsafe fn reached_through(
         return false;
     }
     // SAFETY: forwarded from the caller.
-    let options = unsafe { CastOptions::ignoring_player(0) };
+    let options = unsafe { CastOptions::ignoring_player(None) };
     any_leg_crosses(&[eyes, palm, target], |from, to| {
         // A cast the engine refuses shows no way in, which leaves the occupant out of reach as it
         // was.
@@ -55,7 +55,7 @@ pub(crate) unsafe fn open_to(vehicle: GamePtr<Vehicle>, eyes: Vec3, palm: Vec3) 
         return false;
     }
     // SAFETY: forwarded from the caller.
-    let options = unsafe { CastOptions::ignoring_player(0) };
+    let options = unsafe { CastOptions::ignoring_player(None) };
     // A cast the engine refuses shows no way in.
     unsafe { query::cast(eyes, palm, &options) }.is_ok_and(|hit| {
         hit.is_none_or(|hit| match hit.surface {

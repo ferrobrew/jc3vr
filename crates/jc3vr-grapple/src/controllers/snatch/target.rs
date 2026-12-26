@@ -4,7 +4,7 @@
 use glam::Vec3;
 use jc3gi::{
     character::character::Character,
-    equipment::weapon::WeaponBase,
+    equipment::{explosive::Explosive, weapon::WeaponBase},
     physics::{PfxLayer, PhysicsGameObject, PhysicsSystem},
 };
 use jc3vr_body::controllers::{
@@ -98,7 +98,7 @@ pub(super) unsafe fn refresh(offer: &mut Offer, ray: &Ray) -> bool {
             let TargetKind::Held { character } = current.kind else {
                 return false;
             };
-            if !unsafe { in_sight(ray, current.points[0], character) } {
+            if !unsafe { in_sight(ray, current.points[0], Some(character.physics_object())) } {
                 return false;
             }
             *target = current;
@@ -110,7 +110,7 @@ pub(super) unsafe fn refresh(offer: &mut Offer, ray: &Ray) -> bool {
             }) else {
                 return false;
             };
-            if !unsafe { in_sight(ray, current.point, current.character) } {
+            if !unsafe { in_sight(ray, current.point, Some(current.character.physics_object())) } {
                 return false;
             }
             *target = current;
@@ -120,7 +120,7 @@ pub(super) unsafe fn refresh(offer: &mut Offer, ray: &Ray) -> bool {
             let Some(point) = (unsafe { rack::remote::current(*weapon, *gun, weak) }) else {
                 return false;
             };
-            if !unsafe { in_sight(ray, point, weapon.address()) } {
+            if !unsafe { in_sight(ray, point, Some(weapon.physics_object())) } {
                 return false;
             }
             point
@@ -183,7 +183,7 @@ pub(super) unsafe fn refresh(offer: &mut Offer, ray: &Ray) -> bool {
             else {
                 return false;
             };
-            if !unsafe { in_sight(ray, current.position, identity.charge) } {
+            if !unsafe { in_sight(ray, current.position, start_as_owner(identity.charge)) } {
                 return false;
             }
             current.position
@@ -213,7 +213,7 @@ pub(super) unsafe fn refresh(offer: &mut Offer, ray: &Ray) -> bool {
                 return false;
             }
             // The door's own vehicle hides it from the far side.
-            if !unsafe { in_sight(ray, point, 0) } {
+            if !unsafe { in_sight(ray, point, None) } {
                 return false;
             }
             *door = current;
@@ -240,7 +240,7 @@ pub(super) unsafe fn refresh(offer: &mut Offer, ray: &Ray) -> bool {
     let Some(object) = offer.kind.sight_object() else {
         return false;
     };
-    if !unsafe { in_sight(ray, point, object) } {
+    if !unsafe { in_sight(ray, point, Some(object)) } {
         return false;
     }
     let ground = matches!(
@@ -343,8 +343,8 @@ impl OfferKind {
             Self::Ground { weapon, .. }
             | Self::Rack { weapon, .. }
             | Self::WorldGrenade { weapon, .. } => Some(weapon.physics_object()),
-            Self::Held(target) => weapon_object(target.weapon),
-            Self::Holstered(target) => weapon_object(target.weapon),
+            Self::Held(target) => Some(target.weapon.physics_object()),
+            Self::Holstered(target) => Some(target.weapon.physics_object()),
             Self::Prop { object, .. } | Self::Grenade { object, .. } => Some(*object),
             Self::Ragdoll { character, .. } => Some(character.physics_object()),
             Self::Door { door, .. } => Some(door.vehicle.physics_object()),
@@ -396,15 +396,16 @@ impl OfferKind {
         }
     }
 
-    fn sight_object(&self) -> Option<usize> {
+    /// What a sight line to it passes through, as [`in_sight`] takes it.
+    fn sight_object(&self) -> Option<GamePtr<PhysicsGameObject>> {
         match self {
             Self::Held(target) => match target.kind {
-                TargetKind::Held { character } => Some(character),
+                TargetKind::Held { character } => Some(character.physics_object()),
                 _ => None,
             },
-            Self::Holstered(target) => Some(target.character),
-            Self::PlacedCharge { identity } => Some(identity.charge),
-            _ => self.object().map(GamePtr::address),
+            Self::Holstered(target) => Some(target.character.physics_object()),
+            Self::PlacedCharge { identity } => start_as_owner(identity.charge),
+            _ => self.object(),
         }
     }
 
@@ -605,7 +606,7 @@ pub(super) unsafe fn choose(ray: &Ray) -> Option<Offer> {
             let weapon = floor[i];
             // SAFETY: the near bodies' weapons were classified as weapons by the type test.
             let gun = unsafe { weapon.object.downcast_unchecked::<WeaponBase>() };
-            if !unsafe { in_sight(ray, point, weapon.object.address()) }
+            if !unsafe { in_sight(ray, point, Some(weapon.object)) }
                 || unsafe { engine::on_mount(gun) }
             {
                 return None;
@@ -629,7 +630,7 @@ pub(super) unsafe fn choose(ray: &Ray) -> Option<Offer> {
         }
         Kind::Prop(i) => {
             let (near, mass_kg, handling) = props[i];
-            if !unsafe { in_sight(ray, point, near.object.address()) } {
+            if !unsafe { in_sight(ray, point, Some(near.object)) } {
                 return None;
             }
             OfferKind::Prop {
@@ -643,14 +644,14 @@ pub(super) unsafe fn choose(ray: &Ray) -> Option<Offer> {
         }
         Kind::Charge(i) => {
             let identity = charges[i].identity;
-            if !unsafe { in_sight(ray, point, identity.charge) } {
+            if !unsafe { in_sight(ray, point, start_as_owner(identity.charge)) } {
                 return None;
             }
             OfferKind::PlacedCharge { identity }
         }
         Kind::Loose(i) => {
             let (object, body, _) = loose[i];
-            if !unsafe { in_sight(ray, point, object.address()) } {
+            if !unsafe { in_sight(ray, point, Some(object)) } {
                 return None;
             }
             OfferKind::Grenade {
@@ -665,16 +666,17 @@ pub(super) unsafe fn choose(ray: &Ray) -> Option<Offer> {
             let TargetKind::Held { character } = target.kind else {
                 return None;
             };
-            unsafe { in_sight(ray, point, character) }.then_some(OfferKind::Held(target))?
+            unsafe { in_sight(ray, point, Some(character.physics_object())) }
+                .then_some(OfferKind::Held(target))?
         }
         Kind::Holstered(i) => {
             let target = holstered[i];
-            unsafe { in_sight(ray, point, target.character) }
+            unsafe { in_sight(ray, point, Some(target.character.physics_object())) }
                 .then_some(OfferKind::Holstered(target))?
         }
         Kind::Rack(i) => {
             let rack = racks.swap_remove(i);
-            if !unsafe { in_sight(ray, point, rack.weapon.address()) } {
+            if !unsafe { in_sight(ray, point, Some(rack.weapon.physics_object())) } {
                 return None;
             }
             OfferKind::Rack {
@@ -713,7 +715,7 @@ pub(super) unsafe fn choose(ray: &Ray) -> Option<Offer> {
             raycast::cast_on(
                 &surface_ray,
                 ray.origin.distance(point) + SNATCH.get().sight_tolerance_m,
-                &CastOptions::ignoring_player(0).seeing_through(),
+                &CastOptions::ignoring_player(None).seeing_through(),
                 surface_layer(matches!(
                     kind,
                     OfferKind::Ground { .. } | OfferKind::WorldGrenade { .. }
@@ -963,18 +965,24 @@ pub(super) unsafe fn weak_of(object: GamePtr<PhysicsGameObject>) -> Weak {
     unsafe { Weak::of(&(*object.game_object().as_ptr()).m_WeakThis) }
 }
 
-/// A weapon the weapon handling noted by its address, as the object the hook goes to.
-fn weapon_object(weapon: usize) -> Option<GamePtr<PhysicsGameObject>> {
-    GamePtr::new(weapon as *const WeaponBase).map(GamePtr::<WeaponBase>::physics_object)
+/// A placed charge's own start under the type of a body's owner, which it is not: a cast meets the
+/// charge under its [`GamePtr::<Explosive>::body_owner`], so a sight line given this one does not
+/// pass through the charge, and the sight tolerance alone lets it end there.
+fn start_as_owner(charge: GamePtr<Explosive>) -> Option<GamePtr<PhysicsGameObject>> {
+    GamePtr::new(charge.as_ptr().cast())
 }
 
-/// Whether `point` on `object` (the gun's holder, or the dropped gun itself) is in sight from
-/// `ray`'s origin: a ghost hook flies through walls, so the snatch checks the sight line itself.
+/// Whether `point`, on the snatch's target, is in sight from `ray`'s origin: a ghost hook flies
+/// through walls, so the snatch checks the sight line itself. `object` is what the line passes
+/// through besides the player and what the game's aim ray sees through: the character holding or
+/// wearing a gun, or else the target itself (but see [`start_as_owner`] for a placed charge). With
+/// `None` it passes through nothing more, as for a door, whose own vehicle must block the line from
+/// its far side.
 ///
 /// # Safety
 ///
 /// The game thread, before the world update.
-unsafe fn in_sight(ray: &Ray, point: Vec3, object: usize) -> bool {
+unsafe fn in_sight(ray: &Ray, point: Vec3, object: Option<GamePtr<PhysicsGameObject>>) -> bool {
     let options = unsafe { CastOptions::ignoring_player(object) }.seeing_through();
     unsafe { raycast::line_of_sight(ray.origin, point, SNATCH.get().sight_tolerance_m, &options) }
 }

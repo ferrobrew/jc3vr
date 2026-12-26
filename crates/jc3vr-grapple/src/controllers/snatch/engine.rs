@@ -288,7 +288,8 @@ pub(super) unsafe fn anchor(wire: GamePtr<GrapplingHookWire>) -> Option<Anchor> 
 /// What the hook end of an owned wire is attached to.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub(super) struct Anchor {
-    /// The attachment proxy's address.
+    /// The attachment proxy's address, for telling a change of proxy and for the log; it is never
+    /// read through.
     pub proxy: usize,
     /// The body the proxy's constraint holds.
     pub body: u32,
@@ -348,8 +349,9 @@ pub(super) unsafe fn cancel(wire: GamePtr<GrapplingHookWire>) {
     hook::release_custom(CustomOwner::Snatch);
 }
 
-/// The address of the device end's point proxy on the custom wire `wire`, while it is the hook's
-/// active wire; the wire is not read once the snatch no longer owns it.
+/// The address of the device end's point proxy, which only identifies it, on the custom wire
+/// `wire`, while it is the hook's active wire; the wire is not read once the snatch no longer owns
+/// it.
 ///
 /// # Safety
 ///

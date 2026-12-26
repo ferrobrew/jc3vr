@@ -414,13 +414,14 @@ mod tests {
 
     use glam::Vec3;
     use jc3vr_body::controllers::locomotion::view::Neutral;
+    use jc3vr_core::game_ptr::GamePtr;
 
     use super::*;
 
     #[test]
     fn a_gun_body_shows_its_mass_joints_and_hits() {
         let gun = GunBodyStatus {
-            weapon: 1,
+            weapon: GamePtr::new(std::ptr::dangling()).unwrap(),
             body_id: 812,
             in_world: true,
             mass_kg: 3.96,

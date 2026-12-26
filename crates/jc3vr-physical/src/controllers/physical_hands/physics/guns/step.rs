@@ -12,12 +12,15 @@
 
 use body_rig::math::{geometry::point_velocity, rotation::angle};
 use glam::Vec3;
-use jc3gi::physics::CustomGroupCollisionFilter;
+use jc3gi::{
+    equipment::weapon::{WeaponBase, WeaponData},
+    physics::CustomGroupCollisionFilter,
+};
 use jc3vr_body::controllers::held::{
     guns as held_guns,
     guns::{GunBodyStatus, GunHolds, HeldGun, MassSource, StepRecord},
 };
-use jc3vr_core::published::Stamp;
+use jc3vr_core::{game_ptr::GamePtr, published::Stamp};
 use jc3vr_input::frame::{Hand, Pose};
 use parking_lot::Mutex;
 
@@ -174,7 +177,7 @@ pub(crate) unsafe fn step(hands: &mut Hands, input: GunStep<'_>) {
                     input.config.drawn_max_shift_m,
                     input.config.drawn_max_turn_deg.to_radians(),
                 );
-                deviations[i] = Some((held.weapon.get(), drawn));
+                deviations[i] = Some((held.weapon, drawn));
             }
             Err(reason) => {
                 if let Some(slot) = hands.guns[i].take() {
@@ -321,7 +324,7 @@ unsafe fn make(
     let made_seat = seat_of(hand_pose, gun_pose);
     tracing::info!(
         hand = hand.label(),
-        weapon = format_args!("{:#x}", held.weapon.get()),
+        weapon = format_args!("{:#x}", held.weapon.address()),
         class = held.class.label(),
         body_id = body.body_id(),
         hand_body = hand_id,
@@ -365,7 +368,7 @@ unsafe fn keep(
     hands: &mut Hands,
     hand: Hand,
     input: &GunStep<'_>,
-    shots: Option<(usize, u32)>,
+    shots: Option<(GamePtr<WeaponBase>, u32)>,
     tally: &mut Tally,
     now: Stamp,
 ) -> Result<Kept, &'static str> {
@@ -452,7 +455,7 @@ unsafe fn keep(
     // SAFETY: forwarded from the caller.
     let carried = unsafe { carry_with_hand(&mut slot.body, hand_body, &hand_motion, correction) }
         .map_err(|_| "the gun body could not be moved with its hand")?;
-    if let Some((_, count)) = shots.filter(|(w, _)| *w == slot.held.weapon.get())
+    if let Some((_, count)) = shots.filter(|(w, _)| *w == slot.held.weapon)
         && let Some(axes) = slot.axes
     {
         let per_shot = class_value(&input.config.recoil_impulse_ns, slot.held.class);
@@ -599,7 +602,7 @@ unsafe fn keep(
     let holder_joint = slot.holder.as_ref().map(|(j, _)| j.id());
     Ok(Kept {
         status: GunBodyStatus {
-            weapon: slot.held.weapon.get(),
+            weapon: slot.held.weapon,
             body_id: slot.body.body_id(),
             // SAFETY: forwarded from the caller.
             in_world: unsafe { slot.body.is_added() }.unwrap_or(false),
@@ -643,7 +646,7 @@ unsafe fn destroy_slot(slot: GunSlot, hand: Hand, reason: &str) -> bool {
     let destroyed = unsafe { body.destroy() };
     tracing::info!(
         hand = hand.label(),
-        weapon = format_args!("{:#x}", held.weapon.get()),
+        weapon = format_args!("{:#x}", held.weapon.address()),
         body_id,
         destroyed,
         reason,
@@ -781,12 +784,15 @@ fn pose_of(motion: &BodyMotion) -> Pose {
     }
 }
 
+/// A gun no body could be made for, and why.
+type Refused = (GamePtr<WeaponData>, GunError);
+
 /// The gun each hand last could not make a body for, so that a refusal is logged once per gun.
-static REFUSED: Mutex<[Option<(usize, GunError)>; 2]> = Mutex::new([None; 2]);
+static REFUSED: Mutex<[Option<Refused>; 2]> = Mutex::new([None; 2]);
 
 fn note_refusal(hand: Hand, held: HeldGun, error: GunError) {
     let mut refused = REFUSED.lock();
-    let entry = Some((held.gun.get(), error));
+    let entry = Some((held.gun, error));
     if refused[hand.index()] == entry {
         return;
     }
@@ -801,7 +807,7 @@ fn note_refusal(hand: Hand, held: HeldGun, error: GunError) {
     } else {
         tracing::info!(
             hand = hand.label(),
-            weapon = format_args!("{:#x}", held.weapon.get()),
+            weapon = format_args!("{:#x}", held.weapon.address()),
             error = %error,
             "held guns: could not make a gun body"
         );

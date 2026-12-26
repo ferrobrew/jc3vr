@@ -204,8 +204,9 @@ impl Default for Entry {
 /// The correction the input tick asks for in the vehicle the player drives.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Target {
-    /// The vehicle's address, which identifies the entry.
-    pub vehicle: usize,
+    /// The address of the driven vehicle, or of the gun a gunner mans, which identifies the entry.
+    /// It mixes the two and is only compared.
+    pub entry: usize,
     pub correction: Correction,
 }
 

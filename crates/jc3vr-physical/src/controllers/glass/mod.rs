@@ -43,7 +43,7 @@ pub mod tuning;
 
 pub use config::GlassConfig;
 use glam::Vec3;
-use jc3gi::physics::{GameMaterialId, PhysicsSystem};
+use jc3gi::physics::{GameMaterialId, PhysicsGameObject, PhysicsSystem};
 use jc3vr_body::controllers::{
     aim::{
         raycast,
@@ -222,7 +222,7 @@ pub unsafe fn main_thread_tick() {
             .direction_to_world(swing.to - swing.from)
             .normalize_or_zero()
             * speed_mps;
-        let ignore = held[striker.hand.index()].map_or(0, GamePtr::address);
+        let ignore = held[striker.hand.index()];
         // SAFETY: forwarded from the caller: the game thread outside the physics step; the ignored
         // object is a prop the hand holds this tick, or none.
         let hit = unsafe { cast_for_glass(&sweep, ignore) };
@@ -368,10 +368,10 @@ fn ahead(pose: Pose, distance: f32) -> Vec3 {
 ///
 /// # Safety
 ///
-/// The game thread outside the physics step; `ignore` must be zero or a live game object.
+/// The game thread outside the physics step; `ignore`, if any, must be live.
 unsafe fn cast_for_glass(
     sweep: &strike::Sweep,
-    ignore: usize,
+    ignore: Option<GamePtr<PhysicsGameObject>>,
 ) -> Result<Option<(Vec3, Vec<Pane>)>, RaycastError> {
     let options = CastOptions {
         material: true,
@@ -408,6 +408,7 @@ struct PaneStrike {
 /// One pane's strikes so far: the damage its point list did not take.
 #[derive(Debug, Copy, Clone, PartialEq)]
 struct PaneRecord {
+    /// The pane's instance, by its address, an identity only.
     address: usize,
     excess: f32,
     last_s: f64,
